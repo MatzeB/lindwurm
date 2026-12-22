@@ -286,3 +286,10 @@ define {ty} @f({ty} %a) "target-cpu"="skylake-avx512" "min-legal-vector-width"="
         }
     }
 }
+
+/// Python's cg.inline_asm_clobbers.t.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn inline_asm_clobbers() {
+    super::run_with_checker("x86/isel/inline_asm_clobbers", &["--check-regalloc"]);
+}

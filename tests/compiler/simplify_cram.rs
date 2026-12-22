@@ -131,30 +131,5 @@ fn phi_inputs_are_simultaneous() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn phi_backedge() {
-    use std::process::Command;
-    let dir = std::env::temp_dir().join(format!("phi_backedge_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut link = Command::new("cc");
-    for suffix in ["", "_check"] {
-        let file = format!("simplify.phi_backedge{suffix}");
-        let source = dir.join(format!("{file}.s"));
-        assert!(
-            Command::new(env!("CARGO_BIN_EXE_cg_test"))
-                .arg(
-                    Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join(format!("python/test/simplify/{file}.ll"))
-                )
-                .arg("-o")
-                .arg(&source)
-                .status()
-                .unwrap()
-                .success()
-        );
-        link.arg(source);
-    }
-    let program = dir.join("check");
-    assert!(link.arg("-o").arg(&program).status().unwrap().success());
-    let status = Command::new(&program).status().unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
-    assert!(status.success());
+    super::run_with_checker("simplify/simplify.phi_backedge", &[]);
 }

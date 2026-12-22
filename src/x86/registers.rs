@@ -42,6 +42,13 @@ impl RegisterUnits {
     pub fn contains(&self, other: &Self) -> bool {
         self.0.iter().zip(&other.0).all(|(a, b)| a & b == *b)
     }
+    pub fn intersection(&self, other: &Self) -> Self {
+        let mut result = *self;
+        for (a, b) in result.0.iter_mut().zip(&other.0) {
+            *a &= b;
+        }
+        result
+    }
     pub fn union(&self, other: &Self) -> Self {
         let mut result = *self;
         result.insert(other);

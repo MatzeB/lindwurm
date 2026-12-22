@@ -401,6 +401,8 @@ pub fn seed_state(
     let mut state = RegAllocState {
         block,
         assigned_units: env.ctx.unallocatable_units,
+        held_units: RegisterUnits::EMPTY,
+        held_free: RegisterUnits::EMPTY,
         next_uses,
         regunit2value: HashMap::default(),
         register: OrderedMap::new(),

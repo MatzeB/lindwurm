@@ -39,6 +39,21 @@ pub(super) fn clobbered_units(c: &Context, operation: OperationId) -> RegisterUn
     }
 }
 
+/// Inline assembly may write its explicit clobbers before it reads its operands.
+/// A call reads its operands first and returns its results in those registers.
+pub(crate) fn non_call_clobbers(c: &Context, operation: OperationId) -> RegisterUnits {
+    if !c.has_trait(operation, &crate::ir::Trait::Clobbers)
+        || crate::x86::extension_analysis::opcode_of(c, operation).is_some_and(|opcode| {
+            opcode
+                .info()
+                .has_trait(crate::x86::instructions::traits::IS_CALL)
+        })
+    {
+        return RegisterUnits::EMPTY;
+    }
+    clobbered_units(c, operation)
+}
+
 /// The values of a function that have a register, numbered in the order of their definitions.
 pub(super) struct RegisterValues {
     values: Vec<(ValueId, Register)>,
@@ -224,6 +239,60 @@ impl Checker<'_> {
         }
     }
 
+    /// Only a fixed constraint can put a register in the explicit clobber mask.
+    /// A fixed result alone does not exclude an input from its register.
+    fn clobber_overlaps(&mut self, block: BlockId, operation: OperationId) {
+        let c = self.context;
+        let clobbers = non_call_clobbers(c, operation);
+        if clobbers.is_empty() {
+            return;
+        }
+        let location = || {
+            format!(
+                "Block ^{}: Operation {}",
+                c.block(block).label.to_text(),
+                c.operation_name(operation)
+            )
+        };
+        let constraints = crate::x86::regalloc::support::operand_constraints(c, operation);
+        for (index, constraint) in constraints.iter().enumerate() {
+            if matches!(constraint, Some(Type::Register(_))) {
+                continue;
+            }
+            let operand = c.operation(operation).operands()[index];
+            if let Some(value) = c.operand(operand).value
+                && let Some(register) = assigned_register(c, value)
+                && clobbers.intersects(&register.units())
+            {
+                self.error(
+                    &location(),
+                    format!(
+                        "Operand {index}, {}, in ${}, which the operation clobbers",
+                        self.name(value),
+                        register.name()
+                    ),
+                );
+            }
+        }
+        for &result in c.operation(operation).results() {
+            if matches!(c.value(result).ty, Type::Register(_)) {
+                continue;
+            }
+            if let Some(register) = assigned_register(c, result)
+                && clobbers.intersects(&register.units())
+            {
+                self.error(
+                    &location(),
+                    format!(
+                        "Result {} in ${}, which the operation clobbers",
+                        self.name(result),
+                        register.name()
+                    ),
+                );
+            }
+        }
+    }
+
     fn check_early_clobbers(&mut self, location: &str, operation: OperationId) {
         let c = self.context;
         for &result in c.operation(operation).results() {
@@ -332,7 +401,6 @@ impl MIFunction {
     ) {
         let blocks = self.blocks(c);
         let values = RegisterValues::new(c, blocks);
-        let live_out = values.live_outs(c, blocks);
         let mut occupied = super::verify_quick::Occupied::new(&values);
         let mut checker = Checker {
             context: c,
@@ -341,6 +409,13 @@ impl MIFunction {
             names: OnceCell::new(),
             errors,
         };
+        // This rule also applies to blocks that pass the quick lifetime check.
+        for &block in blocks {
+            for &operation in c.block(block).operations() {
+                checker.clobber_overlaps(block, operation);
+            }
+        }
+        let live_out = values.live_outs(c, blocks);
         for (&block, live_out) in blocks.iter().zip(&live_out) {
             if !(ask_first && occupied.lifetimes_hold(c, block, live_out)) {
                 checker.check_block(block, live_out.iter().copied().collect());

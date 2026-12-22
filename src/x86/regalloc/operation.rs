@@ -232,16 +232,6 @@ pub fn remap_operand(
     (current, Some(get_register(env.cx, current)))
 }
 
-/// The registers of the early-clobber results of inline assembly tied to an input: only that input
-/// may be in one.
-fn exclusive_units(early_fixed_ties: &[(usize, Register)]) -> RegisterUnits {
-    let mut units = RegisterUnits::EMPTY;
-    for (_, register) in early_fixed_ties {
-        units.insert(&register.units());
-    }
-    units
-}
-
 /// Place a repeated fixed-register read just once. For a tail jump that
 /// passes its target as an argument the two operands must follow the same
 /// copy or reload. Restore the later read after pinning the earlier one.
@@ -283,9 +273,12 @@ pub fn pin_fixed_and_tied(
     pinned: &mut ValueSet,
     last_uses: &mut OrderedSet<OperandId>,
     early_fixed_ties: &[(usize, Register)],
+    exclusive_units: RegisterUnits,
+    fixed_result_units: RegisterUnits,
 ) {
     let mut fixed_units = RegisterUnits::EMPTY;
-    let exclusive_units = exclusive_units(early_fixed_ties);
+    // A fixed result would displace a tied result assigned its register.
+    let tie_units = exclusive_units.union(&fixed_result_units);
     // Copies made here into fixed registers read no other operand's register.
     let mut fixed_copies = ValueSet::new();
     // Fix the early-tied homes before choosing registers for any class-constrained ties using the
@@ -397,7 +390,7 @@ pub fn pin_fixed_and_tied(
             let local_avoid_units = loop_local_clobbers(&env.ctx, state, tied_avoid_units);
             let (mut desired, desired_weight) = desire(env.cx, &env.ctx, state, tied_result);
             if let Some(register) = desired
-                && clobbered(&local_avoid_units, register)
+                && clobbered(&local_avoid_units.union(&tie_units), register)
             {
                 desired = None;
             }
@@ -523,7 +516,7 @@ pub fn pin_fixed_and_tied(
             }
 
             if last_use
-                && current_register.is_none_or(|r| !clobbered(&exclusive_units, r))
+                && current_register.is_none_or(|r| !clobbered(&tie_units, r))
                 && tie_coalesces(
                     &env.ctx,
                     state,
@@ -574,6 +567,7 @@ pub fn pin_fixed_and_tied(
 
             // Grab new or desired_register register and copy into.
             let mut copy_to_register = None;
+            let held = hold(state, fixed_result_units);
             if let Some(register) = desired {
                 let mut keep = pinned.clone();
                 for &other in operands.iter() {
@@ -604,6 +598,8 @@ pub fn pin_fixed_and_tied(
                     )
                 }
             };
+
+            release(state, held);
 
             let Some(current_register) = current_register else {
                 // Only in memory: the reload lands in the register the tied result wants
@@ -690,12 +686,14 @@ pub fn place_arbitrary_tie(
     operation: OperationId,
     result: ValueId,
     pinned: &mut ValueSet,
+    forbidden: RegisterUnits,
 ) {
     let Type::Class(constraint) = env.cx.value(result).ty.clone() else {
         panic!("a class result")
     };
     let avoid = avoid_units(env.cx, &env.ctx, state, result);
     let mut register = desired_register(env.cx, &env.ctx, state, result);
+    let held = hold(state, forbidden);
     if register.is_none_or(|r| clobbered(&avoid, r) || !available(&state.assigned_units, r)) {
         let distance = next_use_distance(&state.next_uses, result);
         register = Some(take_register(
@@ -709,6 +707,7 @@ pub fn place_arbitrary_tie(
             None,
         ));
     }
+    release(state, held);
     assign_register(env, state, result, register.unwrap());
     pinned.insert(result);
 }
@@ -736,9 +735,9 @@ pub fn resolve_operands(
     pinned: &mut ValueSet,
     last_uses: &mut OrderedSet<OperandId>,
     keep_dying: bool,
-    early_fixed_ties: &[(usize, Register)],
+    exclusive_units: RegisterUnits,
+    fixed_result_units: RegisterUnits,
 ) -> Vec<(ValueId, Register)> {
-    let exclusive_units = exclusive_units(early_fixed_ties);
     let mut dying: Vec<(ValueId, Register)> = Vec::new();
     // Values whose register a tied operand at its last use passed to the result, by origin:
     // another operand reading the same value reads that register before the operation writes it.
@@ -772,11 +771,27 @@ pub fn resolve_operands(
             }
             continue;
         }
+        // A fixed operand can still read the register handed to the tied result.
+        if !handed_over.is_empty()
+            && let Some(Type::Register(fixed)) = constraint
+            && let Some(&holder) = handed_over.get(&origin(&env.ctx, operand_value))
+            && get_register(env.cx, holder) == fixed.register
+        {
+            env.cx.set_operand(operand, Some(holder));
+            continue;
+        }
         if is_arbitrary(env.cx, operand_value) {
             if let Some(Type::Class(_)) = constraint
                 && let Some(tied_to) = tied_result_of(env.cx, operation, index)
             {
-                place_arbitrary_tie(env, state, operation, results[tied_to], pinned);
+                place_arbitrary_tie(
+                    env,
+                    state,
+                    operation,
+                    results[tied_to],
+                    pinned,
+                    exclusive_units.union(&fixed_result_units),
+                );
             }
             continue;
         }
@@ -800,6 +815,13 @@ pub fn resolve_operands(
 
         if let Some(Type::Class(class)) = constraint {
             let register_class = class.class;
+            let tied = tied_result_of(env.cx, operation, index);
+            let mut avoid = exclusive_units;
+            let mut held = None;
+            if tied.is_some() && !fixed_result_units.is_empty() {
+                avoid.insert(&fixed_result_units);
+                held = Some(hold(state, fixed_result_units));
+            }
             match current_register {
                 None => {
                     let original = origin(&env.ctx, operand_value);
@@ -820,8 +842,7 @@ pub fn resolve_operands(
                     current_register = Some(reload_register);
                 }
                 Some(register)
-                    if !register_class.contains(register)
-                        || clobbered(&exclusive_units, register) =>
+                    if !register_class.contains(register) || clobbered(&avoid, register) =>
                 {
                     let (value, register) = copy_into_class(
                         env,
@@ -840,9 +861,12 @@ pub fn resolve_operands(
                 }
                 _ => {}
             }
+            if let Some(held) = held {
+                release(state, held);
+            }
             let register = current_register.unwrap();
 
-            let Some(tied_to) = tied_result_of(env.cx, operation, index) else {
+            let Some(tied_to) = tied else {
                 if last_uses.contains(&operand)
                     && !env.ctx.unallocatable_modeled.contains(&register)
                 {
@@ -1046,7 +1070,7 @@ pub fn claim_desired(
     register: Register,
     pinned: &ValueSet,
 ) {
-    if available(&state.assigned_units, register) {
+    if available(&state.assigned_units, register) || clobbered(&state.held_units, register) {
         return;
     }
     move_carried_value(env, state, operation, result, register);
@@ -1285,7 +1309,7 @@ pub fn assign_results(
     }
 }
 
-/// `assign_results()` of `results` in none of the free registers that the clobbers of
+/// `assign_results()` of `results` in none of the registers that the clobbers of
 /// `operation` or the `fixed` results still to be placed write. A call's results come back after
 /// its clobbers, in any of their registers; those of inline assembly are written beside them.
 fn reserved_assign(
@@ -1317,10 +1341,9 @@ fn reserved_assign(
         };
         units.insert(&constraint.register.units());
     }
-    let reserved = units.without(&state.assigned_units);
-    state.assigned_units.insert(&reserved);
+    let held = hold(state, units);
     assign_results(env, state, operation, results, pinned, vacated);
-    state.assigned_units = state.assigned_units.without(&reserved);
+    release(state, held);
 }
 
 pub fn allocate_operation(
@@ -1353,6 +1376,32 @@ pub fn allocate_operation(
         pinned.insert(origin(&env.ctx, operand_value));
     }
 
+    // Inline assembly may overwrite its explicit clobbers at any time. Only
+    // fixed operands and results may use them. Calls read their operands first.
+    let clobbers = crate::mir::verify_registers::non_call_clobbers(env.cx, operation);
+    let mut fixed_result_units = RegisterUnits::EMPTY;
+    for &result in &results {
+        if let Type::Register(fixed) = &env.cx.value(result).ty {
+            fixed_result_units.insert(&fixed.register.units());
+        }
+    }
+    let whole = if clobbers.is_empty() {
+        None
+    } else {
+        let mut fixed_operand_units = RegisterUnits::EMPTY;
+        for constraint in &constraints {
+            if let Some(Type::Register(fixed)) = constraint {
+                fixed_operand_units.insert(&fixed.register.units());
+            }
+        }
+        Some(hold(
+            state,
+            clobbers
+                .without(&fixed_operand_units)
+                .without(&fixed_result_units),
+        ))
+    };
+
     let mut fixed_early: Vec<ValueId> = Vec::new();
     let mut early_fixed_ties: Vec<(usize, Register)> = Vec::new();
     let mut early: Vec<ValueId> = Vec::new();
@@ -1377,6 +1426,10 @@ pub fn allocate_operation(
             }
             _ => {}
         }
+    }
+    let mut exclusive_units = clobbers;
+    for (_, register) in &early_fixed_ties {
+        exclusive_units.insert(&register.units());
     }
     if !fixed_early.is_empty() {
         // Reserve these registers before placing any inputs. If an input already holds one,
@@ -1404,6 +1457,8 @@ pub fn allocate_operation(
         &mut pinned,
         last_uses,
         &early_fixed_ties,
+        exclusive_units,
+        fixed_result_units,
     );
     for (duplicate, earlier) in duplicates {
         env.cx.set_operand(duplicate, env.cx.operand(earlier).value);
@@ -1421,7 +1476,8 @@ pub fn allocate_operation(
         &mut pinned,
         last_uses,
         !early.is_empty(),
-        &early_fixed_ties,
+        exclusive_units,
+        fixed_result_units,
     );
     if !fixed_early.is_empty() || !early.is_empty() {
         results.retain(|r| !fixed_early.contains(r) && !early.contains(r));
@@ -1443,6 +1499,10 @@ pub fn allocate_operation(
     // a copy in front of the operation, which reads it before it is defined, or overwritten.
     assign_results(env, state, operation, &fixed, &mut pinned, &vacated);
     reserved_assign(env, state, operation, &others, &mut pinned, &vacated, &[]);
+
+    if let Some(held) = whole {
+        release(state, held);
+    }
 
     // Free unused registers.
     let all_results: Vec<ValueId> = env.cx.operation(operation).results().to_vec();

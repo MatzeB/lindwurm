@@ -369,3 +369,50 @@ fn verifier_requires_the_gather_mark() {
         "{found}"
     );
 }
+
+/// The same class operand and result occupy RAX. Only a call can consume
+/// the input before writing its clobbers and produce the output afterwards.
+#[test]
+fn only_calls_can_read_and_return_class_values_in_clobbers() {
+    use llparse::x86::registers::RegisterUnits;
+    for (opcode, call) in [
+        (r#"x.INLINEASM ["", ("r1", "o1"), 0x3]"#, false),
+        ("x.CALL64r [0x3]", true),
+    ] {
+        let m = module(&format!(
+            r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e"
+x = import x86
+func @f scheduled registers_assigned {{
+  ^entry(%0:state, %1:x.gr64[x.rax]):
+    %2:state, %3:x.gr64[x.rax] = {opcode} %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %2, %3
+  ^exit(%4:state, %5:x.rax):
+}}
+"#
+        ));
+        for quick in [false, true] {
+            let errors = m.functions[0].verify_asking(
+                &m.contexts[0],
+                None,
+                &[],
+                &RegisterUnits::EMPTY,
+                false,
+                quick,
+            );
+            if call {
+                assert!(errors.is_empty(), "{errors:?}");
+            } else {
+                assert_eq!(errors.len(), 2, "{errors:?}");
+                assert!(errors[0].message.starts_with("Operand 1,"));
+                assert!(errors[1].message.starts_with("Result "));
+                assert!(
+                    errors
+                        .iter()
+                        .all(|e| e.message.ends_with("which the operation clobbers"))
+                );
+            }
+        }
+    }
+}

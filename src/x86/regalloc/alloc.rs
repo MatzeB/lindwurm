@@ -75,6 +75,10 @@ impl AllocState {
 pub struct RegAllocState {
     pub block: BlockId,
     pub assigned_units: RegisterUnits,
+    /// Units unavailable to every placement while allocating one operation.
+    pub held_units: RegisterUnits,
+    /// Held units counted as assigned only because of the hold.
+    pub held_free: RegisterUnits,
     pub next_uses: FlowCursor,
     pub regunit2value: HashMap<usize, ValueId>,
     pub register: OrderedMap<ValueId, Register>,
@@ -598,7 +602,9 @@ pub fn free_register(
         assert_eq!(state.regunit2value.get(&unit), Some(&original));
         state.regunit2value.remove(&unit);
     }
-    state.assigned_units = state.assigned_units.without(&units);
+    let kept = units.intersection(&state.held_units);
+    state.assigned_units = state.assigned_units.without(&units).union(&kept);
+    state.held_free.insert(&kept);
     if state.register.get(&original) == Some(&register) {
         state.register.remove(&original);
         state.current.remove(&original);
@@ -1348,6 +1354,26 @@ pub fn clobbered(clobbered_units: &RegisterUnits, register: Register) -> bool {
     clobbered_units.intersects(&register.units())
 }
 
+/// Keep placements out of these units, including occupied units given up during
+/// the hold. Restore the previous masks on release so holds can nest.
+pub fn hold(state: &mut RegAllocState, units: RegisterUnits) -> (RegisterUnits, RegisterUnits) {
+    let previous = (state.held_units, state.held_free);
+    let new = units.without(&state.held_units);
+    let free = new.without(&state.assigned_units);
+    state.assigned_units.insert(&free);
+    state.held_units.insert(&new);
+    state.held_free.insert(&free);
+    previous
+}
+
+pub fn release(state: &mut RegAllocState, (units, free): (RegisterUnits, RegisterUnits)) {
+    state.assigned_units = state
+        .assigned_units
+        .without(&state.held_free.without(&free));
+    state.held_units = units;
+    state.held_free = free;
+}
+
 pub fn available(assigned_units: &RegisterUnits, register: Register) -> bool {
     !assigned_units.intersects(&register.units())
 }
@@ -1880,8 +1906,9 @@ pub fn evict_register(
     {
         loop_id = Some(flow.loops.node_to_loop[&state.block]);
     }
+    let forbidden = avoid_units.union(&state.held_units);
     for register in register_class.members() {
-        if clobbered(avoid_units, register) {
+        if clobbered(&forbidden, register) {
             continue;
         }
         let Some(occupant) = register_occupant(state, register) else {
