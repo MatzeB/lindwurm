@@ -202,9 +202,14 @@ arguments of the entry block are the function's and dominate everything.
 binary operation over a select or PHI operand: the operation on every arm or
 incoming value is queried, and a common result, or the select itself if
 nothing changed, is returned. A PHI can only be threaded over with an
-operand that dominates it (`dominates_phi()`, LLVM's valueDominatesPHI). An
-invoke's result dominates only where its normal edge does, not everywhere
-its block does: a PHI that joins it with undef from the landing pad's path
+operand that dominates it (`dominates_phi()`, LLVM's valueDominatesPHI).
+Constants and function arguments are available on every incoming edge.
+Other definitions must strictly dominate the PHI's block. All its arguments
+take their inputs simultaneously. If a back edge passes `%a` to `%b`, the
+new `%b` holds the previous iteration's `%a`, even when `%a` appears first
+in the argument list. The same rule applies when simplifying a PHI after
+ignoring poison or undef inputs. An invoke's result needs its normal edge
+to dominate, so a PHI that joins it with undef from the landing pad's path
 keeps the undef there (`mir/invoke_results.py`).
 
 ### Known bits and sign bits

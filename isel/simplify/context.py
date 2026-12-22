@@ -24,6 +24,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from ir.ir import Type as IRType
 from isel import generic_ops as ops
@@ -523,27 +524,23 @@ def incoming(argument: Term) -> list[tuple[Block, Value]]:
 
 
 def dominates_phi(ctx: SimplifyContext, term: Term, phi: Value) -> bool:
-    """LLVM's valueDominatesPHI: constants and function arguments dominate
-    everything, other values if their block dominates the PHI's, or if they
-    are earlier arguments of the same block. An invoke's result dominates
-    where its normal edge does (mir/invoke_results.py)."""
+    """Whether the same value is available on every incoming edge of `phi`.
+
+    Constants and function arguments are always available. Other definitions
+    must strictly dominate the PHI's block. Its arguments are simultaneous,
+    so a back edge reads the previous iteration even for an earlier argument.
+    An invoke's result needs its normal edge to dominate (mir/invoke_results.py).
+    """
     if isinstance(term, Constant) or as_constant(term) is not None:
         return True
     phi_owner = phi.owner
     assert isinstance(phi_owner, Block)
-    owner = term.owner
-    if owner.name is BLOCK:
-        assert isinstance(owner, Block)
-        if not owner.ins:
-            return True
-        if owner is phi_owner:
-            return term.number < phi.number
-        block = owner
-    else:
-        assert isinstance(owner, Operation)
-        block = owner.block
-        if block is phi_owner:
-            return False
+    block = value_block(term)
+    if block is phi_owner:
+        return False
+    if isinstance(term.owner, Block) and not block.ins:
+        function = phi_owner.parent
+        return isinstance(function, MIFunction) and block is function.entry()
     tree = dominator_tree(ctx)
     if tree is None or not tree.is_reachable(block) or not tree.is_reachable(phi_owner):
         return False
