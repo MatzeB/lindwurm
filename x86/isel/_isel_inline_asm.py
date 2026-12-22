@@ -77,6 +77,7 @@ from ..gen.instructions import (
     I_KMOVQrk,
     I_KMOVWkr,
     I_KMOVWrk,
+    I_MOV64rr,
     I_MOV64toPQIrr,
     I_MOVDI2PDIrr,
     I_MOVPDI2DIrr,
@@ -115,7 +116,7 @@ from ..inline_asm import (
     gpr_subregister,
     parse_constraints,
 )
-from ..operands import add_reg_op, add_reg_res, add_state_res
+from ..operands import add_reg_op, add_reg_res, add_reg_res_direct, add_state_res
 from .isel_context import X86ISel
 from .vector import element_bits
 
@@ -333,6 +334,21 @@ def _output_types(call: Operation, count: int) -> list[Type]:
 
 
 _NARROW_GPR_CLASSES = frozenset(GPR_CLASSES) - {CLS_GR64}
+
+
+def _selected_into_class(block: Block, value: Value, location: RegisterClass) -> Value:
+    """`value`, already selected (the extension of a tied input narrower
+    than its output), as a value `location` may hold: a copy if it is fixed
+    to a register outside the class, itself otherwise, a fresh register the
+    allocator places in the class."""
+    value_type = value.type
+    if not isinstance(value_type, FixedRegisterResult) or (
+        value_type.register in location
+    ):
+        return value
+    move = new_mi_operation(I_MOV64rr, block)
+    add_reg_op(move, I_MOV64rr.OP_src, value)
+    return add_reg_res_direct(move, RegisterClassResult(location))
 
 
 def _register_input(
@@ -658,9 +674,7 @@ def _tied_input(
         and isinstance(location, RegisterClass)
         and location in _NARROW_GPR_CLASSES
     ):
-        argument = isel._isel_constrained_register(
-            ctx, operation.block, argument, location
-        )
+        argument = _selected_into_class(operation.block, argument, location)
     operand = (
         add_mi_operand(operation, register_operand, argument)
         if input_bits < binding.bits

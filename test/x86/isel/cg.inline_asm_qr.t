@@ -10,6 +10,14 @@ runs them.
   \tmovb %cl, %dh (esc)
   \tleaq 1(%rbp), %rbp (esc)
   \taddw %cx, %dx (esc)
+  \tmovzbl %dl, %edx (esc)
+  \tmovzwl %dx, %edx (esc)
+  \tmovl %edx, %edx (esc)
+  \tmovzbl %dl, %edx (esc)
+  \tmovzbl %sil, %esi (esc)
+  \tmovzwl %si, %esi (esc)
+  \tmovl %esi, %esi (esc)
+  \tmovzbl %sil, %esi (esc)
   $ cg_test.py ${TESTDIR}/inline_asm_qr_check.ll -o check.s
   $ cc -w qr.s check.s -o check
   $ ./check
