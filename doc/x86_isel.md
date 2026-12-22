@@ -660,7 +660,9 @@ the call's arguments in order:
 
 | Constraint | Operand |
 |---|---|
-| `r`, `q`, `R`, `l`, `g` | a general-purpose register of the value's width, with bitwise transfers for float and double |
+| `r`, `q`, `l`, `g` | a general-purpose register of the value's width, with bitwise transfers for float and double |
+| `Q` | the same from RAX, RBX, RCX and RDX, which have a high byte (`x.gr64_abcd`) |
+| `R` | the same from the eight legacy registers (`x.gr64_norex`); for `i8` from RAX, RBX, RCX and RDX, as in llc |
 | `x`, `v`, `Y` (`float`, `double`, a vector of 128 bits) | an XMM register |
 | `x`, `v`, `Y` (a vector of 256 or 512 bits) | a YMM or ZMM register of the corresponding width |
 | `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | the named GPR family at the operand type's width; high-byte names address the high byte for `i8` |
@@ -674,6 +676,13 @@ the call's arguments in order:
 | `p`, `ip` | an effective address with `${N:a}`. `ip` first tries the immediate form |
 | `={@ccc}` and other `={@cc…}` outputs | an integer 0 or 1 from the requested x86 condition |
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
+
+These are llc's classes in 64-bit mode, where `q` and `l` mean any
+general register. An input in one of the narrower classes goes in through
+a copy into the class (`_isel_constrained_register()`), since the value may
+be fixed in a register outside it, an argument in RSI. `${N:h}` of an
+operand that got a register without a high byte is refused input, as llc
+refuses it (`InlineAsmOperandError`, at emission).
 
 Scalar float and double operands constrained to general-purpose registers
 cross between XMM and the integer register with MOVD or MOVQ, as do 32- and

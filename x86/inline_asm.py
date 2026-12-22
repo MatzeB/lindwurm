@@ -56,7 +56,15 @@ from mir.symbol import SymbolName
 from mir_parse.scan import quote_string
 
 from .gen import registers
-from .gen.registers import CLS_GR64, R_DF, R_EFLAGS, R_FPSW, X86SubReg
+from .gen.registers import (
+    CLS_GR64,
+    CLS_GR64_ABCD,
+    CLS_GR64_NOREX,
+    R_DF,
+    R_EFLAGS,
+    R_FPSW,
+    X86SubReg,
+)
 from .operands import CCODE
 
 
@@ -129,12 +137,29 @@ _DIRECT_REGISTER_KINDS = (AsmOperandKind.RESULT, AsmOperandKind.OPERAND)
 _ADDRESS_KINDS = (AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS)
 
 
+# The classes general-purpose constraints select, as llc does in 64-bit mode:
+# any register for `r`, `q`, `l` and `g`; the eight legacy registers for `R`
+# (at 8 bits only those with a low byte without REX, as for `Q`); RAX, RBX,
+# RCX and RDX, which have a high byte, for `Q`.
+GPR_CLASSES = (CLS_GR64, CLS_GR64_NOREX, CLS_GR64_ABCD)
+
+
+def gpr_class(codes: str, bits: int) -> RegisterClass:
+    """The class of a general-purpose register constraint of `bits` bits;
+    with several codes, the widest of theirs."""
+    if any(code in codes for code in "rqlg"):
+        return CLS_GR64
+    if "R" in codes and bits != 8:
+        return CLS_GR64_NOREX
+    return CLS_GR64_ABCD
+
+
 def uses_gpr(constraint: AsmRegisterConstraint) -> bool:
     if isinstance(constraint, FixedRegisterOperand):
         return constraint.expected_register in CLS_GR64
     if isinstance(constraint, FixedRegisterResult):
         return constraint.register in CLS_GR64
-    return constraint.register_class is CLS_GR64
+    return constraint.register_class in GPR_CLASSES
 
 
 @dataclass(slots=True)
@@ -265,9 +290,19 @@ class InlineAsmError(NotImplementedError):
     """Inline assembly this backend cannot handle."""
 
 
-class InlineAsmRegistersError(Exception):
+class InlineAsmRefusedError(Exception):
+    """Inline assembly that is refused input, as llc refuses it: the drivers
+    report it as an error of the input, not of the compiler."""
+
+
+class InlineAsmRegistersError(InlineAsmRefusedError):
     """Inline assembly whose operands, results and clobbers leave too few
-    registers: refused input, as llc refuses it."""
+    registers."""
+
+
+class InlineAsmOperandError(InlineAsmRefusedError):
+    """A template operand the register it got cannot spell: `${N:h}` of a
+    register without a high byte."""
 
 
 @dataclass(slots=True)

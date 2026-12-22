@@ -121,6 +121,7 @@ from .inline_asm import (
     AsmOperand,
     AsmOperandKind,
     InlineAsmError,
+    InlineAsmOperandError,
     InlineAsmProperties,
     format_immediate,
     format_inline_asm,
@@ -1285,7 +1286,14 @@ def _inline_asm_operand(
         index = operand_sub_register(default, modifier)
         if index is not None:
             sub_register = get_recursive_sub_register(register, index)
-            assert sub_register is not None
+            if sub_register is None:
+                # `${N:h}` of a register without a high byte, as llc words it.
+                function = operation.block.parent
+                template = operation.props(InlineAsmProperties).template
+                raise InlineAsmOperandError(
+                    f"@{getattr(function, 'name', '?')}: invalid operand in "
+                    f"inline asm: {template!r}"
+                )
             register = sub_register
     elif modifier is not None:
         register = _vector_register_width(register, modifier)

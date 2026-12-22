@@ -98,6 +98,7 @@ from ..gen.registers import (
     X86SubReg,
 )
 from ..inline_asm import (
+    GPR_CLASSES,
     I_INLINEASM,
     I_INLINEASM_BR,
     AsmOperand,
@@ -110,6 +111,7 @@ from ..inline_asm import (
     allows_memory,
     allows_register,
     allows_vector,
+    gpr_class,
     gpr_subregister,
     parse_constraints,
 )
@@ -177,11 +179,11 @@ def _full_register(register: Register) -> tuple[Register, X86SubReg | None]:
     return register, None
 
 
-def _register_class(constraint: Constraint, typ: Type) -> RegisterClass:
+def _register_class(constraint: Constraint, typ: Type, bits: int) -> RegisterClass:
     if _vector(typ) and allows_vector(constraint):
         return {256: CLS_VR256, 512: CLS_VR512}.get(_vector_bits(typ), CLS_VR128)
     if allows_register(constraint):
-        return CLS_GR64
+        return gpr_class(constraint.codes, bits)
     raise InlineAsmError(
         f"inline asm constraint '{constraint.codes}' for a value of type {typ}"
     )
@@ -238,7 +240,7 @@ class _RegisterBinding:
 
     @property
     def gpr(self) -> bool:
-        return self.location is CLS_GR64 or self.location in CLS_GR64
+        return self.location in GPR_CLASSES or self.location in CLS_GR64
 
     def operand(self) -> FixedRegisterOperand | RegisterClassOperand:
         if isinstance(self.location, Register):
@@ -261,7 +263,7 @@ def _binding_for(
     read = write = None
     if part == X86SubReg.sub_8bit_hi:
         read, write = I_SHL32ri, I_SHR32ri
-    elif (location is CLS_GR64 or location in CLS_GR64) and _gpr_float(typ):
+    elif (location in GPR_CLASSES or location in CLS_GR64) and _gpr_float(typ):
         read, write = (
             (I_MOVPDI2DIrr, I_MOVDI2PDIrr)
             if typ is typ_float
@@ -314,8 +316,8 @@ def _resolve_register(
     if constraint.register is not None:
         location, part = _fixed(constraint.register, typ, bits)
         return _binding_for(location, part, typ, bits)
-    register_class = _register_class(constraint, typ)
-    part = gpr_subregister(bits) if register_class is CLS_GR64 else None
+    register_class = _register_class(constraint, typ, bits)
+    part = gpr_subregister(bits) if register_class in GPR_CLASSES else None
     return _binding_for(register_class, part, typ, bits)
 
 
@@ -328,6 +330,9 @@ def _output_types(call: Operation, count: int) -> list[Type]:
     if not isinstance(typ, StructType) or len(typ.contained_types) != count:
         raise InlineAsmError("inline asm outputs do not match its result type")
     return list(typ.contained_types)
+
+
+_NARROW_GPR_CLASSES = frozenset(GPR_CLASSES) - {CLS_GR64}
 
 
 def _register_input(
@@ -350,6 +355,14 @@ def _register_input(
             return add_mi_operand(operation, constraint, argument)
     if move is not None:
         value = isel._register_move(ctx, operation.block, move, argument)
+        return add_mi_operand(operation, constraint, value)
+    location = binding.location
+    if isinstance(location, RegisterClass) and location in _NARROW_GPR_CLASSES:
+        # `Q` and `R`: a value fixed in another register, an argument in RSI,
+        # reaches the class through a copy.
+        value = isel._isel_constrained_register(
+            ctx, operation.block, argument, location
+        )
         return add_mi_operand(operation, constraint, value)
     return isel._isel_reg_op_direct(ctx, operation, constraint, argument)
 
@@ -639,6 +652,15 @@ def _tied_input(
     if input_bits > binding.bits:
         input_binding = replace(input_binding, part=gpr_subregister(input_bits))
     register_operand = input_binding.operand()
+    location = input_binding.location
+    if (
+        input_bits < binding.bits
+        and isinstance(location, RegisterClass)
+        and location in _NARROW_GPR_CLASSES
+    ):
+        argument = isel._isel_constrained_register(
+            ctx, operation.block, argument, location
+        )
     operand = (
         add_mi_operand(operation, register_operand, argument)
         if input_bits < binding.bits

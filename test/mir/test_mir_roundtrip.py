@@ -45,6 +45,8 @@ UNSUPPORTED = frozenset(
         "heapsort",
         # Its second function is refused, by design (cg.inline_asm_registers.t).
         "inline_asm_registers_reject",
+        # Refused at emission, by design (cg.inline_asm_qr.t).
+        "inline_asm_qr_reject",
         "instruction_flags",
         "instruction_types",
         "memory_ops",
