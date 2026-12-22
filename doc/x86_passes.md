@@ -84,3 +84,8 @@ breaks ties in allocation. If carrying edits MIR, allocation rebuilds the snapsh
 once. With `--check-regalloc` or `--verify-each`, it checks the ordered live-ins and
 live-outs and every loop block's pressure peaks against a fresh computation.
 Later edge splits update this private snapshot. The MIR verifier computes its own.
+
+When collecting register clobbers, allocation also records which blocks contain
+calls. Each loop combines the flags and clobbers of its own blocks and its children
+in postorder. A join can then ask whether a loop calls without scanning the loop
+or inferring calls from register clobbers.

@@ -1,7 +1,8 @@
 //! Allocate scheduled MIR using immutable lookahead and local spill decisions (Python
 //! `regalloc/regalloc.py`).
 //!
-//! Requires split critical edges and repaired unspillable register lifetimes. Target hooks create
+//! Requires split critical edges, repaired unspillable register lifetimes and reachability
+//! from the entry for every block except the exit. Target hooks create
 //! copies and stack operations. Boundary arguments and edge reconciliation make every register
 //! transfer explicit in SSA. Small if-hammock joins share soft register homes from the first
 //! allocated incoming path, including empty bypasses. Join arguments also prefer known
@@ -173,7 +174,9 @@ pub struct RegAllocContext {
     pub loop_members: LoopRegions<BlockId>,
     pub loop_read_positions: HashMap<ValueId, Vec<usize>>,
     /// The register units some operation of the loop overwrites: calls, fixed results.
-    pub loop_clobbers: HashMap<LoopId, RegisterUnits>,
+    pub loop_clobbers: Vec<RegisterUnits>,
+    /// Whether any block in each loop calls, independent of register clobbers.
+    pub calling_loops: Vec<bool>,
 
     pub allocated_blocks: HashSet<BlockId>,
     /// One slot per pre-regalloc value, for the whole function.
@@ -272,7 +275,8 @@ impl RegAllocContext {
             address_recreations: HashMap::default(),
             loop_members: LoopRegions::default(),
             loop_read_positions: HashMap::default(),
-            loop_clobbers: HashMap::default(),
+            loop_clobbers: Vec::new(),
+            calling_loops: Vec::new(),
             allocated_blocks: HashSet::default(),
             spill_infos: OrderedMap::new(),
             spill_leader: HashMap::default(),
@@ -1095,7 +1099,7 @@ const TIED_CHAIN_DEPTH: usize = 4;
 /// What the results `value` hands its register to must avoid (Python
 /// `_tied_chain_avoid_units`).
 ///
-/// A value read once, by a tied operand of an operation of this block, passes its register to that
+/// A value whose last read in this block is a tied operand passes its register to that
 /// operation's result, and that one perhaps on to the next: the chain shares one register only if
 /// none of its values is clobbered there. bigfib's quotient from MULX is shifted, then the next
 /// digits are added to it twice; the last sum lives past the next MULX, which reads RDX. RDX,
@@ -1213,7 +1217,7 @@ pub fn loop_local_clobbers(
     let Some(&loop_id) = flow.loops.node_to_loop.get(&state.block) else {
         return clobbers;
     };
-    intersection(&clobbers, &ctx.loop_clobbers[&loop_id])
+    intersection(&clobbers, &ctx.loop_clobbers[loop_id.0])
 }
 
 pub fn intersection(a: &RegisterUnits, b: &RegisterUnits) -> RegisterUnits {
@@ -1338,14 +1342,10 @@ fn survivor_exists(avoid_units: &RegisterUnits, register_class: RegisterClass) -
 /// The registers `operation` takes from a value living across it: those it clobbers and those it
 /// reads or writes as fixed operands.
 pub fn operation_clobbers(cx: &Context, operation: OperationId) -> RegisterUnits {
+    // clobbered_register_units already includes fixed results.
     let mut clobbers = clobbered_register_units(cx, operation);
     for constraint in constraints_of(cx, operation) {
         if let Some(Type::Register(fixed)) = constraint {
-            clobbers.insert(&fixed.register.units());
-        }
-    }
-    for &result in cx.operation(operation).results() {
-        if let Type::Register(fixed) = &cx.value(result).ty {
             clobbers.insert(&fixed.register.units());
         }
     }
@@ -1694,9 +1694,13 @@ pub fn prepare_loop_costs(
     let root = flow.loops.root;
     ctx.loop_members = loop_regions(&flow.loops);
     // Each read position appears once per block, including reads on outgoing edges.
-    let mut block_clobbers = HashMap::default();
+    // Union each block into its innermost loop as we visit it. Postorder
+    // then propagates both summaries without a separate table per block.
+    ctx.loop_clobbers = vec![RegisterUnits::EMPTY; flow.loops.loops.len()];
+    ctx.calling_loops = vec![false; flow.loops.loops.len()];
     for (index, block) in ctx.loop_members[&root].iter().enumerate() {
         let mut clobbers = RegisterUnits::EMPTY;
+        let mut calls = false;
         let mut record = |value| {
             let sites = ctx.loop_read_positions.entry(value).or_default();
             if sites.last() != Some(&index) {
@@ -1705,6 +1709,12 @@ pub fn prepare_loop_costs(
         };
         for &operation in cx.block(block).operations() {
             clobbers.insert(&operation_clobbers(cx, operation));
+            calls = calls
+                || crate::x86::extension_analysis::opcode_of(cx, operation).is_some_and(|opcode| {
+                    opcode
+                        .info()
+                        .has_trait(crate::x86::instructions::traits::IS_CALL)
+                });
             for value in operand_values(cx, operation) {
                 record(value);
             }
@@ -1714,19 +1724,18 @@ pub fn prepare_loop_costs(
                 record(value_of_operand(cx, operand));
             }
         }
-        block_clobbers.insert(block, clobbers);
+        let id = flow.loops.node_to_loop[&block].0;
+        ctx.loop_clobbers[id].insert(&clobbers);
+        ctx.calling_loops[id] |= calls;
     }
 
     for &loop_id in &ctx.loop_members.postorder {
         let members = &flow.loops.loops[loop_id.0].members;
-        let mut clobbers = RegisterUnits::EMPTY;
-        for member in members {
-            clobbers.insert(match member {
-                Member::Node(block) => &block_clobbers[block],
-                Member::Loop(child) => &ctx.loop_clobbers[child],
-            });
+        if let Some(parent) = flow.loops.loops[loop_id.0].parent {
+            let clobbers = ctx.loop_clobbers[loop_id.0];
+            ctx.loop_clobbers[parent.0].insert(&clobbers);
+            ctx.calling_loops[parent.0] |= ctx.calling_loops[loop_id.0];
         }
-        ctx.loop_clobbers.insert(loop_id, clobbers);
         if loop_id != root
             && let Some(pressure) = pressure
         {

@@ -1,7 +1,6 @@
 //! Where every live value is when a block starts (Python `regalloc/regalloc.py`,
-//! `_entry_state` and its helpers): live-ins inherit the most frequent complete incoming location
-//! bundle, block arguments inherit incoming registers where available, and loop headers weigh the
-//! registers the loop wants against the pressure budget.
+//! `_entry_state` and its helpers). Loop headers weigh the registers the loop wants
+//! against the pressure budget.
 //!
 //! The call-exchange experiment's `_exchanged_on_entry` is in `call_exchange.rs`.
 
@@ -22,7 +21,8 @@ use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 
 /// Where every live value is when `block` starts.
 ///
-/// Live-ins inherit the most frequent complete incoming location bundle. Block arguments inherit
+/// Live-ins inherit a complete location bundle, the cheapest at a join outside loops with
+/// no call or loop ahead, the most frequent elsewhere. Block arguments inherit
 /// incoming registers where available, without evicting live-ins or filling values that arrive
 /// only in memory. Other edges reconcile both register and memory requirements using their own
 /// actual representatives. Joins and loop-header PHIs avoid registers for rare uses likely to
@@ -678,19 +678,6 @@ pub fn lost_before_use(
     clobbered(&ahead.may_clobber, register) || arrives_in_memory(cx, ctx, block, value)
 }
 
-/// Whether a block of `loop_id`, nested loops included, calls.
-fn loop_calls(cx: &Context, ctx: &RegAllocContext, loop_id: LoopId) -> bool {
-    ctx.loop_members[&loop_id].iter().any(|member| {
-        cx.block(member).operations().iter().any(|&operation| {
-            crate::x86::extension_analysis::opcode_of(cx, operation).is_some_and(|opcode| {
-                opcode
-                    .info()
-                    .has_trait(crate::x86::instructions::traits::IS_CALL)
-            })
-        })
-    })
-}
-
 /// Blocks `header_keeps` walks from a join to its loop's header at most.
 const HEADER_WALK_BLOCKS: usize = 32;
 
@@ -728,7 +715,7 @@ fn header_keeps(
         // Recreated where it is needed, at no restore's cost.
         return false;
     }
-    if !recipe && !loop_calls(cx, ctx, loop_id) {
+    if !recipe && !ctx.calling_loops[loop_id.0] {
         return false;
     }
     if recipe
@@ -809,7 +796,7 @@ pub fn loop_entry_clobbers(
 ) -> RegisterUnits {
     let flow = ctx.flow.as_ref().expect("lookahead");
     let loop_id = flow.loops.node_to_loop[&block];
-    intersection(clobbers, &ctx.loop_clobbers[&loop_id])
+    intersection(clobbers, &ctx.loop_clobbers[loop_id.0])
 }
 
 fn loop_entry_priority(
@@ -902,10 +889,10 @@ fn takes_pending_home(
     let loop_id = flow.loops.node_to_loop[&block];
     // Without a call, the values the loop has no room for can go to memory instead; nothing says
     // a resident has to.
-    if !loop_calls(cx, ctx, loop_id) {
+    if !ctx.calling_loops[loop_id.0] {
         return false;
     }
-    let clobbers = &ctx.loop_clobbers[&loop_id];
+    let clobbers = &ctx.loop_clobbers[loop_id.0];
     let surviving = argument_class
         .members()
         .filter(|&candidate| {
@@ -1145,7 +1132,7 @@ fn loop_entry_claims(
     let clobbers = if clobbered_too {
         RegisterUnits::EMPTY
     } else {
-        ctx.loop_clobbers[&flow.loops.node_to_loop[&block]]
+        ctx.loop_clobbers[flow.loops.node_to_loop[&block].0]
     };
     for &value in entries {
         if next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY {
@@ -1404,7 +1391,8 @@ fn defer_guarded_recipe(
 /// A value keeps the register it arrives in when that one is free, survives the loop's clobbers and
 /// no other loop value claims it; otherwise it chooses like an argument among the unclaimed
 /// registers, leaving those other resident values arrive in (`reserved_homes`) alone: with none
-/// left, a resident value goes to memory rather than displacing another.
+/// left, a resident value goes to memory. In a loop of this block and jump-only blocks,
+/// a value read in the loop can displace one needed only after it (`displaced_live_in`).
 #[allow(clippy::too_many_arguments)]
 fn place_loop_live_in(
     env: &mut Env,
@@ -1887,7 +1875,7 @@ fn exchange_dormant_live_in(
     let cost = argument_memory_cost(env.cx, &env.ctx, block, argument, next_uses, allocated);
     // Living through all of the loop, the argument would lose any register the loop overwrites.
     let flow = env.ctx.flow.clone().expect("lookahead");
-    let avoid_units = env.ctx.loop_clobbers[&flow.loops.node_to_loop[&block]];
+    let avoid_units = env.ctx.loop_clobbers[flow.loops.node_to_loop[&block].0];
     let occupants: HashMap<Register, ValueId> =
         state.register.iter().map(|(v, r)| (*r, *v)).collect();
     let mut best: Option<(f64, usize)> = None;
