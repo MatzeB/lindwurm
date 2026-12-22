@@ -1234,9 +1234,35 @@ allocation refuses them rather than emit wrong code:
 
 Both checks are part of allocation, not a debugging aid, and the answer to
 either is a split edge before allocation: the edge's code then runs after
-the branch. Neither fires on the benchmark corpus. `--check-regalloc`
-reports such a store too, as a wrong value where a reload of the slot
-feeds a checked operand, but only when it runs.
+the branch. `--check-regalloc` reports such a store too, as a wrong value
+where a reload of the slot feeds a checked operand, but only when it runs.
+
+Placement keeps them from firing. Edge code for a successor with one
+predecessor has three sources:
+
+- Live-ins. The successor's entry state takes each live-in where the
+  predecessor's exit state has it, or sends it to memory, storing it into
+  its own slot, which every successor reads as that value. No register
+  code.
+- Live-ins that loop-exit cleanup keeps in a register at the successor
+  while the predecessor's exit has them in memory. The register is the one
+  the value had at that exit when the successor was allocated; the
+  siblings and the terminator's inputs were placed against the same exit,
+  so no other value is there unless a sibling's block argument took it, and
+  the next point keeps arguments out of it. The reload still goes in front
+  of the branch only when every sibling wants the value in a register and
+  none reads or expects another value in that one
+  (`_sibling_needs_register()`); otherwise it goes to the successor's top
+  (`_restore_at_entry()`).
+- Block arguments. One keeps its incoming register when that is free,
+  which needs no code. Otherwise it takes a register `_shared_branch_units()`
+  leaves, one the terminator does not read and no sibling holds or expects
+  a value in; so does a constant recreated on the edge. Without one it
+  goes to memory, into its own slot, which the store check guards.
+
+Fixed-register arguments only arise in the entry, the exit and abnormal or
+landing-pad entries, which take nothing from an edge's code. So the two
+refusals guard what this argument might miss, such as hand-written MIR.
 
 Block-argument placement also uses a separate clobber preference propagated
 through phi transfers. A value passed unchanged through several arguments

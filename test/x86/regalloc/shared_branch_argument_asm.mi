@@ -1,0 +1,45 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --asm=full --check-regalloc
+// A block argument of a block with one predecessor whose incoming register
+// stays taken (%b is read on) is copied in front of the shared branch: the
+// copy must avoid RAX, which holds %a for the other successor.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @arg_conflict(i64, i64, i64)
+declare i64 @take_left(i64)
+declare i64 @take_right(i64)
+}
+x = import x86
+func @arg_conflict scheduled {
+  ^entry(%0:state, %a:x.rax, %b:x.rsi, %c:x.rdx, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %f:x.eflags = x.TEST64rr %c:x.gr64, %c:x.gr64
+    x.JCC_1 [$x.not_equal] %f:x.eflags
+    > ^left %0, %b
+    > ^right %0
+  ^left(%s1:state, %p:x.gr64):
+    %s2:state, %l:x.rax = x.TAILJMPd64 [@take_left@PLT] %s1:state, %p:x.rdi, %b:x.rsi
+    > ^exit %s2, %l, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^right(%s3:state):
+    %s4:state, %r:x.rax = x.TAILJMPd64 [@take_right@PLT] %s3:state, %a:x.rdi
+    > ^exit %s4, %r, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%s5:state, %res:x.rax, %e1:x.rsp, %e2:x.rbx, %e3:x.rbp, %e4:x.r12, %e5:x.r13, %e6:x.r14, %e7:x.r15):
+}
+// ```output
+// .text
+// .globl	arg_conflict
+// .p2align	4, 0x90
+// .type	arg_conflict,@function
+// arg_conflict:
+// 	.cfi_startproc
+// 	testq	%rdx, %rdx
+// 	movq	%rsi, %rcx
+// 	jne	.LBB0_2
+// 	movq	%rax, %rdi
+// 	jmp	take_right@PLT
+// .LBB0_2:
+// 	movq	%rcx, %rdi
+// 	jmp	take_left@PLT
+// .Lfunc_end0:
+// .size	arg_conflict, .Lfunc_end0-arg_conflict
+// 	.cfi_endproc
+// ```

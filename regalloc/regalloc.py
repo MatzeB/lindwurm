@@ -6525,7 +6525,10 @@ def _argument_register(
         if _rematerialized_on_every_edge(ctx, block, argument):
             # Each edge recreates its constant in a register as cheaply as
             # it would for a store into the slot, which then needs a reload.
-            return _available_from_class(assigned_units, argument_type.register_class)
+            return _available_from_class(
+                assigned_units | _shared_branch_units(ctx, block),
+                argument_type.register_class,
+            )
         return None
     candidates = [
         register
@@ -6555,7 +6558,49 @@ def _argument_register(
     # Two distinct destination identities may share one incoming value, or
     # different predecessors may use the same register for different values.
     # Preserve residency with a copy if a compatible register remains free.
-    return _available_from_class(assigned_units, argument_type.register_class)
+    return _available_from_class(
+        assigned_units | _shared_branch_units(ctx, block),
+        argument_type.register_class,
+    )
+
+
+def _shared_branch_units(ctx: RegAllocContext, block: Block) -> RegisterUnits:
+    """What edge code for `block` may not write when it stands in front of
+    the shared branch of its one predecessor: the registers the terminator
+    reads and those another successor holds or expects a value in. Nothing
+    for a block with several predecessors, whose edges have blocks of their
+    own (doc/regalloc.md, "Edge reconciliation")."""
+    if len(block.ins) != 1:
+        return 0
+    edge = block.ins[0]
+    source = edge.source
+    if len(source.outs) < 2:
+        return 0
+    units = 0
+    for operand in source.terminator().operands:
+        if (
+            isinstance(operand, OpOperand)
+            and isinstance(
+                operand.value.type, (FixedRegisterResult, RegisterClassResult)
+            )
+            and not is_arbitrary(operand.value)
+        ):
+            units |= get_register(operand.value).register_units
+    exit_state = ctx.exit_states[source]
+    for other in source.outs:
+        if other is edge:
+            continue
+        state = ctx.entry_states.get(other.dest)
+        if state is not None:
+            for register in state.register.values():
+                units |= register.register_units
+            continue
+        live = ctx.liveness[other.dest].live_in
+        passed = _edge_operand_values(other)
+        for value, register in exit_state.register.items():
+            if value in live or value in passed:
+                units |= register.register_units
+    return units
 
 
 def _rematerialized_on_every_edge(
@@ -7704,7 +7749,9 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
             if value not in boundary.in_memory or value in boundary.register:
                 continue
             if value in reads[block]:
-                if _sibling_edge_lacks(ctx, edges[0], value):
+                if _sibling_edge_lacks(ctx, edges[0], value) or _sibling_needs_register(
+                    ctx, edges[0], value
+                ):
                     parameter_users = _restore_at_entry(
                         ctx, block, value, parameter_users
                     )
@@ -7732,6 +7779,41 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
         elif value in reads[block]:
             continue
         forget(block, value)
+
+
+def _sibling_needs_register(
+    ctx: RegAllocContext, edge: BlockEdge, value: Value
+) -> bool:
+    """Whether the register `edge.dest` expects `value` in is read by the
+    terminator of `edge.source` or expected to hold another value by another
+    successor: a reload into it in front of the branch would overwrite that
+    (doc/regalloc.md, "Edge reconciliation")."""
+    register = ctx.entry_states[edge.dest].register.get(value)
+    if register is None:
+        return False
+    units = register.register_units
+    for operand in edge.source.terminator().operands:
+        if (
+            isinstance(operand, OpOperand)
+            and isinstance(
+                operand.value.type, (FixedRegisterResult, RegisterClassResult)
+            )
+            and not is_arbitrary(operand.value)
+            and get_register(operand.value).register_units & units
+        ):
+            return True
+    origin = _origin(ctx, value)
+    for other in edge.source.outs:
+        state = ctx.entry_states.get(other.dest)
+        if other is edge or state is None:
+            continue
+        for held, held_register in state.register.items():
+            if (
+                held_register.register_units & units
+                and _origin(ctx, held) is not origin
+            ):
+                return True
+    return False
 
 
 def _sibling_edge_lacks(ctx: RegAllocContext, edge: BlockEdge, value: Value) -> bool:
