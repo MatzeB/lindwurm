@@ -7,7 +7,12 @@ from io import StringIO
 
 import pytest
 
-from analysis.register_pressure import RegisterPressure, compute_register_pressure
+from analysis.register_pressure import (
+    RegisterPressure,
+    compute_register_pressure,
+    instruction_pressure,
+    pressure_steps,
+)
 from cg_test import CGContext, cg_function
 from ir.ir import Block, Operation, Value
 from llvm_parse.parser import parse
@@ -28,6 +33,7 @@ from mir.mioperation import (
 )
 from mir.mistate import type_state
 from passes.run import PassRunContext, pass_name
+from regalloc.liveness import LiveValues, liveness_step_backward
 from scheduler.pressure import PressureScheduleStatistics
 from x86.gen.instructions import I_CDQ
 from x86.gen.registers import (
@@ -303,3 +309,21 @@ def test_codegen_report_at_schedule_stop_and_numeric_snapshot() -> None:
     assert "Register pressure before allocation for f:" in out.getvalue()
     assert "XMM=17/16" in out.getvalue()
     assert "Pressure scheduler for f: 1 blocks searched, " in out.getvalue()
+
+
+def test_incremental_pressure_matches_independent_steps() -> None:
+    fn, (block,) = _function("entry")
+    x = block.add_argument(RegisterClassResult(CLS_GR64))
+    y = block.add_argument(RegisterClassResult(CLS_FR32))
+    z = _op(block, results=(RegisterClassResult(CLS_GR32),)).results[0]
+    _use(block, x, y, x, z)
+    _use(block, y, z)
+    banks = x86_register_pressure(fn).banks
+    live: LiveValues = {x: None, z: None}
+    expected = []
+    for op in reversed(block.operations):
+        expected.append([instruction_pressure(bank, op, live) for bank in banks])
+        liveness_step_backward(set(), op, live)
+    steps = list(pressure_steps(block, banks, {x: None, z: None}))
+    assert steps[0] == (3, [2, 0])
+    assert [counts for _, counts in steps[1:]] == expected

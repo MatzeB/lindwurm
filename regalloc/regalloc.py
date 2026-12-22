@@ -8046,8 +8046,9 @@ def allocate_registers(
             ctx.fold_constant,
         )
         if changed:
-            ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
-            pressure = compute_register_pressure(function, ctx.pressure_banks, in_loops)
+            updated = compute_liveness(ctx.unallocatable_modeled, function)
+            pressure.refresh(changed, ctx.liveness, updated)
+            ctx.liveness = updated
     ctx.flow = compute_flow(
         function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
     )

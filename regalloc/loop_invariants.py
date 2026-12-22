@@ -139,9 +139,9 @@ def carry_loop_invariants(
     rematerialize: Callable[[Operation, Value], Value],
     is_constant_pool_load: Callable[[Operation], bool],
     fold_constant: Callable[[Operation, int, Value], object | None] | None = None,
-) -> tuple[dict[Value, CarriedValue], bool]:
+) -> tuple[dict[Value, CarriedValue], set[Block]]:
     """Split chosen invariants at their loop headers. Return the new header
-    arguments, and whether the function changed at all.
+    arguments and blocks whose instructions or arguments changed.
 
     Outer loops choose first, nearest the entry. A loop's room for invariants
     is its bank capacity less the pressure of what it computes itself: its
@@ -172,11 +172,11 @@ def carry_loop_invariants(
     A function with abnormal edges carries nothing.
     """
     if not any(isinstance(member, Loop) for member in loop_info.root.members):
-        return {}, False
+        return {}, set()
     if dispatch_block(function) is not None:
         # A stand-in could flow along an abnormal edge into a block entered
         # with every register clobbered (doc/returns_twice.md).
-        return {}, False
+        return {}, set()
     banks = pressure.banks
     liveness = compute_liveness(set(), function)
     regions = loop_regions(loop_info.root)
@@ -283,39 +283,37 @@ def carry_loop_invariants(
                 carried_in[loop].add(value)
                 room -= 1
 
+    changed: set[Block] = set()
     by_value: dict[Value, list[Loop[Block]]] = {}
     for loop, value in chosen:
         if rematerializable(value):
-            _rebuild(loop, regions[loop], value, rematerialize)
+            _rebuild(loop, regions[loop], value, rematerialize, changed)
         else:
             by_value.setdefault(value, []).append(loop)
     carried: dict[Value, CarriedValue] = {}
     for value, loops in by_value.items():
-        carried.update(_split(value, loops, regions, register_class, stand_in))
-    folded = False
+        carried.update(_split(value, loops, regions, register_class, stand_in, changed))
     if fold_constant is not None:
         for loop, value in left_out:
-            folded |= _fold_reads(value, regions[loop], fold_constant)
-    return carried, bool(chosen) or folded
+            _fold_reads(value, regions[loop], fold_constant, changed)
+    return carried, changed
 
 
 def _fold_reads(
     value: Value,
     members: LoopRegion[Block],
     fold_constant: Callable[[Operation, int, Value], object | None],
-) -> bool:
-    """Read `value` from memory in each instruction of `members` that reads
-    it and has a memory form for it; whether any did."""
-    folded = False
+    changed: set[Block],
+) -> None:
+    """Read the constant from memory wherever the target has a memory form."""
     for use in list(value.uses):
-        if (
-            isinstance(use, OpOperand)
-            and use.owner.block in members
-            and use.value is value
-            and fold_constant(use.owner, use.number, value) is not None
-        ):
-            folded = True
-    return folded
+        if isinstance(use, OpOperand) and use.value is value:
+            block = use.owner.block
+            if (
+                block in members
+                and fold_constant(use.owner, use.number, value) is not None
+            ):
+                changed.add(block)
 
 
 def _rebuild(
@@ -323,16 +321,20 @@ def _rebuild(
     members: LoopRegion[Block],
     value: Value,
     rematerialize: Callable[[Operation, Value], Value],
+    changed: set[Block],
 ) -> None:
     """Have the loop read a clone of `value`'s definition made on its way in."""
     header = loop.members[0]
     assert isinstance(header, Block)
     (entry,) = (edge for edge in header.ins if edge.source not in members)
+    changed.add(entry.source)
     clone = rematerialize(entry.source.terminator(), value)
     for use in _reads(value, members):
+        changed.add(_read_block(use))
         use.set(clone)
     if not value.uses:
         assert isinstance(value.owner, Operation)
+        changed.add(value.owner.block)
         invalidate_operation(value.owner)
 
 
@@ -342,6 +344,7 @@ def _split(
     regions: dict[Loop[Block], LoopRegion[Block]],
     register_class: Callable[[Value], RegisterClass | None],
     stand_in: Callable[[Value, RegisterClass], RegisterClassResult],
+    changed: set[Block],
 ) -> dict[Value, CarriedValue]:
     """Give `value` a new definition at each loop header and rebuild SSA.
 
@@ -365,6 +368,7 @@ def _split(
     for loop in loops:
         header = loop.members[0]
         assert isinstance(header, Block)
+        changed.add(header)
         argument = header.add_argument(stand_in(value, cls))
         for edge in header.ins:
             assert len(edge.operands) == argument.number
@@ -377,7 +381,11 @@ def _split(
 
     for use in uses:
         assert isinstance(use, (OpOperand, BlockEdgeOperand))
-        use.set(read(_read_block(use)))
+        block = _read_block(use)
+        replacement = read(block)
+        if replacement is not use.value:
+            changed.add(block)
+        use.set(replacement)
     carried: dict[Value, CarriedValue] = {}
     for loop, argument in arguments:
         assert isinstance(argument.owner, Block)

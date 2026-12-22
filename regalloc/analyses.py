@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 
 from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
-from analysis.register_pressure import PressureBank, instruction_pressure
+from analysis.register_pressure import PressureBank, pressure_steps
 from graph.loops import LoopInfo, compute_loopinfo
 from ir.ir import Block, Value, predecessor_blocks, successor_blocks
 from mir.branch_probability import mir_branch_probabilities
@@ -29,9 +29,8 @@ from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, get_value_
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.notes import Notes
 from mir.registers import RegisterClass, assigned_register
-from mir.traits import UNSCHEDULED
 from regalloc.flow import Summary, compute_flow
-from regalloc.liveness import compute_liveness, liveness_step_backward
+from regalloc.liveness import compute_liveness
 
 
 def _names(values: Iterable[Value]) -> str:
@@ -61,15 +60,14 @@ def pressure_notes(function: MIFunction, banks: Sequence[PressureBank]) -> Notes
     notes = Notes()
     liveness = compute_liveness(set(), function)
     for block in function.blocks:
-        live = dict(liveness[block].live_out)
-        for operation in reversed(block.operations):
-            if not operation.has_trait(UNSCHEDULED):
-                counts = (
-                    f"{bank.name}={instruction_pressure(bank, operation, live)}"
-                    for bank in banks
-                )
-                notes.add(operation, " ".join(counts))
-            liveness_step_backward(set(), operation, live)
+        steps = pressure_steps(block, banks, liveness[block].live_out)
+        next(steps)  # No instruction at the exit boundary.
+        for index, counts in steps:
+            text = " ".join(
+                f"{bank.name}={count}"
+                for bank, count in zip(banks, counts, strict=True)
+            )
+            notes.add(block.operations[index], text)
     return notes
 
 

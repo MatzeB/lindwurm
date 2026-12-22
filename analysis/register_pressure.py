@@ -8,7 +8,7 @@ See doc/register_pressure.md for the counting model and its limits.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import TextIO, cast
 
@@ -26,7 +26,7 @@ from mir.mioperation import (
 )
 from mir.registers import Register, RegisterUnits
 from mir.traits import UNSCHEDULED
-from regalloc.liveness import LiveValues, compute_liveness, liveness_step_backward
+from regalloc.liveness import LivenessInfo, LiveValues, compute_liveness
 
 
 @dataclass(slots=True, frozen=True)
@@ -79,6 +79,23 @@ class RegisterPressure:
     blocks: dict[Block, dict[str, PressurePeak]] = field(repr=False)
     maximum: dict[str, int]
 
+    def refresh(
+        self, changed: set[Block], before: LivenessInfo, after: LivenessInfo
+    ) -> None:
+        """Recount edited blocks and those whose outgoing live values changed.
+
+        The CFG, banks and types of existing values must be unchanged.
+        The backwards walk sees only the instructions and live-out membership.
+        """
+        for block in self.blocks:
+            live_out = after[block].live_out
+            if block in changed or live_out.keys() != before[block].live_out.keys():
+                self.blocks[block] = block_pressure(block, self.banks, live_out)
+        for name in self.maximum:
+            self.maximum[name] = max(
+                (peaks[name].count for peaks in self.blocks.values()), default=0
+            )
+
 
 @dataclass(slots=True)
 class _Read:
@@ -115,6 +132,11 @@ def instruction_pressure(
         for value in live_after
         if value not in operation.results and bank.domain(value.type)
     }
+    return _pressure(bank, operation, through)
+
+
+def _pressure(bank: PressureBank, operation: Operation, through: set[Value]) -> int:
+    """Charge the instruction footprint against the bank's crossing values."""
     writes = {
         i: domain
         for i, result in enumerate(operation.results)
@@ -254,20 +276,43 @@ def block_pressure(
     block: Block, banks: Sequence[PressureBank], live_out: LiveValues
 ) -> dict[str, PressurePeak]:
     """Demand of a scheduled block with a known set of live-out values."""
-    live = dict(live_out)
+    steps = pressure_steps(block, banks, live_out)
+    _, exit_counts = next(steps)
     peaks = {
-        bank.name: PressurePeak(sum(bool(bank.domain(v.type)) for v in live))
-        for bank in banks
+        bank.name: PressurePeak(count)
+        for bank, count in zip(banks, exit_counts, strict=True)
     }
+    for index, counts in steps:
+        for bank, count in zip(banks, counts, strict=True):
+            if count >= peaks[bank.name].count:
+                peaks[bank.name] = PressurePeak(count, block.operations[index], index)
+    return peaks
+
+
+def pressure_steps(
+    block: Block, banks: Sequence[PressureBank], live_out: LiveValues
+) -> Iterator[tuple[int, list[int]]]:
+    """Yield the exit boundary, then scheduled instructions in reverse order.
+
+    Each bank's live set supplies both the count and the membership test
+    for crossing reads. Remove results before measuring, then add inputs.
+    Unscheduled operations still change liveness.
+    """
+    live = [(bank, {v for v in live_out if bank.domain(v.type)}) for bank in banks]
+    yield len(block.operations), [len(values) for _, values in live]
     for index in range(len(block.operations) - 1, -1, -1):
         operation = block.operations[index]
+        for _, values in live:
+            values.difference_update(operation.results)
         if not operation.has_trait(UNSCHEDULED):
-            for bank in banks:
-                count = instruction_pressure(bank, operation, live)
-                if count >= peaks[bank.name].count:
-                    peaks[bank.name] = PressurePeak(count, operation, index)
-        liveness_step_backward(set(), operation, live)
-    return peaks
+            yield index, [_pressure(bank, operation, values) for bank, values in live]
+        for operand in operation.operands:
+            value = operand.value
+            if not isinstance(value, Value) or is_arbitrary(value):
+                continue
+            for bank, values in live:
+                if value not in values and bank.domain(value.type):
+                    values.add(value)
 
 
 def print_register_pressure(

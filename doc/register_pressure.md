@@ -13,8 +13,7 @@ or MIR stays on stdout; the pressure report goes to stderr, followed per
 function by a line on what the pressure scheduler did: blocks searched
 (those with a single legal order are not),
 reordered and too large, searches that ran into a dead end or out of budget,
-retries, and candidate evaluations (`PressureScheduleStatistics`). Without the option,
-normal compilation does not compute pressure. `CGContext.register_pressures`
+retries, and candidate evaluations (`PressureScheduleStatistics`). The allocator also measures loop blocks independently of this report. `CGContext.register_pressures`
 optionally collects numeric `RegisterPressure` snapshots by function name.
 Each snapshot contains per-bank function maxima and per-block `PressurePeak`
 records, including a zero-based operation index and operation reference. Counts
@@ -36,6 +35,14 @@ uses after the terminator's definitions. Block arguments are definitions at
 entry; values from other blocks can be live through a block without local uses.
 An edge into a phi does not make its source and destination simultaneously
 live. Actual edge copy/swap sequences are allocation's responsibility.
+
+The reverse walk starts with each bank's live-out values. Removing results
+leaves the crossing set. Its size gives the count and membership tells
+whether a read crosses. Adding the operands prepares the next step, even
+for an unscheduled operation that contributes no peak. Equal peaks keep the
+earliest scheduled instruction. After invariant carrying, recount blocks
+with local edits or different live-out membership. Changes to the order
+of live values alone cannot affect the counts.
 
 For each instruction and bank:
 

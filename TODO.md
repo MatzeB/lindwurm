@@ -4378,9 +4378,7 @@ LoopSimplify's predecessor order (2026-10-21), merged passes verified once
    loop-heavy units, most of it `_match_count()`'s bipartite matching and
    `instruction_pressure()` per instruction; their results depend only on
    the instruction's constraints, clobbers and which operands cross, so they
-   can be cached by that signature. Also: when `carry_loop_invariants()`
-   changes the function, the pressure is measured again in full, though only
-   the entering blocks and headers changed.
+   can be cached by that signature.
 3. **Strength reduction, about 14%, most of it gobmk `readconnect.c`
    (algorithmic).** Recurrence description (`_merge`, `_warm_up`, `linear`)
    dominates `compute_connection_distances`; `_merge` drops provisional
