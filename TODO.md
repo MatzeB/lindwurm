@@ -5,16 +5,16 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,022 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,024 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,132 test inputs. It skipped 14 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7246, 7247
-and 7248 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7249 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7250, 7251
+and 7252 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7253 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,14 +25,21 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `adb7561d3` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `69041d523` in all 43,428 comparisons.
+
+At `431c6733c`, the allocator fuzzer (seed 7255, Haswell tuned for znver4)
+matched llc 23 on all 4,000 debug cases and 1,000 dist cases
+(1,000 and 250 per generator respectively). Neither side
+refused a case. Checking the register returned by removal in release cost
+0.006% in dist instructions across the nine inputs compared with checking
+only in debug builds. The loop-header and live-out assertions run in debug.
 
 Across nine Haswell inputs tuned for znver4 with static relocation, the four
 selection changes through `ba29fb03e` reduced dist instructions in selection
 by 3.48% and overall by 1.23% relative to `adb7561d3`. The lookahead change
 at `e72aef107` reduced allocation instructions by a further 1.18% (ceval
 3.33%, sqlite3 1.02%, reader 0.98%). Together they saved 1.52% overall
-and 0.99% on the 15 small inputs. On the nine inputs and 350 samples above,
+and 0.99% on the 15 small inputs. On the nine inputs and 350 samples from seeds 7246–7249,
 the definition-order comparison matched all 40,480 walks, including order
 within each block. The printed `regalloc.flow` matched before and after
 the lookahead change. Moving and copying cursor hints cost about 0.05%
@@ -225,7 +232,8 @@ Python commits that change no output but restructure code Rust has a counterpart
   `--[no-]fixed-alloca-state`, `--[no-]transparent-intrinsics`, `--[no-]parallel-read-calls`),
   `--register-pressure`, `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`) and the rest of
   `--check-regalloc`. Rust checks ordered liveness and pressure peaks, but does not yet verify
-  allocated value flow.
+  allocated value flow. Python's checker treats equal operations on sibling edges
+  as one value and skips repeated work (`2408be5f7`, `c285fb3e4`).
 
 ## Future region support
 
