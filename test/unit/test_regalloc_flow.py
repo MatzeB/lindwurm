@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from random import Random
 
 import pytest
 
@@ -30,7 +31,18 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import Register, RegisterClass, RegisterUnits
-from regalloc.flow import LOOP_EXIT_PENALTY, FlowInfo, compute_flow
+from regalloc.flow import (
+    _NEVER,
+    EMPTY,
+    LOOP_EXIT_PENALTY,
+    NO_NEXT_USE,
+    FlowInfo,
+    Hint,
+    Summary,
+    _merged,
+    _seen_from,
+    compute_flow,
+)
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import (
     AllocState,
@@ -641,3 +653,121 @@ def test_slot_cost_keeps_first_pending_edge_order(
         lambda _ctx, edge: float(2**53) if edge.source is big else 1.0,
     )
     assert _slot_needed_after(ctx, head, source, second) == (float(2**53 + 2), 0.0)
+
+
+def _eager_merge(old: Summary, path: Summary, distance: int) -> Summary:
+    """Move every position eagerly, then join the two complete summaries."""
+    nearest = min(old.next_use, min(_NEVER, path.next_use + distance))
+    transfer = min(old.transfer, min(_NEVER, path.transfer + distance))
+    hints = list(old.hints)
+    hints.extend(
+        Hint(h.register, min(_NEVER, h.distance + distance), h.weight)
+        for h in path.hints
+    )
+    best = {}
+    for hint in sorted(hints, key=lambda h: (-h.weight, h.distance)):
+        best.setdefault(hint.register, hint)
+    return Summary(
+        nearest,
+        transfer,
+        max(old.use_weight, path.use_weight),
+        old.may_clobber | path.may_clobber,
+        old.affinity_clobbers | path.affinity_clobbers,
+        0,
+        tuple(sorted(best.values(), key=lambda h: h.register.name)),
+    )
+
+
+def _check_eager_flow(actual: FlowInfo) -> None:
+    """Use the same local events, but sweep every value and edge to convergence."""
+    blocks = {
+        b: replace(data, incoming=[], suffixes={}, defined_hints={}, at_exit={})
+        for b, data in actual.blocks.items()
+    }
+    reference = FlowInfo(blocks, {b: {} for b in blocks}, actual.loops)
+    reference.connect()
+    changed = True
+    while changed:
+        changed = False
+        for block, data in blocks.items():
+            for value in data.results_first(
+                (*data.events, *data.live_in, *data.arguments)
+            ):
+                summary = (
+                    data.walk(value)
+                    if value in data.events
+                    else data.at_exit.get(value, EMPTY)
+                )
+                if summary == EMPTY or (
+                    value not in data.live_in and value not in data.arguments
+                ):
+                    continue
+                reference.entries[block][value] = summary
+                for edge in data.incoming:
+                    path = summary
+                    sources: Iterable[Value] = (value,)
+                    if value not in data.live_in:
+                        sources = edge.transfers.get(value, ())
+                        path = replace(path, transfer=_NEVER, may_clobber=0)
+                        if isinstance(value.type, FixedRegisterResult):
+                            path = replace(path, next_use=_NEVER, use_weight=0.0)
+                    for source in sources:
+                        exits = edge.source.at_exit
+                        old = exits.get(source, EMPTY)
+                        merged = _eager_merge(old, path, edge.distance)
+                        if merged != old:
+                            exits[source] = merged
+                            changed = True
+    for block, data in blocks.items():
+        assert data.at_exit == actual.blocks[block].at_exit
+        assert reference.entries[block] == actual.entries[block]
+        assert data.suffixes == actual.blocks[block].suffixes
+
+
+def test_flow_matches_eager_sweeps_on_random_graphs() -> None:
+    rng = Random(4711)  # noqa: S311 -- reproducible CFGs
+    for trial in range(40):
+        names = list("abcdef")
+        graph = {"entry": ("a", "b") if trial % 2 else ("a",)}
+        for i, name in enumerate(names):
+            graph[name] = (
+                *names[i + 1 : i + 2],
+                *rng.choices(names, k=rng.randrange(3)),
+            )
+        # Every odd trial includes a cycle with two independent entries.
+        graph["b"] += ("a",)
+        function, blocks = _function(graph)
+        live = [_argument(blocks["entry"]) for _ in range(3)]
+        for name in names:
+            block = blocks[name]
+            arg = (
+                _argument(block)
+                if rng.randrange(2)
+                else block.add_argument(FixedRegisterResult(R2))
+            )
+            values = [*live, arg]
+            for _ in range(rng.randrange(4)):
+                reg = rng.choice(CLS.members)
+                kind = rng.randrange(4)
+                if kind == 0:
+                    _call(block, reg)
+                elif kind == 1:
+                    tied = _use(block, rng.choice(values))
+                    operand_constraints(tied)[0] = RegisterClassOperand(CLS, tied_to=0)
+                    values.append(tied.add_result(RegisterClassResult(CLS, tied_to=0)))
+                else:
+                    _use(block, rng.choice(values), fixed=reg)
+            for edge in block.outs:
+                edge.add_operand(rng.choice(values))
+        for edge in blocks["entry"].outs:
+            edge.add_operand(rng.choice(live))
+        _check_eager_flow(_flow(function))
+
+
+def test_flow_saturates_before_moving_to_a_cursor() -> None:
+    old = Summary(hints=(Hint(R0, _NEVER, 1.0),))
+    path = Summary(_NEVER - 1, _NEVER - 2, hints=(Hint(R0, _NEVER - 1, 1.0),))
+    merged = _merged(old, path.next_use, path.transfer, 0.0, 0, 0, path.hints, 4)
+    assert merged == _eager_merge(old, path, 4)
+    assert _seen_from(merged, 4) == old
+    assert merged.distance == NO_NEXT_USE

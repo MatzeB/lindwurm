@@ -10,7 +10,8 @@ of a value without an event in the block is the same at its entry and its exit.
 Events are grouped by value: a reverse walk over the events of one value
 computes its suffixes, including tied-result preferences, without recursion.
 The CFG worklist carries the values whose exit summary changed, and only those
-and the values that inherit their preferences are walked again.
+and the values that inherit their preferences are walked again. Predecessors
+combine the change of origin with merging the successor's facts.
 Cursors use the original operation identities and binary searches in the
 suffixes; inserted copies do not change their positions.
 Dependency-only NO_CODE operations occupy zero distance.
@@ -126,6 +127,9 @@ def _moved(position: int, distance: int) -> int:
 def _move_hints(hints: tuple[Hint, ...], distance: int) -> tuple[Hint, ...]:
     if distance == 0 or not hints:
         return hints
+    if len(hints) == 1:
+        hint = hints[0]
+        return (Hint(hint.register, _moved(hint.distance, distance), hint.weight),)
     return tuple(
         Hint(hint.register, _moved(hint.distance, distance), hint.weight)
         for hint in hints
@@ -155,9 +159,12 @@ def _merged(
     may_clobber: RegisterUnits,
     affinity_clobbers: RegisterUnits,
     hints: tuple[Hint, ...],
+    distance: int = 0,
 ) -> Summary:
     """The summary `old` of an exit with what lies ahead on another path; `old`
-    itself if that adds nothing."""
+    itself if that adds nothing. Incoming positions count from the start of
+    the successor, `distance` quarter instructions ahead (zero for facts
+    already in the predecessor's coordinates)."""
     # Losing the register costs a restore before the first use on every
     # path, so the weight is that of the hottest of them, not that of the
     # nearest: a loop invariant read on the next round as well as by a
@@ -165,16 +172,35 @@ def _merged(
     # would count a use twice where the paths join before it.
     if use_weight < old.use_weight:
         use_weight = old.use_weight
+    # All shifts here are nonnegative. Taking the minimum with an old
+    # position at most _NEVER also saturates the sum and keeps infinity.
+    next_use += distance
+    transfer += distance
     if next_use > old.next_use:
         next_use = old.next_use
     if transfer > old.transfer:
         transfer = old.transfer
     may_clobber |= old.may_clobber
     affinity_clobbers |= old.affinity_clobbers
-    if not hints or hints == old.hints:
+    if not hints:
         hints = old.hints
-    elif old.hints:
-        hints = _hints(old.hints, hints)
+    elif (
+        len(hints) == len(old.hints) == 1 and hints[0].register is old.hints[0].register
+    ):
+        # Competing hints for one register need no union or sort. Keep
+        # the old tuple on a tie, including a tie at saturation.
+        prior, incoming = old.hints[0], hints[0]
+        if incoming.weight < prior.weight or (
+            incoming.weight == prior.weight
+            and incoming.distance + distance >= prior.distance
+        ):
+            hints = old.hints
+        else:
+            hints = _move_hints(hints, distance)
+    else:
+        hints = _move_hints(hints, distance)
+        if old.hints and hints != old.hints:
+            hints = _hints(old.hints, hints)
     if (
         next_use == old.next_use
         and transfer == old.transfer
@@ -548,17 +574,19 @@ class FlowInfo:
         changed: list[tuple[Value, Summary]] = []
         events, at_exit = block.events, block.at_exit
         for value in values:
-            if value in events:
-                summary = block.walk(value)
-            else:
-                summary = at_exit.get(value, EMPTY)
+            has_events = value in events
+            summary = block.walk(value) if has_events else at_exit.get(value, EMPTY)
             if summary is EMPTY or (
                 value not in block.live_in and value not in block.arguments
             ):
                 continue
-            if entry.get(value, EMPTY) != summary:
-                entry[value] = summary
-                changed.append((value, summary))
+            # On the first visit the entry is empty. Later only a changed
+            # exit or a tied read can request a visit. The latter always
+            # has an event, so without events this exit is known new.
+            if has_events and entry.get(value, EMPTY) == summary:
+                continue
+            entry[value] = summary
+            changed.append((value, summary))
         return changed
 
     def cursor(self, block: Block) -> FlowCursor:
@@ -574,34 +602,53 @@ def _pass_back(
     at_exit = incoming.source.at_exit
     changed: list[Value] = []
     for value, summary in entries:
-        next_use = _moved(summary.next_use, distance)
-        use_weight = summary.use_weight
         if value in block.live_in:
-            sources = (value,)
-            transfer = _moved(summary.transfer, distance)
-            may_clobber = summary.may_clobber
-        else:
-            sources = incoming.transfers.get(value)
-            if sources is None:
-                continue
-            # Reconciliation may change the register at a phi. A clobber of
-            # the destination's later lifetime therefore does not constrain
-            # the source's current register. `connect()` entered the transfer
-            # and the use by an argument in a fixed register.
-            transfer, may_clobber = _NEVER, 0
-            if isinstance(value.type, FixedRegisterResult):
-                next_use, use_weight = _NEVER, 0.0
-        hints = _move_hints(summary.hints, distance)
+            old = at_exit.get(value, EMPTY)
+            # With no positions to shift and no local hazard to clear,
+            # the first path can share the successor's immutable summary.
+            if (
+                old is EMPTY
+                and summary.next_use == _NEVER
+                and summary.transfer == _NEVER
+                and not summary.hints
+                and not summary.local_before_use
+            ):
+                new = summary
+            else:
+                new = _merged(
+                    old,
+                    summary.next_use,
+                    summary.transfer,
+                    summary.use_weight,
+                    summary.may_clobber,
+                    summary.affinity_clobbers,
+                    summary.hints,
+                    distance,
+                )
+            if new is not old:
+                at_exit[value] = new
+                changed.append(value)
+            continue
+        sources = incoming.transfers.get(value)
+        if sources is None:
+            continue
+        # Reconciliation can change registers at a phi. Its transfer
+        # and any fixed-register read are already in the exit. Only soft
+        # preferences carry clobbers across the change of lifetime.
+        next_use, use_weight = summary.next_use, summary.use_weight
+        if isinstance(value.type, FixedRegisterResult):
+            next_use, use_weight = _NEVER, 0.0
         for source in sources:
             old = at_exit.get(source, EMPTY)
             new = _merged(
                 old,
                 next_use,
-                transfer,
+                _NEVER,
                 use_weight,
-                may_clobber,
+                0,
                 summary.affinity_clobbers,
-                hints,
+                summary.hints,
+                distance,
             )
             if new is not old:
                 at_exit[source] = new

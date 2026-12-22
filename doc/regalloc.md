@@ -59,6 +59,25 @@ What the edges themselves say, that a value is transferred there or read by
 an argument in a fixed register, enters the exit summaries once, before the
 worklist starts. Parallel edges between two blocks are handled as one.
 
+The predecessor merges incoming positions directly into the old exit
+summary. Its block length plus any loop-exit penalty is nonnegative.
+For a position `p` and shift `d`, taking `min(old, p + d)` also saturates
+at `_NEVER` because `old` is already bounded by it. The cursor subtracts
+its position only after saturation, leaving `_NEVER` alone. For two single
+hints on the same register, compare weight and then shifted position
+before building a new hint. The old hint wins a tie even at saturation.
+Different registers still merge in register-name order.
+
+Summaries and hint tuples are immutable once published. An unchanged merge
+returns the old summary. A first path for a live-in can share the successor
+summary when there are no finite positions or hints to move and no local
+clobbers to clear. Otherwise the merge writes a new summary for changed
+facts, sharing unchanged hints. No entry or suffix is adjusted in place.
+Without an event the entry is the exit. The first visit starts with an
+empty entry, and every later visit for such a value follows a real exit
+change because a tied read would itself be an event. Only values with
+events need another comparison at entry.
+
 Summaries distinguish:
 
 - Distance to an instruction use, with a penalty for leaving a loop.
