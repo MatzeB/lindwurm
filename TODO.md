@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7238, 7239
-and 7240 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7241 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7242, 7243
+and 7244 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7245 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,14 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `f222d51a1` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `dd08fe145` in all 43,428 comparisons.
+
+The allocator changes through `f2b023c48` reduced dist user instructions by 2.72% over nine
+Haswell inputs tuned for znver4 with static relocation, relative to `dd08fe145`. Allocation alone
+used 7.95% fewer instructions (ceval 14.55%, sqlite3 8.00%, reader 4.35%). On those nine inputs
+and the 350 corpus samples above, a scratch build compared the pressure peaks and their
+locations, ordered live-ins and live-outs, loop calls and clobbers, and spill-slot costs
+against the old computations. All matched, including the bits of all 6,166 cost queries.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -205,7 +212,9 @@ Python commits that change no output but restructure code Rust has a counterpart
   declarations, function attributes only), the transfer-state switches (`--serial-state`,
   `--[no-]constant-load-state`, `--[no-]pure-call-state`, `--[no-]safe-div-state`,
   `--[no-]fixed-alloca-state`, `--[no-]transparent-intrinsics`, `--[no-]parallel-read-calls`),
-  `--register-pressure`, `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`) and `--check-regalloc`.
+  `--register-pressure`, `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`) and the rest of
+  `--check-regalloc`. Rust checks ordered liveness and pressure peaks, but does not yet verify
+  allocated value flow.
 
 ## Future region support
 

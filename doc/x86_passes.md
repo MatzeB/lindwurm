@@ -21,10 +21,10 @@ count per file and per function; a pass is right when every function is `exact`.
 | `x86.cmov_conversion.x86_convert_cmovs` | `x86/cmov_conversion.rs` | `--no-cmov-conversion` |
 | `x86.passes.x86_schedule` | `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
 | `x86.setcc.widen_setcc` | `x86/setcc.rs` | the `SETCC32r` opcode is generated from the extras of the table generator |
-| `x86.regalloc.x86_allocate_registers` | `x86/regalloc/` | the default allocator (`--regalloc current`); two-phase and the call-exchange / legacy-evict experiments are not ported; `TRAP_KEEP` has its folded-slots property (`PropKind::TrapSlots`) |
+| `x86.regalloc.x86_allocate_registers` | `x86/regalloc/` | the default allocator (`--regalloc current`); includes call exchange and the `legacy-evict` experiment; `TRAP_KEEP` has its folded-slots property (`PropKind::TrapSlots`) |
 | `x86.stack_ssa.x86_reconstruct_stack_contents` | `x86/stack_ssa.rs` | contents SSA for private stack slots; `finalize_frame_names` follows the printer's reach order for contents types |
 | `scheduler.edge_moves.hoist_edge_moves` | `x86/edge_moves.rs` | |
-| `x86.frame.x86_layout_frame` | `x86/frame.rs`, `x86/callee_saves.rs`, `x86/stack_coloring.rs` | `--stack-coloring` / `--no-stack-coloring` (default on); includes the liveness query and stack lifetimes |
+| `x86.frame.x86_layout_frame` | `x86/frame.rs`, `x86/callee_saves.rs`, `x86/stack_coloring.rs` | `--stack-coloring` / `--no-stack-coloring` (default on); includes stack interference and lifetime analysis |
 | `x86.prologue_epilogue.x86_prologue_epilogue` | `x86/prologue_epilogue.rs` | frame setup and teardown, shrink-wrapping, symbolic frame addresses become offsets |
 | `x86.late_combine.x86_late_combine` | `x86/late_combine.rs`, `x86/post_regalloc_liveness.rs`, `x86/flags_late.rs`, `x86/setcc.rs` (`fixup_setcc`) | calls `fixup_setcc` and `reuse_surviving_comparisons` first, as Python does |
 | `x86.passes.x86_duplicate_return_blocks@2` | `x86/tail_duplication.rs`, `x86/passes.rs` | after allocation; Python's `--stop-after` does not accept the `@2` name, so it is checked with `--from-stage` and through the stage after it |
@@ -70,6 +70,8 @@ python3 scripts/llvm2mir_compare.py WORKDIR --stop-after= \
 ```
 
 Small fixtures: `tests/fixtures/mir_passes/analyses/` (`mir_passes.rs`).
+
+## Register allocation
 
 The allocator and the pressure notes use the same backwards walk. Each bank starts
 with its live-out values. Removing results gives the values that cross an instruction.
