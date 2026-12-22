@@ -1397,6 +1397,13 @@ defined in memory, just like a carried argument whose shared slot is already
 filled. If a later boundary drops a reloaded copy, deferred spilling must not
 try to store from the removed argument definition.
 
+Demotion also indexes pending back-edge transfers by the destination's
+spill-slot leader, fixed before allocation. To price a join, look up just
+that slot and keep the loops containing the join. Sum each source's edge
+weights in the order edges first acquired a pending transfer, across all
+slots. Skipping an arbitrary operand can give a later argument a different
+edge order, and floating-point addition depends on that order.
+
 A rematerializable invariant whose loop uses all require a fixed-register,
 tied, or phi copy does not reserve a register. Recreating it at those uses costs
 no more than the copy, but for tied reads of a value `copy_cheaper` names

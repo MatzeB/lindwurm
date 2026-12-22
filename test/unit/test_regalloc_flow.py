@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from graph.loops import compute_loopinfo
+from graph.loops import compute_loopinfo, loop_regions
 from ir.ir import (
     TERMINATOR,
     Block,
@@ -15,6 +15,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import remove_block_argument
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -40,6 +41,7 @@ from regalloc.regalloc import (
     _emit_deferred_spills,
     _evict_register,
     _seed_state,
+    _slot_needed_after,
     _stack_object,
     _yield_register,
     reconcile_edge,
@@ -604,3 +606,39 @@ def test_phi_clobber_preference_propagates_around_loop() -> None:
     assert ahead.may_clobber == 0
     assert ahead.local_before_use == 0
     assert ahead.affinity_clobbers == R0.register_units | R1.register_units
+
+
+def test_slot_cost_keeps_first_pending_edge_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    function, blocks = _function(
+        {
+            "entry": ("head",),
+            "head": ("big", "a", "b"),
+            "big": ("head",),
+            "a": ("head",),
+            "b": ("head",),
+        }
+    )
+    head = blocks["head"]
+    source = _argument(blocks["entry"])
+    first, second = _argument(head), _argument(head)
+    big = blocks["big"]
+    arbitrary = Operation(ARBITRARY, big, ArbitraryProperties(CLS))
+    big.operations.insert(0, arbitrary)
+    unused = arbitrary.add_result(RegisterClassResult(CLS))
+    for edge in head.ins:
+        edge.add_operand(unused if edge.source is big else source)
+        edge.add_operand(source)
+    ctx = _context(Trace())
+    ctx.flow = _flow(function)
+    ctx.loop_members = loop_regions(ctx.flow.loops.root)
+    _demote_argument(ctx, head, first)
+    _demote_argument(ctx, head, second)
+    # The first demotion skipped the big edge. Its weight comes last,
+    # so the other two contributions survive rounding. Entry never counts.
+    monkeypatch.setattr(
+        "regalloc.regalloc._edge_weight",
+        lambda _ctx, edge: float(2**53) if edge.source is big else 1.0,
+    )
+    assert _slot_needed_after(ctx, head, source, second) == (float(2**53 + 2), 0.0)

@@ -594,6 +594,12 @@ class RegAllocContext:
     # Values feeding a block argument that was demoted to memory, per edge. The
     # edge operand is gone by then, so the store is driven from here.
     pending_transfers: dict[BlockEdge, list[Transfer]] = field(default_factory=dict)
+    # For join pricing, index only back edges by the destination's slot.
+    # Their first pending transfer determines the order of weight additions.
+    back_edge_order: dict[BlockEdge, int] = field(default_factory=dict, repr=False)
+    slot_back_edges: dict[Value, list[tuple[Loop[Block], BlockEdge, Value]]] = field(
+        default_factory=dict, repr=False
+    )
     successor_reads: dict[Block, _SuccessorReads] = field(
         default_factory=dict, repr=False
     )
@@ -4353,6 +4359,9 @@ def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> Non
     if DEBUG:
         print(f"  Demote block argument {argument} to memory")
     _stack_object(ctx, argument)
+    loop = ctx.flow.loops.node2loop.get(block) if ctx.flow is not None else None
+    if loop is not None and (not loop.depth or loop.members[0] is not block):
+        loop = None
     index = argument.number
     for edge in block.ins:
         operand = edge.operands[index]
@@ -4363,6 +4372,12 @@ def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> Non
         ctx.pending_transfers.setdefault(edge, []).append(
             Transfer(operand_value, argument)
         )
+        if loop is not None and edge.source in ctx.loop_members[loop]:
+            leader = ctx.spill_leader.get(argument, argument)
+            ctx.back_edge_order.setdefault(edge, len(ctx.back_edge_order))
+            ctx.slot_back_edges.setdefault(leader, []).append(
+                (loop, edge, operand_value)
+            )
     remove_block_argument(argument)
     ctx.demoted_arguments.append(argument)
     # Incoming transfers define this value in memory. A later boundary may
@@ -5023,23 +5038,10 @@ def _slot_needed_after(
     too, as they must for the back edge to find it in the slot: their edges
     that bring another value store it. A chain of conditional updates, one
     join after the other, pays that at every join for one store saved."""
-    flow = ctx.flow
-    if flow is None:
-        return 0.0, 0.0
     demoted: dict[Value, list[BlockEdge]] = {}
-    for edge, transfers in ctx.pending_transfers.items():
-        loop = flow.loops.node2loop.get(edge.dest)
-        if (
-            loop is None
-            or loop.depth == 0
-            or loop.members[0] is not edge.dest
-            or block not in ctx.loop_members[loop]
-            or edge.source not in ctx.loop_members[loop]
-        ):
-            continue
-        for transfer in transfers:
-            if ctx.spill_leader.get(transfer.target, transfer.target) is leader:
-                demoted.setdefault(transfer.source, []).append(edge)
+    for loop, edge, source in ctx.slot_back_edges.get(leader, ()):
+        if block in ctx.loop_members[loop]:
+            demoted.setdefault(source, []).append(edge)
     if not demoted:
         return 0.0, 0.0
     need = 0.0
@@ -5049,8 +5051,12 @@ def _slot_needed_after(
     work = [argument]
     while work:
         value = work.pop()
-        for edge in demoted.get(value, ()):
-            need += _edge_weight(ctx, edge)
+        # A previous argument may have skipped an ARBITRARY input. Restore
+        # pending edge order even when this slot saw the edges in another order.
+        if edges := demoted.get(value):
+            edges.sort(key=ctx.back_edge_order.__getitem__)
+            for edge in edges:
+                need += _edge_weight(ctx, edge)
         for use in value.uses:
             if not isinstance(use, BlockEdgeOperand):
                 continue
