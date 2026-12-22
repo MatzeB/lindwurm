@@ -435,6 +435,14 @@ class Transfer:
 
 @dataclass(slots=True)
 class RegAllocContext:
+    """Private state for one allocation.
+
+    The target seeds liveness after preparing register classes. Pressure,
+    invariant selection and flow share this snapshot, refreshed once if
+    carrying changes MIR. Later edge splits update it privately. It never
+    enters the analysis manager or survives as a result for other passes.
+    """
+
     liveness: LivenessInfo
     unallocatable_units: RegisterUnits
     unallocatable_modeled: set[Register]
@@ -8018,6 +8026,7 @@ def allocate_registers(
     make_jump: Callable[[Block], Operation],
     *,
     am: AnalysisManager[MIFunction] | None = None,
+    check_liveness: bool = False,
 ) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -8031,11 +8040,14 @@ def allocate_registers(
     pressure = None
     in_loops = {block for block, loop in loop_info.node2loop.items() if loop.depth}
     if ctx.pressure_banks and in_loops:
-        pressure = compute_register_pressure(function, ctx.pressure_banks, in_loops)
+        pressure = compute_register_pressure(
+            function, ctx.pressure_banks, in_loops, liveness=ctx.liveness
+        )
     if pressure is not None and ctx.carry_loop_invariants:
         ctx.carried, changed = carry_loop_invariants(
             function,
             pressure,
+            ctx.liveness,
             loop_info,
             ctx.frequencies,
             ctx.copy_register_class,
@@ -8049,6 +8061,20 @@ def allocate_registers(
             updated = compute_liveness(ctx.unallocatable_modeled, function)
             pressure.refresh(changed, ctx.liveness, updated)
             ctx.liveness = updated
+        if check_liveness:
+            # Discovery order can break ties during allocation.
+            fresh = compute_liveness(ctx.unallocatable_modeled, function)
+            assert list(ctx.liveness) == list(fresh)
+            for block, info in fresh.items():
+                cached = ctx.liveness[block]
+                assert list(cached.live_in) == list(info.live_in), get_value_name(block)
+                assert list(cached.live_out) == list(info.live_out), get_value_name(
+                    block
+                )
+            assert pressure == compute_register_pressure(
+                function, ctx.pressure_banks, in_loops, liveness=fresh
+            )
+            del fresh
     ctx.flow = compute_flow(
         function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
     )

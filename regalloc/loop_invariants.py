@@ -56,7 +56,7 @@ from mir.mioperation import (
 )
 from mir.registers import RegisterClass
 from mir.returns_twice import dispatch_block
-from regalloc.liveness import compute_liveness
+from regalloc.liveness import LivenessInfo
 
 
 @dataclass(slots=True)
@@ -131,6 +131,7 @@ def _loop_pressure(
 def carry_loop_invariants(
     function: MIFunction,
     pressure: RegisterPressure,
+    liveness: LivenessInfo,
     loop_info: LoopInfo[Block],
     frequencies: BlockFrequencyInfo[Block],
     register_class: Callable[[Value], RegisterClass | None],
@@ -149,9 +150,9 @@ def carry_loop_invariants(
     point in it. Invariants an enclosing loop carries already take their share.
     The rest goes to the invariants the loop reads most often, as long as that
     beats restoring them at their reads. `pressure` is that of the function
-    as it is (`compute_register_pressure()`). `register_class` says where a
-    copy of a value may live, None for nowhere, and `stand_in` the type of
-    a header argument for it there.
+    as it is (`compute_register_pressure()`), using the same `liveness`.
+    `register_class` says where a copy of a value may live, None for
+    nowhere, and `stand_in` the type of a header argument for it there.
 
     A value the allocator rebuilds from its definition, carried only through
     loops that clobber no register of its class (no calls), gets no header
@@ -178,7 +179,6 @@ def carry_loop_invariants(
         # with every register clobbered (doc/returns_twice.md).
         return {}, set()
     banks = pressure.banks
-    liveness = compute_liveness(set(), function)
     regions = loop_regions(loop_info.root)
     entered = set(
         loops_with_boundary_edges(regions, predecessor_blocks, exclude_header=True)

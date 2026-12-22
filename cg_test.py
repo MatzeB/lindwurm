@@ -212,7 +212,7 @@ class CGContext(X86PipelineOptions):
     # same compilation another way may save the time.
     verify: bool = True
     # Promote light CFG verification to a full check after every stage.
-    verify_each: bool = field(default_factory=verify_each_default)
+    verify_each: bool = field(default_factory=verify_each_default, kw_only=True)
     full_after: bool = field(default=False, init=False)
     final_classes: bool = field(default=False, init=False)
     # Stages since the last full check, in diagnostic order.
@@ -236,7 +236,6 @@ class CGContext(X86PipelineOptions):
     debug: ModuleDebug | None = field(default=None, repr=False)
     start_before: str | None = None
     start_after: str | None = None
-    check_regalloc: bool = False
     value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:

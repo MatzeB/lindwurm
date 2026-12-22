@@ -239,12 +239,16 @@ def compute_register_pressure(
     function: MIFunction,
     banks: Sequence[PressureBank],
     only: Collection[Block] | None = None,
+    *,
+    liveness: LivenessInfo | None = None,
 ) -> RegisterPressure:
     """Snapshot per-bank maxima in each block and across the whole function.
 
     Includes all stored blocks, even unreachable blocks and closed loops,
     or with `only` just those blocks, and the maxima over them.
-    Requires scheduled, unallocated SSA MIR. Counts may exceed bank capacity.
+    A caller may supply current liveness excluding only registers outside
+    the pressure banks. Requires scheduled, unallocated SSA MIR.
+    Counts may exceed bank capacity.
     """
     if not function.has_property(SCHEDULED) or function.has_property(
         REGISTERS_ASSIGNED
@@ -259,7 +263,8 @@ def compute_register_pressure(
                 raise ValueError("pressure banks must contain disjoint whole registers")
             occupied |= register.register_units
 
-    liveness = compute_liveness(set(), function)
+    if liveness is None:
+        liveness = compute_liveness(set(), function)
     blocks: dict[Block, dict[str, PressurePeak]] = {}
     maximum = dict.fromkeys((bank.name for bank in banks), 0)
     for block in function.blocks:

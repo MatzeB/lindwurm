@@ -445,6 +445,8 @@ class X86PipelineOptions:
     # Folds after placement to leave out, of PLACE_FOLDS.
     disabled_place_folds: frozenset[str] = frozenset()
     carry_loop_invariants: bool = True
+    check_regalloc: bool = False
+    verify_each: bool = False
     # Default-off allocator alternatives (doc/regalloc_ideas.md).
     regalloc_experiments: frozenset[str] = frozenset()
     scheduler: Literal["current", "pressure"] = "pressure"
@@ -740,6 +742,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 state.policy,
                 state.options.carry_loop_invariants,
                 state.options.regalloc_experiments,
+                state.options.check_regalloc or state.options.verify_each,
             ),
         ),
         _mir_stage(x86_reconstruct_stack_contents),

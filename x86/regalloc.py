@@ -392,6 +392,7 @@ def x86_allocate_registers(
     policy: X86Policy | None = None,
     carry_loop_invariants: bool = True,
     experiments: frozenset[str] = frozenset(),
+    check_liveness: bool = False,
     *,
     am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
@@ -420,7 +421,6 @@ def x86_allocate_registers(
     constrain_operand_classes(
         function, moves.make_copy, copy_register_class, unallocatable_units, 4
     )
-    liveness = compute_liveness(unallocatable_modeled, function)
     # What the allocator hands out, to measure a loop's room in.
     pressure_banks = (
         PressureBank(
@@ -433,7 +433,7 @@ def x86_allocate_registers(
         ),
     )
     ctx = RegAllocContext(
-        liveness=liveness,
+        liveness=compute_liveness(unallocatable_modeled, function),
         unallocatable_units=unallocatable_units,
         unallocatable_modeled=unallocatable_modeled,
         make_copy=moves.make_copy,
@@ -460,7 +460,9 @@ def x86_allocate_registers(
         experiments=experiments,
     )
     try:
-        allocate_registers(ctx, function, make_jump, am=am)
+        allocate_registers(
+            ctx, function, make_jump, am=am, check_liveness=check_liveness
+        )
     except NoRegisterError as error:
         # Only inline assembly can ask for more registers than there are,
         # as llc reports it; anything else is the allocator's failure.

@@ -117,6 +117,16 @@ addresses or use-list insertion order. Membership agrees with the old dense
 fixed-point analysis, but discovery order can differ and affect allocator
 tie-breaking. Tests compare against an independent dense solver.
 
+The allocator owns one snapshot after target class preparation. The loop
+pressure and invariant passes share it. Registers excluded by the target
+are outside the pressure banks and the excluded operand types are never
+invariant candidates. When carrying changes MIR, repeat the sparse walk once
+to recover discovery order, refresh affected pressure peaks and use the
+updated snapshot for flow. With `--check-regalloc` or `--verify-each`, compare
+ordered live-ins and live-outs and all loop pressure peaks against a fresh
+computation after carrying. Edge splits during allocation update only this
+private table.
+
 This analysis requires SSA definition/use relationships. It does not infer
 the lifetime of mutable spill-slot contents from their frame-ready state.
 `regalloc/liveness_query.py` complements these enumerable sets with direct

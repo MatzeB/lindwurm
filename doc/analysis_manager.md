@@ -357,5 +357,7 @@ snapshot lasts through edge hoisting.
 
 SSA liveness has several clients with different register exclusions and
 private updates. Share a read-only result only once its parameters, mutation
-rules and comparison are defined. The allocator and verifier continue to
-compute their own lifetime information.
+rules and comparison are defined. Within allocation, pressure, invariant selection and
+flow share an allocator-owned snapshot refreshed after edits by invariant
+carrying. Edge splits update it privately (doc/regalloc.md). The verifier
+computes its own lifetime information.
