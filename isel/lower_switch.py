@@ -3,7 +3,8 @@
 The planner only borrows the CFG while choosing a strategy. Each chosen plan
 immediately becomes real blocks and edge arguments, including state. A bit test
 and a bounded jump-table dispatch remain explicit operations for target selection.
-Unreachable blocks are removed after all switches have been materialized.
+Unreachable blocks are removed after all switches have been materialized
+(`remove_unreachable_blocks()`).
 A switch on a constant becomes a jump, which can leave a loop with no way
 out; such a loop gets its never-taken exit (`end_infinite_loops()`) as
 `llvm2mir()` gives one to the loops it finds.
@@ -76,6 +77,7 @@ from mir.mifunction import (
 )
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
+from mir.unreachable import remove_unreachable_blocks
 
 # Selector values as inclusive signed intervals, sorted and disjoint.
 type _Reach = list[tuple[int, int]]
@@ -547,37 +549,6 @@ def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Valu
     return cases
 
 
-def _remove_unreachable(function: MIFunction) -> None:
-    reachable: set[Block] = set()
-    pending = [function.entry()]
-    while pending:
-        block = pending.pop()
-        if block in reachable:
-            continue
-        reachable.add(block)
-        pending.extend(edge.dest for edge in block.outs)
-    reachable.add(function.exit())
-    dead = [block for block in function if block not in reachable]
-    # Detach all uses in the dead subgraph before dropping its definitions.
-    for block in dead:
-        for edge in tuple(block.outs):
-            remove_edge(edge)
-        for operation in block:
-            for operand in operation.operands:
-                operand.clear()
-    for block in dead:
-        for operation in tuple(block.operations):
-            for result in operation.results:
-                function.value_names.pop(result, None)
-            invalidate_operation(operation)
-        assert all(not argument.uses for argument in block.arguments)
-        assert not block.ins
-        for argument in block.arguments:
-            function.value_names.pop(argument, None)
-        function.blocks.remove(block)
-        block.parent = None
-
-
 def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
     """Expand each switch immediately; leave only the actual, reachable CFG."""
     layout = function.data_layout
@@ -648,6 +619,6 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             )
         _materialize(ctx, block, plan.root, [(low, high)])
     if switches:
-        _remove_unreachable(function)
+        remove_unreachable_blocks(function)
         end_infinite_loops(function)
     return bool(switches)

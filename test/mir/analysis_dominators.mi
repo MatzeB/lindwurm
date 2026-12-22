@@ -58,8 +58,7 @@ func @diamond {
 // ```
 
 // A loop header is in the frontier of the blocks of its loop, itself
-// included; ^dead, which the entry does not reach, is in no tree, and its
-// edge into ^exit does not make ^exit a join.
+// included. (MIR has no block the entry does not reach, mir/unreachable.py.)
 func @nested {
   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>):
     g.br
@@ -81,9 +80,6 @@ func @nested {
   ^done(%s5:state):
     g.return
     > ^exit %s5
-  ^dead(%s6:state):
-    g.br
-    > ^exit %s6
   ^exit(%s7:state):
 }
 // ```output
@@ -126,10 +122,6 @@ func @nested {
 //     // dominators: frontier
 //     g.return
 //     > ^exit %s5
-//   ^dead(%s6:state):
-//     // dominators: unreachable
-//     g.br
-//     > ^exit %s6
 //   ^exit(%s7:state):
 //     // dominators: idom ^done
 //     // dominators: children

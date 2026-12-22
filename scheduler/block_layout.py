@@ -78,7 +78,7 @@ from ir.ir import (
     Value,
     successor_blocks,
 )
-from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
+from ir.mutate import set_edge_destination
 from llvm_ir.identity import IdentityKey, identity_key
 from mir import analyses
 from mir.arbitrary import ARBITRARY, is_arbitrary, localize_unallocated_arbitrary
@@ -108,6 +108,7 @@ from mir.mioperation import (
 )
 from mir.pseudo_probe import append_block_probes, block_probes
 from mir.traits import NO_CODE
+from mir.unreachable import remove_blocks
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 
@@ -1651,7 +1652,9 @@ def layout_blocks(
     # of its own (mir/arbitrary.py).
     localize_unallocated_arbitrary(function)
     retained = set(placed) | {exit_block}
-    _remove_blocks([block for block in function.blocks if block not in retained])
+    remove_blocks(
+        function, [block for block in function.blocks if block not in retained]
+    )
     function.blocks[:] = [*placed, exit_block]
     _align_loop_blocks(
         placed,
@@ -1825,21 +1828,3 @@ def _rewrite_forwarded_edges(function: MIFunction, forward: dict[Block, Block]) 
                 for value in values[dest]
             ]
             set_edge_destination(edge, forward[dest], arguments)
-
-
-def _remove_blocks(blocks: list[Block]) -> None:
-    # Disconnect all uses first, including cycles among unreachable blocks.
-    for block in blocks:
-        for edge in list(block.outs):
-            remove_edge(edge)
-        for operation in block.operations:
-            for operand in operation.operands:
-                operand.clear()
-    for block in blocks:
-        assert not block.ins
-        for operation in list(block.operations):
-            invalidate_operation(operation)
-        for argument in block.arguments:
-            assert not argument.uses
-        block.arguments.clear()
-        block.parent = None

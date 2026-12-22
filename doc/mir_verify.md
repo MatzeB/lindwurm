@@ -318,6 +318,19 @@ a reference to a table without an owner in the function is an error, including
 one left behind after deleting its dispatch block. See
 `doc/switch_lowering.md` for the CFG mutation contract.
 
+Every block but the function's exit is reachable from the entry along its
+outgoing edges, from the transfer on, which removes the blocks LLVM IR may
+have that nothing reaches (`mir/unreachable.py`). The light walk checks it
+after every pass, with one walk over the edges. The exit may be unreached,
+behind infinite loops, and so may nothing else: a landing pad is reached by
+its invoke's second edge, a setjmp receiver by its abnormal edges, the trap
+behind an infinite loop's never-taken exit by that exit, and a block whose
+address is taken by the `indirectbr` that jumps to it. A label whose block
+is gone is defined at the end of the function by the emitter, as llc
+does (mir/block_address.py). Allocation, selection and the CFG analyses
+rely on it: a block nothing reaches has no branch probabilities and is
+never allocated. A hand-written `.mi` input with such a block is rejected.
+
 ## Constraints and locations
 
 - Every register result and block argument must have an assignment belonging

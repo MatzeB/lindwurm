@@ -4311,12 +4311,13 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
     else:
         assert len(edges) == 2 and len(g.data_inputs(llvm_br)) == 1
         llvm_cond = llvm_br.operands[0].value
-        llvm_true_block, llvm_false_block = edges[0].dest, edges[1].dest
         ccode, eflags = _isel_condition(ctx, llvm_cond, block)
 
-        # Keep the taken edge first and the fallthrough edge second.
-        _isel_jumptarget(ctx, source_block, llvm_true_block)
-        _isel_jumptarget(ctx, source_block, llvm_false_block)
+        # Keep the taken edge first and the fallthrough edge second. Both
+        # may lead to one block with different values: each passes its own.
+        for edge in edges:
+            values = _isel_eh.edge_operand_values(ctx, edge)
+            _isel_jumptarget(ctx, source_block, edge.dest, values=values)
         properties = I_JCC_1.properties_type(cond=ccode)
         # The edges are in the generic branch's order.
         copy_successor_probabilities(source_block, block)

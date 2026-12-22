@@ -128,6 +128,7 @@ from mir.mioperation import (
 )
 from mir.pseudo_probe import append_block_probes
 from mir.traits import NO_CODE, UNSCHEDULED
+from mir.unreachable import remove_blocks
 from passes.analysis import AnalysisManager
 from scheduler.block_layout import forwarded_value, forwarding_blocks
 
@@ -390,25 +391,9 @@ def duplicate_indirect_branches(
         ]
         _repair_tail_uses(block, copies)
         pending.extend(predecessor for predecessor, _ in copies)
-        if not block.ins and block_address(block) is None:
-            _remove_block(function, block)
+        if not block.ins:
+            remove_blocks(function, [block])
     return changed
-
-
-def _remove_block(function: MIFunction, block: Block) -> None:
-    assert not block.ins
-    for edge in list(block.outs):
-        remove_edge(edge)
-    for operation in block.operations:
-        for operand in operation.operands:
-            operand.clear()
-    for operation in list(block.operations):
-        invalidate_operation(operation)
-    for argument in block.arguments:
-        assert not argument.uses
-    block.arguments.clear()
-    function.blocks.remove(block)
-    block.parent = None
 
 
 def duplicate_return_blocks(
@@ -469,7 +454,7 @@ def duplicate_return_blocks(
         for predecessor, values in predecessors:
             _copy_into(block, predecessor, values, clone_properties)
         if not block.ins:
-            _remove_block(function, block)
+            remove_blocks(function, [block])
     return changed
 
 
@@ -531,7 +516,7 @@ def duplicate_branch_tails(
         if not contained:
             _repair_tail_uses(block, copies)
         if not block.ins:
-            _remove_block(function, block)
+            remove_blocks(function, [block])
 
 
 def _jumps(block: Block) -> bool:
@@ -596,4 +581,4 @@ def duplicate_jump_targets(
         targets.append(target)
     for target in targets:
         if target.parent is not None and not target.ins:
-            _remove_block(function, target)
+            remove_blocks(function, [target])

@@ -139,6 +139,11 @@ driver also checks observed MIR before printing, stopping or reparsing,
 and at the end of a selected IR pipeline. A full failure names the stages
 since the last full check. A light failure names its stage.
 
+The light check includes reachability: from the transfer on, every block
+but the exit is reachable from the entry (doc/mir_verify.md, "Control
+flow"). A pass that cuts an edge removes what it orphans, with
+`remove_unreachable_blocks()` of `mir/unreachable.py`.
+
 Use `cg_test.py --verify-each` or `LLPARSE_VERIFY_EACH=1` to run full
 verification at every stage. This catches invalid intermediate operations
 and false preservation claims before a later pass can hide them.

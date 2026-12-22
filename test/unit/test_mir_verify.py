@@ -48,9 +48,13 @@ def _function(shape: ControlFlowShape, edge_count: int) -> MIFunction:
 
 
 def _errors(function: MIFunction) -> list[str]:
+    """The verifier's messages, but for blocks the entry does not reach: the
+    shapes without edges leave `dest` so."""
     ctx = MIVerifyContext()
     check_function(ctx, function)
-    return ctx.errors
+    return [
+        error for error in ctx.errors if "Not reachable from the entry" not in error
+    ]
 
 
 @pytest.mark.parametrize(

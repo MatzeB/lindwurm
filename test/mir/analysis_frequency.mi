@@ -61,8 +61,7 @@ func @recorded {
 // }
 // ```
 
-// Two edges to one block keep separate slots; a cycle the entry does not
-// reach gets no frequency at all.
+// Two edges to one block keep separate slots.
 func @parallel_edges {
   ^entry(%s:state, %c:llvm<i1>):
     g.br %c
@@ -71,10 +70,6 @@ func @parallel_edges {
   ^a(%s1:state):
     g.return
     > ^exit %s1
-  ^dead(%s2:state, %d:llvm<i1>):
-    g.br %d
-    > ^dead %s2, %d
-    > ^exit %s2
   ^exit(%s3:state):
 }
 // ```output
@@ -92,14 +87,9 @@ func @parallel_edges {
 //     // frequency: out ^exit 1
 //     g.return
 //     > ^exit %s1
-//   ^dead(%s2:state, %d:llvm<i1>):
-//     // frequency: unreachable
-//     g.br %d
-//     > ^dead %s2, %d
-//     > ^exit %s2
 //   ^exit(%s3:state):
 //     // frequency: block 1.000000
-//     // frequency: in ^a 1.000000 ^dead 0.000000
+//     // frequency: in ^a 1.000000
 //     // frequency: out
 // }
 // ```

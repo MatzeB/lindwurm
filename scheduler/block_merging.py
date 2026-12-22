@@ -110,6 +110,7 @@ from mir.pseudo_probe import merge_block_probes, merge_call_probes
 from mir.registers import assigned_register
 from mir.stack_model import StackContentsType
 from mir.traits import NO_CODE, UNSCHEDULED
+from mir.unreachable import remove_blocks
 
 type EntryStates = Callable[[], Mapping[Block, object]]
 
@@ -403,22 +404,6 @@ def _unread_arguments(
     return pairs
 
 
-def _remove_block(function: MIFunction, block: Block) -> None:
-    assert not block.ins
-    for edge in list(block.outs):
-        remove_edge(edge)
-    for operation in block.operations:
-        for operand in operation.operands:
-            operand.clear()
-    for operation in list(block.operations):
-        invalidate_operation(operation)
-    for argument in block.arguments:
-        assert not argument.uses
-    block.arguments.clear()
-    function.blocks.remove(block)
-    block.parent = None
-
-
 def _incoming_value(edge: BlockEdge, block: Block, source: Value) -> Value:
     return edge.operands[source.number].value if source.owner is block else source
 
@@ -529,7 +514,7 @@ def _merge(
             set_edge_destination(edge, a, values)
     for source, coalesced in by_source.items():
         _coalesce_edges(source, coalesced, make_jump)
-    _remove_block(function, b)
+    remove_blocks(function, [b])
 
 
 def _emitted(operation: Operation) -> bool:

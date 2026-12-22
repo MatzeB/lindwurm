@@ -140,6 +140,7 @@ from mir.pseudo_probe import (
     set_block_probes,
     set_call_probe,
 )
+from mir.unreachable import remove_unreachable_blocks
 
 from . import generic_ops as ops
 from .call_state import CallOrder, call_order
@@ -1560,6 +1561,10 @@ def llvm2mir(
             if isinstance(source.terminator(), IndirectBr)
         ],
     )
+    # LLVM IR may hold blocks nothing reaches; MIR has none
+    # (mir/unreachable.py). After the abnormal edges and the merged
+    # indirect branches, which reach blocks too.
+    remove_unreachable_blocks(function)
     end_infinite_loops(function)
     if simplify:
         simplify_transferred(function, llvm_function)

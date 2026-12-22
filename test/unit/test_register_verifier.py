@@ -273,12 +273,13 @@ def test_live_through_empty_blocks_and_cycles(closed: bool) -> None:
     assert "Block ^crossing: Operation clobber: Clobber overwrites" in _errors(function)
 
 
-def test_unreachable_components_are_checked() -> None:
+def test_unreachable_blocks_are_rejected() -> None:
+    # Every block but the exit is reachable from the entry (mir/unreachable.py).
     function = _function("entry", "unreachable")
     value = _define(function.blocks[1])
     _clobber(function.blocks[1])
     _use(function.blocks[1], value)
-    assert "Clobber overwrites" in _errors(function)
+    assert "Block ^unreachable: Not reachable from the entry" in _errors(function)
 
 
 def test_block_arguments_are_definitions_not_live_through_values() -> None:

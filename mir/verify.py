@@ -115,6 +115,7 @@ from .pseudo_probe import ProbeKind, block_probes, call_probe, probe_text
 from .returns_twice import is_dispatch
 from .stack_model import StackContentsType, StackModel
 from .traits import UNSCHEDULED
+from .unreachable import unreachable_blocks
 from .verify_quick import (
     FunctionLinks,
     admits_register,
@@ -1463,6 +1464,10 @@ def check_function(
                 _check_register_definitions(ctx, block, definitions)
     finally:
         ctx.use_sets = None
+    if len(ctx.errors) == initial_errors:
+        for block in unreachable_blocks(function):
+            with context_block(ctx, block):
+                ctx.error("Not reachable from the entry (mir/unreachable.py)")
     if not full or len(ctx.errors) != initial_errors:
         return
     fresh = AnalysisManager(function)
