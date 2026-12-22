@@ -21,9 +21,9 @@
 //! [`sort_incoming_edges`] puts them into the order of their sources.
 use smallvec::SmallVec;
 
-use crate::hash::{HashMap, HashSet};
+use crate::hash::HashMap;
 
-use crate::ir::{BlockId, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{BlockId, IdSet, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 
 /// The values an operation reads: nearly always a few.
@@ -33,32 +33,36 @@ type Reads = SmallVec<[ValueId; 6]>;
 /// edges.
 fn read_values(cx: &Context, operation: OperationId) -> Reads {
     let data = cx.operation(operation);
-    let mut values: Reads = data
-        .operands()
-        .iter()
-        .filter_map(|&operand| cx.operand(operand).value)
-        .collect();
+    // Partition once in operand and then edge order. Appending to both lists
+    // keeps this linear even when a state join has many inputs.
+    let mut states = Reads::new();
+    let mut values = Reads::new();
+    let mut read = |operand| {
+        if let Some(value) = cx.operand(operand).value {
+            if matches!(cx.value(value).ty, Type::State) {
+                states.push(value);
+            } else {
+                values.push(value);
+            }
+        }
+    };
+    for &operand in data.operands() {
+        read(operand);
+    }
     if cx.has_trait(operation, &Trait::Terminator)
         && let Some(block) = data.block
     {
         for &edge in cx.block(block).outgoing() {
-            values.extend(
-                cx.edge(edge)
-                    .operands()
-                    .iter()
-                    .filter_map(|&operand| cx.operand(operand).value),
-            );
+            for &operand in cx.edge(edge).operands() {
+                read(operand);
+            }
         }
     }
-    // The states first, both parts in their order.
-    let is_state = |&value: &ValueId| cx.value(value).ty == Type::State;
-    let mut sorted: Reads = values.iter().copied().filter(is_state).collect();
-    if sorted.is_empty() {
+    if states.is_empty() {
         return values;
     }
-    values.retain(|value| !is_state(value));
-    sorted.extend(values);
-    sorted
+    states.extend(values);
+    states
 }
 
 /// Add `root` and what it reads to the lists of their blocks, each behind everything it reads.
@@ -67,8 +71,8 @@ fn walk(
     cx: &Context,
     root: OperationId,
     order: &mut HashMap<BlockId, Vec<OperationId>>,
-    seen: &mut HashSet<OperationId>,
-    terminators: &HashSet<OperationId>,
+    seen: &mut IdSet<OperationId>,
+    terminators: &IdSet<OperationId>,
     stack: &mut Vec<(OperationId, Reads, usize)>,
 ) {
     if !seen.insert(root) {
@@ -111,7 +115,7 @@ fn walk(
 pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Vec<OperationId>> {
     let mut order: HashMap<BlockId, Vec<OperationId>> =
         blocks.iter().map(|&block| (block, Vec::new())).collect();
-    let mut seen: HashSet<OperationId> = HashSet::default();
+    let mut seen = IdSet::with_bound(cx.operation_bound());
     let mut stack = Vec::new();
     let last_terminator = |block: BlockId| {
         cx.block(block)
@@ -120,8 +124,12 @@ pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Ve
             .copied()
             .filter(|&last| cx.has_trait(last, &Trait::Terminator))
     };
-    let terminators: HashSet<OperationId> =
-        blocks.iter().filter_map(|&b| last_terminator(b)).collect();
+    let mut terminators = IdSet::with_bound(cx.operation_bound());
+    for &block in blocks {
+        if let Some(last) = last_terminator(block) {
+            terminators.insert(last);
+        }
+    }
     for &block in blocks {
         if let Some(last) = last_terminator(block) {
             walk(cx, last, &mut order, &mut seen, &terminators, &mut stack);
@@ -182,4 +190,42 @@ pub fn printed_operations(
             .collect();
     }
     definition_order(cx, blocks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::OperandOwner;
+    use crate::mir::{GenericOp, new_context};
+
+    #[test]
+    fn sparse_ids_and_long_reads_keep_states_and_data_in_order() {
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "order");
+        let block = cx.add_block(function.body, "start", Default::default());
+        let exit = cx.add_block(function.body, "exit", Default::default());
+        let data = cx.add_operation(block, GenericOp::Iconst.id(), ());
+        let first = cx.add_result(data, Type::int(32));
+        for _ in 0..65536 {
+            let hole = cx.add_operation(block, GenericOp::Iconst.id(), ());
+            cx.invalidate_operation(hole);
+        }
+        let mut states = Vec::new();
+        for _ in 0..1024 {
+            let op = cx.add_operation(block, GenericOp::StateJoin.id(), ());
+            states.push((op, cx.add_result(op, Type::State)));
+        }
+        let other = cx.add_operation(block, GenericOp::Iconst.id(), ());
+        let second = cx.add_result(other, Type::int(32));
+        let ret = cx.add_operation(block, GenericOp::Return.id(), ());
+        let owner = OperandOwner::Operation(ret);
+        cx.add_operand(owner, Some(second));
+        for &(_, state) in states[1..].iter().rev() {
+            cx.add_operand(owner, Some(state));
+        }
+        cx.add_successor(block, exit, &[first, states[0].1]);
+        let mut expected: Vec<_> = states.iter().rev().map(|&(op, _)| op).collect();
+        expected.extend([other, data, ret]);
+        assert_eq!(definition_order(&cx, &[block, exit])[&block], expected);
+    }
 }
