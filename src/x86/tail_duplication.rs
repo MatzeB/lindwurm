@@ -320,6 +320,7 @@ pub fn duplicate_branch_tails(
     );
     let frequencies =
         compute_block_frequencies(&loops, &mir_branch_probabilities(cx, function, &loops));
+    let mut changed = false;
     // Each iteration can remove only its own block. The snapshot has
     // each block once, and shape checks the block's terminator directly.
     for block in blocks {
@@ -359,6 +360,7 @@ pub fn duplicate_branch_tails(
         if predecessors.is_empty() || !clonable(cx, block) {
             continue;
         }
+        changed = true;
         let contained = self_contained(cx, block);
         let copies: Vec<(BlockId, HashMap<ValueId, ValueId>)> = predecessors
             .iter()
@@ -370,6 +372,9 @@ pub fn duplicate_branch_tails(
         if cx.block(block).incoming().is_empty() {
             crate::mir::unreachable::remove_blocks(cx, function, &[block]);
         }
+    }
+    if changed && !forward.is_empty() {
+        crate::mir::unreachable::remove_unreachable_blocks(cx, function);
     }
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())

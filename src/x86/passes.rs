@@ -502,5 +502,9 @@ pub fn duplicate_return_blocks_with(
         }
     }
     context.remove_blocks(function.body, &removed);
+    if changed && !options.forward.is_empty() {
+        // A forwarded jump whose predecessors all took copies can keep another orphan alive.
+        crate::mir::unreachable::remove_unreachable_blocks(context, function);
+    }
     changed
 }

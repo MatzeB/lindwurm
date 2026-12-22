@@ -298,7 +298,10 @@ fn inline_asm_clobbers() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn unreachable_blocks() {
-    super::run_with_checker("x86/conditions/unreachable_blocks", &["--check-regalloc"]);
+    super::run_with_checker(
+        "x86/conditions/unreachable_blocks",
+        &["--verify-each", "--check-regalloc"],
+    );
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
