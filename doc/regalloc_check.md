@@ -142,6 +142,26 @@ neither has one of another register class or width than the value it
 would equal. The report of a wrong register names the value the operation
 read before allocation, with its leader.
 
+### Equal operations on sibling edges
+
+Placement may leave the same computation in several blocks entered from
+one predecessor alone, the same one: `x - 1` in two edge blocks of a jump
+table, each for its own join, two original values. `hoist_edge_moves`
+then keeps one copy in front of the branch for all those edges
+(scheduler/edge_moves.py), and the others' readers find its result. The
+snapshot therefore groups the original operations without effect in such
+sibling blocks that have the same name and properties and read the same
+values, by leader (`_sibling_twins()`), and the result of each holds the
+results of all.
+
+That is no claim about stale instances: a twin's result is read only
+behind its own block, which runs straight after the shared predecessor,
+and the values the twins read do not change in between. A new instance of
+the twin, the next time its block runs, removes it as any redefinition
+does. Invariant operations need no such grouping, as every instance of
+them is the same, and an inserted narrow move counts as an original move
+of the same source, width and opcode for the same reason.
+
 ### Optimism
 
 Loops make the dataflow a fixpoint, computed from the optimistic side: an edge
@@ -206,10 +226,11 @@ nothing into the slot. That path is usually the missing spill.
   check holds each of its readers to `operand_bits`, independently of the
   analysis that chose it; x86 counts the base and index of a 32-bit `lea`
   as 32 bits, which is all of them that reaches its result.
-- Values are followed by identity, apart from equal block arguments
-  (above). Two original operations that compute the same from the same,
-  or arguments equal for a reason other than what their edges pass, stay
-  two values: a location holding one read as the other is an error.
+- Values are followed by identity, apart from equal block arguments and
+  equal operations on sibling edges (above). Two other original operations
+  that compute the same from the same, or arguments equal for a reason
+  other than what their edges pass, stay two values: a location holding
+  one read as the other is an error.
 - Memory other than spill slots is not modeled. A target has to recognize
   the slots its spills and reloads address (`classify`).
 - An original operation may disappear only if it reads no register and is

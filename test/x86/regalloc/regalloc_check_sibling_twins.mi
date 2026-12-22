@@ -1,0 +1,96 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --stop-after=scheduler.edge_moves.hoist_edge_moves --check-regalloc
+// Placement left `x - 1` in two edge blocks of the jump table, one for each
+// join, two original values. hoist_edge_moves keeps one in front of the
+// indirect jump for both edges, which computes the same from the same:
+// --check-regalloc takes equal operations without effect in blocks entered
+// from one predecessor alone for each other (doc/regalloc_check.md).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+
+func @twins scheduled {
+  ^entry(%state:state, %p:x.rdi, %index:x.rsi, %x:x.rdx, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %table:x.rcx = x.LEA64r [jt(0)@RIPREL]
+    %s1:state, %offset:x.gr64 = x.MOVSX64rm32 [(#1,#2,4)] %state:state, %table:x.gr64, %index:x.gr64
+    %target:x.gr64, %f:x.eflags = x.ADD64rr %table:x.gr64, %offset:x.gr64
+    x.JMP64r %target:x.gr64
+    > ^first %s1
+    > ^entry_second
+    > ^entry_third
+  ^entry_second:
+    %m2:x.gr64 = x.LEA64r [-1(#0)] %x:x.gr64
+    x.JMP_1
+    > ^second %s1, %m2
+  ^entry_third:
+    %m3:x.gr64 = x.LEA64r [-1(#0)] %x:x.gr64
+    x.JMP_1
+    > ^third %s1, %m3
+  ^first(%s2:state):
+    %s3:state, %r1:x.gr64 = x.MOV64rm [(#1)] %s2:state, %p:x.gr64
+    %c:x.eflags = x.TEST64rr %r1:x.gr64, %r1:x.gr64
+    x.JCC_1 [$x.equal] %c:x.eflags
+    > ^first_second
+    > ^first_third
+  ^first_second:
+    x.JMP_1
+    > ^second %s3, %r1
+  ^first_third:
+    x.JMP_1
+    > ^third %s3, %p
+  ^second(%s4:state, %v2:x.gr64):
+    %s5:state, %r2:x.gr64, %f2:x.eflags = x.ADD64rm [8(#2)] %s4:state, %v2:x.gr64, %p:x.gr64
+    x.RET64
+    > ^exit %s5, %r2, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^third(%s6:state, %v3:x.gr64):
+    %s7:state, %r3:x.gr64, %f3:x.eflags = x.ADD64rm [16(#2)] %s6:state, %v3:x.gr64, %p:x.gr64
+    x.RET64
+    > ^exit %s7, %r3, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+  ^exit(%exit_state:state, %return:x.rax, %xrsp:x.rsp, %xrbx:x.rbx, %xrbp:x.rbp, %xr12:x.r12, %xr13:x.r13, %xr14:x.r14, %xr15:x.r15):
+  jump_tables {
+    0: ^entry, 0, 1, 2
+  }
+}
+// ```output
+// func @twins scheduled registers_assigned {
+//   ^entry(%state:state, %p:x.rdi, %index:x.rsi, %x:x.rdx, %rsp:x.rsp, %rbx:x.rbx, %rbp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %table:x.rcx = x.LEA64r [jt(0)@RIPREL]
+//     %s1:state, %offset:x.gr64[x.rsi] = x.MOVSX64rm32 [(#1,#2,4)] %state:state, %table:x.gr64, %index:x.gr64
+//     %target:x.gr64[x.rcx], %f:x.eflags = x.ADD64rr %table:x.gr64, %offset:x.gr64
+//     %m2:x.gr64[x.rax] = x.LEA64r [-1(#0)] %x:x.gr64
+//     x.JMP64r %target:x.gr64
+//     > ^first %s1
+//     > ^entry_second
+//     > ^entry_third
+//   ^entry_second:
+//     x.JMP_1
+//     > ^second %s1, %m2
+//   ^entry_third:
+//     x.JMP_1
+//     > ^third %s1, %m2
+//   ^first(%s2:state):
+//     %s3:state, %r1:x.gr64[x.rax] = x.MOV64rm [(#1)] %s2:state, %p:x.gr64
+//     %c:x.eflags = x.TEST64rr %r1:x.gr64, %r1:x.gr64
+//     x.JCC_1 [$x.equal] %c:x.eflags
+//     > ^first_second
+//     > ^first_third
+//   ^first_second:
+//     x.JMP_1
+//     > ^second %s3, %r1
+//   ^first_third:
+//     %0:x.gr64[x.rax] = x.MOV64rr %p:x.gr64
+//     x.JMP_1
+//     > ^third %s3, %0
+//   ^second(%s4:state, %v2:x.gr64[x.rax]):
+//     %s5:state, %r2:x.gr64[x.rax], %f2:x.eflags = x.ADD64rm [8(#2)] %s4:state, %v2:x.gr64, %p:x.gr64
+//     x.RET64
+//     > ^exit %s5, %r2, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+//   ^third(%s6:state, %v3:x.gr64[x.rax]):
+//     %s7:state, %r3:x.gr64[x.rax], %f3:x.eflags = x.ADD64rm [16(#2)] %s6:state, %v3:x.gr64, %p:x.gr64
+//     x.RET64
+//     > ^exit %s7, %r3, %rsp, %rbx, %rbp, %r12, %r13, %r14, %r15
+//   ^exit(%exit_state:state, %return:x.rax, %xrsp:x.rsp, %xrbx:x.rbx, %xrbp:x.rbp, %xr12:x.r12, %xr13:x.r13, %xr14:x.r14, %xr15:x.r15):
+//   jump_tables {
+//     0: ^entry, 0, 1, 2
+//   }
+// }
+// ```

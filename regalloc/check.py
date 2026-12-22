@@ -17,6 +17,8 @@ Anything unrecognized that produces a register is taken as a
 rematerialization if an original operation with the same name and
 properties and no register operands exists, and holds no known value
 otherwise.
+Equal original operations without effect in sibling blocks, entered
+from one predecessor alone, stand for each other: edge moves merge them.
 
 What it does not check: register assignments and lifetimes (the MIR
 verifier does), but for one rule it shares with the verifier: no operand or
@@ -239,6 +241,9 @@ class ValueFlowSnapshot:
     # The block arguments that always hold what another value holds, with
     # that value (mir/equal_arguments.py).
     leaders: dict[Value, Value] = field(default_factory=dict)
+    # The register results of equal operations on sibling edges: what each
+    # computes, the others compute too (`_sibling_twins()`).
+    twins: dict[Value, frozenset[Value]] = field(default_factory=dict)
 
 
 def _is_register_value(value: Value) -> bool:
@@ -350,7 +355,63 @@ def snapshot_value_flow(
                 results
             )
         snapshot.narrow_moves = moves
+    snapshot.twins = _sibling_twins(function, leaders)
     return snapshot
+
+
+def _sibling_twins(
+    function: MIFunction, leaders: dict[Value, Value]
+) -> dict[Value, frozenset[Value]]:
+    """The register results of operations without effect that compute the
+    same from the same: of equal name and properties, reading the same
+    values (by leader), in blocks entered from one predecessor alone, the
+    same one. Placement leaves such twins in the blocks of an indirect
+    branch's edges, and `hoist_edge_moves` keeps one for all of them.
+
+    A twin's result is read only behind its own block, which runs right after
+    the shared predecessor, so it equals what any of them computed there: the
+    values they read stay the same in between. Elsewhere a new instance of
+    the twin's block removes it again, as any redefinition does."""
+    groups: dict[tuple[object, ...], list[list[Operation]]] = {}
+    for block in function.blocks:
+        if len(block.ins) != 1:
+            continue
+        source = block.ins[0].source
+        for operation in block.operations:
+            if (
+                has_effect(operation)
+                or operation.has_trait(DISTINCT)
+                or _is_invariant(operation)
+                or not any(_is_register_value(r) for r in operation.results)
+                or not all(_is_register_value(o.value) for o in operation.operands)
+            ):
+                continue
+            read = tuple(leaders.get(o.value, o.value) for o in operation.operands)
+            candidates = groups.setdefault((source, operation.name, read), [])
+            group = next(
+                (
+                    group
+                    for group in candidates
+                    if group[0].block is not block
+                    and _same_properties(group[0].properties, operation.properties)
+                ),
+                None,
+            )
+            if group is None:
+                candidates.append([operation])
+            else:
+                group.append(operation)
+    twins: dict[Value, frozenset[Value]] = {}
+    for candidates in groups.values():
+        for group in candidates:
+            if len(group) < 2:
+                continue
+            for number in range(len(group[0].results)):
+                results = frozenset(operation.results[number] for operation in group)
+                for result in results:
+                    if _is_register_value(result):
+                        twins[result] = results
+    return twins
 
 
 def _same_properties(first: object, second: object) -> bool:
@@ -656,7 +717,9 @@ class _Checker:
                     # beside it, reads it.
                     if result in snapshot.definitions:
                         self.kill(state, result)
-                        state[result] = frozenset((result,))
+                        state[result] = snapshot.twins.get(result) or frozenset(
+                            (result,)
+                        )
                 continue
             replaced = next(
                 (
