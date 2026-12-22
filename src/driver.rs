@@ -2555,7 +2555,7 @@ fn compile_marked_here(
         && let Some(file) = &options.selection.codegen.stack_usage_file
     {
         let rows = STACK_USAGE.with(|usage| std::mem::take(&mut usage.borrow_mut().1));
-        std::fs::write(file, &rows)
+        crate::output_file::write(file, &rows)
             .map_err(|error| Message(format!("error: cannot write stack usage file: {error}")))?;
     }
     result
@@ -2672,10 +2672,7 @@ pub fn check_output_blocks(
                 check_text(&test, &output, &shown, &shown, preamble, postamble, true)?
                     .into_iter()
                     .collect();
-            let mut temporary = path.as_os_str().to_os_string();
-            temporary.push(".tmp");
-            std::fs::write(&temporary, &updated)?;
-            std::fs::rename(&temporary, path)?;
+            crate::output_file::write(path, &updated)?;
             stdout.push_str(&format!("{shown}: updated\n"));
             return Ok(BlockReport {
                 stdout,
@@ -2704,7 +2701,7 @@ pub fn check_output_blocks(
         known
             .functions
             .retain(|(name, _)| test.functions.iter().any(|f| &f.span.name == name));
-        std::fs::write(
+        crate::output_file::write(
             &error_path,
             update_text(&test, &known, preamble, postamble)?,
         )?;

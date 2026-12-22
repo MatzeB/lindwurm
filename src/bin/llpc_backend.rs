@@ -212,7 +212,7 @@ fn main() {
     // `cg_test -addrsig -align-loops=N -stack-usage-file=PATH ...`.
     options.selection.codegen = arguments.codegen;
     match driver::compile(&arguments.input, text, &options) {
-        Ok(assembly) => std::fs::write(&arguments.output, assembly)
+        Ok(assembly) => llparse::output_file::write_output(&arguments.output, &assembly)
             .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.output))),
         Err(error) => {
             eprintln!("{PROG}: {error}");

@@ -19,6 +19,7 @@ mod mir_machine;
 mod mir_machine_corpus;
 mod mir_passes;
 mod output_blocks;
+mod output_files;
 mod raised_errors;
 mod rewrite;
 mod rewrite_passes;

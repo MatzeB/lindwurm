@@ -367,6 +367,13 @@ fn parse_arguments(
     }))
 }
 
+fn write_output(path: &str, data: impl AsRef<[u8]>) {
+    if let Err(error) = llparse::output_file::write_output(path, data) {
+        eprintln!("cg_test: error: {path}: {error}");
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
@@ -431,30 +438,13 @@ fn main() {
                 &marks,
                 mode,
             );
-            {
-                use std::io::Write;
-                let mut stdout = std::io::stdout().lock();
-                stdout
-                    .write_all(&report.stdout)
-                    .and_then(|()| stdout.flush())
-                    .expect("writable standard output");
-            }
+            write_output("-", &report.stdout);
             eprint!("{}", report.stderr);
             if !report.ok {
                 std::process::exit(1);
             }
         }
-        (Ok((text, _)), None) => match &arguments.output {
-            Some(path) if path != "-" => std::fs::write(path, text).expect("writable output"),
-            _ => {
-                use std::io::Write;
-                let mut stdout = std::io::stdout().lock();
-                stdout
-                    .write_all(&text)
-                    .and_then(|()| stdout.flush())
-                    .expect("writable standard output");
-            }
-        },
+        (Ok((text, _)), None) => write_output(arguments.output.as_deref().unwrap_or("-"), &text),
         (Err(error), _) => {
             match error {
                 driver::DriverError::FunctionCheck(_) => eprintln!("{error}"),
