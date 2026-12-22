@@ -878,9 +878,11 @@ pub fn defining_block(sx: &Sx<'_>, value: ValueId) -> BlockId {
     }
 }
 
-/// LLVM's valueDominatesPHI: constants and function arguments dominate everything, other
-/// values if their block dominates the PHI's, or if they are earlier arguments of the same
-/// block.
+/// Whether the same value is available on every incoming edge of `phi`.
+/// Constants and function arguments are always available. Other definitions must strictly
+/// dominate the PHI's block. Its arguments take their inputs simultaneously, so a back edge
+/// reads the previous iteration even for an earlier argument. An invoke's result needs its
+/// normal edge to dominate.
 pub fn dominates_phi(sx: &Sx<'_>, term: &Term, phi: ValueId) -> bool {
     let Term::Value(value) = term else {
         return true;
@@ -891,24 +893,18 @@ pub fn dominates_phi(sx: &Sx<'_>, term: &Term, phi: ValueId) -> bool {
     let ValueProducer::Block(phi_owner) = sx.mir.value(phi).owner else {
         panic!("not a PHI");
     };
-    let block = match sx.mir.value(*value).owner {
-        ValueProducer::Block(owner) => {
-            if sx.mir.block(owner).incoming().is_empty() {
-                return true;
-            }
-            if owner == phi_owner {
-                return sx.mir.value(*value).number() < sx.mir.value(phi).number();
-            }
-            owner
-        }
-        ValueProducer::Operation(op) => {
-            let block = sx.mir.operation(op).block.expect("a placed operation");
-            if block == phi_owner {
-                return false;
-            }
-            block
-        }
-    };
+    let block = defining_block(sx, *value);
+    if block == phi_owner {
+        return false;
+    }
+    if matches!(sx.mir.value(*value).owner, ValueProducer::Block(_))
+        && sx.mir.block(block).incoming().is_empty()
+    {
+        // The construction-time simplifier has a home even without a dominator tree.
+        return sx.home.is_some_and(|function| {
+            function.body == sx.mir.block(phi_owner).parent && function.entry(sx.mir) == Some(block)
+        });
+    }
     let Some(tree) = dominator_tree(sx) else {
         return false;
     };
