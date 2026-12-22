@@ -141,7 +141,7 @@ fn moved(position: i64, distance: i64) -> i64 {
     if position == NEVER {
         NEVER
     } else {
-        (position + distance).min(NEVER)
+        position.saturating_add(distance).min(NEVER)
     }
 }
 
@@ -201,19 +201,48 @@ impl Packed {
 
 /// Add one path to an exit. A union across successors is not an unavoidable
 /// clobber, so local_before_use stays empty at every exit.
-fn merged(old: &Packed, other: &Packed) -> Packed {
+fn merged(old: &Packed, other: &Packed, distance: i64) -> Packed {
+    debug_assert!(distance >= 0);
+    // The old positions are bounded by NEVER, so the minima also saturate.
     let mut result = old.clone();
-    result.next_use = result.next_use.min(other.next_use);
-    result.transfer = result.transfer.min(other.transfer);
+    result.next_use = old.next_use.min(other.next_use.saturating_add(distance));
+    result.transfer = old.transfer.min(other.transfer.saturating_add(distance));
     result.use_weight = old.use_weight.max(other.use_weight);
-    result.add_hints(&other.hints);
+    match (old.hints.as_slice(), other.hints.as_slice()) {
+        (_, []) => {}
+        ([prior], [incoming]) if prior.register == incoming.register => {
+            // Keep the old hint on ties, including a tie at saturation.
+            let shifted = moved(incoming.distance, distance);
+            if incoming.weight > prior.weight
+                || (incoming.weight == prior.weight && shifted < prior.distance)
+            {
+                result.hints = if distance == 0 {
+                    other.hints.clone()
+                } else {
+                    Rc::new(vec![Hint {
+                        distance: shifted,
+                        ..*incoming
+                    }])
+                };
+            }
+        }
+        _ if distance == 0 => result.add_hints(&other.hints),
+        _ => {
+            let mut shifted = other.hints.as_ref().clone();
+            for hint in &mut shifted {
+                hint.distance = moved(hint.distance, distance);
+            }
+            result.add_hints(&Rc::new(shifted));
+        }
+    }
     let a = &old.shape;
     let b = &other.shape;
     if !Rc::ptr_eq(a, b)
         && (!a.may_clobber.contains(&b.may_clobber)
             || !a.affinity_clobbers.contains(&b.affinity_clobbers))
     {
-        result.shape = if b.may_clobber.contains(&a.may_clobber)
+        result.shape = if b.local_before_use.is_empty()
+            && b.may_clobber.contains(&a.may_clobber)
             && b.affinity_clobbers.contains(&a.affinity_clobbers)
         {
             b.clone()
@@ -776,7 +805,8 @@ impl FlowInfo {
 
         let mut changed = Vec::new();
         for value in values {
-            let summary = if work.ranges.contains_key(&value) {
+            let has_events = work.ranges.contains_key(&value);
+            let summary = if has_events {
                 work.walk(block, value, weight, empty)
             } else if let Some(exit) = block.at_exit.get(&value) {
                 exit.clone()
@@ -785,7 +815,9 @@ impl FlowInfo {
             };
             let live = live_in.contains(value);
             if (live || cx.value(value).owner == crate::ir::ValueProducer::Block(id))
-                && work.entry.get(&value).unwrap_or(empty) != &summary
+                // Only a changed exit or a tied read requests a revisit.
+                // Tied reads have events, so an eventless exit is always new.
+                && (!has_events || work.entry.get(&value).unwrap_or(empty) != &summary)
             {
                 work.entry.insert(value, summary.clone());
                 changed.push((value, summary, live));
@@ -805,46 +837,50 @@ impl FlowInfo {
         let mut changed = Vec::new();
         let distance = incoming.distance;
         for (value, summary, live) in entries {
-            let sources = if *live {
-                std::slice::from_ref(value)
-            } else if let Some(sources) = incoming.transfers.get(value) {
-                sources.as_slice()
-            } else {
+            if *live {
+                let new = if let Some(old) = at_exit.get(value) {
+                    let new = merged(old, summary, distance);
+                    if &new == old {
+                        continue;
+                    }
+                    new
+                } else if summary.next_use == NEVER
+                    && summary.transfer == NEVER
+                    && summary.hints.is_empty()
+                    && summary.shape.local_before_use.is_empty()
+                {
+                    // First path, nothing to shift or clear. Share both payloads.
+                    summary.clone()
+                } else {
+                    merged(empty, summary, distance)
+                };
+                at_exit.insert(*value, new);
+                changed.push(*value);
+                continue;
+            }
+            let Some(sources) = incoming.transfers.get(value) else {
                 continue;
             };
+            // Reconciliation may change registers at a phi. Only affinity
+            // clobbers carry across the change of lifetime.
             let mut path = summary.clone();
-            path.next_use = moved(path.next_use, distance);
-            path.transfer = moved(path.transfer, distance);
-            if !*live {
-                // Reconciliation can change registers at a phi. Keep affinity,
-                // but do not constrain the current register by later clobbers.
-                path.transfer = NEVER;
-                if matches!(cx.value(*value).ty, Type::Register(_)) {
-                    path.next_use = NEVER;
-                    path.use_weight = 0.0;
-                }
+            path.transfer = NEVER;
+            if matches!(cx.value(*value).ty, Type::Register(_)) {
+                path.next_use = NEVER;
+                path.use_weight = 0.0;
             }
-            if !path.shape.local_before_use.is_empty()
-                || (!*live && !path.shape.may_clobber.is_empty())
-            {
-                if !*live && path.shape.affinity_clobbers.is_empty() {
+            if !path.shape.may_clobber.is_empty() {
+                if path.shape.affinity_clobbers.is_empty() {
                     path.shape = empty.shape.clone();
                 } else {
                     let shape = Rc::make_mut(&mut path.shape);
+                    shape.may_clobber = RegisterUnits::EMPTY;
                     shape.local_before_use = RegisterUnits::EMPTY;
-                    if !*live {
-                        shape.may_clobber = RegisterUnits::EMPTY;
-                    }
-                }
-            }
-            if distance != 0 && !path.hints.is_empty() {
-                for hint in Rc::make_mut(&mut path.hints) {
-                    hint.distance = moved(hint.distance, distance);
                 }
             }
             for &source in sources {
                 let old = at_exit.get(&source).unwrap_or(empty);
-                let new = merged(old, &path);
+                let new = merged(old, &path, distance);
                 if &new != old {
                     at_exit.insert(source, new);
                     changed.push(source);
@@ -918,6 +954,25 @@ pub fn compute_flow(
     frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
     copy_register_class: Option<RegisterClassOf>,
 ) -> FlowInfo {
+    compute_flow_with_entries(
+        cx,
+        function,
+        liveness,
+        loops,
+        frequencies,
+        copy_register_class,
+    )
+    .0
+}
+
+fn compute_flow_with_entries(
+    cx: &Context,
+    function: &MIFunction,
+    liveness: &crate::x86::schedule::pressure::Liveness,
+    loops: Rc<LoopInfo<BlockId>>,
+    frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
+    copy_register_class: Option<RegisterClassOf>,
+) -> (FlowInfo, Vec<BlockWork>) {
     let blocks = function.blocks(cx);
     let mut possible_units: IdMap<ValueId, RegisterUnits> = IdMap::with_bound(cx.value_bound());
     // Keep the membership test after releasing the much larger unit table.
@@ -1004,7 +1059,7 @@ pub fn compute_flow(
             }
         }
     }
-    flow
+    (flow, work)
 }
 
 #[cfg(test)]
@@ -1107,5 +1162,204 @@ func @f scheduled {{
     fn never_is_not_a_position() {
         assert_eq!(moved(NEVER, -8), NEVER);
         assert_eq!(moved(NEVER - 1, 8), NEVER);
+    }
+    fn eager_merge(old: &Packed, path: &Packed, distance: i64) -> Packed {
+        let shift = |v: i64| (v + distance).min(NEVER);
+        let mut choices = old.hints.as_ref().clone();
+        choices.extend(path.hints.iter().map(|h| Hint {
+            distance: shift(h.distance),
+            ..*h
+        }));
+        choices.sort_by(|a, b| {
+            a.register
+                .name()
+                .cmp(b.register.name())
+                .then_with(|| b.weight.total_cmp(&a.weight))
+                .then(a.distance.cmp(&b.distance))
+        });
+        choices.dedup_by_key(|h| h.register);
+        Packed {
+            next_use: old.next_use.min(shift(path.next_use)),
+            transfer: old.transfer.min(shift(path.transfer)),
+            use_weight: old.use_weight.max(path.use_weight),
+            hints: Rc::new(choices),
+            shape: Rc::new(Shape {
+                may_clobber: old.shape.may_clobber.union(&path.shape.may_clobber),
+                affinity_clobbers: old
+                    .shape
+                    .affinity_clobbers
+                    .union(&path.shape.affinity_clobbers),
+                local_before_use: RegisterUnits::EMPTY,
+            }),
+        }
+    }
+
+    // Keep the same local events, but sweep all values and edges to convergence.
+    fn check_eager_flow(body: &str) {
+        let module = crate::mir_parse::parse_file(format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\ntarget datalayout = \"e-p:64:64\"\nx = import x86\nfunc @f scheduled {{\n{body}}}\n"
+        )).unwrap();
+        let cx = &module.contexts[0];
+        let f = &module.functions[0];
+        let blocks = f.blocks(cx);
+        let live = crate::x86::schedule::pressure::compute_liveness(cx, f);
+        let loops = crate::graph::loops::compute_loopinfo(
+            f.entry(cx).unwrap(),
+            |b| cx.predecessors_iter(b),
+            |b| cx.successors_iter(b),
+        );
+        let (mut flow, mut work) =
+            compute_flow_with_entries(cx, f, &live, Rc::new(loops), None, None);
+        let expected: Vec<_> = work
+            .iter_mut()
+            .zip(&mut flow.data)
+            .map(|(w, data)| {
+                w.defined_hints.clear();
+                (
+                    std::mem::take(&mut w.entry),
+                    std::mem::take(&mut data.at_exit),
+                    std::mem::take(&mut data.ranges),
+                    std::mem::take(&mut data.suffixes),
+                )
+            })
+            .collect();
+        let empty = Packed::empty();
+        let incoming = flow.connect(blocks, &work, &empty);
+        loop {
+            let mut changed = false;
+            for (i, &block) in blocks.iter().enumerate() {
+                let w = &mut work[i];
+                let values = w
+                    .ranges
+                    .keys()
+                    .chain(flow.data[i].at_exit.keys())
+                    .copied()
+                    .collect();
+                let weight = flow.weight(block);
+                for value in w.results_first(values) {
+                    let summary = if w.ranges.contains_key(&value) {
+                        w.walk(&mut flow.data[i], value, weight, &empty)
+                    } else {
+                        flow.data[i].at_exit[&value].clone()
+                    };
+                    let through = live[&block].live_in.contains(value);
+                    if summary == empty
+                        || (!through
+                            && cx.value(value).owner != crate::ir::ValueProducer::Block(block))
+                    {
+                        continue;
+                    }
+                    w.entry.insert(value, summary.clone());
+                    for edge in &incoming[i] {
+                        let mut path = summary.clone();
+                        let sources = if through {
+                            std::slice::from_ref(&value)
+                        } else {
+                            path.transfer = NEVER;
+                            Rc::make_mut(&mut path.shape).may_clobber = RegisterUnits::EMPTY;
+                            if matches!(cx.value(value).ty, Type::Register(_)) {
+                                path.next_use = NEVER;
+                                path.use_weight = 0.0;
+                            }
+                            edge.transfers.get(&value).map_or(&[][..], Vec::as_slice)
+                        };
+                        let exits = &mut flow.data[flow.blocks[&edge.source]].at_exit;
+                        for &source in sources {
+                            let old = exits.get(&source).unwrap_or(&empty);
+                            let new = eager_merge(old, &path, edge.distance);
+                            if &new != old {
+                                exits.insert(source, new);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for (i, (entry, exit, ranges, suffixes)) in expected.into_iter().enumerate() {
+            assert_eq!(work[i].entry, entry);
+            let data = &flow.data[i];
+            assert_eq!(data.at_exit, exit);
+            assert_eq!(data.ranges.len(), ranges.len());
+            for (value, range) in ranges {
+                assert_eq!(data.suffixes[data.ranges[&value].clone()], suffixes[range]);
+            }
+        }
+    }
+
+    #[test]
+    fn flow_matches_eager_sweeps_on_random_graphs() {
+        use std::fmt::Write;
+        let mut seed = 4711_u64;
+        let mut pick = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as usize % n
+        };
+        for trial in 0..40 {
+            let mut body = String::from(
+                "^entry(%a:x.gr64, %b:x.gr64, %c:x.gr64, %flags:x.eflags):\n  x.JCC_1 [$x.equal] %flags:x.eflags\n  > ^b0 %a\n",
+            );
+            writeln!(body, "  > ^b{} %b", trial % 2).unwrap();
+            for i in 0..6 {
+                let class = ["gr64", "rdx"][pick(2)];
+                writeln!(body, "^b{i}(%arg{i}:x.{class}):").unwrap();
+                let mut values = vec![
+                    "%a".to_string(),
+                    "%b".to_string(),
+                    "%c".to_string(),
+                    format!("%arg{i}"),
+                ];
+                for j in 0..pick(4) {
+                    let v = &values[pick(values.len())];
+                    let reg = ["rax", "rcx", "rdx"][pick(3)];
+                    match pick(4) {
+                        0 => writeln!(body, "  %clobber{i}_{j}:x.{reg} = x.MOV64ri [0]").unwrap(),
+                        1 => {
+                            writeln!(body, "  %t{i}_{j}:x.gr64, %f{i}_{j}:x.eflags = x.ADD64rr {v}:x.gr64, {v}:x.gr64").unwrap();
+                            values.push(format!("%t{i}_{j}"));
+                        }
+                        _ => writeln!(
+                            body,
+                            "  %read{i}_{j}:x.eflags = x.TEST64rr {v}:x.{reg}, {v}:x.gr64"
+                        )
+                        .unwrap(),
+                    }
+                }
+                writeln!(body, "  x.JCC_1 [$x.equal] %flags:x.eflags").unwrap();
+                // Every odd trial enters the 0-1 cycle twice. Include parallel transfers.
+                let first = (i + 1) % 6;
+                let second = if i == 1 {
+                    0
+                } else if i == 3 {
+                    first
+                } else {
+                    pick(6)
+                };
+                for target in [first, second] {
+                    writeln!(body, "  > ^b{target} {}", values[pick(values.len())]).unwrap();
+                }
+            }
+            check_eager_flow(&body);
+        }
+    }
+
+    #[test]
+    fn flow_saturates_before_moving_to_a_cursor() {
+        let mut old = Packed::empty();
+        old.use_weight = 1.0;
+        old.add_fixed(crate::x86::registers::R_RAX, NEVER);
+        let mut path = Packed::empty();
+        path.use_weight = 1.0;
+        path.next_use = NEVER - 1;
+        path.transfer = NEVER - 2;
+        path.add_fixed(crate::x86::registers::R_RAX, NEVER - 1);
+        let result = merged(&old, &path, 4);
+        assert_eq!(result, eager_merge(&old, &path, 4));
+        assert!(Rc::ptr_eq(&old.hints, &result.hints));
+        assert_eq!(result.seen_from(4), old.seen_from(0));
+        assert_eq!(result.seen_from(4).distance(), NO_NEXT_USE);
     }
 }
