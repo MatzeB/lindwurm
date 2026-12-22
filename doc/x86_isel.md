@@ -648,7 +648,10 @@ registers as a mask the allocator and scheduler read as they do a call's.
 It is no call: it has `MI_CLOBBERS`, whose mask register allocation,
 scheduling and the verifier read, but not `IS_CALL`, so it gives the
 function no aligned frame, no `vzeroupper` in front of it, no call site in
-the exception table, and tail duplication may copy it.
+the exception table, and tail duplication may copy it. Unlike a call, it
+may write its clobbers before reading its operands, so the allocator keeps
+its operands and results out of them unless a constraint fixes one there
+(doc/regalloc.md, "Operands and results of inline assembly").
 
 LLVM numbers the constraints outputs first. A direct output is a result,
 a struct of results where there are several (the parts of the call, as for

@@ -10,11 +10,13 @@ import pytest
 from ir.ir import INVALID_VALUE, TERMINATOR, Block, Operation, Value
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction, set_value_name
 from mir.mioperation import (
+    IS_CALL,
     MI_CLOBBERS,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperandSpec,
+    MIOperationName,
     MIOperationProperties,
     ReadRegister,
     RegisterClassOperand,
@@ -103,8 +105,13 @@ def _jump(block: Block, *edges: tuple[Block, tuple[Value, ...]]) -> None:
         block.add_successor(successor, values)
 
 
-def _clobber(block: Block, units: int = ALIAS.register_units) -> Operation:
-    opcode = mioperation_name("clobber", "", ClobberProperties, (MI_CLOBBERS,))
+def _clobber(
+    block: Block, units: int = ALIAS.register_units, *, call: bool = False
+) -> Operation:
+    traits = (MI_CLOBBERS, IS_CALL) if call else (MI_CLOBBERS,)
+    opcode = mioperation_name(
+        "call" if call else "clobber", "", ClobberProperties, traits
+    )
     operation = Operation(opcode, block, ClobberProperties(units))
     block.operations.append(operation)
     return operation
@@ -227,6 +234,30 @@ def test_clobber_can_consume_old_value_and_produce_new_value() -> None:
     result = call.add_result(FixedRegisterResult(PAIR))
     _use(function.entry(), result)
     assert not _errors(function)
+
+
+@pytest.mark.parametrize("call", [False, True])
+def test_only_a_call_reads_class_operands_in_its_clobbers(call: bool) -> None:
+    # Inline assembly may write a clobber before it reads its operands.
+    function = _function("entry")
+    value = _define(function.entry())
+    operation = _clobber(function.entry(), call=call)
+    opcode = operation.name
+    assert isinstance(opcode, MIOperationName)
+    opcode.operands_results.append(ReadRegister("src", 0, CLS))
+    add_mi_operand(operation, RegisterClassOperand(CLS), value)
+    errors = _errors(function)
+    assert ("Operand 0" in errors and "which the operation clobbers" in errors) != call
+
+
+@pytest.mark.parametrize("call", [False, True])
+def test_only_a_call_returns_class_results_in_its_clobbers(call: bool) -> None:
+    function = _function("entry")
+    operation = _clobber(function.entry(), call=call)
+    result = operation.add_result(_class_result(PAIR))
+    _use(function.entry(), result)
+    errors = _errors(function)
+    assert ("which the operation clobbers" in errors) != call
 
 
 @pytest.mark.parametrize("closed", [False, True])

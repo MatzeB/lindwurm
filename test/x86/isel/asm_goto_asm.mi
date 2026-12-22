@@ -108,8 +108,9 @@ func @join {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 32
 // 	leal	(%rsi,%rsi,2), %ebx
+// 	movl	%edi, %r14d
 // 	#APP
-// 	leal 1(%edi), %r14d
+// 	leal 1(%r14d), %r14d
 // 	cmpl $5, %r14d
 // 	jb .LBB2_2
 // 	#NO_APP

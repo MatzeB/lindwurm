@@ -19,9 +19,11 @@ properties and no register operands exists, and holds no known value
 otherwise.
 
 What it does not check: register assignments and lifetimes (the MIR
-verifier does), the semantics of rewritten instructions (a commuted `cmov`
-or `cmp` keeps the checker quiet whether or not its condition codes were
-adjusted), and memory other than the spill slots. See
+verifier does), but for one rule it shares with the verifier: no operand or
+result of inline assembly lies in its explicit clobbers unless fixed there
+(`clobber_overlaps()`). Nor the semantics of rewritten instructions (a
+commuted `cmov` or `cmp` keeps the checker quiet whether or not its
+condition codes were adjusted), nor memory other than the spill slots. See
 doc/regalloc_check.md.
 """
 
@@ -49,6 +51,7 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import is_frame_ready
 from mir.stack_model import StackContentsType
 from mir.traits import DISTINCT
+from mir.verify_registers import clobber_overlaps
 
 
 @dataclass(slots=True, frozen=True)
@@ -1081,4 +1084,10 @@ def check_value_flow(
     """Differences in value flow from `snapshot`, as messages; empty if none."""
     checker = _Checker(function, snapshot, hooks, _live_ins(function))
     checker.run()
+    for block in function.blocks:
+        for operation in block.operations:
+            checker.errors.extend(
+                f"{describe_operation(operation)}: {message}"
+                for message in clobber_overlaps(operation)
+            )
     return checker.errors

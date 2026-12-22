@@ -414,7 +414,12 @@ For each block, the scan starts from its computed live-out set:
 This order allows an instruction to consume a dying input and define its result
 in the same register. A call can similarly read its arguments, clobber their
 registers, and produce a return value there. A value that remains live across
-that call cannot occupy those units.
+that call cannot occupy those units. An operation that clobbers registers
+without being a call, inline assembly, may write them at any point of its
+text: none of its register operands or results may share a unit with its
+explicit clobber mask, unless its constraint fixes it to that register
+(`clobber_overlaps()` in `mir/verify_registers.py`). A class operand may
+share the register of one of its fixed results, written after the reads.
 
 Interference uses `Register.register_units`, not register-object identity. An
 allocation owns all units of its base register; an instruction's subregister

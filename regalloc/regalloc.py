@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
 from itertools import chain, groupby
+from typing import cast
 
 from analysis.block_frequency import BlockFrequencyInfo
 from analysis.register_pressure import (
@@ -63,6 +64,7 @@ from mir.mifunction import (
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
+    ClobberProperties,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -356,6 +358,12 @@ class RegAllocState:
     preservation_points: dict[Value, SpillPoint] = field(
         default_factory=dict, repr=False
     )
+    # Register units that no placement may take while one operation is
+    # allocated (_hold()): the free ones count as assigned, a register given
+    # up in them stays so, and eviction and claims pass over the occupied
+    # ones. `held_free` are those assigned for the hold only.
+    held_units: RegisterUnits = 0
+    held_free: RegisterUnits = 0
 
 
 @dataclass(slots=True)
@@ -813,7 +821,9 @@ def _free_register(
     for unit_index in _iter_bits(register_units):
         assert regunit2value.get(unit_index) is original
         regunit2value[unit_index] = None
-    state.assigned_units = assigned_units & ~register_units
+    kept = register_units & state.held_units
+    state.assigned_units = (assigned_units & ~register_units) | kept
+    state.held_free |= kept
     if state.register.get(original) is register:
         del state.register[original]
         del state.current[original]
@@ -1403,6 +1413,26 @@ def _available(assigned_units: RegisterUnits, register: Register) -> bool:
     return (assigned_units & register_units) == 0
 
 
+def _hold(state: RegAllocState, units: RegisterUnits) -> tuple[int, int]:
+    """Keep every placement out of `units` until `_release()`, also out of
+    those occupied now and those given up meanwhile. Returns what
+    `_release()` restores; holds nest."""
+    previous = state.held_units, state.held_free
+    new = units & ~state.held_units
+    free = new & ~state.assigned_units
+    state.assigned_units |= free
+    state.held_units |= new
+    state.held_free |= free
+    return previous
+
+
+def _release(state: RegAllocState, previous: tuple[int, int]) -> None:
+    held_units, held_free = previous
+    state.assigned_units &= ~(state.held_free & ~held_free)
+    state.held_units = held_units
+    state.held_free = held_free
+
+
 def _available_from_class(
     assigned_units: RegisterUnits,
     register_class: RegisterClass,
@@ -1838,7 +1868,7 @@ def _evict_register(
     if loop is None and state.ctx.flow is not None:
         loop = state.ctx.flow.loops.node2loop[state.block]
     for register in register_class:
-        if _clobbered(avoid_units, register):
+        if _clobbered(avoid_units | state.held_units, register):
             continue
         occupant = _register_occupant(state, register)
         if occupant is None or occupant in keep:
@@ -2469,16 +2499,19 @@ def _pin_fixed_and_tied(
     pinned: ValueSet,
     last_uses: set[OpOperand],
     early_fixed_ties: dict[int, Register],
+    exclusive_units: RegisterUnits,
+    fixed_result_units: RegisterUnits,
 ) -> None:
-    """Pass 1: Pin fixed registers and tied operands."""
+    """Pass 1: Pin fixed registers and tied operands.
+
+    No class operand stays in `exclusive_units`, and no tied one in
+    `fixed_result_units` either, where the result would be displaced."""
     next_uses = state.next_uses
     fixed_units = 0
-    exclusive_units = 0
+    tie_units = exclusive_units | fixed_result_units
     # The copies this pass makes into fixed registers: values of their own,
     # which read no other operand's register.
     fixed_copies: set[Value] = set()
-    for register in early_fixed_ties.values():
-        exclusive_units |= register.register_units
     indices: Iterable[int] = range(num_constraints)
     if early_fixed_ties:
         # Fix the early-tied homes before choosing registers for any
@@ -2589,7 +2622,7 @@ def _pin_fixed_and_tied(
             local_avoid_units = _loop_local_clobbers(state, tied_avoid_units)
             desired_register, desired_weight = _desire(state, tied_result)
             if desired_register is not None and _clobbered(
-                local_avoid_units, desired_register
+                local_avoid_units | tie_units, desired_register
             ):
                 desired_register = None
             # Commute when the other operand's register suits the tied result
@@ -2717,7 +2750,7 @@ def _pin_fixed_and_tied(
                 last_use
                 and (
                     current_register is None
-                    or not _clobbered(exclusive_units, current_register)
+                    or not _clobbered(tie_units, current_register)
                 )
                 and _tie_coalesces(
                     state,
@@ -2762,6 +2795,7 @@ def _pin_fixed_and_tied(
 
             # Grab new or desired_register register and copy into
             copy_to_register = None
+            held = _hold(state, fixed_result_units)
             if desired_register is not None:
                 _claim_desired(
                     state,
@@ -2783,6 +2817,7 @@ def _pin_fixed_and_tied(
                     tied_avoid_units,
                     _next_use_distance(next_uses, tied_result),
                 )
+            _release(state, held)
 
             if current_register is None:
                 # Only in memory: the reload lands in the register the tied
@@ -2810,9 +2845,14 @@ def _pin_fixed_and_tied(
 
 
 def _place_arbitrary_tie(
-    state: RegAllocState, operation: MIOperation, result: Value, pinned: ValueSet
+    state: RegAllocState,
+    operation: MIOperation,
+    result: Value,
+    pinned: ValueSet,
+    forbidden: RegisterUnits,
 ) -> None:
-    """Place the result tied to an operand that reads an ARBITRARY value.
+    """Place the result tied to an operand that reads an ARBITRARY value,
+    outside `forbidden`.
 
     The operand has no register (mir/arbitrary.py); it reads whatever the
     result's register holds, so the result is placed as if the operation made
@@ -2822,6 +2862,7 @@ def _place_arbitrary_tie(
     assert isinstance(constraint, RegisterClassResult)
     avoid_units = _avoid_units(state, result)
     register = _desired_register(state, result)
+    held = _hold(state, forbidden)
     if (
         register is None
         or _clobbered(avoid_units, register)
@@ -2835,6 +2876,7 @@ def _place_arbitrary_tie(
             avoid_units,
             _next_use_distance(state.next_uses, result),
         )
+    _release(state, held)
     _assign_register(state, result, register)
     pinned.add(result)
 
@@ -2851,8 +2893,12 @@ def _resolve_operands(
     *,
     keep_dying: bool = False,
     exclusive_units: RegisterUnits = 0,
+    fixed_result_units: RegisterUnits = 0,
 ) -> list[tuple[Value, Register]]:
     """Pass 2: Resolve remaining operands, free last uses.
+
+    A class operand in `exclusive_units` is copied out of them, and a tied
+    one also out of `fixed_result_units`, which its result must not take.
 
     The operation reads all its operands at once, so a register given up by a
     last use is not free until every operand is in place: a reload made for a
@@ -2897,12 +2943,25 @@ def _resolve_operands(
                         )
                     )
                 continue
+        if handed_over and isinstance(constraint, FixedRegisterOperand):
+            # A fixed operand reading the value in the register the tie
+            # handed over reads it there before the result is written.
+            holder = handed_over.get(_origin(state.ctx, operand_value))
+            if holder is not None and get_register(holder) is (
+                constraint.expected_register
+            ):
+                operand.set(holder)
+                continue
         if is_arbitrary(operand_value):
             if isinstance(constraint, RegisterClassOperand) and (
                 constraint.tied_to is not None
             ):
                 _place_arbitrary_tie(
-                    state, operation, results[constraint.tied_to], pinned
+                    state,
+                    operation,
+                    results[constraint.tied_to],
+                    pinned,
+                    exclusive_units | fixed_result_units,
                 )
             continue
         current_value, current_register = _remap_operand(state, operand)
@@ -2919,6 +2978,11 @@ def _resolve_operands(
 
         if isinstance(constraint, RegisterClassOperand):
             register_class = constraint.register_class
+            avoid = exclusive_units
+            held = None
+            if constraint.tied_to is not None and fixed_result_units:
+                avoid |= fixed_result_units
+                held = _hold(state, fixed_result_units)
             if current_register is None:
                 original = _origin(state.ctx, operand_value)
                 reload_register = _take_register(
@@ -2932,7 +2996,7 @@ def _resolve_operands(
                 current_value = reloaded
                 current_register = reload_register
             elif current_register not in register_class or _clobbered(
-                exclusive_units, current_register
+                avoid, current_register
             ):
                 current_value, current_register = _copy_into_class(
                     state,
@@ -2945,6 +3009,8 @@ def _resolve_operands(
                     pinned,
                     last_uses,
                 )
+            if held is not None:
+                _release(state, held)
 
             tied_to = constraint.tied_to
             if tied_to is None:
@@ -3082,7 +3148,9 @@ def _claim_desired(
     evicts before their next use anyway, are displaced: their register is
     worth more to a result that otherwise needs a copy on the back edge.
     """
-    if _available(state.assigned_units, register):
+    if _available(state.assigned_units, register) or _clobbered(
+        state.held_units, register
+    ):
         return
     _move_carried_value(state, operation, result, register)
     occupants = _register_occupants(state, register)
@@ -3304,6 +3372,25 @@ def _allocate_operation(
             continue
         pinned.add(_origin(state.ctx, operand_value))
 
+    # Inline assembly may write its clobbers at any point, so no class
+    # operand or result may sit in them; only the operands and results
+    # fixed to a clobbered register do. A call writes them after reading
+    # its operands and returns its results in them.
+    clobbers = 0
+    if operation.name.has_trait(MI_CLOBBERS) and not operation.name.has_trait(IS_CALL):
+        clobbers = cast(ClobberProperties, operation.properties).clobbers
+    fixed_result_units = 0
+    for result in results:
+        if isinstance(result.type, FixedRegisterResult):
+            fixed_result_units |= result.type.register.register_units
+    whole = None
+    if clobbers:
+        fixed_operand_units = 0
+        for constraint in constraints:
+            if isinstance(constraint, FixedRegisterOperand):
+                fixed_operand_units |= constraint.expected_register.register_units
+        whole = _hold(state, clobbers & ~fixed_operand_units & ~fixed_result_units)
+
     fixed_early: list[Value] = []
     early_fixed_ties: dict[int, Register] = {}
     early: list[Value] = []
@@ -3321,6 +3408,9 @@ def _allocate_operation(
                     fixed_early.append(result)
             elif constraint.tied_to is None:
                 early.append(result)
+    exclusive_units = clobbers
+    for register in early_fixed_ties.values():
+        exclusive_units |= register.register_units
     if fixed_early:
         # Reserve these registers before placing any inputs. If an input
         # already holds one, preserve or spill it and resolve its new
@@ -3341,12 +3431,11 @@ def _allocate_operation(
         pinned,
         last_uses,
         early_fixed_ties,
+        exclusive_units,
+        fixed_result_units,
     )
     for duplicate, earlier in duplicates:
         duplicate.set(earlier.value)
-    exclusive_units = 0
-    for register in early_fixed_ties.values():
-        exclusive_units |= register.register_units
     vacated = _resolve_operands(
         state,
         operation,
@@ -3358,6 +3447,7 @@ def _allocate_operation(
         last_uses,
         keep_dying=bool(early),
         exclusive_units=exclusive_units,
+        fixed_result_units=fixed_result_units,
     )
     if fixed_early or early:
         results = [
@@ -3381,6 +3471,8 @@ def _allocate_operation(
     # operation, which reads it before it is defined, or overwritten.
     _assign_results(state, operation, fixed, pinned, vacated)
     _reserved_assign(state, operation, others, pinned, vacated, [])
+    if whole is not None:
+        _release(state, whole)
 
     # free unused registers
     for result in operation.results:
@@ -3398,10 +3490,11 @@ def _reserved_assign(
     vacated: list[tuple[Value, Register]],
     fixed: list[Value],
 ) -> None:
-    """`_assign_results()` of `results` in none of the free registers that
-    the clobbers of `operation` or the `fixed` results still to be placed
-    write. A call's results come back after its clobbers, in any of their
-    registers; those of inline assembly are written beside them."""
+    """`_assign_results()` of `results` in none of the registers that the
+    clobbers of `operation` or the `fixed` results still to be placed
+    write, free or occupied (_hold()). A call's results come back after its
+    clobbers, in any of their registers; those of inline assembly are
+    written beside them."""
     if not results:
         return
     units = (
@@ -3411,10 +3504,9 @@ def _reserved_assign(
         constraint = result.type
         assert isinstance(constraint, FixedRegisterResult)
         units |= constraint.register.register_units
-    reserved = units & ~state.assigned_units
-    state.assigned_units |= reserved
+    held = _hold(state, units)
     _assign_results(state, operation, results, pinned, vacated)
-    state.assigned_units &= ~reserved
+    _release(state, held)
 
 
 def _emit_store(

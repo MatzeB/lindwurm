@@ -15,6 +15,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
+from mir.registers import assigned_register as get_register_or_none
 from passes.run import PassRunContext, pass_name
 from regalloc.check import (
     SlotConstant,
@@ -26,6 +27,7 @@ from regalloc.check import (
     snapshot_value_flow,
 )
 from x86.gen.instructions import MOV32miProperties
+from x86.inline_asm import InlineAsmProperties
 from x86.parse import parse_mir
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 
@@ -341,3 +343,18 @@ def test_unequal_block_arguments_do_not() -> None:
     errors = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
     assert len(errors) == 2
     assert all("expected" in error for error in errors)
+
+
+def test_inline_asm_operand_in_its_clobbers_is_reported() -> None:
+    """Inline assembly may write a clobber before it reads its operands, so
+    the check rejects a tied result left in one, as the verifier does."""
+    path = Path(__file__).parent.parent / "x86/isel/inline_asm_clobbers.ll"
+    function, snapshot = _allocated(path, "tie_clobber")
+    assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []
+    asm = next(op for op in _operations(function) if op.name.name == "INLINEASM")
+    (result,) = (r for r in asm.results if get_register_or_none(r) is not None)
+    register = get_register_or_none(result)
+    assert register is not None
+    asm.props(InlineAsmProperties).clobbers |= register.register_units
+    errors = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
+    assert any("which the operation clobbers" in error for error in errors)

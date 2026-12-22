@@ -1,0 +1,266 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body --check-regalloc
+// The functions of inline_asm_clobbers.ll: inline assembly with operands
+// and results kept out of its clobbers, but for those fixed to one.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @source(i64)
+declare i32 @source32(i32)
+declare double @dsource(double)
+declare i64 @tie_clobber(i64) #0
+declare i64 @tie_clobber_live(i64) #0
+declare i64 @input_clobber(i64) #0
+declare i64 @early_input_clobber(i64, i64) #0
+declare i64 @tie_and_fixed_result(i64) #0
+declare i64 @early_and_fixed_result() #0
+declare i64 @tied_and_fixed_operand(i64, i64, i64, i64) #0
+declare i64 @fixed_operand_clobbered(i64) #0
+declare i64 @memory_address_clobbered(ptr) #0
+declare i32 @subregister_clobber(i32) #0
+declare double @vector_clobber(double) #0
+attributes #0 = { nounwind "target-cpu"="haswell" "tune-cpu"="znver4" }
+}
+g = import generic
+func @tie_clobber {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>):
+    %source:llvm<ptr> = g.global [@source]
+    %x:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %source, %a, %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"addq $$1, $0; movq $$99, %rax", constraints=b"=r,0,~{rax},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64)">] %x, %1
+    %3:llvm<i64> = g.iconst [1]
+    %s:llvm<i64> = g.add %r, %3
+    g.return
+    > ^exit %2, %s
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// tie_clobber:
+// 	pushq	%rax
+// 	callq	source@PLT
+// 	movq	%rax, %rcx
+// 	#APP
+// 	addq $1, %rcx; movq $99, %rax
+// 	#NO_APP
+// 	leaq	1(%rcx), %rax
+// 	popq	%rcx
+// 	retq
+// ```
+func @tie_clobber_live {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>):
+    %source:llvm<ptr> = g.global [@source]
+    %x:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %source, %a, %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"addq $$1, $0; movq $$99, %rax", constraints=b"=r,0,~{rax},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64)">] %x, %1
+    %s:llvm<i64> = g.add %r, %x
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// tie_clobber_live:
+// 	pushq	%rax
+// 	callq	source@PLT
+// 	movq	%rax, %rcx
+// 	movq	%rax, %rdx
+// 	#APP
+// 	addq $1, %rcx; movq $99, %rax
+// 	#NO_APP
+// 	leaq	(%rcx,%rdx), %rax
+// 	popq	%rcx
+// 	retq
+// ```
+func @input_clobber {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>):
+    %source:llvm<ptr> = g.global [@source]
+    %x:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %source, %a, %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"movq $$99, %rax; leaq 1($1), $0", constraints=b"=r,r,~{rax},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// input_clobber:
+// 	pushq	%rax
+// 	callq	source@PLT
+// 	movq	%rax, %rcx
+// 	#APP
+// 	movq $99, %rax; leaq 1(%rcx), %rcx
+// 	#NO_APP
+// 	movq	%rcx, %rax
+// 	popq	%rcx
+// 	retq
+// ```
+func @early_input_clobber {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %source:llvm<ptr> = g.global [@source]
+    %x:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %source, %a, %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"movq $$99, %rax; leaq 1($1), $0", constraints=b"=&r,r,~{rax},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64)">] %x, %1
+    %s:llvm<i64> = g.add %r, %b
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// early_input_clobber:
+// 	pushq	%rsi
+// 	callq	source@PLT
+// 	movq	%rax, %rcx
+// 	#APP
+// 	movq $99, %rax; leaq 1(%rcx), %rdx
+// 	#NO_APP
+// 	movq	%rdx, %rax
+// 	addq	(%rsp), %rax
+// 	popq	%rcx
+// 	retq
+// ```
+func @tie_and_fixed_result {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>):
+    %source:llvm<ptr> = g.global [@source]
+    %x:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %source, %a, %0
+    %r:llvm<{ i64, i64 }>, %2:state = g.inline_asm_call [asm_string=b"movq $2, $0; addq $$1, $0; movq $$1000, $1", constraints=b"=r,={ax},0,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"{ i64, i64 } (i64)">] %x, %1
+    %p:llvm<i64> = g.extract_value [indices=(0)] %r
+    %q:llvm<i64> = g.extract_value [indices=(1)] %r
+    %s:llvm<i64> = g.add %p, %q
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// tie_and_fixed_result:
+// 	pushq	%rax
+// 	callq	source@PLT
+// 	movq	%rax, %rcx
+// 	#APP
+// 	movq %rcx, %rcx; addq $1, %rcx; movq $1000, %rax
+// 	#NO_APP
+// 	addq	%rcx, %rax
+// 	popq	%rcx
+// 	retq
+// ```
+func @early_and_fixed_result {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state):
+    %v:llvm<{ i64, i64 }>, %1:state = g.inline_asm_call [asm_string=b"movq $$5, $0; movq $$7, $1", constraints=b"=&r,={r15},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"{ i64, i64 } ()">, side_effects=true] %0
+    %e:llvm<i64> = g.extract_value [indices=(0)] %v
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"leaq 1($1), $0", constraints=b"=r,{r15},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64)">, side_effects=true] %e, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// early_and_fixed_result:
+// 	movq	%r15, %rcx
+// 	#APP
+// 	movq $5, %rax; movq $7, %r15
+// 	#NO_APP
+// 	movq	%rax, %r15
+// 	#APP
+// 	leaq 1(%r15), %rax
+// 	#NO_APP
+// 	movq	%rcx, %r15
+// 	retq
+// ```
+func @tied_and_fixed_operand {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %x:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"leaq 1($2), $0", constraints=b"=r,0,{rcx},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64, i64)">] %x, %x, %0
+    %s:llvm<i64> = g.add %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// tied_and_fixed_operand:
+// 	#APP
+// 	leaq 1(%rcx), %rcx
+// 	#NO_APP
+// 	leaq	(%rcx,%rdi), %rax
+// 	retq
+// ```
+func @fixed_operand_clobbered {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i64>):
+    %source:llvm<ptr> = g.global [@source]
+    %x:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %source, %a, %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"leaq 1(%rax), $0; movq $$99, %rax", constraints=b"=r,{rax},~{rax},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (i64)">] %x, %1
+    %s:llvm<i64> = g.add %r, %x
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// fixed_operand_clobbered:
+// 	pushq	%rax
+// 	callq	source@PLT
+// 	movq	%rax, %rdx
+// 	#APP
+// 	leaq 1(%rax), %rcx; movq $99, %rax
+// 	#NO_APP
+// 	leaq	(%rcx,%rdx), %rax
+// 	popq	%rcx
+// 	retq
+// ```
+func @memory_address_clobbered {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i64>, is_string=false))), asm_string=b"movq $$0, %rax; movq $$0, %rdi; movq $1, $0", constraints=b"=r,*m,~{rax},~{rdi},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (ptr)">] %p, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// memory_address_clobbered:
+// 	movq	%rdi, %rcx
+// 	#APP
+// 	movq $0, %rax; movq $0, %rdi; movq (%rcx), %rcx
+// 	#NO_APP
+// 	movq	%rcx, %rax
+// 	retq
+// ```
+func @subregister_clobber {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<i32>):
+    %source32:llvm<ptr> = g.global [@source32]
+    %x:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">] %source32, %a, %0
+    %r:llvm<i32>, %2:state = g.inline_asm_call [asm_string=b"movl $$99, %eax; leal 1($1), $0", constraints=b"=r,r,~{eax},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i32 (i32)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// subregister_clobber:
+// 	pushq	%rax
+// 	callq	source32@PLT
+// 	movl	%eax, %ecx
+// 	#APP
+// 	movl $99, %eax; leal 1(%ecx), %ecx
+// 	#NO_APP
+// 	movl	%ecx, %eax
+// 	popq	%rcx
+// 	retq
+// ```
+func @vector_clobber {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<double>):
+    %dsource:llvm<ptr> = g.global [@dsource]
+    %x:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %dsource, %a, %0
+    %r:llvm<double>, %2:state = g.inline_asm_call [asm_string=b"xorpd %xmm0, %xmm0; movapd $1, $0; addsd $1, $0", constraints=b"=x,x,~{xmm0},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"double (double)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// vector_clobber:
+// 	pushq	%rax
+// 	callq	dsource@PLT
+// 	vmovaps	%xmm0, %xmm1
+// 	#APP
+// 	xorpd %xmm0, %xmm0; movapd %xmm1, %xmm1; addsd %xmm1, %xmm1
+// 	#NO_APP
+// 	vmovaps	%xmm1, %xmm0
+// 	popq	%rax
+// 	retq
+// ```

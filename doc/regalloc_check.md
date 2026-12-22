@@ -192,7 +192,10 @@ nothing into the slot. That path is usually the missing spill.
 ## Limits
 
 - It checks value flow only. Register lifetimes and constraints are the
-  verifier's; the semantics of rewritten instructions are not checked, so a
+  verifier's, but for the one rule that the allocator long shared with the
+  verifier unseen: no operand or result of inline assembly lies in its
+  explicit clobbers unless fixed there (`clobber_overlaps()`), which both
+  check; the semantics of rewritten instructions are not checked, so a
   commuted `cmov` or `cmp` passes whether or not its conditions were
   adjusted.
 - Widths come from types: a narrow value counts as all of itself after a

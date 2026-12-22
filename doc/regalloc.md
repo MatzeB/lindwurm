@@ -831,6 +831,43 @@ operation reads is not placed in that register in the first place: a
 guarded divide's divisor, loaded just before, avoids RDX instead of being
 copied out of it.
 
+### Operands and results of inline assembly
+
+A call writes its clobbers after it has read its operands, and returns its
+results in them. Inline assembly, the other operation with `MI_CLOBBERS`,
+may write a clobbered register at any point of its text, so neither an
+input nor a result may sit in one, as llc keeps them out: `asm("..." :
+"+r"(x) :: "rax")` with x arriving in RAX overwrote x before the text read
+it. Only an operand or result whose constraint fixes it to a clobbered
+register stays there (`"{rax},~{rax}"`), as llc accepts, and a class operand
+may share the register of a fixed result, which is written after the
+operands are read. The clobbers are the explicit mask, not the fixed
+results that `clobbered_register_units()` adds to it.
+
+`_allocate_operation()` therefore holds the explicit clobbers, but for the
+registers of fixed operands and results, for the whole operation
+(`_hold()`): a free register in them counts as assigned, one an operand
+gives up meanwhile stays so, and eviction and `_claim_desired()` pass over
+the occupied ones. Nothing the operation places lands there, neither a
+reload, a copy, a tie's register nor a result, and a memory operand's
+address registers are reloads like any other. A class operand found in a
+clobbered register is copied out of it, as one found in an early fixed
+tie's register is; the value itself, if it lives on, is stored or preserved
+around the operation like any value crossing a clobber. A tied operand also
+avoids the registers of the operation's fixed results, which would displace
+its result: `"=r,={ax},0"` with the input in RAX gave the tie RAX and then
+moved it out for the fixed result. Early-clobber class results hold the
+fixed results' registers and the clobbers whether or not they are free,
+where they held only the free ones and could claim an occupied fixed
+register that the fixed result then took back with a copy in front of the
+asm. A fixed operand reading the value whose register a tie handed over
+reads the result's register, which the operation writes after its reads.
+Asm that clobbers almost every register can leave no register for its
+class operands; the allocator then fails as llc does. Calls, and functions
+without inline assembly, take none of these paths. The MIR verifier rejects
+an operand or result in the explicit clobbers of a non-call
+(doc/mir_verify.md), and so does `--check-regalloc`.
+
 ## Reading a spilled operand from its slot
 
 Before an operation is allocated, an operand whose value is only in its stack
