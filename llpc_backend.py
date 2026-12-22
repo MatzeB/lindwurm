@@ -14,6 +14,7 @@ from x86.codegen_options import (
     codegen_arguments,
 )
 from x86.elf_sections import SectionOptions, add_section_arguments
+from x86.inline_asm import InlineAsmRegistersError
 from x86.policy import UnsupportedAttributeError
 
 
@@ -75,6 +76,7 @@ def main() -> None:
         UnicodeError,
         InvalidKeywordError,
         UnsupportedAttributeError,
+        InlineAsmRegistersError,
     ) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 

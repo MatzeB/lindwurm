@@ -391,6 +391,18 @@ class SpillPoint:
         return operations[operations.index(self.after) + 1]
 
 
+class NoRegisterError(Exception):
+    """No register of a class can be freed for `operation`. A target may
+    report it as refused input where the operation's own constraints ask
+    for too much, as inline assembly's can; otherwise it is an internal
+    error."""
+
+    def __init__(self, register_class: RegisterClass, operation: Operation) -> None:
+        super().__init__(f"No register in x.{register_class.name.lower()} can be freed")
+        self.register_class = register_class
+        self.operation = operation
+
+
 def _top_of(block: Block) -> Operation:
     """The operation to insert in front of to land at the top of `block`.
 
@@ -2007,7 +2019,7 @@ def _take_register(
         # register instead.
         register = _evict_register(state, register_class, before, keep)
     if register is None:
-        raise Exception(f"No register in x.{register_class.name.lower()} can be freed")
+        raise NoRegisterError(register_class, before)
     return register
 
 

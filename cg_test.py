@@ -129,6 +129,7 @@ from x86.emit_data import x86_emit_globals
 from x86.evex import x86_use_evex_forms
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
+from x86.inline_asm import InlineAsmRegistersError
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import prune_constant_pool
 from x86.lsda import ModuleExceptions, exception_table_notes
@@ -1930,5 +1931,5 @@ def main(argv: list[str] | None = None) -> None:
 if __name__ == "__main__":
     try:
         main()
-    except InvalidKeywordError as error:
+    except (InvalidKeywordError, InlineAsmRegistersError) as error:
         sys.exit(f"error: {error}")

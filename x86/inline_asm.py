@@ -265,6 +265,11 @@ class InlineAsmError(NotImplementedError):
     """Inline assembly this backend cannot handle."""
 
 
+class InlineAsmRegistersError(Exception):
+    """Inline assembly whose operands, results and clobbers leave too few
+    registers: refused input, as llc refuses it."""
+
+
 @dataclass(slots=True)
 class Constraint:
     """One comma-separated entry of LLVM's constraint string."""

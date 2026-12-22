@@ -863,7 +863,12 @@ register that the fixed result then took back with a copy in front of the
 asm. A fixed operand reading the value whose register a tie handed over
 reads the result's register, which the operation writes after its reads.
 Asm that clobbers almost every register can leave no register for its
-class operands; the allocator then fails as llc does. Calls, and functions
+class operands; the allocator then fails as llc does: `NoRegisterError`
+names the operation, and for inline assembly the target reports it as
+refused input, in llc's words ("inline assembly requires more registers
+than available", `InlineAsmRegistersError` in x86/inline_asm.py), which the
+driver and the external backend print as an error. For any other operation
+it stays an internal error. Calls, and functions
 without inline assembly, take none of these paths. The MIR verifier rejects
 an operand or result in the explicit clobbers of a non-call
 (doc/mir_verify.md), and so does `--check-regalloc`.

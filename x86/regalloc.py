@@ -27,7 +27,7 @@ from passes.run import managed_pass
 from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness
-from regalloc.regalloc import RegAllocContext, allocate_registers
+from regalloc.regalloc import NoRegisterError, RegAllocContext, allocate_registers
 
 from .evex import (
     admit_extended_registers,
@@ -54,6 +54,7 @@ from .gen.registers import (
     R_RSP,
     X86SubReg,
 )
+from .inline_asm import INLINE_ASM, InlineAsmProperties, InlineAsmRegistersError
 from .mutate import (
     can_commute,
     classify_transfer,
@@ -458,7 +459,19 @@ def x86_allocate_registers(
         carry_loop_invariants=carry_loop_invariants,
         experiments=experiments,
     )
-    allocate_registers(ctx, function, make_jump, am=am)
+    try:
+        allocate_registers(ctx, function, make_jump, am=am)
+    except NoRegisterError as error:
+        # Only inline assembly can ask for more registers than there are,
+        # as llc reports it; anything else is the allocator's failure.
+        operation = error.operation
+        if operation.name not in INLINE_ASM:
+            raise
+        template = operation.props(InlineAsmProperties).template
+        raise InlineAsmRegistersError(
+            f"@{function.name}: inline assembly requires more registers than "
+            f"available: {template!r}"
+        ) from error
     use_vex_moves(function, policy)
     admit_extended_registers(function, policy)
     function.add_property(REGISTERS_ASSIGNED)
