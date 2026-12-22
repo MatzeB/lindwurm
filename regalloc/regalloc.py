@@ -5,8 +5,10 @@ Requires split critical edges, repaired unspillable register lifetimes and
 every block but the exit reachable from the entry (mir/unreachable.py).
 Target hooks create copies and stack operations. An optional copy-register
 class hook enables preservation before spilling; boundary arguments and
-edge reconciliation make every register transfer explicit in SSA. The jump
-hook isolates conflicting successor transfers after a shared branch. Small
+edge reconciliation make every register transfer explicit in SSA. Edge code
+goes in front of its source's terminator, also in front of a shared branch;
+what another successor would see there is refused (`_check_split_edges()`,
+`_check_shared_branch_store()`): allocation adds no blocks. Small
 if-hammock joins share soft register homes from the first allocated
 incoming path, including empty bypasses. Join arguments also prefer known
 loop-header locations on backedges among their available incoming
@@ -51,7 +53,6 @@ from ir.mutate import (
 )
 from mir import analyses
 from mir.arbitrary import ARBITRARY, is_arbitrary
-from mir.critical_edges import split_edge
 from mir.dead_code import remove_dead_code
 from mir.infinite_loops import never_reached
 from mir.mifunction import (
@@ -60,7 +61,6 @@ from mir.mifunction import (
     get_value_name,
     has_profiled_probabilities,
     is_abnormal_entry,
-    is_landing_pad,
 )
 from mir.mioperation import (
     IS_CALL,
@@ -105,7 +105,6 @@ from .flow import (
     compute_flow,
 )
 from .liveness import (
-    BlockLiveness,
     LivenessInfo,
     LiveValues,
     ValueSet,
@@ -450,8 +449,9 @@ class RegAllocContext:
 
     The target seeds liveness after preparing register classes. Pressure,
     invariant selection and flow share this snapshot, refreshed once if
-    carrying changes MIR. Later edge splits update it privately. It never
-    enters the analysis manager or survives as a result for other passes.
+    carrying changes MIR. Allocation adds no blocks, so it stays valid
+    through reconciliation. It never enters the analysis manager or
+    survives as a result for other passes.
     """
 
     liveness: LivenessInfo
@@ -3576,14 +3576,69 @@ def _reserved_assign(
     _release(state, held)
 
 
+def _check_shared_branch_store(
+    ctx: RegAllocContext,
+    block: Block,
+    stored: Value,
+    slot_value: Value,
+    edge: BlockEdge | None,
+) -> None:
+    """Refuse a store in front of the shared branch of `block` that another
+    successor would find in a slot it reads.
+
+    `stored` goes into the slot of `slot_value`; `edge` is the edge the store
+    belongs to, None for a deferred spill, which every successor sees. Slots
+    are compared by spill leader, values by origin; a successor's block
+    argument expects the value its edge passes. Splitting edges before
+    allocation would be the answer (doc/regalloc.md, "Edge reconciliation"):
+    allocation no longer makes a block of its own for an edge.
+    """
+    leader = ctx.spill_leader.get(slot_value, slot_value)
+    origin = _origin(ctx, stored)
+    for out in block.outs:
+        if out is edge:
+            continue
+        state = ctx.entry_states.get(out.dest)
+        if state is None:
+            continue
+        expected: dict[Value, Value] | None = None
+        for value in state.in_memory:
+            if ctx.spill_leader.get(value, value) is not leader:
+                continue
+            if expected is None:
+                expected = {t.target: t.source for t in _edge_transfers(ctx, out)}
+            wanted = expected.get(value, value)
+            if _origin(ctx, wanted) is not origin:
+                raise AssertionError(
+                    f"{get_value_name(block)}: storing "
+                    f"{get_value_name(origin)} into the slot of "
+                    f"{get_value_name(leader)} in front of the shared branch "
+                    f"overwrites {get_value_name(_origin(ctx, wanted))}, which "
+                    f"{get_value_name(out.dest)} reads from it; the edge needs "
+                    "a block of its own, split before allocation "
+                    '(doc/regalloc.md, "Edge reconciliation")'
+                )
+
+
 def _emit_store(
-    ctx: RegAllocContext, at: Operation, value: Value, target: Value
+    ctx: RegAllocContext,
+    at: Operation,
+    value: Value,
+    target: Value,
+    shared_edge: BlockEdge | None = None,
+    origin: Value | None = None,
 ) -> None:
     """Store `value`'s register into `target`'s slot, creating it if needed.
 
     Unlike an eviction this store cannot move: it belongs to one edge, and the
-    loads that read it may sit on that same edge.
+    loads that read it may sit on that same edge. `shared_edge` is the edge
+    when its source has other successors, which must not see the store;
+    `origin` the value stored when `value` is a reload of it.
     """
+    if shared_edge is not None:
+        _check_shared_branch_store(
+            ctx, shared_edge.source, origin or value, target, shared_edge
+        )
     ctx.spill(at, value, _stack_object(ctx, target))
 
 
@@ -3645,13 +3700,14 @@ def reconcile_edge(
     transfers: list[Transfer],
     at: Operation,
     reserved: set[Register] = frozenset(),  # ty: ignore[invalid-parameter-default]
+    shared_edge: BlockEdge | None = None,
 ) -> None:
     """Emit the moves that turn `source` into `target` along one edge.
 
-    Everything goes in front of `at`, the source block's terminator. The
-    caller isolates transfers that cannot safely execute before a shared
-    branch, including edges whose destination has only one predecessor.
-    `reserved` names registers
+    Everything goes in front of `at`, the source block's terminator, also
+    when it is a shared branch: `shared_edge` is then the edge, whose stores
+    no other successor may find (`_check_shared_branch_store()`). `reserved`
+    names registers
     still read by the terminator or needed by another successor. Their aliases
     may not be borrowed either (e.g. RAX while a tail call needs AL).
 
@@ -3777,9 +3833,14 @@ def reconcile_edge(
                 transfer.operand.set(source.representative(transfer.source))
             in_place[target_register] = transfer
             continue
-        assert not _clobbered(reserved_units, target_register), (
-            f"${target_register.name} is reserved at the terminator"
-        )
+        if _clobbered(reserved_units, target_register):
+            # Python's -O must not turn this into wrong code.
+            raise AssertionError(
+                f"{get_value_name(at.block)}: ${target_register.name} is "
+                "reserved at the terminator (read by it or by another "
+                "successor); the edge needs a block of its own, split before "
+                'allocation (doc/regalloc.md, "Edge reconciliation")'
+            )
         if source_register is None:
             loads.append((transfer, target_register))
         else:
@@ -3995,7 +4056,12 @@ def reconcile_edge(
         if ready_store is not None:
             transfer = stores.pop(ready_store)
             _emit_store(
-                ctx, at, source.representative(transfer.source), transfer.target
+                ctx,
+                at,
+                source.representative(transfer.source),
+                transfer.target,
+                shared_edge,
+                transfer.source,
             )
             continue
         ready_memory = next(
@@ -4012,13 +4078,21 @@ def reconcile_edge(
             slot = _stack_object(ctx, transfer.target)
             if slot is read_slot(transfer.source):
                 continue
+            if shared_edge is not None:
+                _check_shared_branch_store(
+                    ctx,
+                    shared_edge.source,
+                    transfer.source,
+                    transfer.target,
+                    shared_edge,
+                )
             if _is_rematerializable(transfer.source) and ctx.spill_constant(
                 at, transfer.source, slot
             ):
                 continue
             scratch = scratch_register(transfer)
             loaded = restore(transfer.source, scratch)
-            _emit_store(ctx, at, loaded, transfer.target)
+            ctx.spill(at, loaded, slot)
             continue
         # A final load may be the last reader blocking a stack write. Loading
         # early costs nothing extra if its register is no longer a source.
@@ -4233,6 +4307,7 @@ def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
         _edge_transfers(ctx, edge),
         predecessor.terminator(),
         reserved,
+        edge if len(predecessor.outs) > 1 else None,
     )
     if reads is not None:
         # Reconciliation mutates only the operands of this edge. The cached
@@ -4251,128 +4326,6 @@ def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
             if register is not None and value not in source.register:
                 source.register[value] = register
                 source.current[value] = edge.operands[parameter.number].value
-
-
-def _can_share_restore(
-    ctx: RegAllocContext, edge: BlockEdge, value: Value, register: Register
-) -> bool:
-    """A live-through reload may precede the branch if every edge agrees.
-
-    Include homes of values not resident at the branch: two successors can
-    otherwise both fill the same previously free register with different bits.
-    """
-    if any(
-        register.register_units & reserved.register_units
-        for reserved in _reserved_registers(ctx, edge)
-    ):
-        return False
-    for other in edge.source.outs:
-        target = ctx.entry_states[other.dest]
-        for transfer in _edge_transfers(ctx, other):
-            wanted = target.register.get(transfer.target)
-            if (
-                wanted is not None
-                and register.register_units & wanted.register_units
-                and transfer.source is not value
-            ):
-                return False
-    return True
-
-
-def _edge_needs_private_block(
-    ctx: RegAllocContext, source: AllocState, target: AllocState, edge: BlockEdge
-) -> bool:
-    """Whether this edge needs transfers that cannot share its source branch.
-
-    Identity bindings and compatible live-through restores need no private
-    block. Matching registers still need a store if the target promises a
-    stack copy.
-    A rematerializable live-through value can stay without either location;
-    a displaced value without a register has an earlier spill point already.
-    Do not allocate slots merely to test whether their contents already agree.
-    """
-    for transfer in _edge_transfers(ctx, edge):
-        value, argument = transfer.source, transfer.target
-        incoming = source.register.get(value)
-        wanted = target.register.get(argument)
-        if (
-            wanted is not None
-            and wanted is not incoming
-            and not (
-                value is argument
-                and incoming is None
-                and _can_share_restore(ctx, edge, value, wanted)
-            )
-        ):
-            return True
-        if wanted is not None and argument not in target.in_memory:
-            continue
-        if value in source.in_memory and ctx.spill_leader.get(
-            value, value
-        ) is ctx.spill_leader.get(argument, argument):
-            continue
-        if value is argument and (
-            _is_rematerializable(value) or (value in ctx.displaced and incoming is None)
-        ):
-            continue
-        return True
-    return False
-
-
-def _isolate_edge_moves(
-    am: AnalysisManager[MIFunction],
-    ctx: RegAllocContext,
-    function: MIFunction,
-    edges: list[BlockEdge],
-    make_jump: Callable[[Block], Operation],
-) -> None:
-    """Give shared-branch transfers a position after the branch.
-
-    Critical-edge splitting alone is insufficient: even a successor with one
-    predecessor can choose registers that its sibling needs for other values.
-    Keep the original edge (and its phi/checker identity), inserting an
-    argument-free block whose boundary locations are the source's snapshots.
-    Allocation is complete, so immutable lookahead need not be rebuilt; only
-    the spill-placement frequencies and the added blocks' liveness are needed.
-    """
-    changed = False
-    for edge in edges:
-        source = edge.source
-        if (
-            len(source.outs) <= 1
-            or is_landing_pad(edge.dest)
-            or is_abnormal_edge(source, edge.dest)
-        ):
-            continue
-        name = source.terminator().name
-        assert isinstance(name, MIOperationName)
-        if name.control_flow is ControlFlowShape.ALWAYS and source.outs[1] is edge:
-            # The synthetic never-taken successor must remain a trap-only block.
-            continue
-        locations = ctx.exit_states[source]
-        if not _edge_needs_private_block(
-            ctx, locations, ctx.entry_states[edge.dest], edge
-        ):
-            continue
-        live = dict(ctx.liveness[edge.dest].live_in)
-        for operand in edge.operands:
-            if _tracked(ctx, operand.value) and not is_arbitrary(operand.value):
-                live[operand.value] = None
-        reads = ctx.successor_reads.get(source)
-        if reads is not None:
-            reads.adjust_edge(ctx, edge, -1)
-        block = split_edge(function, edge)
-        make_jump(block)
-        ctx.entry_states[block] = _snapshot(locations)
-        ctx.exit_states[block] = _snapshot(locations)
-        ctx.liveness[block] = BlockLiveness(dict(live), dict(live))
-        if reads is not None:
-            reads.adjust_edge(ctx, block.ins[0], 1)
-        ctx.allocated_blocks.add(block)
-        changed = True
-    if changed:
-        am.invalidate_all()
-        ctx.frequencies = am.get_analysis(analyses.frequencies)
 
 
 def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> None:
@@ -7239,6 +7192,9 @@ def _emit_deferred_spills(
             ]
         _, _, positions = min(choices, key=lambda choice: choice[:2])
         for at, representative in positions:
+            block = at.block
+            if len(block.outs) > 1 and at is block.operations[-1]:
+                _check_shared_branch_store(ctx, block, value, value, None)
             ctx.spill(at, representative, ctx.spill_infos[value])
 
 
@@ -7260,18 +7216,10 @@ def _entered_filled(
 ) -> bool:
     """Whether every edge into `block` brings `value` with its slot filled:
     from a predecessor that has it in memory, or across an edge whose need
-    deferred placement serves (`edges`). Edge blocks made after the walk
-    stand for their one predecessor."""
+    deferred placement serves (`edges`)."""
     needs = {need.block for need in edges}
     for edge in block.ins:
         source = edge.source
-        if source not in ctx.exit_states:
-            predecessors = [incoming.source for incoming in source.ins]
-            if len(predecessors) != 1:
-                return False
-            if source in needs:
-                continue
-            source = predecessors[0]
         exit_state = ctx.exit_states.get(source)
         if exit_state is None:
             return False
@@ -8075,15 +8023,32 @@ def _coalesce_header_registers(
             break
 
 
+def _check_split_edges(function: MIFunction) -> None:
+    """Allocation requires split critical edges: an edge from a block with
+    several successors leads to a block with one predecessor, so that what
+    the edge needs can be placed in front of the shared branch (see
+    `_reserved_registers()`), unless it is abnormal, which carries nothing
+    but state (doc/returns_twice.md)."""
+    for block in function.blocks:
+        if len(block.outs) < 2:
+            continue
+        for edge in block.outs:
+            if len(edge.dest.ins) > 1 and not is_abnormal_edge(block, edge.dest):
+                raise AssertionError(
+                    f"critical edge {get_value_name(block)} -> "
+                    f"{get_value_name(edge.dest)} reaches register allocation"
+                )
+
+
 def allocate_registers(
     ctx: RegAllocContext,
     function: MIFunction,
-    make_jump: Callable[[Block], Operation],
     *,
     am: AnalysisManager[MIFunction] | None = None,
     check_liveness: bool = False,
 ) -> None:
     assert function.has_property(SCHEDULED)
+    _check_split_edges(function)
     if DEBUG:
         print_liveness(function, ctx.liveness)
 
@@ -8176,7 +8141,6 @@ def allocate_registers(
                 edges.append(edge)
 
     _keep_unused_loop_values_in_memory(ctx)
-    _isolate_edge_moves(am, ctx, function, edges, make_jump)
     for edge in edges:
         _reconcile_from(ctx, edge)
     ctx.successor_reads.clear()

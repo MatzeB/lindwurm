@@ -68,7 +68,6 @@ from .mutate import (
     is_constant_pool_load,
     is_narrow,
     make_copy,
-    make_jump,
     make_spill_slot,
     narrow_reads,
     operand_bits,
@@ -460,9 +459,7 @@ def x86_allocate_registers(
         experiments=experiments,
     )
     try:
-        allocate_registers(
-            ctx, function, make_jump, am=am, check_liveness=check_liveness
-        )
+        allocate_registers(ctx, function, am=am, check_liveness=check_liveness)
     except NoRegisterError as error:
         # Only inline assembly can ask for more registers than there are,
         # as llc reports it; anything else is the allocator's failure.

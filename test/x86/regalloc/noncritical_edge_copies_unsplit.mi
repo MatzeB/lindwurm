@@ -1,0 +1,25 @@
+// noncritical_edge_copies.mi before splitting, an input of
+// cg.noncritical_edge_copies.t: allocation refuses edge copies in front of
+// a shared branch that would overwrite what the other path reads.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @edge_copy(i64, i64, i64)
+}
+x = import x86
+func @edge_copy scheduled {
+  ^entry(%state:state, %a:x.rdi, %b:x.rsi, %take:x.rdx):
+    %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+    x.JCC_1 [$x.not_equal] %flags:x.eflags
+    > ^left %state, %a
+    > ^right %state, %b
+  ^left(%s1:state, %left_value:x.rsi):
+    %l:x.gr64 = x.MOV64rr %left_value:x.gr64
+    x.RET64
+    > ^exit %s1, %l
+  ^right(%s2:state, %right_value:x.rsi):
+    %r:x.gr64 = x.MOV64rr %right_value:x.gr64
+    x.RET64
+    > ^exit %s2, %r
+  ^exit(%s3:state, %result:x.rax):
+}

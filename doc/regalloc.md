@@ -1198,29 +1198,45 @@ require additional memory dependencies.
 
 ## Edge reconciliation
 
-Register homes are chosen before emitting edge transfers. A successor with
-only one predecessor can still choose a home occupied by a value needed on
-another successor: critical-edge splitting does not make copies before every
-shared branch safe. Two successors can also need different values in a
-register that was free at the branch. Both cases require edge-local code.
+Register homes are chosen before emitting edge transfers. Each edge's code,
+its copies, stores and reloads, goes in front of its source's terminator.
+Critical-edge splitting leaves every edge out of a block with several
+successors leading to a block with one predecessor, and allocation requires
+that (`_check_split_edges()`; abnormal edges carry nothing but state). It
+adds no blocks of its own, so such an edge's code also stands in front of
+the shared branch and runs on every path: a reload for one successor is a
+common case, as is a restore that several successors share.
 
-After allocation, `_isolate_edge_moves()` gives such transfers an
-argument-free block with a target-provided jump. The original edge, its
-arguments and checker identity remain attached to the destination. The new
-block starts with the source's location snapshot and inherits the incoming
-values' liveness; block frequencies are rebuilt for deferred spill placement.
-Allocation's immutable lookahead is no longer queried. Register copies and
-stack transfers then run before the new block's jump, after the shared
-branch. Later edge-move hoisting can move a copy back only when physical
-liveness proves it safe.
+So what another successor still needs has to survive that code.
+`_reserved_registers()` collects, for a block with several successors, the
+registers the terminator reads and those holding a value another outgoing
+edge carries; edge code may neither write them nor borrow them. That is why
+its multi-successor part is required, not an optimization: without it, a
+reload for one successor could overwrite a value the other one reads. A
+live-through restore may still be shared before a branch when its register
+does not clobber a terminator input or another successor's value, and every
+successor that wants that register agrees on the value; this includes homes
+of values not resident at the branch. Landing pads and the synthetic
+never-taken trap edge keep their required direct incoming edges with the
+same checks.
 
-Identity bindings need no new block. A live-through restore may still be
-shared before a branch when its register does not clobber a terminator input
-or another successor's value, and every successor that wants that register
-agrees on the value. This includes homes of values not resident at the
-branch. Exception landing pads and the synthetic never-taken trap edge keep
-their required direct incoming edges; they retain the reserved-register
-checks. This changes transfer placement, not register-home or spill ranking.
+Two conflicts cannot be resolved in front of a shared branch, and
+allocation refuses them rather than emit wrong code:
+
+- A successor wants a register that the terminator or another successor
+  reads ("reserved at the terminator", in `reconcile_edge()`).
+- A store, of an edge's own stack transfers or of a deferred spill placed
+  at the terminator, writes a slot another successor reads as a different
+  value (`_check_shared_branch_store()`). Slots compare by spill leader,
+  which covers block arguments sharing their incoming value's slot, and
+  values by origin; a successor's block argument expects what its own edge
+  passes.
+
+Both checks are part of allocation, not a debugging aid, and the answer to
+either is a split edge before allocation: the edge's code then runs after
+the branch. Neither fires on the benchmark corpus. `--check-regalloc`
+reports such a store too, as a wrong value where a reload of the slot
+feeds a checked operand, but only when it runs.
 
 Block-argument placement also uses a separate clobber preference propagated
 through phi transfers. A value passed unchanged through several arguments

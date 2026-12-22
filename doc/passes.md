@@ -261,9 +261,10 @@ The surrounding passes and callee-save value model make allocation tractable:
   callers add jump instructions to the returned blocks. The pass splits
   edges in discovery order and inserts the new blocks in a linear pass over
   the function's block order.
-  `split_edge()` is usable on a single edge. After allocation, conflicting
-  transfers on noncritical edges also get a private block: even a destination
-  with one predecessor can need registers its sibling still reads.
+  `split_edge()` is usable on a single edge. Allocation requires split
+  critical edges and adds no blocks of its own: an edge's code goes in front
+  of a shared branch, which allocation refuses where another successor would
+  see it (doc/regalloc.md, "Edge reconciliation").
 - **Code placement** decides the block of every operation that is free to
   move: up to the deepest definition among its operands, CSE over the whole
   function, then down to the cheapest block above all uses. Optional bounded

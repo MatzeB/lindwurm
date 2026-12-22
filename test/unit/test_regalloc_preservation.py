@@ -9,6 +9,7 @@ import pytest
 
 from analysis.register_pressure import PressureBank
 from ir.ir import TERMINATOR, Block, Operation, Trait, Value
+from mir.critical_edges import split_critical_edges
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -29,7 +30,12 @@ from mir.mistate import type_state
 from mir.registers import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
 from regalloc.liveness import compute_liveness
-from regalloc.regalloc import RegAllocContext, allocate_registers, get_register
+from regalloc.regalloc import (
+    RegAllocContext,
+    _check_shared_branch_store,
+    allocate_registers,
+    get_register,
+)
 
 REGS = tuple(Register(f"r{i}", 1 << i, f"r{i}", {}) for i in range(4))
 CLS = RegisterClass("regs", 15, True, 8, 64, REGS)
@@ -161,6 +167,9 @@ def _allocate(
         return insert(before, value.owner.name).add_result(RegisterClassResult(CLS))
 
     function.blocks.append(Block(parent=function))  # the empty ABI exit
+    # As the pipeline does: allocation requires split critical edges.
+    for block in split_critical_edges(function):
+        _jump(block)
     context = RegAllocContext(
         liveness=compute_liveness(set(), function),
         unallocatable_units=reserved,
@@ -176,7 +185,7 @@ def _allocate(
         carry_loop_invariants=False,
     )
     function.add_property(SCHEDULED)
-    allocate_registers(context, function, _jump)
+    allocate_registers(context, function)
     function.add_property(REGISTERS_ASSIGNED)
     verification = MIVerifyContext()
     check_function(verification, function)
@@ -976,3 +985,44 @@ def test_hammock_result_prefers_bypass_register(
         assert not any(
             op.name is COPY for block in function.blocks for op in block.operations
         )
+
+
+def test_store_in_front_of_a_shared_branch_must_not_reach_a_sibling() -> None:
+    """A store that edge code or a deferred spill puts in front of a branch
+    runs on every path: allocation refuses it where another successor reads
+    the slot as a different value. Allocation makes no block for an edge, so
+    the answer is a split edge; whether the slot is shared through a block
+    argument or the same value's, slots compare by spill leader and values
+    by origin."""
+    function, entry, value = _function()
+    after, left, right = (Block(parent=function) for _ in range(3))
+    function.blocks.extend((after, left, right))
+    other = _op(entry).add_result(RegisterClassResult(CLS))
+    _op(entry, JUMP)
+    entry.add_successor(after)
+    _op(after, BRANCH)
+    to_left = after.add_successor(left)
+    to_right = after.add_successor(right)
+    argument = right.add_argument(RegisterClassResult(CLS))
+    to_right.add_operand(value)
+    for block, read in ((left, other), (right, argument)):
+        _input(_op(block), read)
+        _op(block, END)
+    context = _allocate(function)
+
+    # The sibling finds `value` in its slot, live through.
+    context.entry_states[right].in_memory.add(value)
+    _check_shared_branch_store(context, after, value, value, to_left)
+    with pytest.raises(AssertionError, match="needs a block of its own"):
+        _check_shared_branch_store(context, after, other, value, to_left)
+    with pytest.raises(AssertionError, match="needs a block of its own"):
+        _check_shared_branch_store(context, after, other, value, None)
+    # The store of the edge to the sibling itself is its own business.
+    _check_shared_branch_store(context, after, other, value, to_right)
+
+    # A shared phi slot: the sibling's argument expects what its edge passes.
+    context.entry_states[right].in_memory = {argument}
+    context.spill_leader[argument] = value
+    _check_shared_branch_store(context, after, value, value, to_left)
+    with pytest.raises(AssertionError, match="needs a block of its own"):
+        _check_shared_branch_store(context, after, other, value, to_left)

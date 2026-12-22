@@ -249,9 +249,10 @@ The IR differs from per-unit IR in ways llpc must accept:
   (doc/vector_legalization.md);
 - **Single-predecessor PHIs:** the backend must reconcile their homes even
   when different successors of a branch need different values in the same
-  register. The allocator isolates conflicting transfers after that branch
-  (doc/regalloc.md, "Edge reconciliation"); accepting the IR does not rely on
-  an extra PHI simplification pass.
+  register. The allocator keeps another successor's registers out of the
+  edge code in front of that branch (doc/regalloc.md, "Edge
+  reconciliation"); accepting the IR does not rely on an extra PHI
+  simplification pass.
 
 `available_externally` copies of imported functions do not reach the code
 generator: the LTO backend removes them before `.5.precodegen`. The

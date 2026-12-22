@@ -43,9 +43,8 @@ def split_critical_edges(function: MIFunction) -> list[Block]:
 
     A terminator with several targets has to set up each target's block
     arguments before branching, which collides when two targets want different
-    values in the same register. Noncritical edges can need private transfers
-    too once allocation has chosen their successor homes; the allocator uses
-    `split_edge()` for those without changing the original edge's identity.
+    values in the same register. Register allocation requires the result and
+    adds no blocks of its own (doc/regalloc.md, "Edge reconciliation").
     Abnormal edges stay whole: no instruction takes them, and they carry
     nothing but state (doc/returns_twice.md).
     """
