@@ -17,7 +17,7 @@ from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.registers import Register, RegisterClass, assigned_register
 from regalloc.context import AllocState, CommutationInfo, RegAllocContext, Transfer
-from regalloc.regalloc import reconcile_edge
+from regalloc.reconcile import reconcile_edge
 
 
 def _register(name: str, unit: int) -> Register:

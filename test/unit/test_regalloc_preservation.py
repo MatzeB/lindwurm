@@ -31,7 +31,8 @@ from mir.registers import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
 from regalloc.context import RegAllocContext, get_register
 from regalloc.liveness import compute_liveness
-from regalloc.regalloc import _check_shared_branch_store, allocate_registers
+from regalloc.reconcile import _check_shared_branch_store
+from regalloc.regalloc import allocate_registers
 
 REGS = tuple(Register(f"r{i}", 1 << i, f"r{i}", {}) for i in range(4))
 CLS = RegisterClass("regs", 15, True, 8, 64, REGS)
