@@ -1,24 +1,28 @@
-//! The default register allocator (Python `regalloc/regalloc.py` and its support modules, and
-//! `x86/regalloc.py`): `x86_allocate_registers`.
+//! Register allocation for scheduled MIR (Python `x86/regalloc.py`).
 //!
-//! See `doc/x86_passes.md`. The modules are faithful ports of the Python ones, named as
-//! the Python modules and functions are (without a leading underscore).
+//! `driver` runs the block walk from Python `regalloc/regalloc.py`. The other
+//! phases share the records in `context` and follow the module names in
+//! Python `regalloc/`. See `doc/x86_passes.md` for the phase boundaries.
 
-pub mod alloc;
 pub mod analyses;
-pub mod call_exchange;
+mod calls;
 pub mod class_constraints;
-pub mod edges;
-pub mod entry;
+mod context;
+mod costs;
+mod deferred_spills;
+mod driver;
+mod entry;
 pub mod evex;
 pub mod filled_stores;
-pub mod finish;
 pub mod flow;
 pub mod hooks;
 pub mod loop_invariants;
-pub mod operation;
+mod operation;
 pub mod ordered;
+mod post;
 pub mod prelude;
+mod reconcile;
+mod state;
 pub mod support;
 pub mod trap;
 pub mod vex;
@@ -29,7 +33,7 @@ use crate::x86::features::FeatureBWI;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::{CLS_VR128, CLS_VR128X, R_RBP, R_RSP, Register};
 use crate::x86::schedule::pressure::{PressureBank, compute_liveness};
-use alloc::{Env, Moves, RegAllocContext};
+use context::{Env, Moves, RegAllocContext};
 
 /// Allocate registers for `function` (Python `x86/regalloc.py:x86_allocate_registers`, with the
 /// "current" allocator).
@@ -93,7 +97,7 @@ pub fn x86_allocate_registers(
     ctx.experiments = experiments.to_vec();
     ctx.evex_forms = forms;
     let mut env = Env { cx, function, ctx };
-    finish::allocate_registers(&mut env, am, check_liveness)?;
+    driver::allocate_registers(&mut env, am, check_liveness)?;
     vex::use_vex_moves(cx, function, policy);
     evex::admit_extended_registers(cx, function, policy);
     function

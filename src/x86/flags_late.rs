@@ -5,7 +5,7 @@ use crate::mir::{Context, MIFunction};
 use crate::x86::access::value_of_operand;
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::*;
-use crate::x86::regalloc::alloc::assigned_register;
+use crate::x86::regalloc::support::assigned_register;
 use crate::x86::regalloc::support::operand_constraints;
 use crate::x86::registers::R_EFLAGS;
 use crate::x86::schedule::normal::clobbered_register_units;

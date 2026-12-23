@@ -1,14 +1,16 @@
-//! Where every live value is when a block starts (Python `regalloc/regalloc.py`,
-//! `_entry_state` and its helpers). Loop headers weigh the registers the loop wants
-//! against the pressure budget.
-//!
-//! `_exchanged_on_entry` is in `call_exchange.rs`.
+//! Choose a block entry state from its allocated predecessors and lookahead.
+//! Python `regalloc/entry.py`.
 
-use super::alloc::*;
-use super::edges::{block_arguments, demote_argument, join_model_edge, tracked};
+use super::context::{
+    AllocState, Env, RegAllocContext, Transfer, available, block_arguments, clobbered,
+    edge_operand_values, experiment, is_rematerializable, next_use_distance, operation_clobbers,
+    origin, terminator_registers, tracked,
+};
+use super::costs::{edge_weight, loop_reads, reads_in_place, waits_for_return, weight};
 use super::flow::{FlowCursor, Hint, LOOP_EXIT_PENALTY};
 use super::hooks;
-use super::operation::edge_weight;
+use super::operation::{allocated_header_preferences, arrival_registers, arrivals, intersection};
+use super::state::{available_from_class, stack_object};
 use crate::graph::loops::{LoopId, Member};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandOwner, Trait, ValueId};
@@ -17,6 +19,340 @@ use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_block, owner_of, value_block, value_of_operand};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+
+/// Whether a join outside loops had better take the caller's value `value`
+/// waiting for the return in memory, since a predecessor brings it there only.
+fn exchanged_on_entry(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    allocated: &[BlockId],
+    value: ValueId,
+) -> bool {
+    let flow = ctx.flow.as_ref().expect("flow");
+    if ctx.call_positions.is_empty()
+        || allocated.len() < 2
+        || flow.loops.loops[flow.loops.node_to_loop[&block].0].depth > 0
+        || !waits_for_return(cx, value)
+        || !ctx.calls_ahead.contains(&block)
+    {
+        return false;
+    }
+    let (mut in_memory, mut in_register) = (0.0, 0.0);
+    for &edge in cx.block(block).incoming() {
+        let source = cx.edge(edge).source;
+        if !ctx.allocated_blocks.contains(&source) {
+            continue;
+        }
+        let incoming = &ctx.exit_states[&source];
+        if incoming.register.contains_key(&value) {
+            in_register += edge_weight(cx, ctx, edge);
+        } else if incoming.in_memory.contains(&value) {
+            in_memory += edge_weight(cx, ctx, edge);
+        }
+    }
+    in_memory > 0.0 && in_register <= in_memory
+}
+
+/// Decide a block argument lives in memory rather than a register.
+///
+/// A value in memory needs no block argument at all: the slot is the same one on every path into
+/// the block, so there is nothing to merge, and a reload inside the block is a new value dominated
+/// by it.
+///
+/// What each predecessor has to store is recorded before the IR changes, because removing the
+/// argument takes the operand naming that value with it. Uses of the argument elsewhere turn into
+/// reloads as those blocks are allocated, which is why the value keeps its identity as a key in
+/// `spill_infos` long after it has left the IR.
+fn demote_argument(env: &mut Env, block: BlockId, argument: ValueId) {
+    stack_object(env, argument);
+    let header = env.ctx.flow.as_ref().and_then(|flow| {
+        let id = *flow.loops.node_to_loop.get(&block)?;
+        (flow.loops.loops[id.0].depth != 0 && flow.loops.header(id) == block).then_some(id)
+    });
+    let index = env.cx.value(argument).number();
+    let edges: Vec<EdgeId> = env.cx.block(block).incoming().to_vec();
+    for edge in edges {
+        let operand = env.cx.edge(edge).operands()[index];
+        let operand_value = value_of_operand(env.cx, operand);
+        if is_arbitrary(env.cx, operand_value) {
+            continue;
+        }
+        env.ctx
+            .pending_transfers
+            .get_or_insert_with(edge, Vec::new)
+            .push(Transfer {
+                source: operand_value,
+                target: argument,
+                operand: None,
+            });
+        if let Some(id) = header
+            && env.ctx.loop_members[&id].contains(&env.cx.edge(edge).source)
+        {
+            let leader = env
+                .ctx
+                .spill_leader
+                .get(&argument)
+                .copied()
+                .unwrap_or(argument);
+            let order = env.ctx.back_edge_order.len();
+            env.ctx.back_edge_order.entry(edge).or_insert(order);
+            env.ctx
+                .slot_back_edges
+                .entry(leader)
+                .or_default()
+                .push((id, edge, operand_value));
+        }
+    }
+    env.cx.remove_block_argument(argument);
+    env.ctx.demoted_arguments.push(argument);
+    // Incoming transfers define this value in memory. A later boundary may drop a reloaded
+    // register copy, but must not store from the removed phi.
+    env.ctx.filled_on_entry.insert(argument);
+}
+
+/// Choose an existing complete location bundle by summed edge frequency.
+///
+/// Voting independently for each value can create register permutations that no predecessor has.
+/// Keep registers and stack-copy promises together, and ignore dead values and SSA representatives
+/// when matching bundles. A tie keeps the hottest individual edge, as before.
+fn join_model_edge(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    live_ins: &[ValueId],
+    next_uses: &super::flow::FlowCursor,
+) -> EdgeId {
+    let voted = voted_model_edge(cx, ctx, block, live_ins);
+    let edges: Vec<EdgeId> = cx
+        .block(block)
+        .incoming()
+        .iter()
+        .copied()
+        .filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source))
+        .collect();
+    call_free_join_model(cx, ctx, block, live_ins, &edges, voted, next_uses).unwrap_or(voted)
+}
+
+/// Whether a call or a loop is reachable from the start of `block`: in it or in a block after
+/// it. Tail calls count; unreachable blocks, which the loop forest leaves out, do not.
+fn reaches_call_or_loop(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> bool {
+    let flow = ctx.flow.as_ref().expect("flow");
+    let mut cache = ctx.reaching_calls.borrow_mut();
+    let reaching = cache.get_or_insert_with(|| {
+        let region = cx.block(block).parent;
+        let mut reaching: HashSet<BlockId> =
+            cx.region(region)
+                .blocks()
+                .iter()
+                .copied()
+                .filter(|&candidate| {
+                    // The loop forest holds only the reachable blocks.
+                    flow.loops.node_to_loop.get(&candidate).is_some_and(|l| {
+                        flow.loops.loops[l.0].depth > 0
+                            || cx.block(candidate).operations().iter().any(|&operation| {
+                                crate::x86::extension_analysis::opcode_of(cx, operation)
+                                    .is_some_and(|opcode| {
+                                        opcode
+                                            .info()
+                                            .has_trait(crate::x86::instructions::traits::IS_CALL)
+                                    })
+                            })
+                    })
+                })
+                .collect();
+        let mut work: Vec<BlockId> = reaching.iter().copied().collect();
+        while let Some(next) = work.pop() {
+            for predecessor in cx.predecessors(next) {
+                if reaching.insert(predecessor) {
+                    work.push(predecessor);
+                }
+            }
+        }
+        reaching
+    });
+    reaching.contains(&block)
+}
+
+/// The edge whose location bundle `block`, a join outside loops from
+/// which neither a call nor a loop is reachable, had better take: the one that costs the least
+/// reconciliation, None to keep the vote's.
+///
+/// Without a call ahead every live value is read in a register before the function returns, or
+/// folded as a memory operand. A bundle that keeps a value in a register costs a restore or a
+/// copy on each edge that brings it elsewhere; one that keeps it in memory costs a store on each
+/// edge that brings it only in a register, and a restore before its next use, which may run on
+/// fewer paths than the join or fold into the reader. Voting by edge frequency counts neither.
+/// Without a loop ahead the bundle decides only the join's own reconciliation: a loop after it
+/// would take the registers the bundle leaves it, at a cost this one does not see.
+///
+/// A bundle may not keep in a register an ordinary value that the vote keeps only in memory; the
+/// caller's values in callee-saved registers and values recreated rather than restored may move
+/// either way (see Python's docstring for the cases).
+fn call_free_join_model(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    live_ins: &[ValueId],
+    edges: &[EdgeId],
+    voted: EdgeId,
+    next_uses: &super::flow::FlowCursor,
+) -> Option<EdgeId> {
+    if edges.len() < 2
+        || edges.len() != cx.block(block).incoming().len()
+        || live_ins.is_empty()
+        || reaches_call_or_loop(cx, ctx, block)
+    {
+        return None;
+    }
+    let join_weight = weight(ctx, block);
+    let restores: Vec<f64> = live_ins
+        .iter()
+        .map(|&value| join_weight.min(next_uses.lookahead(value).use_weight))
+        .collect();
+    let weights: Vec<f64> = edges
+        .iter()
+        .map(|&edge| edge_weight_of(cx, ctx, edge))
+        .collect();
+    let voted_bundle = &ctx.exit_states[&cx.edge(voted).source];
+    let others: Vec<ValueId> = live_ins
+        .iter()
+        .copied()
+        .filter(|&value| !waits_for_return(cx, value) && !is_rematerializable(cx, value))
+        .collect();
+    let candidates: Vec<usize> = (0..edges.len())
+        .filter(|&index| {
+            let bundle = &ctx.exit_states[&cx.edge(edges[index]).source];
+            others.iter().all(|value| {
+                voted_bundle.register.contains_key(value) || !bundle.register.contains_key(value)
+            })
+        })
+        .collect();
+    let cost = |index: usize| {
+        join_bundle_cost(cx, ctx, edges[index], live_ins, edges, &weights, &restores)
+    };
+    // `min` keeps the first of equal keys.
+    let mut cheapest: Option<(usize, f64)> = None;
+    for &index in &candidates {
+        let here = cost(index);
+        if cheapest
+            .is_none_or(|(best, best_cost)| (here, -weights[index]) < (best_cost, -weights[best]))
+        {
+            cheapest = Some((index, here));
+        }
+    }
+    let (cheapest, cheapest_cost) = cheapest?;
+    let voted_cost = cost(
+        edges
+            .iter()
+            .position(|&e| e == voted)
+            .expect("the voted edge"),
+    );
+    (cheapest_cost < voted_cost).then_some(edges[cheapest])
+}
+
+/// The reconciliation a join costs with `model`'s location bundle, as `call_free_join_model`
+/// prices it; `restores` holds what restoring or recreating a value the bundle keeps in no
+/// register costs.
+fn join_bundle_cost(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    model: EdgeId,
+    live_ins: &[ValueId],
+    edges: &[EdgeId],
+    weights: &[f64],
+    restores: &[f64],
+) -> f64 {
+    let bundle = &ctx.exit_states[&cx.edge(model).source];
+    let mut total = 0.0;
+    for (position, value) in live_ins.iter().enumerate() {
+        let register = bundle.register.get(value).copied();
+        let in_memory = bundle.in_memory.contains(value);
+        if register.is_none() {
+            total += restores[position];
+        }
+        for (index, &edge) in edges.iter().enumerate() {
+            if edge == model {
+                continue;
+            }
+            let incoming = &ctx.exit_states[&cx.edge(edge).source];
+            if register.is_some() && incoming.register.get(value).copied() != register {
+                total += weights[index];
+            }
+            if in_memory
+                && !incoming.in_memory.contains(value)
+                && incoming.register.contains_key(value)
+            {
+                total += weights[index];
+            }
+        }
+    }
+    total
+}
+
+/// The bundle of the most frequent edges, as `join_model_edge` says.
+fn voted_model_edge(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    live_ins: &[ValueId],
+) -> EdgeId {
+    let mut edges: Vec<EdgeId> = cx
+        .block(block)
+        .incoming()
+        .iter()
+        .copied()
+        .filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source))
+        .collect();
+    // `max` keeps the first of equal weights.
+    let mut hottest = edges[0];
+    for &edge in &edges[1..] {
+        if edge_weight_of(cx, ctx, edge) > edge_weight_of(cx, ctx, hottest) {
+            hottest = edge;
+        }
+    }
+    // With at most two edges the sum cannot change the chosen bundle. Keep loop entries' memory
+    // promises unchanged until every edge is known.
+    if edges.len() < 3 || edges.len() != cx.block(block).incoming().len() || live_ins.is_empty() {
+        return hottest;
+    }
+    // Stable, by descending weight.
+    edges.sort_by(|a, b| {
+        edge_weight_of(cx, ctx, *b)
+            .partial_cmp(&edge_weight_of(cx, ctx, *a))
+            .unwrap()
+    });
+    type Bundle = Vec<(Option<Register>, bool)>;
+    let mut bundles: Vec<(Bundle, f64, EdgeId)> = Vec::new();
+    for edge in edges {
+        let incoming = &ctx.exit_states[&cx.edge(edge).source];
+        let locations: Bundle = live_ins
+            .iter()
+            .map(|v| {
+                (
+                    incoming.register.get(v).copied(),
+                    incoming.in_memory.contains(v),
+                )
+            })
+            .collect();
+        let w = edge_weight_of(cx, ctx, edge);
+        match bundles.iter_mut().find(|(l, _, _)| *l == locations) {
+            Some(entry) => entry.1 += w,
+            None => bundles.push((locations, w, edge)),
+        }
+    }
+    let mut best = 0;
+    for (index, entry) in bundles.iter().enumerate() {
+        if entry.1 > bundles[best].1 {
+            best = index;
+        }
+    }
+    bundles[best].2
+}
+
+fn edge_weight_of(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> f64 {
+    edge_weight(cx, ctx, edge)
+}
 
 /// Where every live value is when `block` starts.
 ///
@@ -31,7 +367,7 @@ use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 /// The pressure budget limits only values needed after the loop. Body preferences take priority
 /// over entry-edge locations. Single-predecessor blocks keep inherited locations until pressure or
 /// an instruction constraint requires a change.
-pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> AllocState {
+pub(super) fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> AllocState {
     let mut state = AllocState::default();
     let predecessors = env.cx.predecessors(block);
     if env.cx.block(block).properties.abnormal_entry {
@@ -135,7 +471,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 yield_register(env, &mut state, value);
             }
         } else if inherited.is_some()
-            && super::call_exchange::exchanged_on_entry(env.cx, &env.ctx, block, &allocated, value)
+            && exchanged_on_entry(env.cx, &env.ctx, block, &allocated, value)
         {
             state.in_memory.insert(value);
         } else if let Some(inherited) = inherited {
@@ -492,7 +828,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 (loop_entry
                     && carried.is_some()
                     && clobbered(&avoid, register)
-                    && !super::alloc::reads_in_place(
+                    && !reads_in_place(
                         env.cx,
                         &env.ctx,
                         argument,
@@ -645,7 +981,7 @@ impl EntryOrder {
 /// less than a quarter as often as the join and it may be clobbered, or arrives mostly in memory.
 /// Keeping the stack home stores only where the value changes, rather than restoring it at a join
 /// merely to spill it again before a call.
-pub fn lost_before_use(
+fn lost_before_use(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
@@ -768,12 +1104,7 @@ fn header_keeps(
     true
 }
 
-pub fn arrives_in_memory(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    value: ValueId,
-) -> bool {
+fn arrives_in_memory(cx: &Context, ctx: &RegAllocContext, block: BlockId, value: ValueId) -> bool {
     if owner_block(cx, value) != Some(block) {
         return false;
     }
@@ -794,7 +1125,7 @@ pub fn arrives_in_memory(
 }
 
 /// Prefer survival across hazards in the loop, not after its exits.
-pub fn loop_entry_clobbers(
+fn loop_entry_clobbers(
     ctx: &RegAllocContext,
     block: BlockId,
     clobbers: &RegisterUnits,
@@ -933,7 +1264,7 @@ fn loop_entry_locations(
 }
 
 #[derive(Default)]
-pub struct LoopEntryBudget {
+struct LoopEntryBudget {
     remaining: Vec<i64>,
     /// The registers the header block leaves for the arguments it does not read, at the point
     /// where its temporaries and the entering values it reads need the most. None under
@@ -1149,52 +1480,6 @@ fn loop_entry_claims(
     claims
 }
 
-/// The predecessors with a completed exit state, in edge order including parallel edges.
-fn allocated_edges<'a>(
-    cx: &'a Context,
-    ctx: &'a RegAllocContext,
-    block: BlockId,
-) -> impl Iterator<Item = (EdgeId, &'a AllocState)> {
-    cx.block(block)
-        .incoming()
-        .iter()
-        .filter_map(move |&edge| Some((edge, ctx.exit_states.get(&cx.edge(edge).source)?)))
-}
-
-/// Resolve a block argument through each edge's operand. Unit-only queries
-/// use the same walk without computing frequencies or allocating a map.
-fn arrival_registers(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    value: ValueId,
-    mut visit: impl FnMut(EdgeId, Register),
-) {
-    let argument = (owner_block(cx, value) == Some(block)).then(|| cx.value(value).number());
-    for (edge, boundary) in allocated_edges(cx, ctx, block) {
-        let incoming = argument.map_or(value, |index| {
-            value_of_operand(cx, cx.edge(edge).operands()[index])
-        });
-        if let Some(&register) = boundary.register.get(&incoming) {
-            visit(edge, register);
-        }
-    }
-}
-
-fn arrivals(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    value: ValueId,
-) -> super::ordered::OrderedMap<Register, f64> {
-    let mut weights = super::ordered::OrderedMap::new();
-    arrival_registers(cx, ctx, block, value, |edge, register| {
-        let w = weights.get(&register).copied().unwrap_or(0.0) + edge_weight(cx, ctx, edge);
-        weights.insert(register, w);
-    });
-    weights
-}
-
 fn incoming_units(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -1221,11 +1506,6 @@ fn incoming_home(weights: &super::ordered::OrderedMap<Register, f64>) -> Option<
 
 /// Successors from which a block counts as a dispatch.
 const DISPATCH_SUCCESSORS: usize = 8;
-
-/// Whether the allocator runs with the experiment `name` (Python's `REGALLOC_EXPERIMENTS`).
-fn experiment(ctx: &RegAllocContext, name: &str) -> bool {
-    ctx.experiments.iter().any(|e| e == name)
-}
 
 /// For each value, the share of `block`'s outgoing edges, by frequency, from which a path reads
 /// it before coming back to `block`. A successor counts by how often its round reads the value,
@@ -1366,8 +1646,8 @@ fn defer_guarded_recipe(
         return false;
     }
     let (left, right) = (outgoing[0], outgoing[1]);
-    let left_weight = super::operation::edge_weight(cx, ctx, left);
-    let right_weight = super::operation::edge_weight(cx, ctx, right);
+    let left_weight = edge_weight(cx, ctx, left);
+    let right_weight = edge_weight(cx, ctx, right);
     let cold = if left_weight <= right_weight {
         cx.edge(left).dest
     } else {
@@ -1910,7 +2190,7 @@ fn turn_out(
 /// there, and `displaced` is what tells `reconcile_edge` the slot is already taken care of.
 ///
 /// A rematerializable value needs no slot, so it arrives as neither.
-pub fn yield_register(env: &mut Env, state: &mut AllocState, value: ValueId) {
+fn yield_register(env: &mut Env, state: &mut AllocState, value: ValueId) {
     if is_rematerializable(env.cx, value) {
         return;
     }
@@ -1930,7 +2210,7 @@ pub fn yield_register(env: &mut Env, state: &mut AllocState, value: ValueId) {
 /// The register the carried value is defined in counts too, as often as the edge runs
 /// (`defined_registers`): a loop that carries a call's result wants the argument in the call's
 /// result register, where the entry edge would vote for whatever its own value is in.
-pub fn carried_preferences(
+fn carried_preferences(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
@@ -2020,200 +2300,6 @@ fn defined_registers(
         }
     }
     found
-}
-
-/// Whether the join of `argument` will give `register` to another of its arguments.
-///
-/// Moving several join arguments independently to their header homes can turn their existing
-/// incoming placement into a register permutation, so a register another argument is expected in
-/// is not claimed for a backedge hint. An edge that brings another argument there while the join
-/// holds that argument elsewhere does not count: it costs its own transfer whatever `argument`
-/// gets, and among the hundreds of edges into the latch of an interpreter's dispatch loop there
-/// always is one. The claims are kept until another block is allocated: every definition in
-/// front of the join asks.
-fn join_register_conflicts(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    argument: ValueId,
-    register: Register,
-) -> bool {
-    let block = owner_block(cx, argument).expect("a block argument");
-    if experiment(ctx, "join-hint-any-edge") {
-        return arrives_in_register(cx, ctx, block, argument, register);
-    }
-    let stamp = ctx.exit_states.len();
-    let known = ctx
-        .join_claims
-        .borrow()
-        .get(&block)
-        .filter(|(count, _)| *count == stamp)
-        .map(|(_, claims)| claims.clone());
-    let claims = known.unwrap_or_else(|| {
-        let claims = std::rc::Rc::new(join_claims(cx, ctx, block));
-        ctx.join_claims
-            .borrow_mut()
-            .insert(block, (stamp, claims.clone()));
-        claims
-    });
-    claims
-        .iter()
-        .any(|(other, units)| *other != argument && clobbered(units, register))
-}
-
-/// Whether another argument of `block` arrives in `register` on any allocated incoming edge.
-fn arrives_in_register(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    argument: ValueId,
-    register: Register,
-) -> bool {
-    for &edge in cx.block(block).incoming() {
-        let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else {
-            continue;
-        };
-        for (&incoming, &other) in cx
-            .edge(edge)
-            .operands()
-            .iter()
-            .zip(cx.block(block).arguments())
-        {
-            if other == argument {
-                continue;
-            }
-            if let Some(home) = boundary.register.get(&value_of_operand(cx, incoming))
-                && clobbered(&home.units(), register)
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Per argument of `block`, the units of the registers the join is expected to hold it in.
-///
-/// An argument that feeds allocated loop headers claims their registers, wherever it arrives: the
-/// header's vote carries all that flows through the join and decides the join for it too, and an
-/// edge that brings it elsewhere, the first one allocated or a rare one, would otherwise keep
-/// every argument of the join from its header's register. Any other argument claims the
-/// registers it arrives in on the allocated edges with the greatest frequency together.
-fn join_claims(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-) -> Vec<(ValueId, RegisterUnits)> {
-    let mut arriving: Vec<(ValueId, Vec<(Register, f64)>)> = Vec::new();
-    // Accumulate all arguments together to look up each exit and edge weight once.
-    for (edge, boundary) in allocated_edges(cx, ctx, block) {
-        let weight = edge_weight(cx, ctx, edge);
-        for (&incoming, &argument) in cx
-            .edge(edge)
-            .operands()
-            .iter()
-            .zip(cx.block(block).arguments())
-        {
-            let Some(&home) = boundary.register.get(&value_of_operand(cx, incoming)) else {
-                continue;
-            };
-            let at = match arriving.iter().position(|(known, _)| *known == argument) {
-                Some(at) => at,
-                None => {
-                    arriving.push((argument, Vec::new()));
-                    arriving.len() - 1
-                }
-            };
-            let by_register = &mut arriving[at].1;
-            match by_register.iter_mut().find(|(known, _)| *known == home) {
-                Some((_, total)) => *total += weight,
-                None => by_register.push((home, weight)),
-            }
-        }
-    }
-    arriving
-        .into_iter()
-        .map(|(argument, by_register)| {
-            let mut units = RegisterUnits::EMPTY;
-            for (home, _) in header_registers(cx, ctx, argument) {
-                units = units.union(&home.units());
-            }
-            if units == RegisterUnits::EMPTY {
-                let most = by_register
-                    .iter()
-                    .map(|&(_, weight)| weight)
-                    .fold(f64::NEG_INFINITY, f64::max);
-                for &(home, weight) in &by_register {
-                    if weight == most {
-                        units = units.union(&home.units());
-                    }
-                }
-            }
-            (argument, units)
-        })
-        .collect()
-}
-
-/// The registers of the allocated loop headers that `argument` feeds on back edges, each with
-/// its edge's frequency.
-fn header_registers(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    argument: ValueId,
-) -> Vec<(Register, f64)> {
-    let flow = ctx.flow.as_ref().expect("lookahead");
-    let mut found = Vec::new();
-    for &use_ in cx.value(argument).uses() {
-        let crate::ir::OperandOwner::Edge(edge) = cx.operand(use_).owner else {
-            continue;
-        };
-        let dest = cx.edge(edge).dest;
-        let Some(boundary) = ctx.entry_states.get(&dest) else {
-            continue;
-        };
-        let loop_id: LoopId = flow.loops.node_to_loop[&dest];
-        if flow.loops.loops[loop_id.0].depth == 0
-            || flow.loops.header(loop_id) != dest
-            || !ctx.loop_members[&loop_id].contains(&cx.edge(edge).source)
-        {
-            continue;
-        }
-        let target = cx.block(dest).arguments()[cx.operand(use_).number()];
-        if let Some(&register) = boundary.register.get(&target) {
-            found.push((register, edge_weight(cx, ctx, edge)));
-        }
-    }
-    found
-}
-
-/// The known registers a join's value feeds on loop backedges.
-///
-/// This complements `carried_preferences`: the header has already chosen a location, and the join
-/// should keep the same variable there. An edge may read the argument in a later split block,
-/// without another SSA definition between the join and the header.
-pub fn allocated_header_preferences(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    argument: ValueId,
-) -> Vec<Hint> {
-    let flow = ctx.flow.as_ref().expect("lookahead");
-    let crate::ir::ValueProducer::Block(block) = cx.value(argument).owner else {
-        panic!("a block argument")
-    };
-    let loop_id: LoopId = flow.loops.node_to_loop[&block];
-    if flow.loops.loops[loop_id.0].depth != 0 && flow.loops.header(loop_id) == block {
-        // A header's own carried value must not become a preference for its preheader
-        // definition. This query describes an ordinary join only.
-        return Vec::new();
-    }
-    header_registers(cx, ctx, argument)
-        .into_iter()
-        .filter(|&(register, _)| !join_register_conflicts(cx, ctx, argument, register))
-        .map(|(register, weight)| Hint {
-            register,
-            distance: 0,
-            weight,
-        })
-        .collect()
 }
 
 /// The register a block argument gets, or None to put it in memory.
@@ -2332,7 +2418,7 @@ fn shared_branch_units(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> R
         return RegisterUnits::EMPTY;
     }
     let mut units = RegisterUnits::EMPTY;
-    for register in super::edges::terminator_registers(cx, source) {
+    for register in terminator_registers(cx, source) {
         units.insert(&register.units());
     }
     let exit = &ctx.exit_states[&source];
@@ -2347,7 +2433,7 @@ fn shared_branch_units(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> R
             }
         } else {
             let live = &ctx.liveness[&dest].live_in;
-            let passed = super::edges::edge_operand_values(cx, other);
+            let passed = edge_operand_values(cx, other);
             for (&value, register) in exit.register.iter() {
                 if live.contains(value) || passed.contains(&value) {
                     units.insert(&register.units());
@@ -2410,7 +2496,7 @@ fn stored_on_some_edge(
 ///
 /// Every use of one turns into a reload while its block is allocated, which happens after the
 /// argument itself is gone -- so this is the check that the IR is whole again at the end.
-pub fn check_demoted_arguments(cx: &Context, ctx: &RegAllocContext) {
+pub(super) fn check_demoted_arguments(cx: &Context, ctx: &RegAllocContext) {
     for &argument in &ctx.demoted_arguments {
         assert!(
             cx.value(argument).uses().is_empty(),
@@ -2605,6 +2691,7 @@ fn chain_join_cost(
 
 #[test]
 fn slot_cost_keeps_first_pending_edge_order() {
+    use super::context::Moves;
     use crate::graph::block_frequency::BlockFrequencyInfo;
     use crate::graph::loops::{compute_loopinfo, loop_regions};
     use crate::mir::{ClassConstraint, MIFunction, new_context};

@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7274, 7275
-and 7276 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7277 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7278, 7279
+and 7280 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7281 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `4baa5d99b` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `1eac6d6d7` in all 43,428 comparisons.
 At `8ad592d45`, forcing `LLPARSE_VERIFY_EACH=1` on all 14,476 retargeted files also gave identical results.
 
 With the first register code deciding the class, all 500 debug asm cases

@@ -73,6 +73,25 @@ Small fixtures: `tests/fixtures/mir_passes/analyses/` (`mir_passes.rs`).
 
 ## Register allocation
 
+In `src/x86/regalloc/`, `mod.rs` supplies the x86 hooks and `driver.rs` runs
+`allocate_registers` and the block walk from Python's `regalloc/regalloc.py`.
+The walk requires scheduled MIR with critical edges split and unspillable
+lifetimes repaired. All blocks except the exit must be reachable.
+
+The other phases use the same module names as Python. They share the
+per-function records in `context.rs`. Once the flow summaries are available,
+`costs.rs` prepares loop costs and `calls.rs` prices reloads across calls.
+For each block, `entry.rs` picks incoming locations. Then `operation.rs`
+allocates each instruction using the register operations in `state.rs` and
+the preservation decisions in `calls.rs`.
+
+Once the walk has recorded entry and exit states, `reconcile.rs` places
+transfers on edges. With all spill points known, `deferred_spills.rs`
+chooses where to store evicted values. The passes in `post.rs` coalesce
+slots before the walk, remove unused register obligations before
+reconciliation and simplify boundary parameters and fold reloads and
+constants after spill placement.
+
 The allocator and the pressure notes use the same backwards walk. Each bank starts
 with its live-out values. Removing results gives the values that cross an instruction.
 Their count and membership determine its pressure together with its register constraints.

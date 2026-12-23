@@ -221,7 +221,7 @@ pub fn state_notes(context: &Context, function: &MIFunction) -> Notes {
     let registers = |values: &mut dyn Iterator<Item = crate::ir::ValueId>| -> String {
         values
             .map(|v| {
-                let register = crate::x86::regalloc::alloc::assigned_register(context, v);
+                let register = crate::x86::regalloc::support::assigned_register(context, v);
                 format!("{}:{}", names[&v], register.map_or("-", |r| r.name()))
             })
             .collect::<Vec<_>>()

@@ -13,7 +13,7 @@ use crate::x86::access::value_of_operand;
 use crate::x86::extension_analysis::{immediate_number, opcode_of};
 use crate::x86::instructions::*;
 use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
-use crate::x86::regalloc::alloc::assigned_register;
+use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::{CLS_GR64, R_EFLAGS, R_RSP};
 
 const COMPARISONS: [Opcode; 6] = [CMP32rr, CMP64rr, CMP32ri, CMP64ri32, TEST32rr, TEST64rr];

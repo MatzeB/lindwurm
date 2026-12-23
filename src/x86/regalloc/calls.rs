@@ -1,24 +1,207 @@
-//! The exchange at calls (Python `regalloc/regalloc.py`: `_exchange_entry_value`,
-//! `_save_block`, `_later_call_reloads`, `_call_reloads`, `_reads_before_call`,
-//! `_exchanged_on_entry`, `_call_ahead`): at a call that leaves a value without a free surviving
-//! register, spill the caller's value waiting in a callee-saved register for the return instead,
-//! if that is cheaper than spilling the value.
+//! Preservation across calls and exchange with values saved for the return.
+//! Compute reload costs from dominators and frequencies before walking blocks.
+//! Use the current register state to preserve values during the walk.
+//! Python `regalloc/calls.py`.
 
-use super::alloc::*;
-use super::finish::cfg_rpo;
-use super::ordered::OrderedMap;
+use super::context::{
+    CallReloads, Env, RegAllocContext, RegAllocState, Reload, SpillPoint, ValueSet, available,
+    cfg_rpo, clobbered, is_rematerializable, iter_bits, origin, stand_in, tied_result_of,
+};
+use super::costs::{
+    edge_weight, rematerialization_cost, spill_restore_cost, spill_store_cost, waits_for_return,
+    weight,
+};
+use super::hooks;
+use super::state::{
+    assign_register, available_from_class, copy_value, free_register, register_occupant,
+    spill_value,
+};
+use super::support::{assigned_register, operand_constraints as constraints_of};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, IdMap, IdSet, OperationId, ValueId};
-use crate::mir::{Context, MIFunction};
-use crate::x86::access::{block_of, value_of_operand};
+use crate::mir::{Context, MIFunction, Type};
+use crate::x86::access::{block_of, value_block, value_of_operand};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::x86::schedule::normal::clobbered_register_units;
+
+/// Whether a rematerializable `original` is worth a register that the calls ahead leave, although
+/// it could be recreated behind each: an address that the calls would have recreated often enough
+/// to pay for saving and restoring that register, once per call of the function.
+fn keeps_address(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    original: ValueId,
+) -> bool {
+    let Some(&saved) = ctx.address_recreations.get(&original) else {
+        return false;
+    };
+    let entry = cx.region(cx.block(state.block).parent).blocks()[0];
+    saved >= 2.0 * weight(ctx, entry)
+}
+
+/// A set of the values `prepare_address_recreations` follows, by their bits.
+#[derive(Clone, PartialEq, Eq)]
+struct Held(Vec<u64>);
+
+impl Held {
+    fn empty(count: usize) -> Self {
+        Self(vec![0; count.div_ceil(64)])
+    }
+    fn everything(count: usize) -> Self {
+        let mut held = Self::empty(count);
+        for bit in 0..count {
+            held.insert(bit);
+        }
+        held
+    }
+    fn insert(&mut self, bit: usize) {
+        self.0[bit / 64] |= 1 << (bit % 64);
+    }
+    fn contains(&self, bit: usize) -> bool {
+        self.0[bit / 64] & (1 << (bit % 64)) != 0
+    }
+    fn intersect(&mut self, other: &Self) {
+        for (word, other) in self.0.iter_mut().zip(&other.0) {
+            *word &= other;
+        }
+    }
+    fn clear(&mut self) {
+        self.0.iter_mut().for_each(|word| *word = 0);
+    }
+}
+
+/// For each value with a long recreation that is read several times, how often it is recreated
+/// when every call drops it: the weight of the reads that a call lies in front of on a path from
+/// its definition or the read before (Python's `_prepare_address_recreations`). A forward walk
+/// over the function finds them for all such values at once; a bit per value says whether a
+/// register holds it.
+pub(super) fn prepare_address_recreations(
+    cx: &Context,
+    ctx: &mut RegAllocContext,
+    function: &crate::mir::MIFunction,
+) {
+    let mut bits: HashMap<ValueId, usize> = HashMap::default();
+    let mut values = Vec::new();
+    for &block in function.blocks(cx) {
+        for &operation in cx.block(block).operations() {
+            for &result in cx.operation(operation).results() {
+                if cx.value(result).uses().len() >= 3
+                    && is_rematerializable(cx, result)
+                    && crate::x86::regalloc::hooks::long_recreation(cx, result)
+                {
+                    bits.insert(result, values.len());
+                    values.push(result);
+                }
+            }
+        }
+    }
+    if values.is_empty() {
+        return;
+    }
+    let count = values.len();
+    let everything = Held::everything(count);
+    let entry = function.entry(cx).expect("an entry block");
+    let order = cfg_rpo(cx, entry);
+    let mut held_at_end: HashMap<BlockId, Held> = HashMap::default();
+    let mut recreations = vec![0.0; count];
+    let read =
+        |value: Option<ValueId>, held: &mut Held, recreations: &mut Vec<f64>, weight: f64| {
+            if let Some(&bit) = value.and_then(|v| bits.get(&v)) {
+                if !held.contains(bit) {
+                    recreations[bit] += weight;
+                }
+                held.insert(bit);
+            }
+        };
+    let mut changed = true;
+    while changed {
+        // Loops start with the best case and lose what their calls drop.
+        changed = false;
+        recreations = vec![0.0; count];
+        for &block in &order {
+            let mut held = everything.clone();
+            for &edge in cx.block(block).incoming() {
+                if let Some(end) = held_at_end.get(&cx.edge(edge).source) {
+                    held.intersect(end);
+                }
+            }
+            let weight = weight(ctx, block);
+            for &operation in cx.block(block).operations() {
+                for &operand in cx.operation(operation).operands() {
+                    read(
+                        cx.operand(operand).value,
+                        &mut held,
+                        &mut recreations,
+                        weight,
+                    );
+                }
+                if crate::x86::extension_analysis::opcode_of(cx, operation).is_some_and(|o| {
+                    o.info()
+                        .has_trait(crate::x86::instructions::traits::IS_CALL)
+                }) {
+                    held.clear();
+                }
+                for &result in cx.operation(operation).results() {
+                    if let Some(&bit) = bits.get(&result) {
+                        held.insert(bit);
+                    }
+                }
+            }
+            for &edge in cx.block(block).outgoing() {
+                for &operand in cx.edge(edge).operands() {
+                    read(
+                        cx.operand(operand).value,
+                        &mut held,
+                        &mut recreations,
+                        weight,
+                    );
+                }
+            }
+            if held_at_end.get(&block) != Some(&held) {
+                held_at_end.insert(block, held);
+                changed = true;
+            }
+        }
+    }
+    ctx.address_recreations = values.into_iter().zip(recreations).collect();
+}
+
+pub(super) fn avoid_units(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    value: ValueId,
+) -> RegisterUnits {
+    // Most constants are cheap to recreate. A repeated loop-entry recreation can cost more than a
+    // store/reload pair around their definition, though.
+    let original = origin(ctx, value);
+    let rematerializable = is_rematerializable(cx, original);
+    if rematerializable
+        && (!ctx.loop_rematerialization.contains_key(&original)
+            || rematerialization_cost(cx, ctx, state, original)
+                <= 4.0 * weight(ctx, value_block(cx, original)))
+        && !keeps_address(cx, ctx, state, original)
+    {
+        return RegisterUnits::EMPTY;
+    }
+    let ahead = state.next_uses.lookahead(original);
+    // A phi can change the value's register, but choosing a surviving register at the definition
+    // can avoid that edge copy. This is a preference only; actual preservation checks still use
+    // this SSA lifetime's may_clobber.
+    if rematerializable {
+        ahead.may_clobber
+    } else {
+        ahead.affinity_clobbers
+    }
+}
 
 /// A surviving register for `original` at the call `before`, made by
 /// spilling the caller's value that waits in it for the return, if that is cheaper than spilling
 /// `original` (see Python's docstring for the costs).
-pub fn exchange_entry_value(
+fn exchange_entry_value(
     env: &mut Env,
     state: &mut RegAllocState,
     original: ValueId,
@@ -95,36 +278,6 @@ fn save_block(
     dominators.immediate_dominator(header).unwrap_or(header)
 }
 
-/// Nonempty blocks in function order. Within a block, each value's list
-/// occupies one contiguous run, from the last call back to the first.
-/// The flat storage avoids allocating a map and lists for each switch arm.
-#[derive(Default)]
-pub struct CallReloads {
-    blocks: OrderedMap<BlockId, std::ops::Range<usize>>,
-    records: Vec<Reload>,
-}
-
-struct Reload {
-    value: ValueId,
-    index: u32,
-    weight: f64,
-    in_register: f64,
-}
-
-impl CallReloads {
-    fn for_value(
-        &self,
-        range: &std::ops::Range<usize>,
-        value: ValueId,
-    ) -> impl Iterator<Item = &Reload> {
-        let records = &self.records[range.clone()];
-        let start = records.partition_point(|r| r.value < value);
-        records[start..]
-            .iter()
-            .take_while(move |r| r.value == value)
-    }
-}
-
 /// The weights of the calls from `before` on, in its block and the blocks reachable from it,
 /// after which `value` would be reloaded; with `local`, in its block only, which every path
 /// through the call runs, and as often as a read that needs the value in a register follows
@@ -170,7 +323,7 @@ fn later_call_reloads(
 
 /// Record, for every value, the calls it lives across and is read after before any other call,
 /// on some path, which a spilled value would be reloaded after.
-pub fn call_reloads(
+pub(super) fn call_reloads(
     env: &mut Env,
     tree: std::rc::Rc<crate::graph::dominance::DominatorTree<BlockId>>,
 ) {
@@ -448,7 +601,7 @@ fn successor_reload_reads(
         }
         let dest_weight = weight(ctx, dest);
         let share = if dest_weight > 0.0 {
-            super::operation::edge_weight(cx, ctx, edge) / dest_weight
+            edge_weight(cx, ctx, edge) / dest_weight
         } else {
             0.0
         };
@@ -544,36 +697,191 @@ impl ReadTable {
     }
 }
 
-/// Whether a join outside loops had better take the caller's value `value`
-/// waiting for the return in memory, since a predecessor brings it there only.
-pub fn exchanged_on_entry(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    allocated: &[BlockId],
-    value: ValueId,
+/// Move a live value to a surviving register at an actual conflict.
+///
+/// Only free registers are candidates. The new representative can cross blocks. Operand locations
+/// remain intact for this instruction; future uses remap through `current`. Include dead inputs
+/// and unused outputs in the exclusion mask: they can have been freed in the allocation state
+/// already.
+pub(super) fn try_preserve(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    original: ValueId,
+    before: OperationId,
+    preferred: Option<Register>,
 ) -> bool {
-    let flow = ctx.flow.as_ref().expect("flow");
-    if ctx.call_positions.is_empty()
-        || allocated.len() < 2
-        || flow.loops.loops[flow.loops.node_to_loop[&block].0].depth > 0
-        || !waits_for_return(cx, value)
-        || !ctx.calls_ahead.contains(&block)
-    {
+    if is_rematerializable(env.cx, original) {
         return false;
     }
-    let (mut in_memory, mut in_register) = (0.0, 0.0);
-    for &edge in cx.block(block).incoming() {
-        let source = cx.edge(edge).source;
-        if !ctx.allocated_blocks.contains(&source) {
-            continue;
-        }
-        let incoming = &ctx.exit_states[&source];
-        if incoming.register.contains_key(&value) {
-            in_register += super::operation::edge_weight(cx, ctx, edge);
-        } else if incoming.in_memory.contains(&value) {
-            in_memory += super::operation::edge_weight(cx, ctx, edge);
+    let current = state.current[&original];
+    let Some(register_class) = hooks::copy_register_class(env.cx, current) else {
+        return false;
+    };
+    if weight(&env.ctx, state.block) >= spill_restore_cost(env.cx, &env.ctx, state, original) {
+        return false;
+    }
+    let mut forbidden = env.ctx.unallocatable_units;
+    forbidden.insert(&clobbered_register_units(env.cx, before));
+    for constraint in constraints_of(env.cx, before) {
+        if let Some(Type::Register(fixed)) = constraint {
+            forbidden.insert(&fixed.register.units());
         }
     }
-    in_memory > 0.0 && in_register <= in_memory
+    let values = env
+        .cx
+        .operation(before)
+        .operands()
+        .iter()
+        .filter_map(|&o| env.cx.operand(o).value)
+        .chain(env.cx.operation(before).results().iter().copied());
+    for value in values {
+        if let Some(register) = assigned_register(env.cx, value) {
+            forbidden.insert(&register.units());
+        }
+    }
+    let blocked = forbidden.union(&state.assigned_units);
+    let register = match preferred {
+        Some(register) => {
+            if !register_class.contains(register) || !available(&blocked, register) {
+                return false;
+            }
+            register
+        }
+        None => {
+            let avoid = avoid_units(env.cx, &env.ctx, state, original);
+            match available_from_class(
+                &blocked,
+                register_class,
+                &avoid,
+                env.ctx.cheaper_registers.get(&register_class).copied(),
+            ) {
+                Some(register) => register,
+                None if env.ctx.call_positions.contains_key(&before) => {
+                    match exchange_entry_value(
+                        env,
+                        state,
+                        original,
+                        before,
+                        register_class,
+                        &forbidden,
+                    ) {
+                        Some(register) => register,
+                        None => return false,
+                    }
+                }
+                None => return false,
+            }
+        }
+    };
+    // Later stores must not read the original register after it has been reused. Remember the
+    // point before inserting the copy, without yet requiring a slot.
+    if !state.in_memory.contains(&original) {
+        let block = block_of(env.cx, before);
+        let operations = env.cx.block(block).operations();
+        let index = operations
+            .iter()
+            .position(|&o| o == before)
+            .expect("the operation");
+        if !state.preservation_points.contains_key(&original) {
+            let after = if index > 0 {
+                Some(operations[index - 1])
+            } else {
+                None
+            };
+            state.preservation_points.insert(
+                original,
+                SpillPoint {
+                    block,
+                    after,
+                    value: current,
+                },
+            );
+        }
+    }
+    let saved = copy_value(env, state, current, before, None);
+    stand_in(&mut env.ctx, saved, original);
+    let old_register = state.register[&original];
+    free_register(&env.ctx, state, current, old_register);
+    assign_register(env, state, saved, register);
+    true
+}
+
+/// Empty `register`, whatever is in it, because something needs exactly it.
+pub(super) fn displace_register(
+    env: &mut Env,
+    state: &mut RegAllocState,
+    register: Register,
+    before: OperationId,
+    pinned: &ValueSet,
+) {
+    for unit in iter_bits(&register.units()) {
+        let Some(&value) = state.regunit2value.get(&unit) else {
+            continue;
+        };
+        assert!(
+            !pinned.contains(&value),
+            "${} is needed by this operation and holds a value, which it also reads",
+            register.name()
+        );
+        if !try_preserve(env, state, value, before, None) {
+            spill_value(env, state, value, before);
+        }
+    }
+}
+
+pub(super) fn maybe_free_unused_value(env: &mut Env, state: &mut RegAllocState, value: ValueId) {
+    if !env.cx.value(value).uses().is_empty() {
+        return;
+    }
+    if env.ctx.liveness[&state.block].live_out.contains(value) {
+        // No uses left in the IR, but the value still has to reach a successor: the operand that
+        // fed a block argument is removed when the argument is demoted to memory, and the store
+        // happens at the edge.
+        return;
+    }
+    let register = match &env.cx.value(value).ty {
+        Type::Register(fixed) => {
+            if env.ctx.unallocatable_modeled.contains(&fixed.register) {
+                return;
+            }
+            fixed.register
+        }
+        Type::Class(class) => class.assigned.expect("an assigned register"),
+        _ => return,
+    };
+    free_register(&env.ctx, state, value, register);
+}
+
+/// Get everything that outlives a call out of the registers it trashes.
+///
+/// `avoid_units` keeps such values in callee-saved registers to begin with, and that is much the
+/// better answer, but it cannot always win: there may be no callee-saved register left, and a value
+/// the calling convention pinned -- an incoming argument in RSI, say -- was never free to move.
+/// Storing it before the call and restoring it at its next use always works.
+pub(super) fn spill_across_call(env: &mut Env, state: &mut RegAllocState, operation: OperationId) {
+    let clobbered_units = clobbered_register_units(env.cx, operation);
+    // What the operation defines is not at risk from it, and everything else still holding a
+    // register here is live past it -- a dead value's register was freed at its last use.
+    let defined: Vec<ValueId> = env
+        .cx
+        .operation(operation)
+        .results()
+        .iter()
+        .map(|&r| origin(&env.ctx, r))
+        .collect();
+    let at_risk: Vec<ValueId> = state
+        .register
+        .iter()
+        .filter(|(value, register)| {
+            !defined.contains(value) && clobbered(&clobbered_units, **register)
+        })
+        .map(|(value, _)| *value)
+        .collect();
+    for value in at_risk {
+        // The store goes in front of the call, so an operand of the call itself still reads the
+        // register it was put in.
+        if !try_preserve(env, state, value, operation, None) {
+            spill_value(env, state, value, operation);
+        }
+    }
 }
