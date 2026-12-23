@@ -67,6 +67,11 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         return state;
     }
 
+    debug_assert!(
+        predecessors
+            .iter()
+            .all(|p| env.ctx.allocated_blocks.contains(p) == env.ctx.exit_states.contains_key(p))
+    );
     let allocated: Vec<BlockId> = predecessors
         .iter()
         .copied()
@@ -193,7 +198,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         for &value in &resident {
             homes.insert(
                 value,
-                incoming_home(env.cx, &env.ctx, block, value, &allocated),
+                incoming_home(&arrivals(env.cx, &env.ctx, block, value)),
             );
         }
     }
@@ -388,11 +393,10 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 &assigned_units,
                 &avoid,
                 next_use_distance(next_uses, argument),
-                &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+                &incoming_units(env.cx, &env.ctx, block, argument),
             );
-            if let Some((value, freed)) = displaced {
-                state.register.remove(&value);
-                yield_register(env, &mut state, value);
+            if let Some(victim) = displaced {
+                let freed = turn_out(env, &mut state, victim);
                 assigned_units = assigned_units.without(&freed.units());
                 register = argument_register(
                     env,
@@ -432,11 +436,10 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 &assigned_units,
                 &avoid.union(&reserved_units),
                 distance,
-                &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+                &incoming_units(env.cx, &env.ctx, block, argument),
             );
-            if let Some((value, freed)) = displaced {
-                state.register.remove(&value);
-                yield_register(env, &mut state, value);
+            if let Some(victim) = displaced {
+                let freed = turn_out(env, &mut state, victim);
                 assigned_units = assigned_units.without(&freed.units());
                 register = Some(freed);
             }
@@ -471,12 +474,11 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                     &assigned_units,
                     &reserved_units,
                     next_use_distance(next_uses, argument),
-                    &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+                    &incoming_units(env.cx, &env.ctx, block, argument),
                 )
             };
-            if let Some((value, freed)) = displaced {
-                state.register.remove(&value);
-                yield_register(env, &mut state, value);
+            if let Some(victim) = displaced {
+                let freed = turn_out(env, &mut state, victim);
                 assigned_units = assigned_units.without(&freed.units());
                 register = Some(freed);
             }
@@ -850,10 +852,7 @@ fn takes_pending_home(
     let Some(register) = register else {
         return false;
     };
-    if clobbered(
-        &incoming_units(cx, ctx, block, argument, allocated),
-        register,
-    ) {
+    if clobbered(&incoming_units(cx, ctx, block, argument), register) {
         return false;
     }
     let Type::Class(argument_class) = &cx.value(argument).ty else {
@@ -928,21 +927,7 @@ fn loop_entry_locations(
         if next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY {
             continue;
         }
-        let mut units = RegisterUnits::EMPTY;
-        for &edge in cx.block(block).incoming() {
-            let Some(state) = ctx.exit_states.get(&cx.edge(edge).source) else {
-                continue;
-            };
-            let incoming = if owner_block(cx, value) == Some(block) {
-                value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number()])
-            } else {
-                value
-            };
-            if let Some(register) = state.register.get(&incoming) {
-                units.insert(&register.units());
-            }
-        }
-        locations.insert(value, units);
+        locations.insert(value, incoming_units(cx, ctx, block, value));
     }
     locations
 }
@@ -1164,53 +1149,67 @@ fn loop_entry_claims(
     claims
 }
 
-/// The registers `value` arrives in on the allocated edges into `block`; for an argument, those of
-/// the values the edges pass it.
+/// The predecessors with a completed exit state, in edge order including parallel edges.
+fn allocated_edges<'a>(
+    cx: &'a Context,
+    ctx: &'a RegAllocContext,
+    block: BlockId,
+) -> impl Iterator<Item = (EdgeId, &'a AllocState)> {
+    cx.block(block)
+        .incoming()
+        .iter()
+        .filter_map(move |&edge| Some((edge, ctx.exit_states.get(&cx.edge(edge).source)?)))
+}
+
+/// Resolve a block argument through each edge's operand. Unit-only queries
+/// use the same walk without computing frequencies or allocating a map.
+fn arrival_registers(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    value: ValueId,
+    mut visit: impl FnMut(EdgeId, Register),
+) {
+    let argument = (owner_block(cx, value) == Some(block)).then(|| cx.value(value).number());
+    for (edge, boundary) in allocated_edges(cx, ctx, block) {
+        let incoming = argument.map_or(value, |index| {
+            value_of_operand(cx, cx.edge(edge).operands()[index])
+        });
+        if let Some(&register) = boundary.register.get(&incoming) {
+            visit(edge, register);
+        }
+    }
+}
+
+fn arrivals(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    value: ValueId,
+) -> super::ordered::OrderedMap<Register, f64> {
+    let mut weights = super::ordered::OrderedMap::new();
+    arrival_registers(cx, ctx, block, value, |edge, register| {
+        let w = weights.get(&register).copied().unwrap_or(0.0) + edge_weight(cx, ctx, edge);
+        weights.insert(register, w);
+    });
+    weights
+}
+
 fn incoming_units(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
     value: ValueId,
-    allocated: &[BlockId],
 ) -> RegisterUnits {
     let mut units = RegisterUnits::EMPTY;
-    for &edge in cx.block(block).incoming() {
-        if !allocated.contains(&cx.edge(edge).source) {
-            continue;
-        }
-        let incoming = if owner_block(cx, value) == Some(block) {
-            value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number()])
-        } else {
-            value
-        };
-        if let Some(register) = ctx.exit_states[&cx.edge(edge).source]
-            .register
-            .get(&incoming)
-        {
-            units.insert(&register.units());
-        }
-    }
+    arrival_registers(cx, ctx, block, value, |_, register| {
+        units.insert(&register.units())
+    });
     units
 }
 
-/// The register `value` arrives in on the most frequent allocated edge.
-fn incoming_home(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    block: BlockId,
-    value: ValueId,
-    allocated: &[BlockId],
-) -> Option<Register> {
-    let mut weights: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
-    for &edge in cx.block(block).incoming() {
-        if !allocated.contains(&cx.edge(edge).source) {
-            continue;
-        }
-        if let Some(&register) = ctx.exit_states[&cx.edge(edge).source].register.get(&value) {
-            let w = weights.get(&register).copied().unwrap_or(0.0) + edge_weight(cx, ctx, edge);
-            weights.insert(register, w);
-        }
-    }
+/// Highest summed frequency, retaining the first register in edge order on ties.
+fn incoming_home(weights: &super::ordered::OrderedMap<Register, f64>) -> Option<Register> {
     let mut home: Option<(Register, f64)> = None;
     for (&register, &w) in weights.iter() {
         if home.is_none_or(|(_, best)| w > best) {
@@ -1480,27 +1479,9 @@ fn place_loop_live_in(
     for hint in &ahead.hints {
         votes.insert(hint.register, hint.weight);
     }
-    let mut incoming: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
-    for &edge in env.cx.block(block).incoming() {
-        if !allocated.contains(&env.cx.edge(edge).source) {
-            continue;
-        }
-        if let Some(&register) = env.ctx.exit_states[&env.cx.edge(edge).source]
-            .register
-            .get(&value)
-        {
-            let w = incoming.get(&register).copied().unwrap_or(0.0)
-                + edge_weight(env.cx, &env.ctx, edge);
-            incoming.insert(register, w);
-        }
-    }
+    let incoming = arrivals(env.cx, &env.ctx, block, value);
     let avoid = loop_entry_clobbers(&env.ctx, block, &ahead.may_clobber);
-    let mut home: Option<Register> = None;
-    for (&register, &w) in incoming.iter() {
-        if home.is_none_or(|h| w > incoming.get(&h).copied().unwrap()) {
-            home = Some(register);
-        }
-    }
+    let home = incoming_home(&incoming);
     let mut register: Option<Register>;
     if let Some(home) = home
         && candidates.contains(&home)
@@ -1570,9 +1551,7 @@ fn place_loop_live_in(
         if let Some((victim, freed)) = displaced
             && next_use_distance(next_uses, victim) >= LOOP_EXIT_PENALTY
         {
-            state.register.remove(&victim);
-            yield_register(env, state, victim);
-            register = Some(freed);
+            register = Some(turn_out(env, state, (victim, freed)));
         }
     }
     let Some(register) = register else {
@@ -1909,10 +1888,18 @@ fn exchange_dormant_live_in(
             victim = Some((value, register));
         }
     }
-    let (value, register) = victim?;
+    Some(turn_out(env, state, victim?))
+}
+
+/// Remove a resident at block entry and return the register it vacated.
+fn turn_out(
+    env: &mut Env,
+    state: &mut AllocState,
+    (value, register): (ValueId, Register),
+) -> Register {
     state.register.remove(&value);
     yield_register(env, state, value);
-    Some(register)
+    register
 }
 
 /// Turn `value` out of its register, filling its slot from the definition.
@@ -2117,10 +2104,8 @@ fn join_claims(
     block: BlockId,
 ) -> Vec<(ValueId, RegisterUnits)> {
     let mut arriving: Vec<(ValueId, Vec<(Register, f64)>)> = Vec::new();
-    for &edge in cx.block(block).incoming() {
-        let Some(boundary) = ctx.exit_states.get(&cx.edge(edge).source) else {
-            continue;
-        };
+    // Accumulate all arguments together to look up each exit and edge weight once.
+    for (edge, boundary) in allocated_edges(cx, ctx, block) {
         let weight = edge_weight(cx, ctx, edge);
         for (&incoming, &argument) in cx
             .edge(edge)
@@ -2247,20 +2232,7 @@ fn argument_register(
 ) -> Option<Register> {
     let (cx, ctx) = (&*env.cx, &env.ctx);
     let flow = ctx.flow.as_ref().expect("lookahead");
-    let mut incoming: super::ordered::OrderedMap<Register, f64> = super::ordered::OrderedMap::new();
-    for &edge in cx.block(block).incoming() {
-        let predecessor = cx.edge(edge).source;
-        if !allocated.contains(&predecessor) {
-            continue;
-        }
-        let operand_value =
-            value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number()]);
-        let Some(&register) = ctx.exit_states[&predecessor].register.get(&operand_value) else {
-            continue;
-        };
-        let w = incoming.get(&register).copied().unwrap_or(0.0) + edge_weight(cx, ctx, edge);
-        incoming.insert(register, w);
-    }
+    let mut incoming = arrivals(cx, ctx, block, argument);
     if cx
         .block(block)
         .incoming()

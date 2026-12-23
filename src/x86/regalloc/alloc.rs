@@ -579,29 +579,15 @@ pub fn copy_into_class(
     );
     let copy = copy_value(env, state, value, operation, Some(register_class));
     if last_uses.contains(&operand) {
-        // An unvisited reader may still name the value from before a reload.
-        // Earlier readers are already placed and need the register until all are.
-        let original = origin(&env.ctx, value);
-        let readers: Vec<_> = operands
-            .iter()
-            .copied()
-            .filter(|&other| {
-                env.cx.operand(other).value.is_some_and(|v| {
-                    !matches!(env.cx.value(v).ty, Type::State) && origin(&env.ctx, v) == original
-                })
-            })
-            .collect();
-        let position = readers
-            .iter()
-            .position(|&o| o == operand)
-            .expect("a reader");
-        if position + 1 < readers.len() {
-            last_uses.insert(*readers.last().unwrap());
-        } else if position != 0 {
-            dying.push((value, register));
-        } else {
-            free_register(&env.ctx, state, value, register);
-        }
+        hand_over_last_use(
+            env,
+            state,
+            operand,
+            other_readers(env, operands, operand, value).next_back(),
+            (value, register),
+            last_uses,
+            Some(dying),
+        );
     }
     env.cx.set_operand(operand, Some(copy));
     read_copy_whole(env.cx, operation, operand, copy);
@@ -609,6 +595,47 @@ pub fn copy_into_class(
     pinned.insert(copy);
     last_uses.insert(operand);
     (copy, target)
+}
+
+/// Readers in operand order. An unvisited operand may still name the value
+/// as it was before a reload or rename.
+pub(super) fn other_readers<'a>(
+    env: &'a Env,
+    operands: &'a [OperandId],
+    operand: OperandId,
+    value: ValueId,
+) -> impl DoubleEndedIterator<Item = OperandId> + 'a {
+    let original = origin(&env.ctx, value);
+    operands.iter().copied().filter(move |&other| {
+        other != operand
+            && env.cx.operand(other).value.is_some_and(|v| {
+                env.cx.value(v).ty != Type::State && origin(&env.ctx, v) == original
+            })
+    })
+}
+
+/// In pass 1 every reader will be visited again. In pass 2 an earlier reader
+/// is already placed, so defer freeing its register until all operands are placed.
+pub(super) fn hand_over_last_use(
+    env: &Env,
+    state: &mut RegAllocState,
+    operand: OperandId,
+    last_other: Option<OperandId>,
+    (value, register): (ValueId, Register),
+    last_uses: &mut OrderedSet<OperandId>,
+    dying: Option<&mut Vec<(ValueId, Register)>>,
+) {
+    let Some(other) = last_other else {
+        free_register(&env.ctx, state, value, register);
+        return;
+    };
+    if let Some(dying) = dying
+        && env.cx.operand(other).number() < env.cx.operand(operand).number()
+    {
+        dying.push((value, register));
+    } else {
+        last_uses.insert(other);
+    }
 }
 
 pub fn free_register(

@@ -279,8 +279,6 @@ pub fn pin_fixed_and_tied(
     let mut fixed_units = RegisterUnits::EMPTY;
     // A fixed result would displace a tied result assigned its register.
     let tie_units = exclusive_units.union(&fixed_result_units);
-    // Copies made here into fixed registers read no other operand's register.
-    let mut fixed_copies = ValueSet::new();
     // Fix the early-tied homes before choosing registers for any class-constrained ties using the
     // same value.
     let is_early = |index: usize| early_fixed_ties.iter().any(|&(i, _)| i == index);
@@ -341,28 +339,21 @@ pub fn pin_fixed_and_tied(
                 continue;
             };
             let copy = copy_value(env, state, current_value, operation, None);
+            // A fixed copy is its own origin, so it cannot match a later search
+            // for readers of the original value.
+            debug_assert_eq!(origin(&env.ctx, copy), copy);
             if last_uses.contains(&operand) {
-                // An early fixed tie goes first. Unvisited operands can still
-                // name the value as it was before a rename.
-                let original = origin(&env.ctx, current_value);
-                let remaining = operands.iter().copied().rfind(|&other| {
-                    other != operand
-                        && env.cx.operand(other).value.is_some_and(|value| {
-                            !fixed_copies.contains(&value)
-                                && env.cx.value(value).ty != Type::State
-                                && origin(&env.ctx, value) == original
-                        })
-                });
-                if let Some(last) = remaining {
-                    // The value dies at the instruction. Transfer its last use
-                    // so the reader keeps the register until then.
-                    last_uses.insert(last);
-                } else {
-                    free_register(&env.ctx, state, current_value, current_register_now);
-                }
+                hand_over_last_use(
+                    env,
+                    state,
+                    operand,
+                    other_readers(env, operands, operand, current_value).next_back(),
+                    (current_value, current_register_now),
+                    last_uses,
+                    None,
+                );
             }
             env.cx.set_operand(operand, Some(copy));
-            fixed_copies.insert(copy);
             assign_register(env, state, copy, expected_register);
             // A value of its own, so a later operand's reload must not turn it out (DIV's
             // divisor, reloaded next to its RDX input).
@@ -618,13 +609,17 @@ pub fn pin_fixed_and_tied(
                 operation,
                 Some(tied_constraint.class),
             );
-            if last_use && !shared.is_empty() {
-                // The value dies at the instruction, which still reads it through another
-                // operand, not at this copy.
-                last_uses.remove(&operand);
-                last_uses.insert(*shared.last().unwrap());
-            } else if last_use {
-                free_register(&env.ctx, state, current_value, current_register);
+            if last_use {
+                // Only the register operands in shared count for this tie.
+                hand_over_last_use(
+                    env,
+                    state,
+                    operand,
+                    shared.last().copied(),
+                    (current_value, current_register),
+                    last_uses,
+                    None,
+                );
             }
             env.cx.set_operand(operand, Some(copy));
             read_copy_whole(env.cx, operation, operand, copy);
