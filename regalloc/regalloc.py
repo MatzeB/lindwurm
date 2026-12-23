@@ -779,34 +779,72 @@ def _copy_into_class(
     a fixed register, or one of a class two operands ask differently of,
     arrives elsewhere. The copy lives for this operand only.
 
-    At the operand's last use, the value dies at a later operand that reads
-    it, by origin: one not visited yet may still name it as it was before a
-    reload. If only earlier operands read it, which pass 2 has placed, its
-    register goes into `dying`, to be freed once every operand is."""
+    At the operand's last use the value dies at another operand that reads
+    it (_hand_over_last_use()); if only earlier ones do, which pass 2 has
+    placed, its register goes into `dying`, to be freed once every operand
+    is."""
     target = _take_register(state, register_class, operation, pinned)
     copy = _copy_value(state, value, operation, register_class)
     if operand in last_uses:
-        origin = _origin(state.ctx, value)
-        readers = [
-            other
-            for other in operands
-            if other.value is not INVALID_VALUE
-            and other.value.type is not type_state
-            and _origin(state.ctx, other.value) is origin
-        ]
-        position = next(i for i, other in enumerate(readers) if other is operand)
-        if position + 1 < len(readers):
-            last_uses.add(readers[-1])
-        elif position:
-            dying.append((value, register))
-        else:
-            _free_register(state, value, register, " (last use)")
+        _hand_over_last_use(
+            state,
+            operand,
+            _other_readers(state.ctx, operands, operand, value),
+            value,
+            register,
+            last_uses,
+            dying,
+        )
     operand.set(copy)
     _read_copy_whole(operand, copy)
     _assign_register(state, copy, target)
     pinned.add(copy)
     last_uses.add(operand)
     return copy, target
+
+
+def _other_readers(
+    ctx: RegAllocContext, operands: list[OpOperand], operand: OpOperand, value: Value
+) -> list[OpOperand]:
+    """The operands other than `operand` that read `value`, in operand
+    order. By origin: an operand not visited yet may still name the value as
+    it was before a reload or a rename."""
+    origin = _origin(ctx, value)
+    return [
+        other
+        for other in operands
+        if other is not operand
+        and other.value is not INVALID_VALUE
+        and other.value.type is not type_state
+        and _origin(ctx, other.value) is origin
+    ]
+
+
+def _hand_over_last_use(
+    state: RegAllocState,
+    operand: OpOperand,
+    others: list[OpOperand],
+    value: Value,
+    register: Register,
+    last_uses: set[OpOperand],
+    dying: list[tuple[Value, Register]] | None,
+) -> None:
+    """`operand`, the last use of `value` in `register`, now reads a copy or
+    a restore: the value dies at the instruction, through the last of
+    `others` (the other operands that read it, in operand order), or here.
+
+    With `dying`, as in pass 2, the marker goes only to an operand after
+    `operand`; one before it has been placed already, so the register goes
+    into `dying` instead, to be freed once every operand is. Without, as in
+    pass 1, which every operand passes through again, any other reader
+    takes it."""
+    if others and (dying is None or others[-1].number > operand.number):
+        last_uses.add(others[-1])
+    elif others:
+        assert dying is not None
+        dying.append((value, register))
+    else:
+        _free_register(state, value, register, " (last use)")
 
 
 def _free_register(
@@ -2512,9 +2550,6 @@ def _pin_fixed_and_tied(
     next_uses = state.next_uses
     fixed_units = 0
     tie_units = exclusive_units | fixed_result_units
-    # The copies this pass makes into fixed registers: values of their own,
-    # which read no other operand's register.
-    fixed_copies: set[Value] = set()
     indices: Iterable[int] = range(num_constraints)
     if early_fixed_ties:
         # Fix the early-tied homes before choosing registers for any
@@ -2570,31 +2605,21 @@ def _pin_fixed_and_tied(
                 continue
             copy = _copy_value(state, current_value, insert_before=operation)
             if operand in last_uses:
-                # By origin: an operand not visited yet, as one ahead of an
-                # early fixed tie that went first, still names the value as
-                # it was before a rename.
-                origin = _origin(state.ctx, current_value)
-                remaining = [
-                    other
-                    for other in operands
-                    if other is not operand
-                    and other.value is not INVALID_VALUE
-                    and other.value not in fixed_copies
-                    and other.value.type is not type_state
-                    and _origin(state.ctx, other.value) is origin
-                ]
-                if remaining:
-                    # Another operand reads the value too: duplicated
-                    # arguments, or a register operand. It dies at the
-                    # instruction, not at this copy; transfer its last-use
-                    # marker there, so its register stays until then.
-                    last_uses.add(remaining[-1])
-                else:
-                    _free_register(
-                        state, current_value, current_register, " (last use)"
-                    )
+                # Another operand that reads the value too, duplicated
+                # arguments or a register operand, keeps its register until
+                # the instruction; as one ahead of an early fixed tie that
+                # went first, it may still name the value as it was before a
+                # rename.
+                _hand_over_last_use(
+                    state,
+                    operand,
+                    _other_readers(state.ctx, operands, operand, current_value),
+                    current_value,
+                    current_register,
+                    last_uses,
+                    None,
+                )
             operand.set(copy)
-            fixed_copies.add(copy)
             _assign_register(state, copy, expected_register)
             # A value of its own, so a later operand's reload must not
             # turn it out (DIV's divisor, reloaded next to its RDX input).
@@ -2833,13 +2858,17 @@ def _pin_fixed_and_tied(
             copy = _copy_value(
                 state, current_value, operation, tied_constraint.register_class
             )
-            if last_use and shared:
-                # The value dies at the instruction, which still reads it
-                # through another operand, not at this copy.
-                last_uses.discard(operand)
-                last_uses.add(shared[-1])
-            elif last_use:
-                _free_register(state, current_value, current_register, " (last use)")
+            if last_use:
+                # Only register operands count here, `shared`.
+                _hand_over_last_use(
+                    state,
+                    operand,
+                    shared,
+                    current_value,
+                    current_register,
+                    last_uses,
+                    None,
+                )
             operand.set(copy)
             _read_copy_whole(operand, copy)
             _assign_register(state, copy, copy_to_register)
@@ -4618,9 +4647,7 @@ def _entry_state(
         wanted = _loop_entry_claims(
             ctx, block, entries, next_uses, allocated, clobbered_too=True
         )
-        homes = {
-            value: _incoming_home(ctx, block, value, allocated) for value in resident
-        }
+        homes = {value: _incoming_home(ctx, block, value) for value in resident}
     ordered = (
         chain(
             _loop_entry_order(ctx, state, next_uses, resident),
@@ -4790,13 +4817,10 @@ def _entry_state(
                 assigned_units,
                 avoid_units,
                 _next_use_distance(next_uses, argument),
-                _incoming_units(ctx, block, argument, allocated),
+                _incoming_units(ctx, block, argument),
             )
             if displaced is not None:
-                value, freed = displaced
-                del state.register[value]
-                _yield_register(ctx, state, value)
-                assigned_units &= ~freed.register_units
+                assigned_units &= ~_turn_out(ctx, state, displaced).register_units
                 register = _argument_register(
                     ctx,
                     block,
@@ -4830,14 +4854,11 @@ def _entry_state(
                 assigned_units,
                 avoid_units | reserved_units,
                 max(_next_use_distance(next_uses, argument), *owners),
-                _incoming_units(ctx, block, argument, allocated),
+                _incoming_units(ctx, block, argument),
             )
             if displaced is not None:
-                value, freed = displaced
-                del state.register[value]
-                _yield_register(ctx, state, value)
-                assigned_units &= ~freed.register_units
-                register = freed
+                register = _turn_out(ctx, state, displaced)
+                assigned_units &= ~register.register_units
         if (
             register is None
             and not loop_entry
@@ -4866,15 +4887,12 @@ def _entry_state(
                     assigned_units,
                     reserved_units,
                     _next_use_distance(next_uses, argument),
-                    _incoming_units(ctx, block, argument, allocated),
+                    _incoming_units(ctx, block, argument),
                 )
             )
             if displaced is not None:
-                value, freed = displaced
-                del state.register[value]
-                _yield_register(ctx, state, value)
-                assigned_units &= ~freed.register_units
-                register = freed
+                register = _turn_out(ctx, state, displaced)
+                assigned_units &= ~register.register_units
         # An invariant read only by fixed/tied operands gains nothing from
         # a header register that the loop clobbers: it forces restoration on
         # the fast backedges even when only the slow call needs its bits.
@@ -5284,9 +5302,7 @@ def _takes_pending_home(
     now leaves the arriving one where it is. A register `argument` arrives
     in itself or wants for a use of its own is no such case.
     """
-    if register is None or _clobbered(
-        _incoming_units(ctx, block, argument, allocated), register
-    ):
+    if register is None or _clobbered(_incoming_units(ctx, block, argument), register):
         return False
     argument_type = argument.type
     assert isinstance(argument_type, RegisterClassResult)
@@ -5347,18 +5363,7 @@ def _loop_entry_locations(
         # loop's working values just to preserve an incoming callee-save value.
         if _next_use_distance(next_uses, value) >= LOOP_EXIT_PENALTY:
             continue
-        units = 0
-        for edge in block.ins:
-            state = ctx.exit_states.get(edge.source)
-            if state is None:
-                continue
-            incoming = (
-                edge.operands[value.number].value if value.owner is block else value
-            )
-            register = state.register.get(incoming)
-            if register is not None:
-                units |= register.register_units
-        locations[value] = units
+        locations[value] = _incoming_units(ctx, block, value)
     return locations
 
 
@@ -5575,35 +5580,40 @@ def _loop_entry_claims(
     return claims
 
 
-def _incoming_units(
-    ctx: RegAllocContext, block: Block, value: Value, allocated: list[Block]
-) -> RegisterUnits:
-    """The registers `value` arrives in on the allocated edges into `block`;
-    for an argument, those of the values the edges pass it."""
-    units = 0
+def _arrivals(
+    ctx: RegAllocContext, block: Block, value: Value
+) -> dict[Register, float]:
+    """The registers `value` arrives in on the allocated edges into `block`,
+    each with the summed frequency of those edges, in the order of the
+    edges; for an argument, those of the values the edges pass it. The
+    allocated edges are those whose source has an exit state: at a block's
+    entry, its allocated predecessors."""
+    arrivals: dict[Register, float] = {}
     for edge in block.ins:
-        if edge.source not in allocated:
+        boundary = ctx.exit_states.get(edge.source)
+        if boundary is None:
             continue
         incoming = edge.operands[value.number].value if value.owner is block else value
-        register = ctx.exit_states[edge.source].register.get(incoming)
+        register = boundary.register.get(incoming)
         if register is not None:
-            units |= register.register_units
+            arrivals[register] = arrivals.get(register, 0.0) + _edge_weight(ctx, edge)
+    return arrivals
+
+
+def _incoming_units(ctx: RegAllocContext, block: Block, value: Value) -> RegisterUnits:
+    """The registers `value` arrives in on the allocated edges into `block`
+    (_arrivals())."""
+    units = 0
+    for register in _arrivals(ctx, block, value):
+        units |= register.register_units
     return units
 
 
-def _incoming_home(
-    ctx: RegAllocContext, block: Block, value: Value, allocated: list[Block]
-) -> Register | None:
-    """The register `value` arrives in on the most frequent allocated edge."""
-    weights: dict[Register, float] = {}
-    for edge in block.ins:
-        if edge.source not in allocated:
-            continue
-        register = ctx.exit_states[edge.source].register.get(value)
-        if register is not None:
-            weights[register] = weights.get(register, 0.0) + _edge_weight(ctx, edge)
-    home = max(weights.items(), key=lambda item: item[1], default=None)
-    return None if home is None else home[0]
+def _incoming_home(ctx: RegAllocContext, block: Block, value: Value) -> Register | None:
+    """The register `value` arrives in on the most frequent allocated edges
+    (_arrivals()), the first of those on a tie."""
+    arrivals = _arrivals(ctx, block, value)
+    return max(arrivals, key=arrivals.__getitem__, default=None)
 
 
 def _dispatch_reads(ctx: RegAllocContext, block: Block) -> dict[Value, float]:
@@ -5791,13 +5801,7 @@ def _place_loop_live_in(
         ]
     ahead = next_uses.lookahead(value)
     votes = {hint.register: hint.weight for hint in ahead.hints}
-    incoming: dict[Register, float] = {}
-    for edge in block.ins:
-        if edge.source not in allocated:
-            continue
-        register = ctx.exit_states[edge.source].register.get(value)
-        if register is not None:
-            incoming[register] = incoming.get(register, 0.0) + _edge_weight(ctx, edge)
+    incoming = _arrivals(ctx, block, value)
     avoid_units = _loop_entry_clobbers(ctx, block, ahead.may_clobber)
     home = max(incoming, key=lambda register: incoming[register], default=None)
     if (
@@ -5860,12 +5864,11 @@ def _place_loop_live_in(
             avoid_units | reserved_units | claimed_units,
             _next_use_distance(next_uses, value),
         )
-        if displaced is not None:
-            victim, freed = displaced
-            if _next_use_distance(next_uses, victim) >= LOOP_EXIT_PENALTY:
-                del state.register[victim]
-                _yield_register(ctx, state, victim)
-                register = freed
+        if (
+            displaced is not None
+            and _next_use_distance(next_uses, displaced[0]) >= LOOP_EXIT_PENALTY
+        ):
+            register = _turn_out(ctx, state, displaced)
     if register is None:
         if value not in state.in_memory:
             _yield_register(ctx, state, value)
@@ -6130,6 +6133,14 @@ def _exchange_dormant_live_in(
             victim = (value, register)
     if victim is None:
         return None
+    return _turn_out(ctx, state, victim)
+
+
+def _turn_out(
+    ctx: RegAllocContext, state: AllocState, victim: tuple[Value, Register]
+) -> Register:
+    """Turn the value of `victim` out of its register at a block's entry
+    (_yield_register()) and give that register to the caller."""
     value, register = victim
     del state.register[value]
     _yield_register(ctx, state, value)
@@ -6307,19 +6318,11 @@ def _join_claims(ctx: RegAllocContext, block: Block) -> dict[Value, RegisterUnit
     argument claims the registers it arrives in on the allocated edges with
     the greatest frequency together.
     """
-    arriving: dict[Value, dict[Register, float]] = {}
-    for edge in block.ins:
-        boundary = ctx.exit_states.get(edge.source)
-        if boundary is None:
-            continue
-        weight = _edge_weight(ctx, edge)
-        for incoming, argument in zip(edge.operands, block.arguments, strict=True):
-            home = boundary.register.get(incoming.value)
-            if home is not None:
-                by_register = arriving.setdefault(argument, {})
-                by_register[home] = by_register.get(home, 0.0) + weight
     claims: dict[Value, RegisterUnits] = {}
-    for argument, by_register in arriving.items():
+    for argument in block.arguments:
+        by_register = _arrivals(ctx, block, argument)
+        if not by_register:
+            continue
         units: RegisterUnits = 0
         for home, _ in _header_registers(ctx, argument):
             units |= home.register_units
@@ -6412,18 +6415,7 @@ def _argument_register(
     break otherwise unpreferred choices.
     """
     assert ctx.flow is not None
-    incoming: dict[Register, float] = {}
-    for edge in block.ins:
-        predecessor = edge.source
-        if predecessor not in allocated:
-            continue
-        operand = edge.operands[argument.number]
-        operand_value = operand.value
-        assert isinstance(operand_value, Value)
-        register = ctx.exit_states[predecessor].register.get(operand_value)
-        if register is None:
-            continue
-        incoming[register] = incoming.get(register, 0.0) + _edge_weight(ctx, edge)
+    incoming = _arrivals(ctx, block, argument)
     if any(edge.source not in ctx.allocated_blocks for edge in block.ins):
         ahead = ctx.flow.cursor(block).lookahead(argument)
         carried_units, carried_hints = _carried_preferences(
