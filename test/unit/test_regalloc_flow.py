@@ -31,6 +31,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import Register, RegisterClass, RegisterUnits
+from regalloc.context import AllocState, Transfer
 from regalloc.flow import (
     _NEVER,
     EMPTY,
@@ -45,8 +46,6 @@ from regalloc.flow import (
 )
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import (
-    AllocState,
-    Transfer,
     _coalesce_spill_slots,
     _demote_argument,
     _emit_deferred_spills,

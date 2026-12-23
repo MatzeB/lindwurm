@@ -49,7 +49,7 @@ from scheduler.adjacency import (
 )
 
 if TYPE_CHECKING:
-    from regalloc.regalloc import CommutationInfo
+    from regalloc.context import CommutationInfo
 
 CanCommute = Callable[[Operation], tuple["CommutationInfo", ...]]
 

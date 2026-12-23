@@ -97,7 +97,7 @@ from regalloc.check import (
     check_value_flow,
     snapshot_value_flow,
 )
-from regalloc.regalloc import REGALLOC_EXPERIMENTS
+from regalloc.context import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics

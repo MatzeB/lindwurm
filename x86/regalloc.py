@@ -26,8 +26,9 @@ from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
+from regalloc.context import NoRegisterError, RegAllocContext
 from regalloc.liveness import compute_liveness
-from regalloc.regalloc import NoRegisterError, RegAllocContext, allocate_registers
+from regalloc.regalloc import allocate_registers
 
 from .evex import (
     admit_extended_registers,

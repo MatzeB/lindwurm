@@ -13,15 +13,9 @@ from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.mistate import type_state
 from mir.registers import Register, RegisterClass
+from regalloc.context import AllocState, RegAllocContext, Transfer
 from regalloc.liveness import BlockLiveness
-from regalloc.regalloc import (
-    AllocState,
-    RegAllocContext,
-    Transfer,
-    _reconcile_from,
-    _reserved_registers,
-    reconcile_edge,
-)
+from regalloc.regalloc import _reconcile_from, _reserved_registers, reconcile_edge
 from test.unit.test_reconcile import ALL_REGISTERS, STUB_OP
 
 

@@ -55,7 +55,7 @@ from regalloc.check import (
     Transfer,
 )
 from regalloc.class_constraints import subclass_of
-from regalloc.regalloc import CommutationInfo
+from regalloc.context import CommutationInfo
 
 from .evex import EVEX_CONSTANT_ORIGINS
 from .gen.instructions import (
