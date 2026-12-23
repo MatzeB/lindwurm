@@ -32,6 +32,7 @@ from mir.mioperation import (
 )
 from mir.registers import Register, RegisterClass, RegisterUnits
 from regalloc.context import AllocState, Transfer
+from regalloc.deferred_spills import _emit_deferred_spills
 from regalloc.entry import _demote_argument, _slot_needed_after, _yield_register
 from regalloc.flow import (
     _NEVER,
@@ -47,7 +48,7 @@ from regalloc.flow import (
 )
 from regalloc.liveness import compute_liveness
 from regalloc.reconcile import reconcile_edge
-from regalloc.regalloc import _coalesce_spill_slots, _emit_deferred_spills, _seed_state
+from regalloc.regalloc import _coalesce_spill_slots, _seed_state
 from regalloc.state import _evict_register, _stack_object
 from test.unit.test_reconcile import R0 as TRACE_R0
 from test.unit.test_reconcile import Trace, _context
