@@ -503,6 +503,7 @@ def _entry_state(
                 claimed_units,
                 reserved_homes,
             )
+            homes.pop(argument, None)
             assigned_units = state.assigned_units() | ctx.unallocatable_units
             continue
         carried = ctx.carried.get(argument)

@@ -1,0 +1,112 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Two small constants enter the loop in registers, one in r11, and the
+// loop reads them only as edge operands for block arguments, where a
+// copy is needed anyway: each is recreated there and keeps no register.
+// The end address bound 2^61-2 is read in place by the lea that forms the
+// address, so it does want a register through the loop. r11 is free once
+// the constant arriving there has left it, and the bound takes it: one
+// movabs before the loop instead of one on every round that checks the
+// bound. A placed resident no longer reserves the register it arrived in
+// (doc/regalloc.md, "Choosing loop-entry values").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @stale_home(i32, i32, ptr, ptr, i64, i1)
+declare i64 @llvm.smax.i64(i64, i64)
+}
+g = import generic
+func @stale_home {
+  ^entry(%0:state, %n:llvm<i32>, %m:llvm<i32>, %table:llvm<ptr>, %out:llvm<ptr>, %count:llvm<i64>, %check:llvm<i1>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2305843009213693950]
+    %4:llvm<i64> = g.iconst [2305843009213693951]
+    %5:state = g.arbitrary_state
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<i64> = g.iconst [3]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%9:state, %i:llvm<i64>, %again:llvm<i1>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %again
+    > ^bound %9
+    > ^latch %9, %1
+  ^bound(%10:state):
+    %ge:llvm<i1> = g.icmp [pred=$g.sge] %m, %n
+    %limit:llvm<i64> = g.select %ge, %3, %4
+    %top:llvm<i64>, %11:state = g.builtin_call [callee_name="llvm.smax.i64", function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %i, %count, %5
+    %end:llvm<i64> = g.or %limit, %top
+    %past:llvm<ptr> = g.ptr_add %table, %end
+    %fits:llvm<i1> = g.icmp [pred=$g.ult] %table, %past
+    %ok:llvm<i1> = g.and %check, %fits
+    g.br [probabilities=(0x7c000000, 0x04000000)] %ok
+    > ^latch %10, %6
+    > ^fail %10
+  ^fail(%12:state):
+    g.return
+    > ^exit %12
+  ^latch(%13:state, %slot:llvm<i64>):
+    %gep.prep.1:llvm<i64> = g.mul %slot, %7
+    %at:llvm<ptr> = g.ptr_add %table, %gep.prep.1
+    %pair:llvm<<2 x float>>, %14:state = g.load [align=4] %at, %13
+    %scaled:llvm<<2 x float>> = g.fmul %pair, %pair
+    %lsr.shl:llvm<i64> = g.shl %i, %8
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %15:state = g.store [align=4] %scaled, %scevgep, %14
+    %next:llvm<i64> = g.add %i, %6
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %15, %next, %more
+    > ^done %15
+  ^done(%16:state):
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// stale_home:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%eax, %eax
+// 	movl	$1, %r10d
+// 	movabsq	$2305843009213693950, %r11
+// 	.p2align	4
+// .LBB0_1:
+// 	testb	$1, %r10b
+// 	jne	.LBB0_4
+// 	xorl	%r10d, %r10d
+// .LBB0_3:
+// 	movsd	(%rdx,%r10), %xmm0
+// 	mulps	%xmm0, %xmm0
+// 	movsd	%xmm0, (%rcx,%rax,8)
+// 	incq	%rax
+// 	xorl	%r10d, %r10d
+// 	cmpq	%r8, %rax
+// 	setb	%r10b
+// 	jb	.LBB0_1
+// 	jmp	.LBB0_7
+// 	.p2align	4
+// .LBB0_4:
+// 	xorl	%r10d, %r10d
+// 	cmpl	%edi, %esi
+// 	setl	%r10b
+// 	cmpq	%r8, %rax
+// 	movq	%r8, %rbx
+// 	cmovgq	%rax, %rbx
+// 	testb	$1, %r9b
+// 	je	.LBB0_7
+// 	addq	%r11, %r10
+// 	orq	%rbx, %r10
+// 	addq	%rdx, %r10
+// 	cmpq	%r10, %rdx
+// 	jae	.LBB0_7
+// 	movl	$8, %r10d
+// 	jmp	.LBB0_3
+// .LBB0_7:
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

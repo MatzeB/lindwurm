@@ -1608,10 +1608,14 @@ A resident value whose own register is claimed chooses another, as an
 argument would, among the unclaimed registers, but never one another
 resident value arrives in -- that would only move the cost to that value
 -- and goes to memory when none remains. The registers residents arrive in
-are collected before any is placed and stay blocked when their owner has
-left them, for a claim, memory or the dispatch rule: a later resident then
-goes to memory while an argument placed afterwards takes the free register,
-against the order above. An argument that finds no free
+are collected before any is placed, and each is released once its owner
+is placed: one its owner left, for a claim, memory, a recipe or the
+dispatch rule, goes to the next resident that needs one, before the
+arguments, as the order above has it. A constant that enters a loop in a
+register and is read there only where a copy is needed anyway keeps no
+register, and an address bound the loop reads in place takes the one it
+leaves instead of being recreated on every round
+(`stale_resident_home_asm.mi`). An argument that finds no free
 surviving register turns out the
 resident value needed furthest away, preferring among the values needed
 only after the loop the one holding a register the argument arrives in:

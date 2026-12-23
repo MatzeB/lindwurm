@@ -196,22 +196,22 @@ func @first {
 // 	movq	%rbx, %r14
 // 	movq	%r9, %rbx
 // 	movl	(%rsp), %edi
-// 	movq	8(%rsp), %rdx
+// 	movq	8(%rsp), %rax
 // 	jmp	.LBB0_3
 // 	.p2align	4
 // .LBB0_2:
-// 	testb	$1, %al
+// 	testb	$1, %cl
 // 	je	.LBB0_9
 // .LBB0_3:
 // 	movl	$0, (%r15)
-// 	movl	$1, %eax
+// 	movl	$1, %ecx
 // 	cmpl	$0, (%r12,%r13,4)
 // 	je	.LBB0_8
 // 	cmpl	$0, (%rbp,%r13,4)
 // 	je	.LBB0_8
 // 	cmpl	$0, (%r14,%r13,4)
 // 	je	.LBB0_8
-// 	movl	%r13d, (%rbx,%rdx,4)
+// 	movl	%r13d, (%rbx,%rax,4)
 // 	movl	$0, (%r12,%r13,4)
 // 	movl	$0, (%rbp,%r13,4)
 // 	movl	$0, (%r14,%r13,4)
@@ -229,8 +229,9 @@ func @first {
 // 	xorl	%eax, %eax
 // 	cmpl	$0, (%r15)
 // 	sete	%al
+// 	movl	%eax, %ecx
 // 	movl	(%rsp), %edi
-// 	movq	8(%rsp), %rdx
+// 	movq	8(%rsp), %rax
 // .LBB0_8:
 // 	incq	%r13
 // 	cmpq	$8, %r13

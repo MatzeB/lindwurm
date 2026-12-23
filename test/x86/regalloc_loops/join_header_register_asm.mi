@@ -7,7 +7,7 @@
 // out there, a rare read past a possible clobber, and _header_keeps()
 // exempted only values some edge brought in memory alone, so the back edge
 // restored it on every round (movl (%rsp), %ecx in a block of its own in
-// front of the header). Now it stays in ecx through the latch.
+// front of the header). Now it stays in its register through the latch.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -82,12 +82,12 @@ func @scan {
 // 	movq	(%rsi), %rbx
 // 	movl	%ecx, %r15d
 // 	movl	%r9d, %r14d
-// 	movl	(%rsp), %ecx
+// 	movl	(%rsp), %eax
 // 	jmp	.LBB0_4
 // .LBB0_1:
-// 	movzwl	(%rbx), %eax
-// 	movswl	%ax, %eax
-// 	testl	%eax, %ecx
+// 	movzwl	(%rbx), %ecx
+// 	movswl	%cx, %ecx
+// 	testl	%ecx, %eax
 // 	je	.LBB0_8
 // 	.p2align	4
 // .LBB0_3:
@@ -105,10 +105,10 @@ func @scan {
 // 	callq	*%rdx
 // 	movl	4(%rsp), %r8d
 // 	movq	8(%rsp), %rdx
-// 	movl	(%rsp), %ecx
-// 	xorl	%eax, %eax
-// 	movswl	%ax, %eax
-// 	testl	%eax, %ecx
+// 	movl	(%rsp), %eax
+// 	xorl	%ecx, %ecx
+// 	movswl	%cx, %ecx
+// 	testl	%ecx, %eax
 // 	jne	.LBB0_3
 // 	jmp	.LBB0_8
 // .LBB0_7:
