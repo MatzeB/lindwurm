@@ -32,6 +32,7 @@ from mir.mioperation import (
 )
 from mir.registers import Register, RegisterClass, RegisterUnits
 from regalloc.context import AllocState, Transfer
+from regalloc.entry import _demote_argument, _slot_needed_after, _yield_register
 from regalloc.flow import (
     _NEVER,
     EMPTY,
@@ -46,14 +47,7 @@ from regalloc.flow import (
 )
 from regalloc.liveness import compute_liveness
 from regalloc.reconcile import reconcile_edge
-from regalloc.regalloc import (
-    _coalesce_spill_slots,
-    _demote_argument,
-    _emit_deferred_spills,
-    _seed_state,
-    _slot_needed_after,
-    _yield_register,
-)
+from regalloc.regalloc import _coalesce_spill_slots, _emit_deferred_spills, _seed_state
 from regalloc.state import _evict_register, _stack_object
 from test.unit.test_reconcile import R0 as TRACE_R0
 from test.unit.test_reconcile import Trace, _context
@@ -660,7 +654,7 @@ def test_slot_cost_keeps_first_pending_edge_order(
     # The first demotion skipped the big edge. Its weight comes last,
     # so the other two contributions survive rounding. Entry never counts.
     monkeypatch.setattr(
-        "regalloc.regalloc._edge_weight",
+        "regalloc.entry._edge_weight",
         lambda _ctx, edge: float(2**53) if edge.source is big else 1.0,
     )
     assert _slot_needed_after(ctx, head, source, second) == (float(2**53 + 2), 0.0)
