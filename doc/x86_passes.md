@@ -21,7 +21,7 @@ count per file and per function; a pass is right when every function is `exact`.
 | `x86.cmov_conversion.x86_convert_cmovs` | `x86/cmov_conversion.rs` | `--no-cmov-conversion` |
 | `x86.passes.x86_schedule` | `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
 | `x86.setcc.widen_setcc` | `x86/setcc.rs` | the `SETCC32r` opcode is generated from the extras of the table generator |
-| `x86.regalloc.x86_allocate_registers` | `x86/regalloc/` | the default allocator (`--regalloc current`); includes call exchange and the `legacy-evict` experiment; `TRAP_KEEP` has its folded-slots property (`PropKind::TrapSlots`) |
+| `x86.regalloc.x86_allocate_registers` | `x86/regalloc/` | the default allocator (`--regalloc current`); includes call exchange; `TRAP_KEEP` has its folded-slots property (`PropKind::TrapSlots`) |
 | `x86.stack_ssa.x86_reconstruct_stack_contents` | `x86/stack_ssa.rs` | contents SSA for private stack slots; `finalize_frame_names` follows the printer's reach order for contents types |
 | `scheduler.edge_moves.hoist_edge_moves` | `x86/edge_moves.rs` | |
 | `x86.frame.x86_layout_frame` | `x86/frame.rs`, `x86/callee_saves.rs`, `x86/stack_coloring.rs` | `--stack-coloring` / `--no-stack-coloring` (default on); includes stack interference and lifetime analysis |

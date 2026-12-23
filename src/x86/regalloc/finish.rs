@@ -2106,12 +2106,10 @@ pub fn allocate_registers(
     if env.ctx.experiments.iter().any(|e| e == "keep-addresses") {
         super::alloc::prepare_address_recreations(env.cx, &mut env.ctx, env.function);
     }
-    if !env.ctx.experiments.iter().any(|e| e == "no-call-exchange") {
-        super::call_exchange::call_reloads(
-            env,
-            am.get_analysis((env.cx, env.function), crate::mir::analyses::dominators),
-        );
-    }
+    super::call_exchange::call_reloads(
+        env,
+        am.get_analysis((env.cx, env.function), crate::mir::analyses::dominators),
+    );
     let (cx, function) = (&*env.cx, &*env.function);
     coalesce_spill_slots(cx, function, &mut env.ctx);
 
@@ -2191,11 +2189,6 @@ pub fn allocate_registers(
     // All edges are reconciled and all spills placed: only the entry states are still read.
     env.ctx.exit_states = HashMap::default();
     simplify_boundary_parameters(env);
-    if !env
-        .ctx
-        .experiments
-        .iter()
-        .any(|e| e == "keep-filled-stores")
     {
         // Before the folds: a restore read once more than by the store that goes may fold into
         // that reader.

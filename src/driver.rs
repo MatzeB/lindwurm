@@ -437,11 +437,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--regalloc-experiment" => {
                 let name = value(&mut iter)?;
                 if ![
-                    "legacy-evict",
                     "call-exchange",
                     "call-exchange-bytes",
-                    "no-call-exchange",
-                    "join-vote",
                     "join-drops-slot",
                     "join-slot-whole-chain",
                     "dispatch-keeps-rare-reads",
@@ -449,19 +446,12 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     "dispatch-keeps-recipes",
                     "dispatch-nearest-reader",
                     "defer-guarded-recipes",
-                    "keep-filled-stores",
-                    "store-on-edges",
                     "join-hint-any-edge",
                     "entry-admits-unread",
                     "entry-unread-to-memory",
                     "unread-out-first",
                     "keep-addresses",
                     "entry-takes-clobbered",
-                    "no-back-edge-header",
-                    "no-argument-homes",
-                    "no-header-keeps-recipes",
-                    "no-join-free-register",
-                    "no-join-displaces-live-in",
                 ]
                 .contains(&name.as_str())
                 {

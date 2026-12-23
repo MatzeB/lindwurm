@@ -2,7 +2,7 @@
 //! `_entry_state` and its helpers). Loop headers weigh the registers the loop wants
 //! against the pressure budget.
 //!
-//! The call-exchange experiment's `_exchanged_on_entry` is in `call_exchange.rs`.
+//! `_exchanged_on_entry` is in `call_exchange.rs`.
 
 use super::alloc::*;
 use super::edges::{block_arguments, demote_argument, join_model_edge, tracked};
@@ -444,7 +444,6 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         if register.is_none()
             && !loop_entry
             && carried.is_none()
-            && !experiment(&env.ctx, "no-join-free-register")
             && next_use_distance(next_uses, argument) < LOOP_EXIT_PENALTY
             && stored_on_some_edge(env.cx, &env.ctx, block, argument, &allocated)
         {
@@ -460,22 +459,21 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
                 &RegisterUnits::EMPTY,
                 None,
             );
-            let displaced =
-                if register.is_some() || experiment(&env.ctx, "no-join-displaces-live-in") {
-                    None
-                } else {
-                    displaced_live_in(
-                        env,
-                        block,
-                        &state,
-                        next_uses,
-                        argument_class.class,
-                        &assigned_units,
-                        &reserved_units,
-                        next_use_distance(next_uses, argument),
-                        &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
-                    )
-                };
+            let displaced = if register.is_some() {
+                None
+            } else {
+                displaced_live_in(
+                    env,
+                    block,
+                    &state,
+                    next_uses,
+                    argument_class.class,
+                    &assigned_units,
+                    &reserved_units,
+                    next_use_distance(next_uses, argument),
+                    &incoming_units(env.cx, &env.ctx, block, argument, &allocated),
+                )
+            };
             if let Some((value, freed)) = displaced {
                 state.register.remove(&value);
                 yield_register(env, &mut state, value);
@@ -702,7 +700,7 @@ const HEADER_WALK_BLOCKS: usize = 32;
 /// every edge brings it in `register`.
 ///
 /// A rematerializable value turned out there is recreated in the header's register by the back
-/// edges on every round (no-header-keeps-recipes leaves it to that).
+/// edges on every round.
 fn header_keeps(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -720,10 +718,6 @@ fn header_keeps(
         return false;
     }
     let recipe = is_rematerializable(cx, value);
-    if recipe && experiment(ctx, "no-header-keeps-recipes") {
-        // Recreated where it is needed, at no restore's cost.
-        return false;
-    }
     if !recipe && !ctx.calling_loops[loop_id.0] {
         return false;
     }

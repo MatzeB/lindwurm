@@ -229,13 +229,7 @@ impl Reconciler<'_, '_> {
             }
             return;
         }
-        if !self
-            .env
-            .ctx
-            .experiments
-            .iter()
-            .any(|e| e == "store-on-edges")
-            && source_register.is_some()
+        if source_register.is_some()
             && !self.env.ctx.filled_on_entry.contains(&transfer.source)
             && !is_rematerializable(self.env.cx, transfer.source)
             && {
@@ -1164,21 +1158,14 @@ pub fn join_model_edge(
     next_uses: &super::flow::FlowCursor,
 ) -> EdgeId {
     let voted = voted_model_edge(cx, ctx, block, live_ins);
-    if !ctx.experiments.iter().any(|e| e == "join-vote") {
-        let edges: Vec<EdgeId> = cx
-            .block(block)
-            .incoming()
-            .iter()
-            .copied()
-            .filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source))
-            .collect();
-        if let Some(cheapest) =
-            call_free_join_model(cx, ctx, block, live_ins, &edges, voted, next_uses)
-        {
-            return cheapest;
-        }
-    }
-    voted
+    let edges: Vec<EdgeId> = cx
+        .block(block)
+        .incoming()
+        .iter()
+        .copied()
+        .filter(|&e| ctx.allocated_blocks.contains(&cx.edge(e).source))
+        .collect();
+    call_free_join_model(cx, ctx, block, live_ins, &edges, voted, next_uses).unwrap_or(voted)
 }
 
 /// Whether a call or a loop is reachable from the start of `block`: in it or in a block after
@@ -1221,7 +1208,7 @@ fn reaches_call_or_loop(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> 
     reaching.contains(&block)
 }
 
-/// Unless join-vote, the edge whose location bundle `block`, a join outside loops from
+/// The edge whose location bundle `block`, a join outside loops from
 /// which neither a call nor a loop is reachable, had better take: the one that costs the least
 /// reconciliation, None to keep the vote's.
 ///
@@ -1406,6 +1393,103 @@ mod tests {
     use super::*;
     use crate::mir::{ClassConstraint, MIFunction, new_context};
     use crate::x86::registers::CLS_GR64;
+
+    /// Matching registers still require a store for an argument with its own slot.
+    #[test]
+    fn register_match_also_supplies_required_stack_copy() {
+        use super::super::filled_stores::Transfer::SlotStore;
+        use crate::x86::builder::MachineBuilder;
+        use crate::x86::instructions::JMP_1;
+
+        for (phi, shared, already_stored) in [
+            (false, true, true),
+            (true, true, true),
+            (true, true, false),
+            (true, false, false),
+            (true, false, true),
+        ] {
+            let mut cx = new_context();
+            let mut function = MIFunction::new(&mut cx, "copy");
+            let [source, dest] = ["source", "dest"]
+                .map(|name| cx.add_block(function.body, name, Default::default()));
+            let register = CLS_GR64.members().next().unwrap();
+            let mut class = ClassConstraint::new(CLS_GR64);
+            class.assigned = Some(register);
+            let value = cx.add_argument(source, Type::Class(class));
+            let target = if phi {
+                cx.add_argument(dest, Type::Class(class))
+            } else {
+                value
+            };
+            let at = MachineBuilder::new(JMP_1, source)
+                .build(&mut cx)
+                .unwrap()
+                .op;
+            let mut env = Env {
+                cx: &mut cx,
+                function: &mut function,
+                ctx: RegAllocContext::new(
+                    Liveness::default(),
+                    RegisterUnits::EMPTY,
+                    vec![],
+                    Moves::default(),
+                    HashMap::default(),
+                    vec![],
+                    false,
+                ),
+            };
+            if shared {
+                env.ctx.spill_leader.insert(target, value);
+            }
+            let slot = stack_object(&mut env, value);
+            let mut from = AllocState::default();
+            from.register.insert(value, register);
+            if already_stored {
+                from.in_memory.insert(value);
+            }
+            let mut to = AllocState::default();
+            to.register.insert(target, register);
+            to.in_memory.insert(target);
+            reconcile_edge(
+                &mut env,
+                &from,
+                &to,
+                vec![Transfer {
+                    source: value,
+                    target,
+                    operand: None,
+                }],
+                at,
+                &[],
+                None,
+            );
+            let own = env.ctx.spill_infos[&target];
+            assert_eq!(slot == own, shared);
+            assert_eq!(
+                env.ctx.displaced.contains(&value),
+                shared && !already_stored
+            );
+            let ops = env.cx.block(source).operations();
+            if shared {
+                assert_eq!(ops, &[at]);
+            } else {
+                let slots = [(env.function.stack_objects[own.0].name.clone(), own)]
+                    .into_iter()
+                    .collect();
+                let stores: Vec<_> = ops
+                    .iter()
+                    .filter_map(|&op| match hooks::classify_transfer(env.cx, op, &slots) {
+                        Some(SlotStore { slot, operand, .. }) => Some((
+                            slot,
+                            value_of_operand(env.cx, env.cx.operation(op).operands()[operand]),
+                        )),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(stores, [(own, value)]);
+            }
+        }
+    }
 
     #[test]
     fn store_in_front_of_a_shared_branch_must_not_reach_a_sibling() {

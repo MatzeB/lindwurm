@@ -11,8 +11,7 @@
 //! The functions are the Python ones without their leading underscore. Python's `ctx` and
 //! `state.ctx` are `ctx`, the IR is `cx`; both are passed to every function that needs them.
 //! The exchange at calls (`call_exchange.rs`) and the joins without a call ahead (`edges.rs`)
-//! are the default; the experiments legacy-evict, call-exchange, call-exchange-bytes,
-//! no-call-exchange, join-vote, keep-filled-stores and store-on-edges are ported.
+//! are the default.
 
 use super::class_constraints::subclass_of;
 use super::evex::EvexForms;
@@ -230,17 +229,17 @@ pub struct RegAllocContext {
     /// Arguments defined in memory by incoming transfers, or carried arguments whose shared slot
     /// was filled before the loop.
     pub filled_on_entry: ValueSet,
-    /// Names from REGALLOC_EXPERIMENTS that are enabled (`legacy-evict` is ported).
+    /// Names from REGALLOC_EXPERIMENTS that are enabled.
     pub experiments: Vec<String>,
     /// Indexed by loop number, including the root.
     pub outermost_loops: Vec<LoopId>,
-    /// Under call-exchange: the calls and their positions in their blocks.
+    /// The calls and their positions in their blocks.
     pub call_positions: HashMap<OperationId, usize>,
     pub call_reloads: super::call_exchange::CallReloads,
     /// Under the call-exchange experiments that count later calls: the blocks reachable from
     /// each block (a set as large as the function for each block, so made for them only).
     pub reachable: crate::ir::IdMap<BlockId, crate::ir::IdSet<BlockId>>,
-    /// Under call-exchange: the blocks with a call or from which one is reachable.
+    /// The blocks with a call or from which one is reachable.
     pub calls_ahead: HashSet<BlockId>,
     pub dominators: Option<std::rc::Rc<crate::graph::dominance::DominatorTree<BlockId>>>,
     /// For joins without a call ahead: the blocks from which a call or a loop is reachable, made when
@@ -770,7 +769,7 @@ pub fn desire(
                 }
             }
             let mut hints: Vec<_> = ahead.hints.iter().collect();
-            if through_header && !ctx.experiments.iter().any(|e| e == "no-back-edge-header") {
+            if through_header {
                 // The uses past the block are the header argument's, through the back edge that
                 // leaves this block: the header has weighed them when it chose its register, and
                 // counted again here they outvote it for a definition that only flows there.
@@ -1250,11 +1249,11 @@ pub fn intersection(a: &RegisterUnits, b: &RegisterUnits) -> RegisterUnits {
 }
 
 /// The registers of the other arguments of blocks `result` feeds through an edge whose entry
-/// state is known already: a loop header's, from its back edge. Unless no-argument-homes, also
+/// state is known already: a loop header's, from its back edge. Also
 /// those of a join whose entry state is not known yet, by the registers the loop header behind it
 /// holds their values in (`allocated_header_preferences`).
 pub fn argument_units(cx: &Context, ctx: &RegAllocContext, result: ValueId) -> RegisterUnits {
-    let joins = !ctx.experiments.iter().any(|e| e == "no-argument-homes") && ctx.flow.is_some();
+    let joins = ctx.flow.is_some();
     let mut units = RegisterUnits::EMPTY;
     for &use_ in cx.value(result).uses() {
         let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
@@ -1964,12 +1963,8 @@ pub fn evict_register(
             }
             _ => false,
         };
-        // Under legacy-evict, victims rank by their whole store and restore cost, with the
-        // distance to their next use only breaking ties.
         let cost = if doomed_now {
             0.0
-        } else if ctx.experiments.iter().any(|e| e == "legacy-evict") {
-            spill_restore_cost(cx, ctx, state, occupant)
         } else {
             two_part_cost(cx, ctx, state, occupant, distance)
         };

@@ -5,16 +5,16 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,025 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,021 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,134 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7265, 7266
-and 7267 match exactly (299 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7268 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7270, 7271
+and 7272 match exactly (299 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7273 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `dfeb6fcdd` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `7a93f5e2d` in all 43,428 comparisons.
 At `8ad592d45`, forcing `LLPARSE_VERIFY_EACH=1` on all 14,476 retargeted files also gave identical results.
 
 With the first register code deciding the class, all 500 debug asm cases

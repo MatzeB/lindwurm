@@ -1,4 +1,4 @@
-//! The call-exchange experiments (Python `regalloc/regalloc.py`: `_exchange_entry_value`,
+//! The exchange at calls (Python `regalloc/regalloc.py`: `_exchange_entry_value`,
 //! `_save_block`, `_later_call_reloads`, `_call_reloads`, `_reads_before_call`,
 //! `_exchanged_on_entry`, `_call_ahead`): at a call that leaves a value without a free surviving
 //! register, spill the caller's value waiting in a callee-saved register for the return instead,
@@ -15,7 +15,7 @@ use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 
-/// Under call-exchange, a surviving register for `original` at the call `before`, made by
+/// A surviving register for `original` at the call `before`, made by
 /// spilling the caller's value that waits in it for the return, if that is cheaper than spilling
 /// `original` (see Python's docstring for the costs).
 pub fn exchange_entry_value(
@@ -544,7 +544,7 @@ impl ReadTable {
     }
 }
 
-/// Under call-exchange, whether a join outside loops had better take the caller's value `value`
+/// Whether a join outside loops had better take the caller's value `value`
 /// waiting for the return in memory, since a predecessor brings it there only.
 pub fn exchanged_on_entry(
     cx: &Context,
