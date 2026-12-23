@@ -40,7 +40,6 @@ from mir.traits import AS_CHEAP_AS_MOVE
 
 from .class_constraints import subclass_of
 from .context import (
-    DEBUG,
     NoRegisterError,
     RegAllocContext,
     RegAllocState,
@@ -61,6 +60,8 @@ from .costs import (
 from .liveness import (
     ValueSet,
 )
+
+DEBUG = False
 
 
 def _assign_register(

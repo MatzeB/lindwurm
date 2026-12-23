@@ -38,7 +38,6 @@ from mir.registers import (
 )
 
 from .context import (
-    DEBUG,
     AllocState,
     RegAllocContext,
     SpillPoint,
@@ -56,6 +55,8 @@ from .state import (
     _stack_object,
     duplicate_value,
 )
+
+DEBUG = False
 
 
 def _check_shared_branch_store(

@@ -72,8 +72,6 @@ from .liveness import (
 )
 from .loop_invariants import CarriedValue
 
-DEBUG = False
-
 # Default-off alternatives to the allocator's heuristics, by the name that
 # `cg_test.py --regalloc-experiment NAME` enables them with. Each reads
 # `RegAllocContext.experiments`; doc/regalloc.md, "Experiments", and the

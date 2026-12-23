@@ -60,7 +60,6 @@ from .calls import (
 )
 from .class_constraints import subclass_of
 from .context import (
-    DEBUG,
     CommutationInfo,
     RegAllocContext,
     RegAllocState,
@@ -98,6 +97,8 @@ from .state import (
     _spill_value,
     _take_register,
 )
+
+DEBUG = False
 
 
 def _reload_class(

@@ -58,7 +58,6 @@ from mir.registers import (
 )
 
 from .context import (
-    DEBUG,
     DISPATCH_SUCCESSORS,
     AllocState,
     RegAllocContext,
@@ -98,6 +97,8 @@ from .state import (
     _available_from_class,
     _stack_object,
 )
+
+DEBUG = False
 
 
 def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> None:

@@ -66,7 +66,6 @@ from .calls import (
     _prepare_address_recreations,
 )
 from .context import (
-    DEBUG,
     AllocState,
     RegAllocContext,
     RegAllocState,
@@ -116,6 +115,8 @@ from .state import (
     _free_register,
     _spill_value,
 )
+
+DEBUG = False
 
 
 def _allocate_block(

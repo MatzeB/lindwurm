@@ -40,7 +40,6 @@ from mir.registers import (
 )
 
 from .context import (
-    DEBUG,
     RegAllocContext,
     RegAllocState,
     SpillPoint,
@@ -71,6 +70,8 @@ from .state import (
     _register_occupant,
     _spill_value,
 )
+
+DEBUG = False
 
 
 def _keeps_address(state: RegAllocState, original: Value) -> bool:
