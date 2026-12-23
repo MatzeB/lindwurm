@@ -47,8 +47,9 @@ from regalloc.flow import (
     compute_flow,
 )
 from regalloc.liveness import compute_liveness
+from regalloc.post import _coalesce_spill_slots
 from regalloc.reconcile import reconcile_edge
-from regalloc.regalloc import _coalesce_spill_slots, _seed_state
+from regalloc.regalloc import _seed_state
 from regalloc.state import _evict_register, _stack_object
 from test.unit.test_reconcile import R0 as TRACE_R0
 from test.unit.test_reconcile import Trace, _context
