@@ -1095,7 +1095,10 @@ and reads once per function with a backward pass over the reads before a
 call, edge operands included, and records them by block and, within the
 block, by value, from the last call to the first: a query reads the records
 of one value in its own block, and none of the value's other calls, however
-many there are. It also records the dominator tree for the pricing, and the
+many there are. Every call has its position there (`ctx.call_positions`),
+which the exchange asserts: an operation that replaces a call during the
+walk, such as a reload folded into a call target, which x86 does not do
+yet, has to take over the call's position. It also records the dominator tree for the pricing, and the
 blocks that a call follows, by one walk back from the blocks with calls, for
 the joins below. The experiments that count later blocks' calls also get, for
 each block, the set of blocks reachable from it: quadratic in time and memory,

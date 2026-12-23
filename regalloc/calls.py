@@ -218,7 +218,13 @@ def _try_preserve(
             _avoid_units(state, original),
             ctx.cheaper_registers.get(register_class),
         )
-        if register is None and before in ctx.call_positions:
+        if register is None and before.name.has_trait(IS_CALL):
+            # _call_reloads() noted every call before the walk. An operation
+            # that takes a call's place, such as a reload folded into its
+            # target, has to take over its entry in ctx.call_positions.
+            assert before in ctx.call_positions, (
+                f"{before.name.name} is a call unknown to the call exchange"
+            )
             register = _exchange_entry_value(
                 state, original, before, register_class, forbidden
             )
