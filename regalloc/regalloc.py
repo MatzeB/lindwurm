@@ -119,20 +119,11 @@ DEBUG = False
 # `cg_test.py --regalloc-experiment NAME` enables them with. Each reads
 # `RegAllocContext.experiments`; doc/regalloc.md, "Experiments", and the
 # proposals in doc/regalloc_ideas.md:
-# - legacy-evict: victims rank by their whole store and restore cost, with
-#   the distance to their next use only breaking ties (_evict_register()),
-#   rather than by their store plus their restores per instruction of that
-#   distance (_two_part_cost()).
 # - call-exchange: the exchange of a caller's value for a value at a call
 #   (_exchange_entry_value()) counting as its benefit the reloads after the
 #   calls in the blocks reachable from the call, not only those in the
 #   call's own block that a register saves; call-exchange-bytes prices both
 #   sides by their bytes instead.
-# - no-call-exchange: no such exchange at all.
-# - join-vote: a join outside loops from which neither a call nor a loop is
-#   reachable takes the bundle of the most frequent edges, like every other
-#   join, rather than the one that costs the least reconciliation
-#   (_call_free_join_model()).
 # - join-drops-slot: a join argument keeps the stack copy its model edge
 #   brings only where every register would be clobbered before its next
 #   use, not also where that saves a store on the back edges of the loops
@@ -157,13 +148,6 @@ DEBUG = False
 #   by the share of the rounds that read it (_lost_before_use()).
 # - defer-guarded-recipes: leave rematerializable live-ins out of a loop
 #   header when a rare successor dominates their reads.
-# - keep-filled-stores: the spill stores stay that write what their slot
-#   holds on every path to them, which regalloc/filled_stores.py removes
-#   once allocation is complete.
-# - store-on-edges: an edge that brings a value in its register into a
-#   block that has it, or an argument sharing its slot, in memory stores it
-#   on the edge, rather than recording that the slot is needed there and
-#   leaving the store to deferred placement (reconcile_edge()).
 # - entry-admits-unread: an argument of a loop header that the header
 #   block does not read gets a register while one is free, also where the
 #   header block needs them all for the values it defines and the
@@ -186,44 +170,17 @@ DEBUG = False
 #   register the loop clobbers before its next read also where its slot is
 #   filled and every read in the loop has a memory form, rather than
 #   entering in memory (_slot_serves_loop()).
-# - no-back-edge-header: a definition whose value leaves this block on a
-#   back edge towards a loop header whose register for it is known
-#   (directly, or through a join in front of the header) votes also by the
-#   uses past the edge, the header argument's, which the header weighed
-#   already, rather than only by those in its own block besides that
-#   register (_desire()).
-# - no-argument-homes: a definition that feeds a block argument keeps clear
-#   of the registers of the block's other arguments only where the block's
-#   entry state is known, not also where it is a join in front of a loop
-#   header, and reuses a register an operand just vacated even where that
-#   is the home of the value the edge passes next to it
-#   (_argument_units()).
-# - no-header-keeps-recipes: a loop join turns out a rematerializable value
-#   the loop header holds in a register like any other value with rare
-#   next reads, rather than keeping it there when every edge into the join
-#   brings it in that register; the back edge then recreates it every
-#   round (_header_keeps()).
-# - no-join-free-register: a join argument that no edge brings in a
-#   register stays in memory also where it is read before the loop around
-#   it is left and an edge would store its value into the slot, rather
-#   than taking a free register (_entry_state()).
-# - no-join-displaces-live-in: such an argument, finding no free register,
-#   stays in memory, rather than taking that of a value living through the
-#   join whose next read comes later (_displaced_live_in()), as at a loop
-#   entry.
 # - keep-addresses: the address of a symbol, which a target's
 #   `long_recreation` hook names, keeps a register that calls leave rather
 #   than being recreated after each call.
+
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
     {
-        "legacy-evict",
         "call-exchange",
         "call-exchange-bytes",
-        "no-call-exchange",
-        "join-vote",
         "join-drops-slot",
         "join-slot-whole-chain",
         "dispatch-keeps-rare-reads",
@@ -231,19 +188,12 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "dispatch-keeps-recipes",
         "dispatch-nearest-reader",
         "defer-guarded-recipes",
-        "keep-filled-stores",
-        "store-on-edges",
         "join-hint-any-edge",
         "entry-admits-unread",
         "entry-unread-to-memory",
         "unread-out-first",
         "keep-addresses",
         "entry-takes-clobbered",
-        "no-back-edge-header",
-        "no-argument-homes",
-        "no-header-keeps-recipes",
-        "no-join-free-register",
-        "no-join-displaces-live-in",
     }
 )
 
@@ -661,7 +611,7 @@ class RegAllocContext:
     outermost_loops: dict[Loop[Block], Loop[Block]] = field(
         default_factory=dict, repr=False
     )
-    # Unless no-call-exchange: for each block with a call, in function order,
+    # For each block with a call, in function order,
     # the values read after one of its calls before the next call, with those
     # calls from the last to the first: their position in the block, their
     # weight and how often a reload for a read that needs the value in a
@@ -995,7 +945,7 @@ def _desire(state: RegAllocState, result: Value) -> tuple[Register | None, float
                         ) + min(_edge_weight(state.ctx, edge), hint.weight)
                         through_header |= edge.source is state.block
         hints = ahead.hints
-        if through_header and "no-back-edge-header" not in state.ctx.experiments:
+        if through_header:
             # The uses past the block are the header argument's, through the
             # back edge that leaves this block: the header has weighed them
             # when it chose its register, and counted again here they outvote
@@ -1367,12 +1317,10 @@ def _loop_local_clobbers(
 def _argument_units(state: RegAllocState, result: Value) -> RegisterUnits:
     """The registers of the other arguments of blocks `result` feeds through
     an edge whose entry state is known already: a loop header's, from its
-    back edge. Unless no-argument-homes, also those of a join whose entry
-    state is not known yet, by the registers the loop header behind it
-    holds their values in (_allocated_header_preferences())."""
-    joins = (
-        "no-argument-homes" not in state.ctx.experiments and state.ctx.flow is not None
-    )
+    back edge. Also those of a join whose entry state is not known yet, by
+    the registers the loop header behind it holds their values in
+    (_allocated_header_preferences())."""
+    joins = state.ctx.flow is not None
     units: RegisterUnits = 0
     for use in result.uses:
         if not isinstance(use, BlockEdgeOperand):
@@ -1911,9 +1859,8 @@ def _evict_register(
 
     Prefer an inevitable eviction, then values defined outside the loop and
     unused in it. Rank the remaining choices by their store plus their
-    restores per instruction of next-use distance (_two_part_cost()), or under
-    legacy-evict by their whole store and restore cost with the distance
-    breaking ties. An inevitable eviction is free to make early, although a
+    restores per instruction of next-use distance (_two_part_cost()). An
+    inevitable eviction is free to make early, although a
     preservation copy may avoid it altogether. `loop` can describe an
     invariant's future loop while its definition is being allocated in a
     preheader.
@@ -1943,12 +1890,7 @@ def _evict_register(
             and occupant not in state.ctx.demoted_arguments
             and value_block(occupant) not in state.ctx.loop_members[loop]
         )
-        if doomed:
-            cost = 0.0
-        elif "legacy-evict" in state.ctx.experiments:
-            cost = _spill_restore_cost(state, occupant)
-        else:
-            cost = _two_part_cost(state, occupant, distance)
+        cost = 0.0 if doomed else _two_part_cost(state, occupant, distance)
         key = (doomed, dormant, -cost, distance)
         if victim_key is None or key > victim_key:
             victim = occupant
@@ -3366,14 +3308,10 @@ def _assign_results(
             avoid_units = _fallback_clobbers(
                 state, result, result_type.register_class, avoid_units
             )
-            # Unless no-argument-homes, an operand's register that is another
-            # argument's home is no reuse: the edge would have to move this
-            # value out before the other one can go in.
-            beside_units = (
-                _argument_units(state, result)
-                if vacated and "no-argument-homes" not in state.ctx.experiments
-                else 0
-            )
+            # An operand's register that is another argument's home is no
+            # reuse: the edge would have to move this value out before the
+            # other one can go in.
+            beside_units = _argument_units(state, result) if vacated else 0
             reuse = next(
                 (
                     vacated_register
@@ -3779,8 +3717,7 @@ def reconcile_edge(
                 )
             return
         if (
-            "store-on-edges" not in ctx.experiments
-            and source_register is not None
+            source_register is not None
             and transfer.source not in ctx.filled_on_entry
             and not _is_rematerializable(transfer.source)
             and ctx.spill_leader.get(transfer.source, transfer.source)
@@ -4381,12 +4318,9 @@ def _join_model_edge(
     keeps the hottest individual edge, as before.
     """
     voted = _voted_model_edge(ctx, block, live_ins)
-    if "join-vote" not in ctx.experiments:
-        edges = [edge for edge in block.ins if edge.source in ctx.allocated_blocks]
-        cheapest = _call_free_join_model(ctx, block, live_ins, edges, voted, next_uses)
-        if cheapest is not None:
-            return cheapest
-    return voted
+    edges = [edge for edge in block.ins if edge.source in ctx.allocated_blocks]
+    cheapest = _call_free_join_model(ctx, block, live_ins, edges, voted, next_uses)
+    return voted if cheapest is None else cheapest
 
 
 def _voted_model_edge(
@@ -4453,7 +4387,7 @@ def _call_free_join_model(
     voted: BlockEdge,
     next_uses: FlowCursor,
 ) -> BlockEdge | None:
-    """Unless join-vote, the edge whose location bundle `block`, a join
+    """The edge whose location bundle `block`, a join
     outside loops from which neither a call nor a loop is reachable, had
     better take: the one that costs the least reconciliation, None to keep
     the vote's.
@@ -4908,7 +4842,6 @@ def _entry_state(
             register is None
             and not loop_entry
             and carried is None
-            and "no-join-free-register" not in ctx.experiments
             and _next_use_distance(next_uses, argument) < LOOP_EXIT_PENALTY
             and _stored_on_some_edge(ctx, block, argument, allocated)
         ):
@@ -4925,7 +4858,6 @@ def _entry_state(
             displaced = (
                 None
                 if register is not None
-                or "no-join-displaces-live-in" in ctx.experiments
                 else _displaced_live_in(
                     ctx,
                     state,
@@ -5235,10 +5167,9 @@ def _header_keeps(
     every round of a scan whose every edge into the latch held them.
 
     A rematerializable value turned out there is recreated in the header's
-    register by the back edges on every round (no-header-keeps-recipes
-    leaves it to that). Puzzle's `Trial` under PGO recreated three symbol
-    addresses on each round of an inner loop that never reads them, for the
-    outer loop's rare reads.
+    register by the back edges on every round. Puzzle's `Trial` under PGO
+    recreated three symbol addresses on each round of an inner loop that
+    never reads them, for the outer loop's rare reads.
     """
     header = loop.members[0]
     assert isinstance(header, Block)
@@ -5246,9 +5177,6 @@ def _header_keeps(
     if boundary is None or boundary.register.get(value) is not register:
         return False
     recipe = _is_rematerializable(value)
-    if recipe and "no-header-keeps-recipes" in ctx.experiments:
-        # Recreated where it is needed, at no restore's cost.
-        return False
     if not recipe and loop not in ctx.calling_loops:
         return False
     if recipe and any(
@@ -8185,8 +8113,7 @@ def allocate_registers(
     _prepare_loop_costs(ctx, pressure)
     if "keep-addresses" in ctx.experiments:
         _prepare_address_recreations(ctx, function)
-    if "no-call-exchange" not in ctx.experiments:
-        _call_reloads(am.get_analysis(analyses.dominators), ctx, function)
+    _call_reloads(am.get_analysis(analyses.dominators), ctx, function)
     _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()
@@ -8237,10 +8164,9 @@ def allocate_registers(
                 assert not parameter.uses
                 remove_block_argument(parameter)
     _simplify_boundary_parameters(ctx)
-    if "keep-filled-stores" not in ctx.experiments:
-        # Before the folds: a restore read once more than by the store that
-        # goes may fold into that reader.
-        remove_filled_stores(function, set(ctx.spill_infos.values()), ctx.classify)
+    # Before the folds: a restore read once more than by the store that goes
+    # may fold into that reader.
+    remove_filled_stores(function, set(ctx.spill_infos.values()), ctx.classify)
     _fold_allocated_reloads(ctx, function)
     # Allocation leaves values nobody reads: a preservation chain a later
     # spill made unnecessary, a definition every use of which got its own

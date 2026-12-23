@@ -7,8 +7,7 @@
 // %start is read before the remainder loop is left, so it takes a free
 // register at the join (rax at .LBB0_10): the skip edge zeroes it there and
 // the other edge reloads the rounded count into it, rather than storing into
-// a slot the remainder loop reloads. join_free_register_off_asm.mi has it
-// in memory.
+// a slot the remainder loop reloads.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

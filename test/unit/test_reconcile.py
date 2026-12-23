@@ -188,16 +188,17 @@ def case_nothing_to_do(ctx: RegAllocContext, trace: Trace) -> Edge:
 
 
 def case_store_and_load(ctx: RegAllocContext, trace: Trace) -> Edge:
-    # The edge stores under store-on-edges; by default it records that the
-    # slot is needed and leaves the store to deferred placement
+    # %a goes to an argument with a slot of its own, which the edge stores.
+    # Into the slot %a itself has, the edge would only record that the slot
+    # is needed and leave the store to deferred placement
     # (test_deferred_edge_store_records_where_the_slot_is_needed).
-    ctx.experiments = frozenset({"store-on-edges"})
     a = trace.value("a", R0)
+    argument = trace.value("arg")
     b = trace.value("b", R1)
     _in_memory(ctx, trace, b)
     source = AllocState(register={a: R0}, in_memory={b})
-    target = AllocState(register={b: R1}, in_memory={a})
-    return source, target, [Transfer(a, a), Transfer(b, b)], set()
+    target = AllocState(register={b: R1}, in_memory={argument})
+    return source, target, [Transfer(a, argument), Transfer(b, b)], set()
 
 
 def case_already_in_memory(ctx: RegAllocContext, trace: Trace) -> Edge:

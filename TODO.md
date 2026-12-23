@@ -832,7 +832,8 @@ doc/regalloc_ideas.md, "Regression safety":
    register into a block that has it in memory leaves the store to
    deferred placement, and `remove_filled_stores()` removes what is left
    after allocation, the slot that holds a block argument on every edge
-   (`store-on-edges` and `keep-filled-stores` are the old behaviour). What
+   (`store-on-edges` and `keep-filled-stores`, the old behaviour, until
+   63bd04095). What
    they made worse is small: edge moves hoisted on wrong static
    frequencies once their block has no store left, and a deferred store
    at the definition that runs more often than the edges that needed it.

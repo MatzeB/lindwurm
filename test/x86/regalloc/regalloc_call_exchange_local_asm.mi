@@ -1,7 +1,7 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
 // McCat/12-IOtest's stepminB: a pointer read after two calls of the entry
 // block. Spilled, it makes the function's only stack slot, a push and a pop
-// of RAX with a store and two restores (no-call-exchange). The exchange at
+// of RAX with a store and two restores. The exchange at
 // the first call gives the pointer RBX, whose caller's value the push saves
 // in that slot, and no other stack access is left, as with llc
 // (doc/regalloc_ideas.md).

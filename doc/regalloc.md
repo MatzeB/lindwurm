@@ -221,19 +221,17 @@ rematerializable values, such as the constants of a phi that placement
 hoisted out of its loop and the loop entry dropped, has no incoming register
 either, but takes a free one: each edge recreates its constant there as
 cheaply as it would for a store into a slot, which the join would then have
-to reload. An argument also takes a free register when no edge brings it
-in one but it is read before the loop around it is left and an allocated
-edge has its value outside memory (`_stored_on_some_edge()`): the start
-index of a vector loop's remainder loop, zero on the edge that skips the
-vector loop and the spilled trip count on the other. In memory, the zero is
-stored into the slot and the remainder loop reloads it at once; in a
-register, the edges recreate or reload it there. Where every edge has its
-value in memory already, the read folds or reloads it as cheaply, and a
-register would only add a reload per edge. When no register is free, the
-argument takes that of a value living through the join whose next read
-comes later, as at a loop entry (`_displaced_live_in()`), and that value
-goes to memory. `no-join-free-register` leaves such an argument in memory;
-`no-join-displaces-live-in` does so only where no register is free. Live-ins
+to reload. An argument also takes a free register when no edge brings it in
+one but it is read before the loop around it is left and an allocated edge
+has its value outside memory (`_stored_on_some_edge()`): the start index of
+a vector loop's remainder loop, zero on the edge that skips the vector loop
+and the spilled trip count on the other. In memory, the zero is stored into
+the slot and the remainder loop reloads it at once; in a register, the edges
+recreate or reload it there. Where every edge has its value in memory
+already, the read folds or reloads it as cheaply, and a register would only
+add a reload per edge. When no register is free, the argument takes that of
+a value living through the join whose next read comes later, as at a loop
+entry (`_displaced_live_in()`), and that value goes to memory. Live-ins
 inherit the complete incoming location bundle with the greatest combined
 edge frequency. Before committing these choices, joins reject rarely used
 values that would create likely spill/reload work, as described below.
@@ -601,7 +599,7 @@ free to restore, and the choice among them in a cold block in front of the
 loop becomes arbitrary.
 
 Ranking by the whole cost, with the distance only breaking ties, is what the
-allocator did before and what `legacy-evict` restores. It makes a value that
+allocator did before. It makes a value that
 has been reloaded once, and so has a stack copy, the cheapest victim of
 every later eviction, however soon it is needed: it is turned out, reloaded
 at its next read and turned out again. Dividing all of the cost by the
@@ -698,6 +696,46 @@ which the entry defines. With the store at the definition, a function whose
 early exits need neither value still paid for the frame, the stores and the
 reloads on every call. With the store below those exits, shrink-wrapping
 moves the frame there too (`doc/x86_isel.md`, "Shrink-wrapping").
+
+A definition whose value leaves its block on a back edge towards a loop
+header, directly or through a join in front of it, votes only by its uses in
+its own block besides the header's register for it (`_desire()`), not by the
+uses past the edge. The flow lookahead follows the value through the edge
+into the header argument's uses, which the header weighed when it chose that
+register; counted again, they outvote the header's register in a block that
+runs a small share of the rounds. CPython's handler that sends into a
+generator computed the new frame and the next instruction pointer into each
+other's header registers that way, from the register hints of calls that
+read the frame in other handlers, and exchanged them in front of the
+dispatch on every round.
+
+A definition that feeds a block argument keeps out of the registers of the
+block's other arguments also where that block is a join in front of a loop
+header, by the registers the header holds their values in
+(`_argument_units()`, `_join_argument_units()`), and also when it would
+reuse the register an operand of it just vacated. Without them a result
+takes a dying operand's register first, and that register can be the home of
+the value the same edge passes next to it, which is then defined elsewhere
+and moved back. netbench-url's skip loop loads the skip distance into the
+register where the position it read died, adds the start into it, since the
+start stays live for the exit and keeps its own register, and so the next
+position, the header's value of that register, went to a third register: two
+moves on every round instead of one.
+
+A loop join keeps a rematerializable value in the register the loop header
+holds it in, as `_header_keeps()` does for a value that would be restored,
+when nothing between the join and the back edges takes that register. The
+join turns out a register whose next reads run rarely and which may be
+clobbered before them; for a recipe that recreates it where it is read, but
+where the header holds it, the back edge is such a place, and recreates it
+on every round. Puzzle's `Trial` under PGO kept three symbol addresses for
+its outer loop in the header of the inner loop, which never reads them, and
+the inner loop's join turned them out for the outer loop's rare reads past a
+call. A recipe is kept only where every edge into the join still brings it
+in that register: where one has lost it, to a call in the loop, keeping it
+would recreate it on that edge on every round instead of once where it is
+read. sqlite3's `reparentChildPages` recreated a returned zero after each
+call in its loop.
 
 ## Tied operands and commutation
 
@@ -1035,7 +1073,7 @@ each, where llc saves a callee-saved register once and keeps the value
 there. Preservation therefore turns out such an entry value
 (`_waits_for_return()`) at a call where that pays:
 `_exchange_entry_value()` spills the entry value and copies the threatened
-value into its register. The experiment `no-call-exchange` leaves it out.
+value into its register.
 
 **What the exchange is weighed against.** Spilling the value costs its store
 and one reload after each call of this block, from this call on, that it is
@@ -1135,8 +1173,7 @@ such joins keep the vote. So do bundles that would keep in a register an
 ordinary value the vote keeps only in memory: the restore on the hot edge
 pays only if the cold path runs as often as its static weight, which a
 loop guard rarely does. The caller's values and rematerializable values
-may move either way. The experiment `join-vote` keeps the vote at these
-joins too.
+may move either way.
 
 Live-through values receive synthetic entry arguments with the selected
 register, of the original's width (`RegAllocContext.stand_in_type`, by
@@ -1689,7 +1726,7 @@ edge are both in a loop the value was defined in front of. The edge's store
 then wrote what the slot held, on every round. The same went for a value an
 edge passes to a block argument that is in memory and shares its slot: the
 edge stored it there, and so did every other edge and eviction of that
-value. The experiment `store-on-edges` still does.
+value.
 
 Such an edge now records where the
 slot is needed, as for a displaced value, and deferred placement puts one
@@ -1918,8 +1955,7 @@ this runs before `_fold_allocated_reloads()`. Only the allocator's own
 slots are looked at, those with more than one store, and none that holds
 values in registers of different sizes. A slot whose contents now live from
 the earlier store to the later reads interferes with more slots, so frame
-offsets are shared less often. The experiment `keep-filled-stores` leaves
-the pass out (`test/unit/test_filled_stores.py`).
+offsets are shared less often (`test/unit/test_filled_stores.py`).
 
 The numbering knows nothing of the values the function had before
 allocation, and it finds more equal than the allocator moved around: two
@@ -1988,104 +2024,46 @@ and `test_block_frequency.py` keep the property checks over random graphs.
 
 A heuristic under evaluation goes in behind a name in `REGALLOC_EXPERIMENTS`
 (`regalloc/regalloc.py`), off by default, and reads
-`RegAllocContext.experiments`; `cg_test.py --regalloc-experiment NAME`, which
-may be repeated, turns it on, and so does a `.mi` test's RUN line. bench.py
-compares such variants from one checkout as configurations like
+`RegAllocContext.experiments`; `cg_test.py --regalloc-experiment NAME`,
+which may be repeated, turns it on, and so does a `.mi` test's RUN line.
+bench.py compares such variants from one checkout as configurations like
 `-c base=llpc -c exp=llpc@--regalloc-experiment=NAME`, whose options are part
-of the assembly key (doc/bench.md). An experiment becomes the default, or
-goes, once its measurements say which. A heuristic the default replaced can
-stay selectable for comparison: `legacy-evict` ranks victims by their whole
-store and restore cost, as the allocator did before the two-part cost;
-`no-call-exchange` never turns out a caller's value waiting for the return
-at a call, and `call-exchange` and `call-exchange-bytes` price that exchange
-by every later call reachable from it ("Exchanging a caller's value at a
-call"); `join-vote` takes the vote's bundle at joins that no call or loop
-follows ("Original identities and current representatives");
-`join-drops-slot` leaves out the stack copy a join keeps to save the stores
-of a loop's back edges, and `join-slot-whole-chain` prices every join the
-argument feeds rather than only those whose value reaches the back edge that
-the copy serves (both "Shared phi spill slots"). `dispatch-keeps-rare-reads` also
-fills the registers of a dispatch with values few of its successors read;
-`dispatch-counts-any-read` counts a successor whole for a read on any of
-its paths, `dispatch-keeps-recipes` lets values with a recipe compete for
-a dispatch's registers, and `dispatch-nearest-reader` judges an argument
-of a dispatch by its nearest reader ("Choosing locations").
-`defer-guarded-recipes` leaves a rematerializable value out of a loop
-header where a rare successor dominates its reads (doc/regalloc_ideas.md,
-"Guarded rematerialization at loop headers").
-`keep-filled-stores` keeps the stores that write what their slot holds
-("Stores into a filled slot"), and `store-on-edges` stores a value an edge
-brings in its register into a block that has it in memory on that edge,
-rather than leaving the store to deferred placement ("Shared phi spill
-slots"). `no-join-free-register` leaves a join argument that no edge
-brings in a register in memory also where it is read before its loop is
-left, and `no-join-displaces-live-in` leaves it there where no register is
-free, rather than taking one a value living through the join gives up
-("Choosing locations").
-`join-hint-any-edge` withholds a loop header's register from the join in
-front of it wherever another argument arrives in it on any edge
-("Choosing locations"). `entry-admits-unread` gives an argument a loop
-header does not read a register while one is free, also where the
-header block needs them all itself; `entry-unread-to-memory` is a
-proposal that sends such an argument to memory without trying a dormant
+of the assembly key (doc/bench.md). An experiment becomes the default, or goes,
+once its measurements say which; the heuristic a default replaced goes with
+its experiment (doc/regalloc_ideas.md names the last commit that has those).
+`call-exchange` and `call-exchange-bytes` price the exchange of a caller's
+value at a call by every later call reachable from it ("Exchanging a
+caller's value at a call"); `join-drops-slot` leaves out the stack copy a
+join keeps to save the stores of a loop's back edges, and
+`join-slot-whole-chain` prices every join the argument feeds rather than
+only those whose value reaches the back edge that the copy serves (both
+"Shared phi spill slots"). `dispatch-keeps-rare-reads` also fills the
+registers of a dispatch with values few of its successors read;
+`dispatch-counts-any-read` counts a successor whole for a read on any of its
+paths, `dispatch-keeps-recipes` lets values with a recipe compete for a
+dispatch's registers, and `dispatch-nearest-reader` judges an argument of a
+dispatch by its nearest reader ("Choosing locations").
+`defer-guarded-recipes` leaves a rematerializable value out of a loop header
+where a rare successor dominates its reads (doc/regalloc_ideas.md, "Guarded
+rematerialization at loop headers"). `join-hint-any-edge` withholds a loop
+header's register from the join in front of it wherever another argument
+arrives in it on any edge ("Choosing locations"). `entry-admits-unread`
+gives an argument a loop header does not read a register while one is free,
+also where the header block needs them all itself; `entry-unread-to-memory`
+is a proposal that sends such an argument to memory without trying a dormant
 resident's register first (both "Choosing loop-entry values").
 `entry-takes-clobbered` lets a value living through a loop take a free
-register the loop clobbers before its next read, as before, also where
-its slot is filled and every read in the loop has a memory form (same
-section).
-`unread-out-first` turns out, at the top of a block outside loops whose
-own demand leaves no room for the values living through it unread, enough
-of those values (with a recipe or a stack copy first, then those needed
-latest) before its instructions evict values they read
-(`_turn_out_unread()`). It answers OpenSSL's ECDH under PGO, whose inlined
-field squaring reloaded its two limb pointers five times each while values
-it never reads kept their registers, but it moves zstd's and zlib's
-decoders the other way; ranking those values first at each eviction
-instead of turning them out kept less of the gain and lost elsewhere
-(doc/benchmark_log.md, 2026-11-18).
-
-A definition whose value leaves its block on a back edge towards a loop
-header, directly or through a join in front of it, votes only by its uses
-in its own block besides the header's register for it (`_desire()`);
-`no-back-edge-header` lets it vote also by the uses past the edge. The
-flow lookahead follows the value through the edge into the header
-argument's uses, which the header weighed when it chose that register;
-counted again, they outvote the header's register in a block
-that runs a small share of the rounds. CPython's handler that sends into a
-generator computed the new frame and the next instruction pointer into
-each other's header registers that way, from the register hints of calls
-that read the frame in other handlers, and exchanged them in front of the
-dispatch on every round.
-
-A definition that feeds a block argument keeps out of the registers of the
-block's other arguments also where that block is a join in front of a loop
-header, by the registers the header holds their values in
-(`_argument_units()`, `_join_argument_units()`), and also when it would
-reuse the register an operand of it just vacated; `no-argument-homes`
-restores neither. Without them a result takes a dying operand's register
-first, and that register can be the home of the value the same edge passes
-next to it, which is then defined elsewhere and moved back. netbench-url's
-skip loop loads the skip distance into the register where the position it
-read died, adds the start into it, since the start stays live for the exit
-and keeps its own register, and so the next position, the header's value of
-that register, went to a third register: two moves on every round instead
-of one.
-
-A loop join keeps a rematerializable value in the register the loop header
-holds it in, as `_header_keeps()` does for a value that would be restored,
-when nothing between the join and the back edges takes that register; `no-
-header-keeps-recipes` turns it out like other values. The join turns out a
-register whose next reads run rarely and which may be clobbered before
-them; for a recipe that recreates it where it is read, but where the header
-holds it, the back edge is such a place, and recreates it on every round.
-Puzzle's `Trial` under PGO kept three symbol addresses for its outer loop
-in the header of the inner loop, which never reads them, and the inner
-loop's join turned them out for the outer loop's rare reads past a call. A
-recipe is kept only where every edge into the join still brings it in that
-register: where one has lost it, to a call in the loop, keeping it would
-recreate it on that edge on every round instead of once where it is read.
-sqlite3's `reparentChildPages` recreated a returned zero after each call in
-its loop.
+register the loop clobbers before its next read, as before, also where its
+slot is filled and every read in the loop has a memory form (same section).
+`unread-out-first` turns out, at the top of a block outside loops whose own
+demand leaves no room for the values living through it unread, enough of
+those values (with a recipe or a stack copy first, then those needed latest)
+before its instructions evict values they read (`_turn_out_unread()`). It
+answers OpenSSL's ECDH under PGO, whose inlined field squaring reloaded its
+two limb pointers five times each while values it never reads kept their
+registers, but it moves zstd's and zlib's decoders the other way; ranking
+those values first at each eviction instead of turning them out kept less of
+the gain and lost elsewhere (doc/benchmark_log.md, 2026-11-18).
 
 `keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
 its load from the GOT: the target's `long_recreation` hook) a register that

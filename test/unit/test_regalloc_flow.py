@@ -442,19 +442,29 @@ def test_coalesced_memory_edge_needs_no_load_or_store() -> None:
     assert not trace.emitted
 
 
-@pytest.mark.parametrize("phi", [False, True])
-@pytest.mark.parametrize("already_stored", [False, True])
+@pytest.mark.parametrize(
+    ("phi", "shared", "already_stored"),
+    [
+        (False, True, True),
+        (True, True, True),
+        (True, False, False),
+        (True, False, True),
+    ],
+)
 def test_register_match_also_supplies_required_stack_copy(
-    phi: bool, already_stored: bool
+    phi: bool, shared: bool, already_stored: bool
 ) -> None:
-    # With store-on-edges; the default leaves the store to deferred
-    # placement, the test below.
+    # The target wants the value in its register and in a slot. A slot the
+    # value has filled already serves; an argument's slot of its own takes a
+    # store on the edge, whether or not the value's slot is filled. A slot
+    # the value has yet to fill is left to deferred placement, the test
+    # below.
     trace = Trace()
     ctx = _context(trace)
-    ctx.experiments = frozenset({"store-on-edges"})
     value = trace.value("value", R0)
     target = trace.value("argument", R0) if phi else value
-    ctx.spill_leader[target] = value
+    if shared:
+        ctx.spill_leader[target] = value
     slot = _stack_object(ctx, value)
     _, blocks = _function({"entry": ()})
     reconcile_edge(
@@ -466,10 +476,13 @@ def test_register_match_also_supplies_required_stack_copy(
         [Transfer(value, target)],
         blocks["entry"].terminator(),
     )
-    assert trace.emitted == (
-        [] if already_stored else [f"store {trace.slot(slot)}, %value:$r0"]
-    )
-    assert ctx.spill_infos[target] is slot
+    if shared:
+        assert not trace.emitted
+        assert ctx.spill_infos[target] is slot
+    else:
+        own = ctx.spill_infos[target]
+        assert own is not slot
+        assert trace.emitted == [f"store {trace.slot(own)}, %value:$r0"]
 
 
 def test_deferred_edge_store_records_where_the_slot_is_needed() -> None:

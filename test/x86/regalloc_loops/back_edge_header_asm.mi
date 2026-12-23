@@ -3,7 +3,7 @@
 // defines the next one as %e + 1. Following %next through the back edge, the
 // lookahead finds the header's uses of %name, and the hints of those beyond
 // the back edge outvoted the header's r15: %next took another register and
-// the back edge copied it into r15 (back_edge_header_off_asm.mi). The hints
+// the back edge copied it into r15 (incq %r12; movq %r12, %r15). The hints
 // beyond the back edge are dropped once the edge names the header's
 // register, so %next is defined in r15 (leaq 1(%r12), %r15) and the back edge copies nothing.
 target triple = "x86_64-unknown-linux-gnu"

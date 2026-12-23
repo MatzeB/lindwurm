@@ -3,7 +3,7 @@
 // follows. Most paths reach it after the loop, with the caller's values in
 // R13 to R15 saved; the empty tree reaches it without touching them. The
 // join takes the empty tree's bundle, which costs a restore on each saving
-// edge where the vote's (join-vote) costs a save on the empty path and a
+// edge where the vote's costs a save on the empty path and a
 // restore in the join too: the frame setup moves below the null test, as
 // llc shrink-wraps it (doc/regalloc_ideas.md).
 target triple = "x86_64-unknown-linux-gnu"

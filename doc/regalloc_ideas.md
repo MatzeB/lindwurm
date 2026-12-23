@@ -7,9 +7,15 @@ evidence of its root cause, the mechanism, the expected effect, the risk and
 how to measure it. The mechanisms that got a prototype were measured behind
 `cg_test.py --regalloc-experiment NAME`, off by default. Idea 7's cost split
 (`evict-two-part`) became the default; the others were removed from the
-code after their ledgers, and what they showed stays here. The ranking that
-the default replaced remains selectable as `legacy-evict`. The measurements
-are in doc/benchmark_log.md.
+code after their ledgers, and what they showed stays here. The
+measurements are in doc/benchmark_log.md.
+
+The experiments that only brought back a behaviour a default had replaced
+were removed together with that behaviour; 63bd04095 is the last commit
+that has them: `legacy-evict` (the ranking below), `no-call-exchange`,
+`join-vote`, `keep-filled-stores`, `store-on-edges`, `no-back-edge-header`,
+`no-argument-homes`, `no-header-keeps-recipes`, `no-join-free-register` and
+`no-join-displaces-live-in`.
 
 Allocation is a web of heuristics, each added for a program it helped
 (doc/regalloc.md names many of them). So the main constraint on any change is
@@ -20,8 +26,8 @@ proposals, worked on independently (gobmk's arguments on its hot path, GCC's
 
 ## How the allocator chose what to spill
 
-This is the ranking before idea 7 became the default, still selectable as
-`legacy-evict`; its consequences are what the ideas below address.
+This is the ranking before idea 7 became the default, `legacy-evict` until
+63bd04095; its consequences are what the ideas below address.
 `regalloc/regalloc.py` allocates in one forward pass over the blocks in
 reverse postorder (doc/regalloc.md). When an instruction needs a register and
 none is free, `_evict_register()` turns out one occupant. It ranks them by
@@ -681,8 +687,7 @@ The default exchange, measured as the experiment `call-exchange-local`,
 keeps call-exchange's pricing but counts as the benefit only the reloads
 after the calls of the call's own block, which every path through the call
 runs: the calls of alternative paths no longer add up as though they all
-ran. `no-call-exchange` leaves the exchange out. Its ledgers changed it
-twice:
+ran. Its ledgers changed it twice:
 
 - **A frame charge that could not be priced.** A first version also
   credited the exchange with the frame setup it avoids where the spilled
@@ -760,7 +765,7 @@ in memory, so the empty-tree edge stored them and the frame setup could not
 move below the null test, where llc shrink-wraps it. The allocator now
 prices the bundles by the reconciliation each costs (doc/regalloc.md,
 "Joins without a call or a loop ahead"), as the experiment
-`call-free-join` did first; `join-vote` keeps the vote. Its first version, at
+`call-free-join` did first. Its first version, at
 every join outside loops without a call ahead, fixed bintr and shortened
 gobmk's `trymove` and `popgo`, hmmer's `sre_random` and gcc's `ggc_alloc`,
 but its ledger listed three ways the price goes wrong:
@@ -1746,12 +1751,11 @@ combined, check:
   measured as their own configuration, not inferred from the parts.
 - Eviction ranks victims by `_two_part_cost()`, not by
   `_spill_restore_cost()`; a proposal written against the old ranking is
-  measured against `legacy-evict` as well as the default.
-- `_spill_restore_cost()` is shared by `_evict_register()` under
-  `legacy-evict`, `_try_preserve()` (whether a copy beats a spill) and, through its units, by
-  `_argument_memory_cost()` and `_dormant_eviction_cost()` at loop entries. A
-  change made for one consumer reaches the others; say which ones it is meant
-  for.
+  measured against 63bd04095 with `legacy-evict` as well as the default.
+- `_spill_restore_cost()` is shared by `_try_preserve()` (whether a copy
+  beats a spill) and, through its units, by `_argument_memory_cost()` and
+  `_dormant_eviction_cost()` at loop entries. A change made for one consumer
+  reaches the others; say which ones it is meant for.
 - Store pricing has to match where `_emit_deferred_spills()` actually puts
   the store: the definition, a single eviction point, the recorded edges,
   the eviction points and edges together, or a dominating block top. Idea 4 adds a placement; a proposal that prices

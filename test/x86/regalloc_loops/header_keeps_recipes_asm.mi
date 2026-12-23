@@ -4,7 +4,7 @@
 // call, and the loop's join (the latch that both arms reach) turned it
 // out: its next read runs rarely, and the call clobbers rax before it. The
 // back edge then recreated the address on every round (leaq count(%rip),
-// %rax in .LBB0_1; header_keeps_recipes_off_asm.mi). Now it stays in rax
+// %rax in .LBB0_1). Now it stays in rax
 // through the join, as _header_keeps() does for a value that would be
 // restored.
 target triple = "x86_64-unknown-linux-gnu"
