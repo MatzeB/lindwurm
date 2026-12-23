@@ -12,7 +12,22 @@ what another successor would see there is refused (`_check_split_edges()`,
 if-hammock joins share soft register homes from the first allocated
 incoming path, including empty bypasses. Join arguments also prefer known
 loop-header locations on backedges among their available incoming
-registers. See doc/regalloc.md."""
+registers. See doc/regalloc.md.
+
+The phases are modules of their own, each stating what it requires:
+regalloc/context.py holds the shared records, regalloc/costs.py,
+regalloc/state.py and regalloc/calls.py what the walk weighs and does to
+registers, regalloc/entry.py a block's entry state, regalloc/operation.py
+one operation, regalloc/reconcile.py the edges, regalloc/deferred_spills.py
+the spill stores and regalloc/post.py the passes around the walk. This
+module is the driver, allocate_registers(), and the walk over the blocks.
+Its order: carrying loop invariants, then the flow summaries, the loop
+costs, the call reloads and slot coalescing, which uses liveness from
+before allocation; the walk; `_keep_unused_loop_values_in_memory()`, edge
+reconciliation and deferred spill placement, in that order; then the
+boundary parameters, `remove_filled_stores()` before
+`_fold_allocated_reloads()`, and dead code before
+`_fold_allocated_constants()`."""
 
 from __future__ import annotations
 

@@ -1,7 +1,13 @@
 # Register allocation
 
-`regalloc/regalloc.py` allocates scheduled MIR after critical-edge splitting.
-The target supplies register classes, reserved units, and hooks for copies,
+`regalloc/regalloc.py` allocates scheduled MIR after critical-edge splitting,
+with a module for each phase: the shared records in `regalloc/context.py`,
+costs, register state and calls in `regalloc/costs.py`, `regalloc/state.py`
+and `regalloc/calls.py`, a block's entry state in `regalloc/entry.py`, one
+operation in `regalloc/operation.py`, the edges in `regalloc/reconcile.py`,
+the spill stores in `regalloc/deferred_spills.py` and the passes around the
+walk over the blocks in `regalloc/post.py`; each module's docstring says what
+must run before it. The target supplies register classes, reserved units, and hooks for copies,
 spills, reloads, rematerialization, and operand commutation. GPR and XMM values
 use the same algorithm. Flag lifetime repair remains the scheduler's job.
 
@@ -2023,7 +2029,7 @@ and `test_block_frequency.py` keep the property checks over random graphs.
 ## Experiments
 
 A heuristic under evaluation goes in behind a name in `REGALLOC_EXPERIMENTS`
-(`regalloc/regalloc.py`), off by default, and reads
+(`regalloc/context.py`), off by default, and reads
 `RegAllocContext.experiments`; `cg_test.py --regalloc-experiment NAME`,
 which may be repeated, turns it on, and so does a `.mi` test's RUN line.
 bench.py compares such variants from one checkout as configurations like

@@ -43,7 +43,7 @@ maximum stay out: of a NaN or two zeros they return the second operand.
 
 Each operand enters the set with the part of its value it reads (register
 class, subregister, outer class), since a swap carries the view along
-(`_swap_views()` in `regalloc/regalloc.py`); the tie stays with the
+(`_swap_views()` in `regalloc/context.py`); the tie stays with the
 position and is left out. Two such instructions merge as structurally equal
 ones do and need no fixup: the flags of `add`, `and`, `or`, `xor`, `test`
 and `imul` do not depend on the order, and which operand is tied to the

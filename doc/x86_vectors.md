@@ -1008,7 +1008,7 @@ YMM registers share their units with the XMM registers inside, so a value
 in either takes the register from the other: evicting the one value on any
 unit of a register frees it, whether that value holds the whole register,
 the XMM part of a YMM one or the YMM register around an XMM one
-(`_register_occupant()` in regalloc/regalloc.py).
+(`_register_occupant()` in regalloc/state.py).
 
 ### Consecutive memory windows
 

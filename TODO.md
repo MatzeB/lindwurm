@@ -2335,7 +2335,7 @@ dropped; lu load pacing". Regression inputs:
 there is no minimized `.mi` that establishes a profitable pacing policy.
 
 **13. Loop-edge register copies.**
-`regalloc/regalloc.py:_inherit_tied_preferences()` now reaches dying operands
+`regalloc/operation.py:_inherit_tied_preferences()` now reaches dying operands
 that commute with a tied operand; remaining carries can still conflict in
 `_carried_preferences()`, `_move_carried_value()` and
 `_coalesce_header_registers()`. In particular, an induction variable whose
@@ -2360,7 +2360,7 @@ for the implemented commutation preference and
 At a call, a value takes the callee-saved register of a caller's entry
 value where that saves reloads in the call's block (default since
 2026-11-06; doc/regalloc.md, "Exchanging a caller's value at a call").
-Otherwise `regalloc/regalloc.py:_try_preserve()` only considers free
+Otherwise `regalloc/calls.py:_try_preserve()` only considers free
 surviving registers, and `_fold_reload()` does not establish residency
 across adjacent uses and calls. Left: regions of calls whose callee-saved
 registers hold useful values, which need a plan per region rather than a
@@ -2437,7 +2437,7 @@ Coverage: `test/x86/address/offset_tree.mi`, `address_arguments.mi` and
 those hot-loop reports. See doc/x86_placement.md and doc/regalloc.md.
 
 **20. Computing call arguments in their required registers.**
-`regalloc/regalloc.py:_desire()` uses next-use and edge hints, which must
+`regalloc/operation.py:_desire()` uses next-use and edge hints, which must
 balance fixed call operands against other uses and clobbers. Capture 8b10b's
 `runTestbench` shift-to-RAX then copy-to-RSI case and determine why the
 preference loses before changing the policy. Coverage:
@@ -2479,7 +2479,7 @@ is established yet. The historical magnitudes are in doc/benchmark_log.md,
 "where llc executes fewer instructions, re-measured".
 
 **24. Loop invariants evicted inside the loop.**
-`regalloc/regalloc.py:_loop_entry_budgets()` reserves internal demand when
+`regalloc/entry.py:_loop_entry_budgets()` reserves internal demand when
 admitting values needed only after the loop, but not when admitting all
 loop-used invariants. In flops-5/6/8, those invariants fill the XMM bank;
 a tied FMA then needs a temporary copy, evicts an invariant inside the body
@@ -2854,7 +2854,7 @@ where they must agree (doc/arbitrary_and_undef.md). Left:
   result does not depend on the instance's bits: every use of the instance
   is in that operation, as in `xor %u, %u`. The allocator rematerializes
   only operations without register operands so far
-  (`_is_rematerializable()` in regalloc/regalloc.py).
+  (`_is_rematerializable()` in regalloc/context.py).
 
 Scalar VEX conversion upper lanes now choose a
 source with good clearance after allocation, reusing true dependencies and

@@ -102,7 +102,7 @@ value lives across the loop, here across a call. The allocator used to pick
 a header argument's register from the allocated predecessors, which at a loop
 header means the entry edge only, and from the argument's own lookahead. It
 chose the entry value's register, which the call clobbers, and the back edge
-needed a copy. `_carried_preferences()` in `regalloc/regalloc.py` now lets
+needed a copy. `_carried_preferences()` in `regalloc/entry.py` now lets
 the value a not yet allocated back edge will carry lend its clobbers and
 hints to the argument (`doc/regalloc.md`), so both share one callee-saved
 register.

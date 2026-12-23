@@ -188,7 +188,7 @@ The operands must not force the values back into their registers, as the
 returns' fixed-register operands do: the trap never runs, so a reload in front
 of it would be dead code, on every path to `abort()`. They need not: the
 allocator folds them, as it folds a reload into an instruction's memory form
-(`_fold_reload()` in regalloc/regalloc.py). Where a caller's value is only
+(`_fold_reload()` in regalloc/operation.py). Where a caller's value is only
 in its slot when the trap is reached, the trap reads the slot instead, one
 operand at a time: the operand reads the function's ARBITRARY value from
 then on, and the trap's properties name the slot by the operand's position
