@@ -42,6 +42,9 @@ tables; on a fresh checkout or after a pin move it can race, so build twice.
   as the register allocator's experiments, are worth porting.
 - Output must equal Python's exactly. Rust copies the pinned Python even where it is wrong, until
   the fix is ported; note such bugs in TODO_PYTHON.md.
+- TODO.md holds open work and the current comparison state only. Remove an item once it is done or
+  decided; what is worth keeping of it, such as measurements and rejected alternatives, goes to
+  doc/benchmark_log.md or the document of that part.
 - Update the comparison state in TODO.md when a set of commits is done; the pinned revision itself
   is the submodule's and is not repeated there.
 
