@@ -12,7 +12,7 @@ from isel.aggregates import split_aggregates
 from isel.generic_build import build_poison, build_value
 from isel.legalize import legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.phases import GenericPhase
+from isel.phases import PHASE_BY_PASS, GenericPhase
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.types import IntegerType, StructType, Type, VectorType
 from llvm_parse.parser import parse
@@ -26,6 +26,7 @@ from x86.isel import x86_select_instructions
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.vector_legalize import legalize_x86_vectors, widest_vector_policy
 from x86.parse import parse_mir
+from x86.passes import pipeline_stages
 from x86.policy import X86Policy
 
 
@@ -34,6 +35,14 @@ def _empty() -> MIFunction:
     assert module is not None
     target = MITarget("x86_64-unknown-linux-gnu", "e-p:64:64")
     return llvm2mir(module.functions[0], module=MIModule(target))
+
+
+def test_each_phase_names_one_stage_in_pipeline_order() -> None:
+    """Resume finds the last completed milestone by the stage's short name."""
+    names = [stage.name.rsplit(".", 1)[-1] for stage in pipeline_stages()]
+    assert [name for name in names if name in PHASE_BY_PASS] == [
+        phase.value for phase in GenericPhase
+    ]
 
 
 def test_milestones_even_without_rewrites() -> None:
