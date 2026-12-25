@@ -14,7 +14,7 @@ use super::support::operand_constraints as constraints_of;
 use crate::graph::block_frequency::py_sum;
 use crate::graph::loops::Member;
 use crate::hash::{HashMap, HashSet};
-use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::ir::{BlockId, EdgeId, IdMap, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::emitted_blocks::never_reached;
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{operand_values, value_block, value_of_operand};
@@ -431,7 +431,15 @@ pub(super) fn simplify_boundary_parameters(env: &mut Env) {
             }
         }
     }
-    let mut parameters: HashSet<ValueId> = pending.iter().copied().collect();
+    if pending.is_empty() {
+        return;
+    }
+    // Number the boundary parameters once in worklist order. Removing the
+    // index retires the parameter without moving any other row.
+    let mut parameters = IdMap::with_bound(env.cx.value_bound());
+    for (i, &parameter) in pending.iter().enumerate() {
+        parameters.insert(parameter, i);
+    }
     // Python replaces a parameter whose incoming values other than itself are one value, and
     // looks again at each parameter that one of its uses feeds; it finds the incoming values
     // with a pass over the block's edges, which stops at a second distinct value. On a chain of parameters, replaced from its end, each
@@ -446,73 +454,79 @@ pub(super) fn simplify_boundary_parameters(env: &mut Env) {
     //   after it, when the parameter has not changed since);
     // - the replacements are made at the end (`replace_block_arguments`), with the use lists kept
     //   aside.
-    let mut incoming: HashMap<ValueId, Incoming> = HashMap::default();
-    let mut feeds: HashMap<ValueId, Feeds> = HashMap::default();
-    for &parameter in &parameters {
+    let mut incoming = Vec::with_capacity(pending.len());
+    let mut feeds = Vec::with_capacity(pending.len());
+    for &parameter in &pending {
         let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
             panic!("a block parameter")
         };
         let number = env.cx.value(parameter).number();
-        let counts = incoming.entry(parameter).or_default();
+        let mut counts = Incoming::default();
         for &edge in env.cx.block(block).incoming() {
             let value = env.cx.operand(env.cx.edge(edge).operands()[number]).value;
             if value != Some(parameter) {
                 counts.add(value, 1);
             }
         }
+        incoming.push(counts);
+        // Read targets in use-list order. The edge values themselves were
+        // counted above, once per incoming operand.
         let mut fed = Feeds::default();
         for &use_ in env.cx.value(parameter).uses() {
             if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
                 let other =
                     env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number()];
-                if parameters.contains(&other) {
+                if parameters.contains_key(&other) {
                     fed.append(other, 1);
                 }
             }
         }
-        feeds.insert(parameter, fed);
+        feeds.push(fed);
     }
     let mut steps: Vec<(ValueId, ValueId)> = Vec::new();
     // Parameters whose incoming values changed since they were last found to have several.
     // Popping one that did not change finds what it found before, and is skipped.
-    let mut changed: HashSet<ValueId> = parameters.clone();
+    let mut changed = vec![true; pending.len()];
     while let Some(parameter) = pending.pop() {
-        if !parameters.contains(&parameter) || !changed.remove(&parameter) {
-            continue;
-        }
-        let Some(replacement) = incoming[&parameter].replacement() else {
+        let Some(&i) = parameters.get(&parameter) else {
             continue;
         };
-        let fed = feeds.remove(&parameter).unwrap_or_default();
+        if !std::mem::take(&mut changed[i]) {
+            continue;
+        }
+        let Some(replacement) = incoming[i].replacement() else {
+            continue;
+        };
+        let fed = std::mem::take(&mut feeds[i]);
         for (other, count) in fed.iter() {
-            if !parameters.contains(&other) {
+            let Some(&j) = parameters.get(&other) else {
                 continue;
-            }
+            };
             pending.push(other);
-            changed.insert(other);
+            changed[j] = true;
             if other == parameter {
                 continue;
             }
-            let counts = incoming.get_mut(&other).expect("counted");
+            let counts = &mut incoming[j];
             counts.subtract(parameter, count);
             if replacement != other {
                 counts.add(Some(replacement), count);
             }
         }
         // The uses of the parameter go behind those of its replacement.
-        if let Some(into) = feeds.get_mut(&replacement) {
+        if let Some(&j) = parameters.get(&replacement) {
             // Ignore replaced parameters when reading each map, so a chain
             // never has to scan the entire destination for obsolete entries.
             for (other, count) in fed.iter() {
-                if other == parameter || other == replacement || !parameters.contains(&other) {
+                if other == parameter || other == replacement || !parameters.contains_key(&other) {
                     continue;
                 }
-                into.append(other, count);
+                feeds[j].append(other, count);
             }
         }
         steps.push((parameter, replacement));
         parameters.remove(&parameter);
-        incoming.remove(&parameter);
+        incoming[i] = Incoming::default();
     }
     crate::ir::deferred_uses::replace_block_arguments(env.cx, &steps);
 }
