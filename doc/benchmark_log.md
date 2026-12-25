@@ -5,6 +5,27 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Generic MIR phase verification
+
+At `5dbdee42b` the driver checks cumulative legalization guarantees before
+selection in release builds. Dist user instructions on CPU 7 with Haswell
+tuned for znver4, static relocation and transparent huge pages enabled
+were measured in alternating runs. The check column compares against the
+same revision with only the extra preselection walk disabled. The last
+column compares against `0414fbaa9`.
+
+| Inputs | Baseline | Walk disabled | Walk enabled | Check | Whole pin |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nine | 283,298,555,077 | 282,920,906,504 | 283,345,485,759 | +0.1501% | +0.0166% |
+| 15 small | 326,159,299 | 326,055,030 | 326,317,577 | +0.0805% | +0.0485% |
+| Minimal | 5,213,541 | 5,213,954 | 5,214,599 | +0.0124% | +0.0203% |
+
+Totals sum per-input medians over four rounds for the nine and 64 for the
+small files and minimal function. The largest cost of the check was
++0.2049% on the reader. All assembly matched. No quiet cycle run was made.
+Under concurrent load the same binary differed by 3.4% in total cycles
+on the nine, too much to resolve the cost of the check.
+
 ## X86 vector rewrite registries
 
 At `987678b5b` the two registries around wide bitcast lowering run to

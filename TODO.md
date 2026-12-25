@@ -12,16 +12,16 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7286, 7287
-and 7288 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7289 with `--extra-args="--relocation-model=static"`.
+With both default debug verification and `LLPARSE_VERIFY_EACH=1`, all 100 files of seeds 7290, 7291
+and 7292 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7293 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `56e0bfcd2` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `0414fbaa9` in all 43,428 comparisons.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
