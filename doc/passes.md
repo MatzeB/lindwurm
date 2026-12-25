@@ -201,45 +201,72 @@ scans among them; `lower_x86_mir` runs `rewrite_generic_mir` with
 in one registry (`rewrites_of()`), and the rule bodies build with
 `isel/generic_build.py`. After whole-word memory and slice combining,
 `lower_x86_mir` runs the target's free-width demotion and its cast/comparison
-cleanup in a final fixpoint before instruction selection.
+cleanup to a fixpoint, then recovers whole-word operations in one scan.
 
 ## Order before selection
 
 `pipeline_stages()` in `x86/passes.py` fixes the order of the MIR passes before
 instruction selection, and `x86/isel/lowering.py:lower_to_x86()` repeats it
-for unit tests. No pass records on the function that it has run (the
-`Property` values start with scheduling), so what follows is enforced by
-that order, by the passes rejecting what an earlier pass should have
-removed, and by the checks in the last column.
+for unit tests.
 
-| Pass | Needs | Leaves | Enforced |
+A new local rule belongs in an existing registry. Give it a separate
+run or a new pass only for one of these reasons. The reason constrains
+which side of another transformation the work belongs on. Independent
+passes need not depend on their immediate neighbors.
+
+- **A. Legality changes.** A type or operation stops being legal, or a new
+  representation becomes available to consumers.
+- **B. Information would be lost.** Name what a later transformation destroys.
+- **C. Control flow changes.** The pass creates, redirects or removes edges.
+- **D. The decision spans a function or component.** A local match lacks the
+  needed facts.
+- **E. Rules compete.** Name both sides and how the order resolves the
+  conflict. Prefer registration order when the rules share an operation.
+
+| Pass | Needs | Leaves | Reason for the boundary |
 |---|---|---|---|
-| `detach_pseudo_probes` (LLVM IR), in the same stage | an LLVM function | no calls of `llvm.pseudoprobe`; the probes kept by block for the transfer | runs before anything looks at instructions, so that probes change no code (doc/pseudo_probes.md) |
-| `detach_debug_records` (LLVM IR) | an LLVM function | no debug records or `llvm.dbg.*` calls; the subprogram and their variables kept for the transfer | runs first, so no pass sees records as uses (doc/debug_info.md) |
-| `x86_protect_stack` (LLVM IR) | an LLVM function with `ssp`, `sspstrong` or `sspreq` | the guard stored into a slot through `llvm.stackprotector`, compared before returns, tail calls and throwing `noreturn` calls, with a shared `__stack_chk_fail` block (llvm_transform/stack_protector.py) | runs before the transfer, which selection's marking of the slot needs |
-| `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
-| `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops, simplified once in reverse postorder (`simplify_transferred()`); GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
-| `x86_rewrite_libcalls` | generic MIR from the transfer | no `fp128` values; scalar libcalls and memcmp rewritten; remaining cold libcalls retained | registry callbacks check eligibility and plan before mutation |
-| `expand_vector_constants` | generic MIR | vector constants as vectors of scalar constants or GEPs, regrouping bitcasts of addresses as operations (doc/vector_legalization.md, "Constants that hold addresses") | runs before vector legalization, which splits both |
-| `duplicate_returns_for_tail_calls` | cold sqrt calls and intact tail memory/masked calls | a `tail` call in its returning block, before its expansion | order between the two rewrite stages |
-| `legalize_boundary_values` | a tail call's result still returned as it is | arguments and results, of the function and of its calls, of the types they cross in: registers' vectors, scalars, and pieces of a result in memory, as structs of them (doc/x86_isel.md, "Calls") | runs before `split_aggregates`, which connects the conversions to the members |
-| `split_aggregates` | a returned phi of call results still whole, for the duplication of returns | no load, store, select, freeze or phi of a struct or array, but phis of what a terminator returns; members taken from where they come from | runs before vector legalization, which splits vectors that were members |
-| `x86_rewrite_memory_calls` | tail-return duplication complete | memory intrinsics and masked accesses expanded; rejected/target-legal calls retained | registry callbacks check eligibility and plan before mutation |
-| `legalize_x86_vectors` | the above; within it: `half` and `bfloat` held as i16 bits first (isel/half_promotion.py, doc/x86_isel.md "Half precision"), then `lower_wide_integer_bitcasts()` (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | no `half` loads, stores, conversions or comparisons; i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | order within `legalize_x86_vectors()`; `lower_wide_integers` names a leftover wide bitcast |
-| `cse_constants` | — | shared constants and globals, which switch lowering compares by SSA identity | order (a missed sharing costs code, not correctness) |
-| `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left; a loop that a switch on a constant leaves with no way out gets its never-taken exit | raises on wider selectors |
-| `lower_x86_mir` | vectors legalized | constant expressions exposed; i128 division and conversions as runtime calls; odd-sized accesses split; dynamic allocas rounded; thread-local addresses expanded; scalar GEPs as `PtrAdd` chains with indices truncated to the index width; byte combining and store merging done | order |
-| `lower_wide_integers` | GEPs lowered, wide bitcasts bridged, constant expressions exposed (doc/wide_integers.md) | no i65..i128 computation and no equality of wider loads; only `join_integers`/`extract_integer` pairs at calls, returns and edges | raises on a leftover GEP, wide bitcast or constant expression, naming the pass that removes it |
-| `lower_x86_selects` | before ABI materialization and scalar legalization | profitable FP selects, selects a profile predicts and selects of a load only they read as branch diamonds | order |
-| `split_x86_conditions` | before ABI materialization and legalization | branches and selects on `and`/`or` split | order |
-| `plan_x86_abi` | LLVM types, before legalization changes them; wide integers lowered | `function.abi_plan`; boundaries of unknown types are left out of the plan | `check_wide_integers_lowered()` at entry |
-| `legalize_scalar_types` | LLVM types | integers and pointers up to 64 bits on 32- or 64-bit carriers | order |
-| `materialize_x86_abi` | `abi_plan` | fixed-register constraints and extensions at the boundaries | raises without a plan; asserts a stale call plan |
-| `legalize_scalar_operations` | carrier types | target operation, constant and memory rules applied | order |
-| `sink_guarded_loads` | unscheduled generic MIR with explicit state dependencies | fixed-global reads needed only below a guard moved to its unique-entry successor, without increasing execution or extending dynamic address inputs | dominance and shared read-preservation query |
-| `simplify_legalized_mir` | legalized generic MIR, constant expressions, aggregates and pointer vectors lowered | no operation or PHI that InstSimplify's rules replace by an existing value or a selectable constant; what that left unused removed, unordered loads included | order; it materializes none of those (doc/generic_simplify.md, "In the pipeline") |
+| `detach_pseudo_probes` (LLVM IR), in the same stage | an LLVM function | no calls of `llvm.pseudoprobe`; the probes kept by block for the transfer | B. Save probes before LLVM rewrites move or erase their instructions. |
+| `detach_debug_records` (LLVM IR) | an LLVM function | no debug records or `llvm.dbg.*` calls; the subprogram and their variables kept for the transfer | B. Save locations and variables before rewrites remove their definitions. |
+| `x86_protect_stack` (LLVM IR) | an LLVM function with `ssp`, `sspstrong` or `sspreq` | the guard stored into a slot through `llvm.stackprotector`, compared before returns, tail calls and throwing `noreturn` calls, with a shared `__stack_chk_fail` block (llvm_transform/stack_protector.py) | C. Add guard branches and a shared failure block before transfer. |
+| `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | D. Choose addressing formulas across loop uses while GEPs still describe the recurrences. |
+| `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops, simplified once in reverse postorder (`simplify_transferred()`); GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | A. Replace LLVM instructions and phis with generic operations, state and block arguments. |
+| `x86_rewrite_libcalls` | generic MIR from the transfer | no `fp128` values; scalar libcalls and memcmp rewritten; remaining cold libcalls retained | A. Eliminate quad operations and expose calls before tail-return duplication. |
+| `expand_vector_constants` | generic MIR | vector constants as vectors of scalar constants or GEPs, regrouping bitcasts of addresses as operations (doc/vector_legalization.md, "Constants that hold addresses") | A. Only the order before vector legalization is required. It cannot split a bitcast inside a constant. |
+| `duplicate_returns_for_tail_calls` | cold sqrt calls and intact tail memory/masked calls | a `tail` call in its returning block, before its expansion | C, B. Duplicate returns while a returned call result is still recognizable through a phi, before boundary conversion or memory expansion. |
+| `legalize_boundary_values` | a tail call's result still returned as it is | arguments and results, of the function and of its calls, of the types they cross in: registers' vectors, scalars, and pieces of a result in memory, as structs of them (doc/x86_isel.md, "Calls") | A. Express ABI pieces before splitting aggregate members. |
+| `split_aggregates` | a returned phi of call results still whole, for the duplication of returns | no aggregate load, store, select, freeze or ordinary phi, except for boundary arguments and phis fed by terminator results; members taken from where they come from | A. Expose member operations, including vector members for legalization. |
+| `x86_rewrite_memory_calls` | tail-return duplication complete | memory intrinsics and masked accesses expanded; rejected/target-legal calls retained | A. Expose memory operations and masks before vector legalization. |
+| `legalize_x86_vectors` | the above; within it: `half` and `bfloat` held as i16 bits first (isel/half_promotion.py, doc/x86_isel.md "Half precision"), then `lower_wide_integer_bitcasts()` (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | no `half` loads, stores, conversions or comparisons; i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | A, D. Choose legal pieces for connected operations. See below. |
+| `remove_unread_loads` | vector pieces and explicit memory state | no ordinary load kept solely by dead uses | D. Trace live effects through state after splitting creates unused pieces. |
+| `cse_constants` | — | shared constants and globals, which switch lowering compares by SSA identity | D. Intern equivalent constants across blocks before switch lowering compares edge values by identity. |
+| `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left; a loop that a switch on a constant leaves with no way out gets its never-taken exit | C. Replace multiway branches and repair exits of newly closed loops. |
+| `lower_x86_mir` | vectors legalized | constant expressions exposed; i128 division and conversions as runtime calls; odd-sized accesses split; dynamic allocas rounded; thread-local addresses expanded; scalar GEPs as `PtrAdd` chains with indices truncated to the index width; byte combining and store merging done | A, D. Expose wide computations and combine memory accesses across instructions. See below. |
+| `lower_wide_integers` | GEPs lowered, wide bitcasts bridged, constant expressions exposed (doc/wide_integers.md) | no i65..i128 computation and no equality of wider loads; only `join_integers`/`extract_integer` pairs at calls, returns and edges | A. Keep wide integers only at supported boundaries. ABI planning checks this. |
+| `lower_x86_selects` | before ABI materialization and scalar legalization | profitable FP selects, selects a profile predicts and selects of a load only they read as branch diamonds | C. Form diamonds while arm computations are still generic. |
+| `split_x86_conditions` | before ABI materialization and legalization | branches and selects on `and`/`or` split | C. Split branches and select conditions before fixing ABI locations. |
+| `plan_x86_abi` | LLVM types, before legalization changes them; wide integers lowered | `function.abi_plan`; boundaries of unknown types are left out of the plan | B, D. Classify the original signature and calls before assigning carriers and inserting extensions. |
+| `legalize_scalar_types` | LLVM types | integers and pointers up to 64 bits on 32- or 64-bit carriers | A. Assign carriers for the supported scalar types. |
+| `materialize_x86_abi` | `abi_plan` | fixed-register constraints and extensions at the boundaries | A. Install the planned constraints and extensions before legalizing the resulting operations. |
+| `legalize_scalar_operations` | carrier types | target operation, constant and memory rules applied | A. Make operations on carriers selectable. |
+| `sink_guarded_loads` | unscheduled generic MIR with explicit state dependencies | fixed-global reads needed only below a guard moved to its unique-entry successor, without increasing execution or extending dynamic address inputs | D. Prove dominance and memory preservation across the guard and its successor. |
+| `simplify_legalized_mir` | legalized generic MIR, constant expressions, aggregates and pointer vectors lowered | no operation or PHI that InstSimplify's rules replace by an existing value or a selectable constant; what that left unused removed, unordered loads included | D. Simplify phis and operations together and trace dead uses after legalization. |
+| `x86_select_instructions` | legalized operations, scalar carriers and ABI constraints | machine instructions with register constraints | A. Replace the generic instruction set with the target instruction set. |
 
-Where a precondition fails without such a check, the failure is quiet: an
+Several passes check their own preconditions.
+
+- The call registries in `x86_rewrite_libcalls` and
+  `x86_rewrite_memory_calls` check eligibility and plan a rewrite before
+  changing the call.
+- `lower_x86_switches` rejects selectors wider than 64 bits.
+- `lower_wide_integers` diagnoses a remaining GEP, wide bitcast or
+  constant expression and names the pass responsible for lowering it.
+- `plan_x86_abi` calls `check_wide_integers_lowered()` on entry.
+  `materialize_x86_abi` requires a plan and asserts that the call plan
+  still matches.
+- `sink_guarded_loads` checks dominance and uses the shared query for
+  whether moving a read preserves its value.
+
+A missing prerequisite can otherwise go unnoticed. An
 unlowered i128 value would keep its LLVM type through scalar legalization,
 and its calls would stay out of the ABI plan, which is why `plan_x86_abi`
 checks for one. A check for legal vectors at the same point is not made:
@@ -247,6 +274,57 @@ vectors wider than a register stay legitimately at function and call
 boundaries and in the values that feed them. `lower_to_x86()` lacked
 `lower_wide_integers` until that check found it; it still omits
 `cse_constants`. Building both pipelines from one list would end that drift.
+
+### Inside vector legalization
+
+- **A.** Expand float reductions and promote half and bfloat operations
+  to a fixpoint before feature checks. The checks see the promoted types.
+- **D.** `combine_loaded_bytes` needs the byte sources and the intervening
+  memory effects. The first local fixpoint then handles lane extracts,
+  divisibility and masks. **B.** Zero tests need the original whole-vector
+  cast before `lower_wide_integer_bitcasts` replaces it with words.
+  `R_INVERTED_MASK_BITS` can rewrite a mask bitcast before the zero test
+  sees its user. It complements the comparison constant along with the
+  mask. Testing the bits of `ne` against zero becomes testing the bits of
+  `eq` against all ones. Both give the same zero test in `_MASK_TESTS`.
+- **A.** Bridge wide integer bitcasts through i64 lanes before splitting
+  vectors. The next fixpoint composes shuffle chains and products and
+  expands intrinsics. A later iteration recognizes the high products
+  exposed by overflow expansion.
+- **E.** `byte_shuffle_rule` can consume a subexpression before
+  `R_SERIALIZED_SCALAR_BYTES` sees the complete reconstruction. Separate
+  roots make registration priority insufficient. Run byte shuffles once
+  after the second fixpoint.
+- **A.** `expand_vector_operations` exposes the target's expansions.
+  Convert small integer lanes through dwords, then step casts through
+  intermediate widths so each chunk fits a legal register piece.
+  **B.** `narrow_truncated_arithmetic_rule` needs explicit truncations
+  before `truncation_shuffle_rule` replaces them with shuffles.
+- **D, A.** Choose mask widths across connected uses, extend boundary
+  arguments and give masked memory explicit integer masks. Narrow target
+  intrinsics before `legalize_vectors` chooses pieces per component.
+  `R_JOIN_MOVMSK_PAIRS` needs the resulting pieces.
+
+### Inside generic lowering on x86
+
+- **A, C.** Normalize dynamic stack allocations and split compare-exchange
+  result arguments. Saving the dynamic stack around invokes can add a
+  normal-edge block. The local fold of a subtracted constant quotient
+  currently runs here too. It has no separate boundary reason and could
+  be a rule in the main registry.
+- **D.** Merge offset and congruent arguments across incoming edges.
+  The main fixpoint combines x86 and generic rules, using registration
+  priority where they share keys. Afterwards, trace loads left dead by
+  insert removal, factor offsets across edges, scale vector inductions,
+  combine byte accesses and merge stores and field copies. These decisions
+  need uses, loop structure or a sequence of memory effects. Balance
+  floating sums across their trees after contraction has claimed products.
+- **B, E.** Keep `FREE_WIDTH_REWRITES` out of the main fixpoint.
+  Narrowing byte-extraction shifts early hides the common word from
+  `R_INTEGER_SLICES` and byte-access combining. Run narrowing to a
+  fixpoint after word recognition. Then give `R_WIDEN_MASKED_RMW` and
+  `R_TRUNCATED_FIELD` one recovery scan. Running recovery together with
+  free-width narrowing can repeatedly undo the other direction.
 
 ## After selection
 

@@ -3356,6 +3356,8 @@ The rule bodies build with the freestanding functions of
 `isel/generic_build.py`; a rewrite context builds nothing (doc/isel.md,
 "Registered rewrites"). Left:
 
+- Turn `_fold_subtracted_constant_divisions` into a `RewriteRule` in
+  `x86_rewrites()` and drop its separate scan (doc/passes.md).
 - **A comparison behind a disjoint store.** A comparison the terminator
   reads stands at the end of its block. Its load sinks there past stores
   of other bytes only if no edge reads the state at that point, which an
