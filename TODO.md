@@ -487,7 +487,7 @@ Cycles are user cycles only; the wall time also has the page faults saved in the
 | `ecaaa` | 23.6 -> 32.0 | +35.6% | -5.7% | -8.6% |
 | one small function | 20.8 -> 30.0 | +44.2% | -13.0% | -9.8% |
 
-- [ ] Decide whether the default stays. Modules of several GB have not been measured.
+The default stays on (decided 2026-12-25). Modules of several GB have not been measured.
 
 ### Larger gaps without a small fix
 
