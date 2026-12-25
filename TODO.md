@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7278, 7279
-and 7280 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7281 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7282, 7283
+and 7284 match exactly (300 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7285 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `1eac6d6d7` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `374e13d1a` in all 43,428 comparisons.
 At `8ad592d45`, forcing `LLPARSE_VERIFY_EACH=1` on all 14,476 retargeted files also gave identical results.
 
 With the first register code deciding the class, all 500 debug asm cases
@@ -451,6 +451,21 @@ Two measured alternatives were left out.
   operands on the nine. Omitting the final operand checks on all 631,648
   simple-form operands in a scratch build saved 7.8 ms inside verification
   before accounting for tracking and invalidating proofs. Keep the full check.
+
+### Allocator tables with transparent huge pages
+
+At `ff7dc4279` the boundary cleanup numbers its parameters once. A scratch
+comparison against the old maps found the same ordered replacements on
+the nine comparison inputs and 350 corpus runs. At `554ef0727` the first
+flow suffix supplies the entry summary and exit summaries use dense rows.
+
+Over five alternating dist rounds on CPU 7 with transparent huge pages
+enabled, boundary cleanup reduced the sum of whole-run cycles by 1.84%
+and the flow change saved a further 1.23% (median paired changes).
+Together they saved 5.30% on the reader, 2.22% on `29fc463b`, 0.94% on
+ceval, 0.60% on `c3c4c4e3` and 1.19% on SQLite, 3.10% in total.
+All five inputs were compiled for Haswell tuned for znver4 with static
+relocation. All 75 assemblies matched the baseline.
 
 ### Larger gaps without a small fix
 
