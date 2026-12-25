@@ -1520,7 +1520,14 @@ fn full_boundary(stage: &str, next: Option<&str>) -> bool {
     ) || (next.is_none() && stage != "x86.emit.x86_emit_function")
 }
 
-fn check_selection_input(module: &mir::Module, index: usize) -> Result<()> {
+fn check_selection_input(
+    module: &mir::Module,
+    index: usize,
+    verification: Verification,
+) -> Result<()> {
+    if verification == Verification::Never {
+        return Ok(());
+    }
     let mut errors = Vec::new();
     mir::check_generic_phase(
         &module.contexts[index],
@@ -1562,7 +1569,7 @@ fn run_stages(
     while let Some(stage) = stages.next() {
         let name = STAGES[stage];
         if name == "x86.isel.x86_select_instructions" && !checked {
-            check_selection_input(module, index)?;
+            check_selection_input(module, index, verification)?;
         }
         checked = false;
         // Transfer::next has already produced this function.

@@ -40,6 +40,7 @@ stages since the previous full check.
 
 Release builds run the full verifier after register allocation. Set `LLPARSE_VERIFY=2` to check
 again before emission, including final register classes, or `LLPARSE_VERIFY=0` to skip pass checks.
+This skips the preselection walk too, while the legalizers and selection still enforce phase order.
 Standalone MIR input always receives a full check. LLVM input is verified on parsing and, when
 checking every pass, between the steps of strength reduction.
 

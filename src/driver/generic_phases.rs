@@ -177,7 +177,9 @@ fn reparse_and_selection_input() {
         mir::LlvmType::Integer(32),
         123,
     );
-    let error = check_selection_input(&m, 0).unwrap_err().to_string();
+    let error = check_selection_input(&m, 0, Verification::Allocation)
+        .unwrap_err()
+        .to_string();
     assert!(error.starts_with("Generic phase check failed before selection:"));
     assert!(
         error.contains("g.iconst in phase SCALAR_CARRIERS"),
@@ -196,4 +198,24 @@ fn carriers_follow_the_capture_layout() {
     );
     m.target.data_layout = "e-p:32:32".into();
     assert!(m.verify().is_empty());
+}
+
+#[test]
+fn verification_zero_skips_the_walk_but_not_the_phase_order() {
+    let mut m = transfer("define i32 @f(i32 %x) { ret i32 %x }");
+    m.functions[0].generic_phase.set(Some(ScalarCarriers));
+    let disabled = Verification::choose(None, Some("0"), true);
+    assert!(check_selection_input(&m, 0, Verification::Boundaries).is_err());
+    check_selection_input(&m, 0, disabled).unwrap();
+    m.functions[0].generic_phase.set(Some(Transferred));
+    assert!(
+        crate::x86::vector_legalize::legalize_x86_vectors(&mut m, 0)
+            .unwrap_err()
+            .contains("requires phase AGGREGATES_SPLIT")
+    );
+    assert!(
+        crate::x86::select::select_x86_instructions(&mut m, 0, &Default::default())
+            .unwrap_err()
+            .contains("requires phase SCALAR_CARRIERS")
+    );
 }

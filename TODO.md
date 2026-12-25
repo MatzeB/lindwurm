@@ -21,7 +21,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `0414fbaa9` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `4afd0ec5d` in all 43,428 comparisons.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
