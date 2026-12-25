@@ -15,6 +15,7 @@
 //!   built by `lookahead` from the analysis's `Packed` summaries, which share their `Shape`,
 //!   `Hint { register, distance, weight }`, `EMPTY` via `Summary::empty()`.
 
+use super::ordered::OrderedMap;
 use super::support::bounded_weight;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::dfs::postorder;
@@ -303,11 +304,14 @@ pub struct BlockFlow {
     pub end: i64,
     suffixes: Vec<Suffix>,
     ranges: HashMap<ValueId, std::ops::Range<usize>>,
-    at_exit: HashMap<ValueId, Packed>,
+    // A dense list of exits. Most blocks have too few for a separate index.
+    at_exit: OrderedMap<ValueId, Packed>,
 }
 
 /// Only needed until the backward worklist converges.
 struct BlockWork {
+    // Only the eager reference test needs a separate copy of every entry.
+    #[cfg(test)]
     entry: HashMap<ValueId, Packed>,
     events: Vec<Event>,
     ranges: HashMap<ValueId, std::ops::Range<usize>>,
@@ -581,7 +585,7 @@ fn block_events(
         end,
         suffixes: Vec::with_capacity(events.len()),
         ranges: HashMap::with_capacity_and_hasher(ranges.len(), Default::default()),
-        at_exit: HashMap::default(),
+        at_exit: OrderedMap::new(),
     };
     (
         info,
@@ -591,6 +595,7 @@ fn block_events(
             results,
             inheritors,
             defined_hints: HashMap::default(),
+            #[cfg(test)]
             entry: HashMap::default(),
             outgoing,
             first,
@@ -612,7 +617,7 @@ impl BlockWork {
         value: ValueId,
         weight: f64,
         empty: &Packed,
-    ) -> Packed {
+    ) -> (Packed, Packed) {
         let mut summary = block.at_exit.get(&value).unwrap_or(empty).clone();
         let events = &self.events[self.ranges[&value].clone()];
         // One contiguous suffix per value. Repeated operands in the same phase
@@ -624,6 +629,9 @@ impl BlockWork {
             }
             start..block.suffixes.len()
         });
+        // The first suffix is the entry summary. Keep the previous one to
+        // detect changes without another table indexed by value.
+        let previous = block.suffixes[range.start].1.clone();
         let mut slots = block.suffixes[range.clone()].iter_mut().rev();
         for phase in events.chunk_by(|a, b| a.position == b.position) {
             for event in phase {
@@ -668,7 +676,7 @@ impl BlockWork {
             }
             slots.next().unwrap().1 = summary.clone();
         }
-        summary
+        (summary, previous)
     }
 
     fn results_first(&self, mut values: HashSet<ValueId>) -> Vec<ValueId> {
@@ -778,7 +786,7 @@ impl FlowInfo {
             let block = &mut self.data[index];
             for (_, pairs) in &work[index].outgoing {
                 for &(value, _, fixed) in pairs {
-                    let old = block.at_exit.entry(value).or_insert_with(|| empty.clone());
+                    let old = block.at_exit.get_or_insert_with(value, || empty.clone());
                     old.transfer = end;
                     if let Some(register) = fixed {
                         old.next_use = end;
@@ -805,20 +813,22 @@ impl FlowInfo {
 
         let mut changed = Vec::new();
         for value in values {
-            let has_events = work.ranges.contains_key(&value);
-            let summary = if has_events {
-                work.walk(block, value, weight, empty)
+            let summary = if work.ranges.contains_key(&value) {
+                let (summary, previous) = work.walk(block, value, weight, empty);
+                if summary == previous {
+                    continue;
+                }
+                summary
             } else if let Some(exit) = block.at_exit.get(&value) {
+                // Without events there is no tied read, so only a changed exit
+                // could have requested this visit.
                 exit.clone()
             } else {
                 continue;
             };
             let live = live_in.contains(value);
-            if (live || cx.value(value).owner == crate::ir::ValueProducer::Block(id))
-                // Only a changed exit or a tied read requests a revisit.
-                // Tied reads have events, so an eventless exit is always new.
-                && (!has_events || work.entry.get(&value).unwrap_or(empty) != &summary)
-            {
+            if live || cx.value(value).owner == crate::ir::ValueProducer::Block(id) {
+                #[cfg(test)]
                 work.entry.insert(value, summary.clone());
                 changed.push((value, summary, live));
             }
@@ -1028,12 +1038,10 @@ fn compute_flow_with_entries(
         } else {
             changed[flow.blocks[&block]] = Some(HashSet::default());
             let mut first = std::mem::take(&mut info.first);
+            // Only values without events follow the definitions and reads.
+            // They have no ties, so their order cannot affect inherited hints.
             let exit = &flow.data[flow.blocks[&block]].at_exit;
-            first.extend(
-                exit.keys()
-                    .copied()
-                    .filter(|v| !info.ranges.contains_key(v)),
-            );
+            first.extend(exit.keys().filter(|v| !info.ranges.contains_key(v)));
             first
         };
         let entries = flow.walk(
@@ -1232,13 +1240,13 @@ func @f scheduled {{
                 let values = w
                     .ranges
                     .keys()
-                    .chain(flow.data[i].at_exit.keys())
                     .copied()
+                    .chain(flow.data[i].at_exit.keys())
                     .collect();
                 let weight = flow.weight(block);
                 for value in w.results_first(values) {
                     let summary = if w.ranges.contains_key(&value) {
-                        w.walk(&mut flow.data[i], value, weight, &empty)
+                        w.walk(&mut flow.data[i], value, weight, &empty).0
                     } else {
                         flow.data[i].at_exit[&value].clone()
                     };
@@ -1282,7 +1290,10 @@ func @f scheduled {{
         for (i, (entry, exit, ranges, suffixes)) in expected.into_iter().enumerate() {
             assert_eq!(work[i].entry, entry);
             let data = &flow.data[i];
-            assert_eq!(data.at_exit, exit);
+            assert_eq!(data.at_exit.len(), exit.len());
+            for (v, summary) in exit.iter() {
+                assert_eq!(data.at_exit.get(v), Some(summary));
+            }
             assert_eq!(data.ranges.len(), ranges.len());
             for (value, range) in ranges {
                 assert_eq!(data.suffixes[data.ranges[&value].clone()], suffixes[range]);
