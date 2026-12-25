@@ -467,6 +467,28 @@ ceval, 0.60% on `c3c4c4e3` and 1.19% on SQLite, 3.10% in total.
 All five inputs were compiled for Haswell tuned for znver4 with static
 relocation. All 75 assemblies matched the baseline.
 
+### Memory with transparent huge pages
+
+`31b51c03d` against `_RJEM_MALLOC_CONF=thp:default,metadata_thp:disabled`, the same
+dist binary at `554ef0727`, CPU 7, medians of three alternating pairs (five runs for the
+peaks of the four smallest). This machine's kernel setting is `madvise`. All assemblies matched.
+Cycles are user cycles only; the wall time also has the page faults saved in the kernel.
+
+| Input | Peak RSS, MiB | Change | User cycles | Wall time |
+|---|---:|---:|---:|---:|
+| reader | 827.8 -> 882.5 | +6.6% | -6.2% | -8.8% |
+| ceval | 254.1 -> 292.0 | +14.9% | -2.6% | -5.3% |
+| `29fc463b` | 229.8 -> 251.3 | +9.4% | -2.4% | -3.6% |
+| SQLite | 135.4 -> 155.4 | +14.8% | -1.2% | -1.8% |
+| `c3c4c4e3` | 61.8 -> 75.2 | +21.7% | -0.4% | -0.6% |
+| `1a09b112` | 37.7 -> 44.1 | +17.0% | -0.5% | -0.7% |
+| `9f660cf2` | 32.8 -> 42.6 | +29.9% | -0.6% | -0.9% |
+| `1bd95cf0` | 30.3 -> 40.2 | +32.7% | -0.6% | -1.1% |
+| `ecaaa` | 23.6 -> 32.0 | +35.6% | -5.7% | -8.6% |
+| one small function | 20.8 -> 30.0 | +44.2% | -13.0% | -9.8% |
+
+- [ ] Decide whether the default stays. Modules of several GB have not been measured.
+
 ### Larger gaps without a small fix
 
 - [ ] Profile the allocator's block walk, especially `allocate_operation` and
