@@ -5,23 +5,23 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,021 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,022 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,134 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7282, 7283
-and 7284 match exactly (300 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7285 with `--extra-args="--relocation-model=static"`.
+With the default debug verification levels, all 100 files of each of seeds 7286, 7287
+and 7288 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7289 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `374e13d1a` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `56e0bfcd2` in all 43,428 comparisons.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 

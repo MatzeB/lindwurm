@@ -5,6 +5,15 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## X86 vector rewrite registries
+
+At `987678b5b` the two registries around wide bitcast lowering run to
+a fixpoint. Across the nine comparison inputs the dist build executed
+283,290,903,404 user instructions, down 0.0704% from 283,490,392,039
+at `554ef0727` (the same code as `56e0bfcd2`). Both builds used the
+default transparent huge pages setting on CPU 7 with Haswell tuned
+for znver4 and static relocation. All nine assembly files matched.
+
 ## Allocator tables with transparent huge pages
 
 At `ff7dc4279` the boundary cleanup numbers its parameters once. A scratch
