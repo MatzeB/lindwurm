@@ -67,6 +67,7 @@ from isel.generic_ops import (
     SelectProperties,
     StoreProperties,
 )
+from isel.phases import GenericPhase
 from isel.rewrite_utils import declare_function, replace_pure
 from isel.unread_loads import remove_unread_loads
 from llvm_ir.constants import (
@@ -76,7 +77,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import FunctionType, IntegerType, VectorType
+from llvm_ir.types import FunctionType, IntegerType, Type, VectorType
 from mir.arbitrary import ARBITRARY
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
@@ -214,6 +215,17 @@ def _join(anchor: Operation, words: list[Value]) -> Value:
     )
 
 
+def wide_bitcast_integer(source: Type, result: Type) -> IntegerType | None:
+    """The integer of a bitcast that needs a bridge through i64 lanes."""
+    if isinstance(source, VectorType):
+        source, result = result, source
+    if isinstance(source, IntegerType) and isinstance(result, VectorType):
+        bits = source.bits
+        if 128 <= bits <= MAX_WIDE_BITS and not bits & (bits - 1):
+            return source
+    return None
+
+
 def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
     """Bridge power-of-two wide integers and vectors through i64 lanes.
 
@@ -244,17 +256,11 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
         else:
             continue
         typ = g.value_type(operation.results[0])
-        if isinstance(source_type, IntegerType) and isinstance(typ, VectorType):
-            integer_type = source_type
-            to_vector = True
-        elif isinstance(typ, IntegerType) and isinstance(source_type, VectorType):
-            integer_type = typ
-            to_vector = False
-        else:
+        integer_type = wide_bitcast_integer(source_type, typ)
+        if integer_type is None:
             continue
+        to_vector = isinstance(typ, VectorType)
         bits = integer_type.bits
-        if not 128 <= bits <= MAX_WIDE_BITS or bits & (bits - 1):
-            continue
         limbs = bits // 64
         word_vector = LLVMValueType(VectorType(_LIMB.llvm_type, limbs))
         if not layout.little_endian:
@@ -1524,6 +1530,19 @@ _WIDE_BOUNDARIES = frozenset(
 )
 
 
+def wide_computation(operation: Operation) -> bool:
+    """Does a wide integer occur outside the boundaries that accept limbs?"""
+    if operation.name in _WIDE_BOUNDARIES:
+        return False
+    for result in operation.results:
+        if isinstance(result.type, LLVMValueType) and _wide(result):
+            return True
+    for operand in operation.operands:
+        if isinstance(operand.value.type, LLVMValueType) and _wide(operand.value):
+            return True
+    return False
+
+
 def check_wide_integers_lowered(function: MIFunction, before: str) -> None:
     """Raise if a wide integer computation is left for `before`, a pass that
     has to run after lower_wide_integers(): unlowered, such values would keep
@@ -1531,14 +1550,7 @@ def check_wide_integers_lowered(function: MIFunction, before: str) -> None:
     of the ABI plan."""
     for block in function:
         for operation in block:
-            if operation.name in _WIDE_BOUNDARIES:
-                continue
-            if any(
-                isinstance(value.type, LLVMValueType)
-                and isinstance(typ := value.type.llvm_type, IntegerType)
-                and typ.bits > 64
-                for value in (*operation.results, *g.data_inputs(operation))
-            ):
+            if wide_computation(operation):
                 raise AssertionError(
                     f"@{function.name}: {operation.name.name} on a wide integer "
                     f"reached {before}; lower_wide_integers has to run first"
@@ -1557,6 +1569,7 @@ def lower_wide_integers(
 
     The operations are expanded in their definition order: the limbs come
     out in the order in which the wide operations are visited."""
+    GenericPhase.WIDE_INTEGERS_LOWERED.enter(function)
     sort_into_definition_order(function.blocks)
     layout = function.data_layout
     wide = [

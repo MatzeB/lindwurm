@@ -46,6 +46,7 @@ from ir.verify import context_str, print_verify_errors
 from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
 from isel.metadata import MetadataValueIndex
+from isel.phases import PHASE_BY_PASS
 from isel.rewrite_debug import (
     RewriteDebug,
     print_rewrite_limits,
@@ -77,7 +78,7 @@ from mir.output_blocks import (
     split_output,
     update_text,
 )
-from mir.verify import MIVerifyContext, check_function
+from mir.verify import MIVerifyContext, check_function, check_generic_phase
 from mir_parse.parse import ParseError
 from mir_print.print import function_dialects, print_addrsig, print_target
 from mir_print.print import print_file as print_mir_file
@@ -131,8 +132,10 @@ from x86.evex import x86_use_evex_forms
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.inline_asm import InlineAsmRefusedError
+from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import plan_x86_abi
-from x86.isel.legalize import prune_constant_pool
+from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
+from x86.isel.vector_legalize import widest_vector_policy
 from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.naked import check_naked_body
 from x86.parse import parse_mir
@@ -288,15 +291,29 @@ def check_mir(
 ) -> None:
     """Verify `function`, and exit with the errors if it fails."""
     verify_ctx = MIVerifyContext(
+        scalar_policy=X86_SCALAR_LEGALIZATION,
         unspillable=UNSPILLABLE_REGISTERS,
         final_register_classes=final_register_classes,
     )
     if function.policy is not None:
+        if full and function.generic_phase is not None:
+            verify_ctx.vector_policy = widest_vector_policy(function_policy(function))
         features = function_policy(function).features
         verify_ctx.unavailable = missing_register_units(features)
     with context_str(verify_ctx, where):
         check_function(verify_ctx, function, full=full, am=am)
     if print_verify_errors(verify_ctx, "Function check failed:"):
+        sys.exit(1)
+
+
+def check_selection_input(state: StageContext) -> None:
+    """Check just the accumulated type guarantees before generic MIR goes away."""
+    ctx = MIVerifyContext(
+        scalar_policy=X86_SCALAR_LEGALIZATION,
+        vector_policy=widest_vector_policy(state.policy),
+    )
+    check_generic_phase(ctx, state.mir())
+    if print_verify_errors(ctx, "Generic phase check failed before selection:"):
         sys.exit(1)
 
 
@@ -493,6 +510,7 @@ def _maybe_reparse(
     ):
         plan_x86_abi(function)
     old = state.mir()
+    function.generic_phase = old.generic_phase
     assert old.module is not None
     ctx.pass_context.forget(old)
     old.module.remove(old)
@@ -544,6 +562,10 @@ def _execute_stages(
                 run, run.pass_index, stage.name, after=False
             ):
                 verify_deferred(ctx, state.value)
+            elif stage.function is x86_select_instructions and ctx.unverified:
+                # A full check (including --verify-each) clears unverified
+                # and has already checked the phase.
+                check_selection_input(state)
             # Check the last unscheduled result before any scheduler
             # consumer, sharing the walk with the stage's after-check.
             last = current_index == len(stages) - 1
@@ -777,13 +799,22 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
     function's position in its file, which local labels take."""
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
-    check_mir(function, "after parsing")
     stages = selected_stages(ctx, mir=True)
     pipeline = pipeline_stages()
     abi_plan_index = next(
         i for i, stage in enumerate(pipeline) if stage.name == pass_name(plan_x86_abi)
     )
     first_stage_index = pipeline.index(stages[0]) if stages else -1
+    if stages and (ctx.start_before or ctx.start_after):
+        # A capture resumes with the last completed milestone. Selection
+        # replaces generic MIR and ends the guarantees on it.
+        for stage in reversed(pipeline[:first_stage_index]):
+            if stage.function is x86_select_instructions:
+                break
+            if phase := PHASE_BY_PASS.get(stage.name.rsplit(".", 1)[-1]):
+                function.generic_phase = phase
+                break
+    check_mir(function, "after parsing")
     if (
         stages
         and first_stage_index > abi_plan_index

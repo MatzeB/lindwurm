@@ -293,6 +293,8 @@ onward the verifier checks final register classes at full points. The
 driver promotes a boundary to full for a print, capture, stop, reparse
 or end of an IR-producing sequence. It reuses an already completed full
 check at the same boundary. LLVM-only stages have no MIR checks.
+Before selection, if no full check has just run, the driver checks only
+the generic legalization guarantees (doc/mir_verify.md).
 
 A light error names its stage. A full failure names the stages since the
 last full check. An invalid operand or cycle can reach a later pass before

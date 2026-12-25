@@ -50,6 +50,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import CallProperties
 from isel.generic_simplify import simplify_transferred
 from isel.infinite_loops import end_infinite_loops
+from isel.phases import GenericPhase
 from isel.returns_twice import add_abnormal_edges
 from llvm_analysis.branch_probability import (
     branch_weights,
@@ -1568,6 +1569,7 @@ def llvm2mir(
     end_infinite_loops(function)
     if simplify:
         simplify_transferred(function, llvm_function)
+    function.generic_phase = GenericPhase.TRANSFERRED
     _record_profile_counts(function, llvm_function)
     if section_prefix is not None:
         function.section_prefix = section_prefix(llvm_function, function)

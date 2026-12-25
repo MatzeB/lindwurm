@@ -23,6 +23,7 @@ from isel.legalize import (
     legalize_scalar_operations,
     legalize_scalar_types,
 )
+from isel.phases import GenericPhase
 from isel.rewrite import RewriteRule
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, UndefValue
 from llvm_ir.data_layout import DataLayout
@@ -48,6 +49,19 @@ def _check(function: MIFunction) -> None:
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
+
+
+def _check_skipped_wide_lowering(function: MIFunction, opcode: str) -> None:
+    """The same standalone input is invalid if resumed after wide lowering."""
+    assert function.generic_phase is None
+    function.generic_phase = GenericPhase.SCALAR_CARRIERS
+    ctx = MIVerifyContext(scalar_policy=X86_SCALAR_LEGALIZATION)
+    check_function(ctx, function)
+    assert any(
+        f"g.{opcode} in phase SCALAR_CARRIERS" in error
+        and "lower_wide_integers" in error
+        for error in ctx.errors
+    ), ctx.errors
 
 
 def _owner(value: Value) -> Operation:
@@ -465,6 +479,8 @@ def test_undefined_integer_legalization(literal: str, bits: int) -> None:
         assert constant.name is original_name
     assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)
+    if bits == 128:
+        _check_skipped_wide_lowering(function, literal)
 
 
 def test_native_i8_comparison_uses_byte_width_without_extension() -> None:
@@ -550,6 +566,8 @@ def test_unsupported_memory_access_stays_generic(bits: int) -> None:
     load = next(op for op in function.entry() if op.name is ops.I_Load)
     assert load.props(ops.MemoryAccessProperties).memory_bits is None
     _check(function)
+    if bits == 128:
+        _check_skipped_wide_lowering(function, "load")
 
 
 def test_abi_extensions_are_planned_and_materialized() -> None:

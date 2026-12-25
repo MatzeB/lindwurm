@@ -85,4 +85,8 @@ def transfer_to_mir(
             source.parent.target_triple, layout.specification_bytes or b"e"
         )
         module = MIModule(target)
-    return llvm2mir(source, module=module, **options)
+    function = llvm2mir(source, module=module, **options)
+    # Like --run-pass on a standalone capture, tests use this as input to
+    # isolated passes without running their pipeline predecessors.
+    function.generic_phase = None
+    return function

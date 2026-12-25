@@ -22,9 +22,11 @@ def lower_to_x86(
     *,
     parallel_loads: bool = True,
     remove_unread: bool = True,
+    before_selection: bool = False,
 ) -> MIFunction:
     """Select `source`; `remove_unread=False` keeps unread loads, for tests
-    of what selection makes of them."""
+    of what selection makes of them. With `before_selection`, return the
+    legalized input so a test can edit it before running selection."""
     resolve_module_target(source.parent)
     # This convenience driver keeps runtime declarations out of the LLVM input.
     module = MIModule(
@@ -42,6 +44,8 @@ def lower_to_x86(
         source,
     )
     for stage in pipeline_stages():
+        if before_selection and stage.function is x86_select_instructions:
+            return state.mir()
         stage.run(state.pass_context, state)
         if stage.function is x86_select_instructions:
             return state.mir()

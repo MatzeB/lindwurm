@@ -46,6 +46,7 @@ from isel.masked_memory import (
     masked_parts,
 )
 from isel.permuted_reductions import R_REDUCE_WITHOUT_PERMUTATIONS
+from isel.phases import GenericPhase
 from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import append_operation, declare_function, replace_pure
 from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
@@ -139,6 +140,7 @@ from x86.isel.vector import (
     lane_only,
     require_vector_features,
     vector_bits,
+    vector_register_bits,
     zmm_lane_splat,
     zmm_registers,
     zmm_subvector,
@@ -2749,6 +2751,12 @@ def _shuffle_cost(
     return shuffles + wide_source + (result_pieces if result_bits >= 256 else 0)
 
 
+def widest_vector_policy(policy: X86Policy) -> X86VectorLegalization:
+    """Check pieces against every width the target may choose for a graph."""
+    width = vector_register_bits(policy)
+    return X86VectorLegalization(policy.features, ymm=width >= 256, zmm=width == 512)
+
+
 def legalize_x86_vectors(
     function: MIFunction,
     policy: X86Policy,
@@ -2779,6 +2787,7 @@ def legalize_x86_vectors(
     become integer lanes; compress and expand, and the masked loads and
     stores the target keeps, read them so (`extend_mask_arguments()`,
     `lower_masked_memory_masks()`)."""
+    GenericPhase.VECTOR_PIECES.enter(function)
     ctx = RewriteContext(function)
     # `half` and `bfloat` as their bits, before the check meets vectors of
     # them; a comparison's extensions convert in a later scan.

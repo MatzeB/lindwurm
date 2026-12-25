@@ -18,6 +18,7 @@ from .definition_order import definition_order
 from .mitarget import MITarget
 
 if TYPE_CHECKING:
+    from isel.phases import GenericPhase
     from llvm_ir.attributes import Attribute
     from llvm_ir.constants import Constant
     from llvm_ir.data_layout import DataLayout
@@ -352,6 +353,7 @@ class ProfileCounts:
 
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
+    generic_phase: GenericPhase | None = field(init=False, default=None)
     name: str = field(init=False, default="")
     # The compilation unit, which holds the target; MIModule.add() sets it.
     module: MIModule | None = field(init=False, default=None, repr=False)

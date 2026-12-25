@@ -208,7 +208,8 @@ cleanup to a fixpoint, then recovers whole-word operations in one scan.
 `pipeline_stages()` in `x86/passes.py` fixes the order. The unit test driver
 `lower_to_x86()` runs that list through instruction selection. It can disable
 parallel loads or keep unread loads through both load cleanup and late
-simplification for tests of selection.
+simplification. Tests that edit the input to selection stop just before it
+with `before_selection=True`.
 
 A new local rule belongs in an existing registry. Give it a separate
 run or a new pass only for one of these reasons. The reason constrains
@@ -267,12 +268,45 @@ Several passes check their own preconditions.
 - `sink_guarded_loads` checks dominance and uses the shared query for
   whether moving a read preserves its value.
 
-A missing prerequisite can otherwise go unnoticed. An
-unlowered i128 value would keep its LLVM type through scalar legalization,
-and its calls would stay out of the ABI plan, which is why `plan_x86_abi`
-checks for one. A check for legal vectors at the same point is not made:
-vectors wider than a register stay legitimately at function and call
-boundaries and in the values that feed them.
+### Generic MIR phases
+
+`MIFunction.generic_phase` records the last type guarantee established
+(`isel/phases.py`). Each milestone may repeat or advance by one, even if
+it has no work. An attempt to skip a milestone or go back fails on entry.
+Full verification checks the accumulated guarantees. Immediately before
+selection the driver checks just these guarantees if a full check has
+not already done so. Selection replaces all the generic values.
+
+- `llvm2mir` starts at `TRANSFERRED`. All transferred types are allowed.
+- `split_aggregates` establishes `AGGREGATES_SPLIT`. No aggregate load,
+  store, select, freeze or splittable block argument remains. The same
+  predicates as in the splitter leave ABI values, landing pads, abnormal
+  entries, dispatch blocks and arguments fed by terminator results alone.
+- `legalize_x86_vectors` establishes `VECTOR_PIECES`. Lane-wise results
+  must be legal pieces under `type_action` with the widest registers
+  available to a component. Mask comparisons leave splitting to their
+  users. Explicit bitcasts between a vector and a wide integer that
+  `lower_wide_integer_bitcasts` bridges through i64 lanes must be gone.
+  The verifier cannot recover the original graph's choice of narrower
+  pieces or the cost of unrolling it. It leaves vector operands, block
+  arguments and results outside `_LANEWISE` unchecked for piece size.
+  Those include ABI vectors, constants, memory operations, intrinsics and
+  shuffles bridging components. It does not inspect constant expressions.
+- `lower_wide_integers` establishes `WIDE_INTEGERS_LOWERED`. Operations
+  using or producing integers wider than 64 bits must be boundaries that
+  accept limbs, as in `check_wide_integers_lowered`. This catches a wide
+  computation even if a later pass brings it back after ABI planning.
+- `legalize_scalar_types` establishes `SCALAR_CARRIERS`. No argument or
+  result has an `LLVMValueType` that `legalize_type` would turn into a
+  carrier. Later ABI and operand extensions can build carriers of their
+  own width. For example, extending an i1 return to i8 produces an 8-bit
+  carrier even though an original i8 would get a 32-bit carrier.
+
+`x86_select_instructions` requires `SCALAR_CARRIERS` and creates a new
+function without a generic phase. MIR text stays independent of the
+pipeline. A resume restores the phase from the pipeline position.
+Standalone passes on hand-built or parsed MIR leave an unknown phase
+unknown and make no claims about earlier passes (doc/mir_verify.md).
 
 ### Inside vector legalization
 

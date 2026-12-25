@@ -1,7 +1,8 @@
 """Verify MIR: the walk over a function, with the machine checks.
 
 A light check walks the CFG without descending into ordinary instructions.
-Full checks also audit the analysis cache and check every operation.
+Full checks also audit the analysis cache, check every operation and
+enforce the generic legalization phase while it is known.
 `ir/verify.py` checks structure only (links,
 numbering, use lists, terminator placement) and knows nothing about
 machines. This module owns the walk and interleaves the MIR checks (register
@@ -53,12 +54,19 @@ from ir.verify import (
     context_str,
     describe_operation,
 )
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.aggregates import splits_argument, splits_operation
 from isel.generic_type_verify import (
     check_edge_type,
     check_generic_branch,
     check_generic_types,
 )
 from isel.generic_verify import check_generic_properties
+from isel.legalize import ScalarLegalizationPolicy, required_carrier
+from isel.phases import GenericPhase
+from isel.vector_legalize import VectorLegalizationPolicy, illegal_vector_result
+from isel.wide_integers import wide_bitcast_integer, wide_computation
 from mir.protocols import implements
 from mir.registers import (
     Register,
@@ -139,12 +147,14 @@ def describe_mi_block(block: Block) -> str:
 
 @dataclass(slots=True)
 class MIVerifyContext(VerifyContext):
-    """Verify context carrying the one thing MIR checks need to know.
+    """Target policies for generic MIR and constraints for selected MIR.
 
     Before register allocation a RegisterClassResult legitimately has no
     register yet, so most of the register checks only apply afterwards.
     """
 
+    scalar_policy: ScalarLegalizationPolicy | None = None
+    vector_policy: VectorLegalizationPolicy | None = None
     registers_assigned: bool = False
     # Final encodings use the opcode's classes, after the target has
     # resolved any forms that allow wider allocation classes.
@@ -1416,6 +1426,75 @@ def _describe_definition(operation: Operation) -> str:
     return f"{name} ({results})" if results else name
 
 
+def _check_carrier(
+    ctx: MIVerifyContext, function: MIFunction, block: Block, value: Value
+) -> None:
+    typ = value.type
+    if not isinstance(typ, ops.LLVMValueType) or ctx.scalar_policy is None:
+        return
+    carrier = required_carrier(typ, ctx.scalar_policy, function.data_layout)
+    if carrier is None:
+        return
+    where = (
+        f"argument {value.number}"
+        if isinstance(value.owner, Block)
+        else describe_operation(value.owner)
+    )
+    ctx.error(
+        f"{ctx.block_name(block)} {where} in phase SCALAR_CARRIERS: "
+        f"expected {carrier.carrier_bits}-bit carrier after legalize_scalar_types"
+    )
+
+
+def check_generic_phase(ctx: MIVerifyContext, function: MIFunction) -> None:
+    """Check all guarantees reached so far, in one walk over definitions."""
+    phase = function.generic_phase
+    if phase is None or phase is GenericPhase.TRANSFERRED:
+        return
+    layout = function.data_layout
+    vectors = phase.includes(GenericPhase.VECTOR_PIECES)
+    wide = phase.includes(GenericPhase.WIDE_INTEGERS_LOWERED)
+    scalars = phase.includes(GenericPhase.SCALAR_CARRIERS)
+    for block in function:
+        for arg in block.arguments:
+            if scalars:
+                _check_carrier(ctx, function, block, arg)
+            if splits_argument(function, arg):
+                ctx.error(
+                    f"{ctx.block_name(block)} argument {arg.number} in phase "
+                    f"{phase.name}: aggregate after split_aggregates"
+                )
+        for op in block:
+            problem = None
+            if splits_operation(op):
+                problem = "aggregate after split_aggregates"
+            elif (
+                vectors
+                and op.name is ops.I_BitCast
+                and wide_bitcast_integer(
+                    g.value_type(op.operands[0].value), g.value_type(op.results[0])
+                )
+                is not None
+            ):
+                problem = "wide vector bitcast after legalize_x86_vectors"
+            elif (
+                vectors
+                and ctx.vector_policy is not None
+                and illegal_vector_result(op, ctx.vector_policy, layout)
+            ):
+                problem = "illegal vector piece after legalize_x86_vectors"
+            elif wide and wide_computation(op):
+                problem = "wide integer computation after lower_wide_integers"
+            if problem:
+                ctx.error(
+                    f"{ctx.block_name(block)} {describe_operation(op)} "
+                    f"in phase {phase.name}: {problem}"
+                )
+            if scalars:
+                for result in op.results:
+                    _check_carrier(ctx, function, block, result)
+
+
 def check_function(
     ctx: MIVerifyContext,
     function: MIFunction,
@@ -1470,6 +1549,7 @@ def check_function(
                 ctx.error("Not reachable from the entry (mir/unreachable.py)")
     if not full or len(ctx.errors) != initial_errors:
         return
+    check_generic_phase(ctx, function)
     fresh = AnalysisManager(function)
     if am is not None and (difference := am.audit(fresh)):
         ctx.error(f"{function.name}: {difference}")

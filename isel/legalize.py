@@ -31,6 +31,7 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.phases import GenericPhase
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import FLAG_DISJOINT, FLAG_NNEG, Predicate, Store
@@ -69,6 +70,7 @@ def legalize_scalar_types(
     function: MIFunction, policy: ScalarLegalizationPolicy
 ) -> bool:
     """Assign integer/pointer carriers while preserving each logical source type."""
+    GenericPhase.SCALAR_CARRIERS.enter(function)
     layout = function.data_layout
     changed = False
     values: list[Value] = [
@@ -86,8 +88,8 @@ def _legalize_scalar_type(
     typ = value.type
     if not isinstance(typ, LLVMValueType):
         return False
-    legalized = legalize_type(typ.llvm_type, policy, layout)
-    if not isinstance(legalized, LegalizedScalarType):
+    legalized = required_carrier(typ, policy, layout)
+    if legalized is None:
         return False
     value.type = replace(
         legalized,
@@ -95,6 +97,14 @@ def _legalize_scalar_type(
         extension=typ.extension,
     )
     return True
+
+
+def required_carrier(
+    typ: LLVMValueType, policy: ScalarLegalizationPolicy, layout: DataLayout
+) -> LegalizedScalarType | None:
+    """The carrier an unlegalized type must acquire, if any."""
+    result = legalize_type(typ.llvm_type, policy, layout)
+    return result if isinstance(result, LegalizedScalarType) else None
 
 
 def legalize_type(

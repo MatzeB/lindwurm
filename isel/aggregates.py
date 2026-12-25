@@ -51,6 +51,7 @@ from isel.generic_ops import (
     MemoryAccessProperties,
     piece_properties,
 )
+from isel.phases import GenericPhase
 from isel.rewrite_utils import replace_pure
 from isel.simplify.insert_extract_value import extract_constant
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
@@ -405,7 +406,7 @@ class _Splitter:
             self.replaced[result] = part
 
 
-def _splits(function: MIFunction, argument: Value) -> bool:
+def splits_argument(function: MIFunction, argument: Value) -> bool:
     """Whether a block argument is the program's to split: not one that the
     function's callers, its returns, the unwinder or a second return set."""
     block = argument.owner
@@ -426,10 +427,18 @@ def _splits(function: MIFunction, argument: Value) -> bool:
     )
 
 
+def splits_operation(operation: Operation) -> bool:
+    """The whole-aggregate operations this pass replaces with leaf operations."""
+    if operation.name in _DEFINITIONS:
+        return _is_aggregate(operation.results[0])
+    return operation.name is ops.I_Store and _is_aggregate(g.data_inputs(operation)[0])
+
+
 def split_aggregates(function: MIFunction, *, parallel_loads: bool = True) -> bool:
     """Split the struct and array values of `function`; return whether there
     was one. `parallel_loads` as for llvm2mir: whether the loads of the
     leaves read from the same state."""
+    GenericPhase.AGGREGATES_SPLIT.enter(function)
     if not any(
         _is_aggregate(value)
         for block in function.blocks
@@ -446,15 +455,14 @@ def split_aggregates(function: MIFunction, *, parallel_loads: bool = True) -> bo
         (argument, splitter.add_arguments(argument))
         for block in function.blocks
         for argument in tuple(block.arguments)
-        if _splits(function, argument)
+        if splits_argument(function, argument)
     ]
     for operation in operations:
-        if operation.name in _DEFINITIONS and _is_aggregate(operation.results[0]):
-            splitter.split_definition(operation)
-        elif operation.name is ops.I_Store and _is_aggregate(
-            g.data_inputs(operation)[0]
-        ):
-            splitter.store(operation)
+        if splits_operation(operation):
+            if operation.name is ops.I_Store:
+                splitter.store(operation)
+            else:
+                splitter.split_definition(operation)
     for argument, parts in arguments:
         splitter.feed_arguments(argument, parts)
     for block in function.blocks:

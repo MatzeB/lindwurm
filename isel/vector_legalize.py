@@ -528,6 +528,22 @@ def _mask_compare(operation: Operation) -> bool:
     return isinstance(typ, VectorType)
 
 
+def illegal_vector_result(
+    operation: Operation, policy: VectorLegalizationPolicy, layout: DataLayout
+) -> bool:
+    """Check lane-wise computations, independent of the component's cost choice.
+
+    Constants, ABI operations and shuffles bridging components do not belong
+    to _LANEWISE. Mask compares leave their pieces to their users.
+    """
+    if operation.name not in _LANEWISE or _mask_compare(operation):
+        return False
+    typ = g.value_type(operation.results[0])
+    return isinstance(typ, VectorType) and (
+        typ.scalable or policy.type_action(typ, layout) is not TypeAction.LEGAL
+    )
+
+
 def _affected(ctx: Context, operation: Operation) -> bool:
     """Whether `operation` is rewritten: it goes lane by lane, touches a
     vector that splits, or extracts a lane that is made on its own. One

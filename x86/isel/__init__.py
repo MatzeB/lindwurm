@@ -99,6 +99,7 @@ from isel.mir_state import (
     sink_load_state,
     standing_states,
 )
+from isel.phases import GenericPhase
 from isel.unread_loads import unordered_load
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
@@ -9651,6 +9652,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     carries only signature/module metadata; selection never walks LLVM SSA.
     """
     assert isinstance(ir_function, MIFunction)
+    GenericPhase.SCALAR_CARRIERS.require(ir_function, "x86_select_instructions")
     plan = ir_function.abi_plan
     if not isinstance(plan, ABIPlan):
         raise ValueError("x86 selection requires an ABI plan")

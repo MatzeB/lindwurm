@@ -15,6 +15,29 @@ and uses the freshly built dominator tree for SSA. See
 [analysis_manager.md](analysis_manager.md) for the checkpoints and
 comparison rules. `--verify-each` makes every point full.
 
+## Generic legalization
+
+After structural and type checks succeed, a full check verifies every
+guarantee through the function's known `GenericPhase`. See
+[the pass contracts](passes.md#generic-mir-phases) for the exact scope.
+The driver supplies the target's scalar and vector policies in
+`MIVerifyContext`. Without a policy its target-specific check is omitted.
+A violation names the block, operation or argument, current phase and
+responsible pass. Light verification does no type walk.
+
+The driver also calls `check_generic_phase` immediately before selection
+if no full verification has just checked that IR. This one walk over
+arguments, operations and results checks only the legalization guarantees.
+It does not revisit dominance, state, constraints or cached analyses.
+Selection still ends with full verification of the new function.
+
+The phase lives on the function and is absent from MIR text.
+`--reparse-after` carries it across the round trip. For `--start-before`
+and `--start-after`, the last completed milestone in the pipeline prefix
+determines the phase checked on input. Selection ends that history.
+A standalone `--run-pass` or hand-built function with unknown history
+keeps its ordinary checks without assuming that predecessors ran.
+
 ## Full checks by property
 
 The checks follow the function's properties, so MIR read from text gets

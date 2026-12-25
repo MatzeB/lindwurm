@@ -568,6 +568,7 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
     )
     if state.mir().has_property(COLD):
         state.policy = cold_policy(state.policy)
+    state.mir().policy = state.policy
     if state.detached_debug:
         state.mir().debug = state.debug
     if state.options.strip_definitions:

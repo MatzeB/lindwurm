@@ -12,7 +12,6 @@ import pytest
 from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel.generic_ops import LegalizedScalarType, LLVMSourceProperties
-from isel.generic_rewrite import rewrite_generic_mir
 from isel.isel import Forward
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
@@ -31,7 +30,6 @@ from mir.mioperation import (
 )
 from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
-from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.instructions import (
     I_CALL64pcrel32,
     I_LEA64r,
@@ -45,12 +43,10 @@ from x86.gen.instructions import (
 from x86.gen.registers import R_RAX, R_RCX, R_RDI, R_RDX, R_RSI
 from x86.isel import VALUE_RULES, x86_select_instructions
 from x86.isel._isel_address import match_address
-from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.isel_context import X86ISel
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.lower_generic import lower_x86_mir
-from x86.isel.lower_switch import lower_x86_switches
-from x86.isel.vector_legalize import legalize_x86_vectors
+from x86.isel.lowering import lower_to_x86
 from x86.operands import ImmediateSource2Properties
 from x86.policy import x86_policy
 
@@ -59,15 +55,9 @@ def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFun
     module = parse(StringIO(text))
     assert module is not None
     source = next(function for function in module.functions if function.basic_blocks)
-    function = llvm2mir(source, parallel_loads=parallel_loads)
-    legalize_x86_vectors(function, x86_policy(source), parallel_loads=parallel_loads)
-    lower_x86_switches(function, x86_policy(source))
-    lower_x86_mir(function, x86_policy(source))
-    rewrite_generic_mir(function)
-    plan_x86_abi(function)
-    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
-    materialize_x86_abi(function)
-    legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
+    function = lower_to_x86(
+        source, x86_policy(source), parallel_loads=parallel_loads, before_selection=True
+    )
     return source, function
 
 
@@ -661,7 +651,7 @@ def test_native_mir_rule_families(text: str) -> None:
 @pytest.mark.parametrize("opcode", ["add", "sub", "and", "or", "xor", "mul"])
 def test_arithmetic_keeps_narrow_constant_load_width(opcode: str) -> None:
     source, function = _prepare(f"""
-        @byte = internal constant i8 7
+        @byte = external constant i8
         define i8 @f(i8 %x) {{
             %y = load i8, ptr @byte
             %r = {opcode} i8 %x, %y

@@ -18,6 +18,7 @@ from cg_test import CGContext, cg_function, cg_mir
 from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
 from isel.debug_records import detach_debug_records
+from isel.generic_build import build_iconst
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.tail_returns import duplicate_returns_for_tail_calls
@@ -25,6 +26,7 @@ from isel.unread_loads import remove_unread_loads
 from isel.vector_constants import expand_vector_constants
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.function import Function
+from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.pipeline import Stage
@@ -271,6 +273,22 @@ def test_light_and_full_points(monkeypatch: pytest.MonkeyPatch) -> None:
         "x86_prologue_epilogue",
         "x86_align_hot_entry",
     ]
+
+
+def _unlegalized_constant(
+    function: MIFunction, *_args: object, **_kwargs: object
+) -> None:
+    build_iconst(function, IntegerType(32), 123)
+
+
+def test_selection_checks_generic_phase(monkeypatch: pytest.MonkeyPatch) -> None:
+    errors = StringIO()
+    monkeypatch.setattr("ir.verify.stderr", errors)
+    _replace_pipeline_pass(monkeypatch, "simplify_legalized_mir", _unlegalized_constant)
+    with pytest.raises(SystemExit):
+        cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
+    assert "Generic phase check failed before selection" in errors.getvalue()
+    assert "g.iconst in phase SCALAR_CARRIERS" in errors.getvalue()
 
 
 def test_light_failure_names_its_pass(
