@@ -2795,43 +2795,47 @@ def legalize_x86_vectors(
     require_scatters(function, policy)
     features = policy.features
     expanded = combine_loaded_bytes(function, 32, policy.disambiguation) or expanded
-    expanded = (
-        _run_rules(ctx, R_LOAD_WORD_FOR_LANES, R_EXTRACT_TRUNCATED_LANE) or expanded
-    )
     product_widths = (16, 32) if X86Feature.FeatureSSE41 in features else (16,)
     if (
         X86Feature.FeatureAVX512 | X86Feature.FeatureDQI | X86Feature.FeatureVLX
     ) in features:
         product_widths += (64,)
-    expanded = (
-        _run_rules(ctx, vector_divisibility_rule(product_widths), R_ADD_VECTOR_MASK)
-        or expanded
+    # Registration order breaks ties on the same operation. Mask inversion
+    # visits the bitcast before a zero test visits its user. It complements
+    # the test constant too, so _MASK_TESTS recognizes the same question
+    # about the lanes: no differences becomes all equal.
+    expanded |= apply_rewrites(
+        rewrites_of(
+            R_LOAD_WORD_FOR_LANES,
+            R_EXTRACT_TRUNCATED_LANE,
+            vector_divisibility_rule(product_widths),
+            R_ADD_VECTOR_MASK,
+            *zero_test_rules(features),
+            R_MASK_BITS_AS_LANES,
+            R_INVERTED_MASK_BITS,
+        ),
+        ctx,
+        fixpoint=True,
     )
-    expanded = _run_rules(ctx, *zero_test_rules(features)) or expanded
-    expanded = _run_rules(ctx, R_MASK_BITS_AS_LANES) or expanded
-    # After the zero tests, which take a mask's only test whole.
-    expanded = _run_rules(ctx, R_INVERTED_MASK_BITS) or expanded
-    expanded = lower_wide_integer_bitcasts(function) or expanded
-    # One scan: a word product reads the shuffles composed before it, and a
-    # reduction the shuffles and products before it; the calls' keys are
-    # disjoint, and none of the rules matches what another one emits.
-    expanded = (
-        _run_rules(
-            ctx,
+    expanded |= lower_wide_integer_bitcasts(function)
+    # A later iteration sees the products of dwords made by expanding
+    # umul/smul.with.overflow of words and can take their high halves.
+    expanded |= apply_rewrites(
+        rewrites_of(
             R_COMPOSE_SHUFFLE_CHAINS,
             R_SERIALIZED_SCALAR_BYTES,
             word_product_rule(policy),
             *VECTOR_INTRINSIC_RULES,
             R_REDUCE_WITHOUT_PERMUTATIONS,
             vector_round_rule(policy),
-        )
-        or expanded
+            word_high_product_rule(features),
+        ),
+        ctx,
+        fixpoint=True,
     )
-    # After the intrinsics: a vector umul/smul.with.overflow of words
-    # expands into the products of dwords whose high halves this takes.
-    expanded = _run_rules(ctx, word_high_product_rule(features)) or expanded
-    # Byte moves and masks after what the scans above compose and expand.
-    expanded = _run_rules(ctx, byte_shuffle_rule(features)) or expanded
+    # Byte shuffles can consume part of a serialization before its root
+    # is visited. Let R_SERIALIZED_SCALAR_BYTES finish across the graph.
+    expanded |= _run_rules(ctx, byte_shuffle_rule(features))
     vectors = X86VectorLegalization(
         features,
         allow_zmm=zmm_registers(policy),
@@ -3090,7 +3094,7 @@ R_SERIALIZED_SCALAR_BYTES = RewriteRule(
 
 
 def _run_rules(ctx: RewriteContext, *rules: RewriteRule[RewriteContext]) -> bool:
-    """One scan of the function with `rules`, as each step above ran alone."""
+    """One scan of the function with `rules`."""
     return apply_rewrites(rewrites_of(*rules), ctx)
 
 

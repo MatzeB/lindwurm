@@ -1,0 +1,98 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+// Inverting the mask also complements the constant of each test.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @none(<16 x i8>, <16 x i8>) #0
+declare i1 @any(<4 x i32>, <4 x i32>) #0
+declare i1 @shared(<16 x i8>, <16 x i8>, ptr) #0
+attributes #0 = { "target-features"="+sse4.1" }
+}
+g = import generic
+func @none {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %bits:llvm<i16> = g.bitcast %m
+    %1:llvm<i16> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.eq] %bits, %1
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// func @none {
+//   attributes "target-features"="+sse4.1"
+//   ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+//     %1:llvm<<16 x i8>> = g.xor %a, %b
+//     %2:llvm<i8> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %1
+//     %3:llvm<i8> = g.iconst [0]
+//     %t:llvm<i1> = g.icmp [pred=$g.eq] %2, %3
+//     %4:llvm<ptr> = g.global [@llvm.vector.reduce.or.v16i8]
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%5:state, %6:llvm<i1>):
+// }
+// data {
+// declare i32 @llvm.vector.reduce.or.v4i32(<4 x i32>)
+// }
+// ```
+func @any {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %1:llvm<i4> = g.iconst [0]
+    %m:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %bits:llvm<i4> = g.bitcast %m
+    %t:llvm<i1> = g.icmp [pred=$g.ne] %1, %bits
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// func @any {
+//   attributes "target-features"="+sse4.1"
+//   ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+//     %1:llvm<<4 x i32>> = g.xor %a, %b
+//     %2:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %1
+//     %3:llvm<i32> = g.iconst [0]
+//     %t:llvm<i1> = g.icmp [pred=$g.ne] %2, %3
+//     %4:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i32]
+//     g.return
+//     > ^exit %0, %t
+//   ^exit(%5:state, %6:llvm<i1>):
+// }
+// data {
+// declare i32 @llvm.x86.sse2.pmovmskb.128(<16 x i8>)
+// }
+// ```
+func @shared {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %bits:llvm<i16> = g.bitcast %m
+    %1:state = g.store %bits, %p, %0
+    %2:llvm<i16> = g.iconst [1]
+    %t:llvm<i1> = g.icmp [pred=$g.eq] %bits, %2
+    g.return
+    > ^exit %1, %t
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// func @shared {
+//   attributes "target-features"="+sse4.1"
+//   ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>, %p:llvm<ptr>):
+//     %1:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %a, %b
+//     %2:llvm<<16 x i8>> = g.sext %1
+//     %3:llvm<i32> = g.builtin_call [attributes=(Attribute(name="memory", argument="none", is_string=false), Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false)), callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %2
+//     %4:llvm<i16> = g.trunc %3
+//     %5:llvm<i16> = g.iconst [-1]
+//     %bits:llvm<i16> = g.xor %4, %5
+//     %6:state = g.store %bits, %p, %0
+//     %7:llvm<i16> = g.iconst [-2]
+//     %t:llvm<i1> = g.icmp [pred=$g.eq] %4, %7
+//     %8:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
+//     g.return
+//     > ^exit %6, %t
+//   ^exit(%9:state, %10:llvm<i1>):
+// }
+// ```

@@ -390,16 +390,14 @@ local rewrites, and x86's combines before legalization (zero tests, word
 products, shuffle chains, permuted reductions, vector `llvm.round`, the
 narrowed truncations and the `movmsk` pairs after it), are rewrite rules
 (doc/isel.md, "Registered rewrites"): `R_*` constants, or functions that
-bind target features. `legalize_x86_vectors()` runs them in the order they
-ran in as separate passes, so each sees what the ones before made, and
-shares a scan where that changes nothing: the shuffle chains, word
-products, vector intrinsics, permuted reductions and vector `llvm.round`
-take one, since each reads only what comes before it in the function and
-none matches what another emits; so do the loaded words for lanes and the
-lanes of truncations, which match extracts of different producers. The word high products follow in a scan
-of their own, as they read the products a vector `with.overflow` of words
-expands into; the narrowed truncations and the truncations as shuffles
-keep theirs, as the latter take the truncations the former make:
+bind target features. Two registries run to a fixpoint on either side
+of wide integer bitcast lowering. The first handles lane extracts, divisibility
+and masks. The second composes shuffles and products, expands intrinsics and
+reductions, and recognizes high products on a later visit to what a vector
+`with.overflow` of words expanded into. Byte shuffles wait until serialized
+scalars have been recognized. The later narrowing of truncations and their
+conversion to shuffles retain separate scans, since the latter takes what
+the former makes (doc/passes.md, "Order before selection").
 
 - `R_LOAD_WORD_FOR_LANES` (`isel/extracted_lanes.py`), first of all: a
   plain load of an integer vector of 16, 32 or 64 bits, whose lanes scalar
