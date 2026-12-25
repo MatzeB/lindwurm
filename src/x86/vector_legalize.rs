@@ -343,14 +343,6 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     super::compress_expand::require_compress_expand(&cx, &policy)?;
     super::scatter_intrinsics::require_scatters(&cx, &policy)?;
     changed |= crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
-    changed |= apply_rewrites(
-        &rewrites_of(vec![
-            crate::isel::extracted_lanes::rule_load_word_for_lanes(),
-            crate::isel::truncated_lanes::rule_extract_truncated_lane(),
-        ]),
-        &mut cx,
-        false,
-    )?;
     let mut product_widths = if policy.features.contains(FeatureSSE41) {
         vec![16, 32]
     } else {
@@ -366,37 +358,29 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     {
         product_widths.push(64);
     }
-    changed |= apply_rewrites(
-        &rewrites_of(vec![
-            crate::isel::divisibility::vector_divisibility_rule(product_widths),
-            RewriteRule::new("R_ADD_VECTOR_MASK", add_vector_mask).on_operations(&[GenericOp::Add]),
-        ]),
-        &mut cx,
-        false,
-    )?;
-    changed |= apply_rewrites(
-        &rewrites_of(super::zero_tests::zero_test_rules(&policy.features)),
-        &mut cx,
-        false,
-    )?;
-    changed |= apply_rewrites(
-        &rewrites_of(vec![
-            RewriteRule::new("R_MASK_BITS_AS_LANES", mask_bits_as_lanes)
-                .on_operations(&[GenericOp::Bitcast]),
-        ]),
-        &mut cx,
-        false,
-    )?;
-    // After the zero tests, which take a mask's only test whole.
-    changed |= apply_rewrites(
-        &rewrites_of(vec![
-            RewriteRule::new("R_INVERTED_MASK_BITS", inverted_mask_bits)
-                .on_operations(&[GenericOp::Bitcast]),
-        ]),
-        &mut cx,
-        false,
-    )?;
+    // Registration order breaks ties on the same operation. Mask inversion
+    // visits the bitcast before a zero test visits its user. It complements
+    // the test constant too, so the mask tests recognize the same question
+    // about the lanes ("no differences" becomes "all equal").
+    let mut rules = vec![
+        crate::isel::extracted_lanes::rule_load_word_for_lanes(),
+        crate::isel::truncated_lanes::rule_extract_truncated_lane(),
+        crate::isel::divisibility::vector_divisibility_rule(product_widths),
+        RewriteRule::new("R_ADD_VECTOR_MASK", add_vector_mask).on_operations(&[GenericOp::Add]),
+    ];
+    rules.extend(super::zero_tests::zero_test_rules(&policy.features));
+    rules.push(
+        RewriteRule::new("R_MASK_BITS_AS_LANES", mask_bits_as_lanes)
+            .on_operations(&[GenericOp::Bitcast]),
+    );
+    rules.push(
+        RewriteRule::new("R_INVERTED_MASK_BITS", inverted_mask_bits)
+            .on_operations(&[GenericOp::Bitcast]),
+    );
+    changed |= apply_rewrites(&rewrites_of(rules), &mut cx, true)?;
     changed |= crate::isel::wide_integers::lower_wide_integer_bitcasts(&mut cx)?;
+    // A later iteration sees the products of dwords made by expanding
+    // umul/smul.with.overflow of words and can take their high halves.
     let sse41 = policy.features.contains(FeatureSSE41);
     let mut scan_rules = vec![
         crate::isel::shuffle_chains::rule_compose_shuffle_chains(),
@@ -413,17 +397,12 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         })
         .on_callee_prefixes(&["llvm.round."]),
     );
-    changed |= apply_rewrites(&rewrites_of(scan_rules), &mut cx, false)?;
-    // After the intrinsics: a vector umul/smul.with.overflow of words expands into the products of
-    // dwords whose high halves this takes.
-    changed |= apply_rewrites(
-        &rewrites_of(vec![super::integer_multiply::word_high_product_rule(
-            &policy.features,
-        )]),
-        &mut cx,
-        false,
-    )?;
-    // Byte moves and masks after what the scans above compose and expand.
+    scan_rules.push(super::integer_multiply::word_high_product_rule(
+        &policy.features,
+    ));
+    changed |= apply_rewrites(&rewrites_of(scan_rules), &mut cx, true)?;
+    // Byte shuffles can consume part of a serialization before its root
+    // is visited. Let R_SERIALIZED_SCALAR_BYTES finish across the graph.
     changed |= apply_rewrites(
         &rewrites_of(vec![super::byte_shuffles::byte_shuffle_rule(
             &policy.features,
@@ -431,6 +410,8 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &mut cx,
         false,
     )?;
+    // Python handles packed memory inside expand_vector_operations.
+    // Keep this separate scan at the same point in legalization.
     for block in cx.blocks() {
         for operation in cx.context.block(block).operations().to_vec() {
             changed |= packed_memory(&mut cx, operation);
