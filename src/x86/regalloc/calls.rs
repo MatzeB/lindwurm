@@ -756,7 +756,23 @@ pub(super) fn try_preserve(
                 env.ctx.cheaper_registers.get(&register_class).copied(),
             ) {
                 Some(register) => register,
-                None if env.ctx.call_positions.contains_key(&before) => {
+                None => {
+                    // call_reloads recorded every call before the walk. An operation that
+                    // replaces a call, such as a reload folded into its target, must take
+                    // over its entry in call_positions.
+                    let known = env.ctx.call_positions.contains_key(&before);
+                    debug_assert!(
+                        known
+                            || !opcode_of(env.cx, before)
+                                .is_some_and(|op| op.info().has_trait(traits::IS_CALL)),
+                        "{} is a call unknown to the call exchange",
+                        env.cx.operation_name(before).name
+                    );
+                    // In release, skip the exchange if the entry is missing. Otherwise
+                    // exchange_entry_value would panic when indexing call_positions.
+                    if !known {
+                        return false;
+                    }
                     match exchange_entry_value(
                         env,
                         state,
@@ -769,7 +785,6 @@ pub(super) fn try_preserve(
                         None => return false,
                     }
                 }
-                None => return false,
             }
         }
     };
