@@ -43,6 +43,21 @@ again before emission, including final register classes, or `LLPARSE_VERIFY=0` t
 Standalone MIR input always receives a full check. LLVM input is verified on parsing and, when
 checking every pass, between the steps of strength reduction.
 
+Full checks also verify the generic MIR phase. Transfer starts the history.
+Aggregate splitting, vector legalization, wide integer lowering and scalar
+legalization each advance it even if they make no changes. Each step can
+repeat. The verifier checks all guarantees reached so far in one walk,
+using the legalizers’ predicates. It checks lane-wise results against the
+widest available vector registers and leaves existing ABI carriers alone.
+
+Immediately before selection, both debug and release builds check the
+accumulated guarantees unless a full check just covered that input.
+Selection requires the scalar carrier phase and creates a function without
+a phase. MIR text omits this history. Reparse preserves it, and a capture
+resumed with `--start-before` or `--start-after` recovers the last milestone
+before the first requested stage, stopping at selection. Standalone MIR
+passes leave unknown history alone.
+
 The verifier is cheap enough to stay on in dev builds: contexts for diagnostics are formatted only
 when an error is reported (`ir::LazyStr`), tables go by the numbers of values, operands and edges,
 and the checks of register lifetimes run only where a quick question

@@ -113,14 +113,14 @@ pub fn leaves(layout: &crate::llvm_ir::DataLayout, ty: &LlvmType) -> R<Vec<Leaf>
     Ok(result)
 }
 
-fn is_aggregate(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
-    let Type::Llvm(text) = &cx.context.value(value).ty else {
+fn is_aggregate(cx: &crate::mir::Context, value: ValueId) -> bool {
+    let Type::Llvm(text) = &cx.value(value).ty else {
         return false;
     };
     match text.as_bytes() {
         [b'{' | b'[', ..] | [b'<', b'{', ..] => true,
         [b'%', ..] => matches!(
-            &*cx.value_type(value).resolved(),
+            &*matchers::value_type(cx, value).resolved(),
             LlvmType::Struct { .. } | LlvmType::Array { .. }
         ),
         _ => false,
@@ -239,7 +239,7 @@ impl Splitter<'_, '_> {
             let inputs = matchers::data_inputs(self.cx.context, insertion);
             let (whole, member) = (inputs[0], inputs[1]);
             let inserted = indices(self.cx, insertion);
-            if is_aggregate(self.cx, member) {
+            if is_aggregate(self.cx.context, member) {
                 self.trace(member)?;
                 for leaf in self.leaves(&self.cx.value_type(member))?.iter() {
                     let path = [&inserted[..], &leaf.path].concat();
@@ -520,7 +520,7 @@ impl Splitter<'_, '_> {
         };
         for edge in self.cx.context.block(block).incoming().to_vec() {
             let source = self.cx.context.edge(edge).source;
-            let value = self.passed(edge, argument);
+            let value = passed(self.cx.context, edge, argument);
             for (&part, made) in parts.iter().zip(self.parts(source, value)?) {
                 let operand = self
                     .cx
@@ -536,16 +536,11 @@ impl Splitter<'_, '_> {
         Ok(())
     }
 
-    fn passed(&self, edge: crate::ir::EdgeId, argument: ValueId) -> ValueId {
-        let number = self.cx.context.value(argument).number();
-        let operand = self.cx.context.edge(edge).operands()[number];
-        matchers::operand_value(self.cx.context, operand)
-    }
-
     /// Read a leaf where it comes from.
     fn fold_extraction(&mut self, extraction: OperationId) -> R<()> {
         let result = self.cx.result(extraction);
-        if is_aggregate(self.cx, result) || self.cx.context.value(result).uses().is_empty() {
+        if is_aggregate(self.cx.context, result) || self.cx.context.value(result).uses().is_empty()
+        {
             return Ok(());
         }
         let source = matchers::data_inputs(self.cx.context, extraction)[0];
@@ -564,31 +559,52 @@ impl Splitter<'_, '_> {
         }
         Ok(())
     }
+}
 
-    /// Whether a block argument is the program's to split: not one that the function's callers, its
-    /// returns, the unwinder or a second return set.
-    fn splits(&self, block: BlockId, argument: ValueId) -> bool {
-        let context = &*self.cx.context;
-        let properties = &context.block(block).properties;
-        is_aggregate(self.cx, argument)
-            && Some(block) != self.cx.function.entry(context)
-            && Some(block) != self.cx.function.exit(context)
-            && !properties.landing_pad
-            && !properties.abnormal_entry
-            && !crate::mir::returns_twice::is_dispatch(context, block)
-            // The leaves of a terminator's result could only be taken out behind it, on the edge:
-            // selection does that (`invoke`, `callbr`).
-            && !context.block(block).incoming().iter().any(|&edge| {
-                let terminator = context.block(context.edge(edge).source).terminator();
-                let owner = matchers::defining_op(context, self.passed(edge, argument));
-                owner.is_some() && owner == terminator
-            })
-    }
+fn passed(context: &crate::mir::Context, edge: crate::ir::EdgeId, argument: ValueId) -> ValueId {
+    let number = context.value(argument).number();
+    let operand = context.edge(edge).operands()[number];
+    matchers::operand_value(context, operand)
+}
+
+/// Whether a block argument is the program's to split: not one that the function's callers, its
+/// returns, the unwinder or a second return set.
+pub(crate) fn splits_argument(
+    context: &crate::mir::Context,
+    function: &crate::mir::MIFunction,
+    block: BlockId,
+    argument: ValueId,
+) -> bool {
+    let properties = &context.block(block).properties;
+    is_aggregate(context, argument)
+        && Some(block) != function.entry(context)
+        && Some(block) != function.exit(context)
+        && !properties.landing_pad
+        && !properties.abnormal_entry
+        && !crate::mir::returns_twice::is_dispatch(context, block)
+        // The leaves of a terminator's result could only be taken out behind it, on the edge:
+        // selection does that (`invoke`, `callbr`).
+        && !context.block(block).incoming().iter().any(|&edge| {
+            let terminator = context.block(context.edge(edge).source).terminator();
+            let owner = matchers::defining_op(context, passed(context, edge, argument));
+            owner.is_some() && owner == terminator
+        })
+}
+
+/// The whole-aggregate operations replaced with leaf operations.
+pub(crate) fn splits_operation(c: &crate::mir::Context, op: OperationId, name: GenericOp) -> bool {
+    let value = match name {
+        GenericOp::Load | GenericOp::Select | GenericOp::Freeze => c.operation(op).results()[0],
+        GenericOp::Store => matchers::data_inputs(c, op)[0],
+        _ => return false,
+    };
+    is_aggregate(c, value)
 }
 
 /// Split the struct and array values of the function; return whether there was one.
 /// `parallel_loads` as for the transfer: whether the loads of the leaves read from the same state.
 pub fn split_aggregates(cx: Cx<'_, '_>, parallel_loads: bool) -> R<bool> {
+    super::phases::GenericPhase::AggregatesSplit.enter(cx.function)?;
     crate::mir::identified_types(cx.data.as_ref()).with(|| split(cx, parallel_loads))
 }
 
@@ -599,7 +615,7 @@ fn split(cx: Cx<'_, '_>, parallel_loads: bool) -> R<bool> {
         let results = data.operations().iter();
         let results = results.flat_map(|&o| cx.context.operation(o).results());
         let mut values = data.arguments().iter().chain(results);
-        values.any(|&value| is_aggregate(cx, value))
+        values.any(|&value| is_aggregate(cx.context, value))
     });
     if !any {
         return Ok(false);
@@ -622,27 +638,20 @@ fn split(cx: Cx<'_, '_>, parallel_loads: bool) -> R<bool> {
     let mut arguments = Vec::new();
     for &block in &blocks {
         for argument in splitter.cx.context.block(block).arguments().to_vec() {
-            if splitter.splits(block, argument) {
+            if splits_argument(splitter.cx.context, splitter.cx.function, block, argument) {
                 arguments.push((argument, splitter.add_arguments(block, argument)?));
             }
         }
     }
     for operation in operations {
-        match opcode(splitter.cx, operation) {
-            Some(name @ (GenericOp::Load | GenericOp::Select | GenericOp::Freeze))
-                if is_aggregate(splitter.cx, splitter.cx.result(operation)) =>
-            {
+        if let Some(name) = opcode(splitter.cx, operation)
+            && splits_operation(splitter.cx.context, operation, name)
+        {
+            if name == GenericOp::Store {
+                splitter.store(operation)?;
+            } else {
                 splitter.split_definition(operation, name)?;
             }
-            Some(GenericOp::Store)
-                if is_aggregate(
-                    splitter.cx,
-                    matchers::data_inputs(splitter.cx.context, operation)[0],
-                ) =>
-            {
-                splitter.store(operation)?;
-            }
-            _ => {}
         }
     }
     for (argument, parts) in arguments {

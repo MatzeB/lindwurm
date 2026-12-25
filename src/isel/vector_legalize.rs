@@ -201,6 +201,36 @@ pub fn is_lanewise(op: GenericOp) -> bool {
     LANEWISE.contains(&op)
 }
 
+fn is_mask_compare(c: &crate::mir::Context, op: OperationId, name: GenericOp) -> bool {
+    matches!(name, GenericOp::Icmp | GenericOp::Fcmp)
+        && matches!(
+            matchers::value_type(c, matchers::result_value(c, op)),
+            LlvmType::Vector { .. }
+        )
+}
+
+/// Check lane-wise results under the widest policy. Mask comparisons
+/// leave splitting to their users. ABI vectors and shuffles can bridge pieces.
+pub(crate) fn illegal_vector_result(
+    c: &crate::mir::Context,
+    op: OperationId,
+    name: GenericOp,
+    policy: &crate::x86::vector_policy::X86VectorPolicy,
+) -> bool {
+    if !is_lanewise(name) {
+        return false;
+    }
+    let value = c.operation(op).results()[0];
+    if !matches!(&c.value(value).ty, Type::Llvm(text) if text.starts_with('<')) {
+        return false;
+    }
+    if is_mask_compare(c, op, name) {
+        return false;
+    }
+    let ty = matchers::value_type(c, value);
+    matches!(ty,LlvmType::Vector{scalable,..} if scalable || policy.type_action(&ty)!=TypeAction::Legal)
+}
+
 /// Intrinsics that apply to each lane on its own (LangRef's "element-wise").
 const ELEMENTWISE: [&str; 59] = [
     "acos",
@@ -458,10 +488,8 @@ impl<'p> Legalizer<'p> {
 
     /// A vector compare: its mask's users make its chunks.
     pub fn mask_compare(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
-        let compare = [GenericOp::Icmp, GenericOp::Fcmp]
-            .iter()
-            .any(|o| o.id() == cx.context.opcode(operation));
-        compare && vector_type(cx, cx.result(operation)).is_some()
+        GenericOp::from_id(cx.context.opcode(operation))
+            .is_some_and(|name| is_mask_compare(cx.context, operation, name))
     }
 
     /// Whether `value` is made as its lanes: a result of an unrolled operation or a block

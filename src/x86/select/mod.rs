@@ -286,6 +286,8 @@ pub fn select_x86_instructions(
     index: usize,
     overrides: &crate::x86::policy::PolicyOverrides,
 ) -> Result<()> {
+    crate::isel::phases::GenericPhase::ScalarCarriers
+        .require(&module.functions[index], "x86_select_instructions")?;
     let mut policy = X86Policy::for_function(module, index)?;
     overrides.apply(&mut policy);
     let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());

@@ -59,8 +59,21 @@ pub struct ScalarLegalizationContext {
 
 type Scx<'a, 'b> = &'a mut RewriteContext<'b, ScalarLegalizationContext>;
 
+pub(crate) fn required_carrier(
+    source: &LlvmType,
+    policy: &dyn ScalarLegalizationPolicy,
+    layout: &crate::llvm_ir::DataLayout,
+) -> Option<u32> {
+    match source {
+        LlvmType::Integer(bits) => policy.carrier_bits(*bits),
+        LlvmType::Pointer { address_space } => policy.pointer_carrier_bits(*address_space, layout),
+        _ => None,
+    }
+}
+
 /// Assign integer/pointer carriers while preserving each logical source type.
-pub fn legalize_scalar_types(cx: Scx<'_, '_>) -> bool {
+pub fn legalize_scalar_types(cx: Scx<'_, '_>) -> Result<bool, String> {
+    super::phases::GenericPhase::ScalarCarriers.enter(cx.function)?;
     let mut values: Vec<ValueId> = Vec::new();
     for block in cx.blocks() {
         values.extend(cx.context.block(block).arguments());
@@ -76,14 +89,7 @@ pub fn legalize_scalar_types(cx: Scx<'_, '_>) -> bool {
             continue;
         };
         let source = LlvmType::from_mir_text(text);
-        let width = match &source {
-            LlvmType::Integer(bits) => cx.extra.policy.carrier_bits(*bits),
-            LlvmType::Pointer { address_space } => cx
-                .extra
-                .policy
-                .pointer_carrier_bits(*address_space, &cx.layout),
-            _ => None,
-        };
+        let width = required_carrier(&source, cx.extra.policy, &cx.layout);
         let Some(width) = width else { continue };
         let own = matches!(source, LlvmType::Integer(bits) if bits == width);
         let ty = Type::Scalar {
@@ -94,7 +100,7 @@ pub fn legalize_scalar_types(cx: Scx<'_, '_>) -> bool {
         cx.context.set_value_type(value, ty);
         changed = true;
     }
-    changed
+    Ok(changed)
 }
 
 /// The integer width a value is logically computed in.

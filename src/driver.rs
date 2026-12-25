@@ -79,12 +79,20 @@ pub enum DriverError {
     Message(String),
     /// Python's check_mir prints all errors of the first invalid input function.
     FunctionCheck(Vec<crate::ir::VerifyError>),
+    SelectionCheck(Vec<crate::ir::VerifyError>),
 }
 use DriverError::Message;
 impl std::fmt::Display for DriverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::RefusedInput(text) | Message(text) => f.write_str(text),
+            Self::SelectionCheck(errors) => {
+                f.write_str("Generic phase check failed before selection:")?;
+                for error in errors {
+                    write!(f, "\n  {error}")?;
+                }
+                Ok(())
+            }
             Self::FunctionCheck(errors) => {
                 f.write_str("Function check failed:")?;
                 for error in errors {
@@ -1512,6 +1520,21 @@ fn full_boundary(stage: &str, next: Option<&str>) -> bool {
     ) || (next.is_none() && stage != "x86.emit.x86_emit_function")
 }
 
+fn check_selection_input(module: &mir::Module, index: usize) -> Result<()> {
+    let mut errors = Vec::new();
+    mir::check_generic_phase(
+        &module.contexts[index],
+        &module.functions[index],
+        module.data.as_ref(),
+        Some(&module.target),
+        &mut errors,
+    );
+    if !errors.is_empty() {
+        return Err(DriverError::SelectionCheck(errors));
+    }
+    Ok(())
+}
+
 fn run_stages(
     module: &mut mir::Module,
     stages: impl Iterator<Item = usize>,
@@ -1524,6 +1547,8 @@ fn run_stages(
     let naked = crate::x86::naked::is_naked(&module.functions[index]);
     let mut run = crate::passes::run::PassRunContext::default();
     let verification = Verification::current();
+    // A resumed capture was checked on input. A pass invalidates that check.
+    let mut checked = true;
     let mut pending = Vec::new();
     let mut stages = stages
         .filter(|&stage| {
@@ -1536,6 +1561,10 @@ fn run_stages(
         .peekable();
     while let Some(stage) = stages.next() {
         let name = STAGES[stage];
+        if name == "x86.isel.x86_select_instructions" && !checked {
+            check_selection_input(module, index)?;
+        }
+        checked = false;
         // Transfer::next has already produced this function.
         if name == "x86.emit.x86_emit_function" {
             // The real emission is timed in write_functions after frame naming.
@@ -1566,6 +1595,7 @@ fn run_stages(
                 f.verify_full(
                     c,
                     module.data.as_ref(),
+                    Some(&module.target),
                     &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
                     &unavailable,
                     encodings_are_final(stage),
@@ -1586,6 +1616,7 @@ fn run_stages(
                 ));
             }
             if full {
+                checked = true;
                 pending.clear();
             }
         }
@@ -1620,6 +1651,9 @@ fn maybe_reparse(module: &mut mir::Module, index: usize, stage: usize) -> Result
         ));
     };
     let policy = module.functions[index].policy.clone();
+    function
+        .generic_phase
+        .set(module.functions[index].generic_phase.get());
     module.functions[index] = function;
     module.contexts[index] = context;
     module.functions[index].policy = policy;
@@ -1703,7 +1737,7 @@ fn run_stage(
             if operations {
                 crate::isel::legalize::legalize_scalar_operations(&mut cx).map_err(Message)?;
             } else {
-                crate::isel::legalize::legalize_scalar_types(&mut cx);
+                crate::isel::legalize::legalize_scalar_types(&mut cx).map_err(Message)?;
             }
             let entries = std::mem::take(&mut cx.new_pool_entries);
             append_pool_entries(&mut functions[function], entries);
@@ -2408,6 +2442,18 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
     }
     let mut module = crate::mir_parse::parse_file((*text).as_ref()).ctx()?;
     drop(text);
+    if (selection.start_before.is_some() || selection.start_after.is_some())
+        && let Some(&first) = stages.first()
+    {
+        let phase = STAGES[..first]
+            .iter()
+            .rev()
+            .take_while(|&&stage| stage != "x86.isel.x86_select_instructions")
+            .find_map(|stage| crate::isel::phases::phase_by_pass(stage));
+        for function in &module.functions {
+            function.generic_phase.set(phase);
+        }
+    }
     let errors = module.verify_parsed(
         &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
         |function| {
@@ -3037,3 +3083,6 @@ mod value_name_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod generic_phases;

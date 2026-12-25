@@ -96,6 +96,143 @@ fn check_successor_probabilities(
     }
 }
 
+/// Verify the cumulative type guarantees in one walk over definitions.
+pub(crate) fn check_generic_phase(
+    c: &Context,
+    f: &MIFunction,
+    data: Option<&crate::llvm_ir::Module>,
+    target: Option<&MIRTarget>,
+    errors: &mut Vec<VerifyError>,
+) {
+    use crate::isel::{
+        aggregates::{splits_argument, splits_operation},
+        phases::GenericPhase::*,
+        rewrite::matchers,
+        vector_legalize::illegal_vector_result,
+        wide_integers::{wide_bitcast_integer, wide_computation},
+    };
+    let Some(phase) = f.generic_phase.get() else {
+        return;
+    };
+    if phase == Transferred {
+        return;
+    }
+    let vectors = phase >= VectorPieces;
+    // Captures are checked before the driver installs the full module policy.
+    let fallback = if vectors && f.policy.is_none() {
+        crate::x86::policy::X86Policy::of_function(f).ok()
+    } else {
+        None
+    };
+    let policy = f
+        .policy
+        .as_ref()
+        .or(fallback.as_ref())
+        .map(crate::x86::vector_legalize::widest_vector_policy);
+    let scalars = phase >= ScalarCarriers;
+    let layout = std::cell::OnceCell::new();
+    let carrier = |value: ValueId, block: BlockId, errors: &mut Vec<VerifyError>| {
+        let v = c.value(value);
+        let Type::Llvm(text) = &v.ty else { return };
+        if !text.starts_with(['i', 'p']) {
+            return;
+        }
+        let ty = LlvmType::from_mir_text(text);
+        let Some(width) = crate::isel::legalize::required_carrier(
+            &ty,
+            crate::x86::legalize::x86_scalar_legalization().policy,
+            layout.get_or_init(|| match target {
+                Some(target) => crate::isel::rewrite::module_layout(target, data),
+                None => data
+                    .map(crate::llvm_ir::DataLayout::for_module)
+                    .unwrap_or_default(),
+            }),
+        ) else {
+            return;
+        };
+        let place = match v.owner {
+            ValueProducer::Block(_) => format!("argument {}", v.number()),
+            ValueProducer::Operation(op) => c.operation_name(op).to_string(),
+        };
+        report(
+            errors,
+            &format!(
+                "^{} {place} in phase SCALAR_CARRIERS",
+                c.block(block).label.to_text()
+            ),
+            format!("expected {width}-bit carrier after legalize_scalar_types"),
+        );
+    };
+    crate::mir::identified_types(data).with(|| {
+        for &b in f.blocks(c) {
+            let block = c.block(b);
+            for &arg in block.arguments() {
+                if scalars {
+                    carrier(arg, b, errors);
+                }
+                if splits_argument(c, f, b, arg) {
+                    report(
+                        errors,
+                        &format!(
+                            "^{} argument {} in phase {}",
+                            block.label.to_text(),
+                            c.value(arg).number(),
+                            phase.name()
+                        ),
+                        "aggregate after split_aggregates",
+                    );
+                }
+            }
+            for &op in block.operations() {
+                let operation = c.operation(op);
+                let name = GenericOp::from_id(operation.name);
+                let problem = if name.is_some_and(|name| splits_operation(c, op, name)) {
+                    Some("aggregate after split_aggregates")
+                } else if vectors
+                    && name == Some(GenericOp::Bitcast)
+                    && wide_bitcast_integer(
+                        &matchers::value_type(
+                            c,
+                            matchers::operand_value(c, operation.operands()[0]),
+                        ),
+                        &matchers::value_type(c, operation.results()[0]),
+                    )
+                    .is_some()
+                {
+                    Some("wide vector bitcast after legalize_x86_vectors")
+                } else if vectors
+                    && name
+                        .zip(policy.as_ref())
+                        .is_some_and(|(name, policy)| illegal_vector_result(c, op, name, policy))
+                {
+                    Some("illegal vector piece after legalize_x86_vectors")
+                } else if phase >= WideIntegersLowered && wide_computation(c, op) {
+                    Some("wide integer computation after lower_wide_integers")
+                } else {
+                    None
+                };
+                if let Some(problem) = problem {
+                    report(
+                        errors,
+                        &format!(
+                            "^{} {} in phase {}",
+                            block.label.to_text(),
+                            c.operation_name(op),
+                            phase.name()
+                        ),
+                        problem,
+                    );
+                }
+                if scalars {
+                    for &value in operation.results() {
+                        carrier(value, b, errors);
+                    }
+                }
+            }
+        }
+    });
+}
+
 impl Module {
     pub fn verify(&self) -> Vec<VerifyError> {
         self.verify_with(&[], |_| RegisterUnits::EMPTY)
@@ -149,12 +286,15 @@ impl Module {
             if stop_on_error && !errors.is_empty() {
                 break;
             }
-            errors.extend(function.verify_with(
+            errors.extend(function.verify_full(
                 context,
                 data,
+                Some(&self.target),
                 unspillable,
                 &unavailable(function),
                 false,
+                true,
+                &mut analyses::Manager::new(&mut Default::default()),
             ));
         }
         errors
@@ -325,6 +465,7 @@ impl MIFunction {
         self.verify_full(
             c,
             data,
+            None,
             unspillable,
             unavailable,
             final_register_classes,
@@ -339,6 +480,7 @@ impl MIFunction {
         &self,
         c: &Context,
         data: Option<&crate::llvm_ir::Module>,
+        target: Option<&MIRTarget>,
         unspillable: &[crate::x86::registers::Register],
         unavailable: &RegisterUnits,
         final_register_classes: bool,
@@ -750,6 +892,9 @@ impl MIFunction {
             }
         }
         self.check_reachability(c, &mut errors);
+        if errors.is_empty() {
+            check_generic_phase(c, self, data, target, &mut errors);
+        }
         if !options.scheduled && errors.is_empty() {
             check_cycles(c, self, &mut errors);
         }

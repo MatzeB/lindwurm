@@ -317,7 +317,16 @@ fn mask_bits_as_lanes(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -
     true
 }
 
+pub fn widest_vector_policy(policy: &X86Policy) -> super::vector_policy::X86VectorPolicy {
+    let width = super::vector_policy::vector_register_bits(policy);
+    super::vector_policy::X86VectorPolicy {
+        ymm: width >= 256,
+        zmm: width == 512,
+    }
+}
+
 pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool, String> {
+    crate::isel::phases::GenericPhase::VectorPieces.enter(&module.functions[function])?;
     let Module {
         contexts,
         functions,

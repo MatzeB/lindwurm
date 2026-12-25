@@ -2051,6 +2051,7 @@ pub fn lower_wide_integers<X>(
     carry_operations: bool,
     parallel_loads: bool,
 ) -> R<bool> {
+    super::phases::GenericPhase::WideIntegersLowered.enter(cx.function)?;
     // The operations are expanded in their definition order: the limbs come out in the order
     // in which the wide operations are visited.
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
@@ -2210,14 +2211,10 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
             continue;
         }
         let ty = cx.value_type(cx.result(operation));
-        let (bits, to_vector) = match (&source_type, &ty) {
-            (LlvmType::Integer(bits), LlvmType::Vector { .. }) => (*bits, true),
-            (LlvmType::Vector { .. }, LlvmType::Integer(bits)) => (*bits, false),
-            _ => continue,
-        };
-        if !(128..=MAX_WIDE_BITS).contains(&bits) || !bits.is_power_of_two() {
+        let Some(bits) = wide_bitcast_integer(&source_type, &ty) else {
             continue;
-        }
+        };
+        let to_vector = matches!(ty, LlvmType::Vector { .. });
         let limbs = bits / 64;
         let words = LlvmType::Vector {
             count: u64::from(limbs),
@@ -2303,4 +2300,46 @@ pub fn lower_wide_integer_bitcasts<X>(cx: &mut RewriteContext<'_, X>) -> R<bool>
         changed = true;
     }
     Ok(changed)
+}
+
+pub(crate) fn wide_bitcast_integer(source: &LlvmType, result: &LlvmType) -> Option<u32> {
+    match (source, result) {
+        (LlvmType::Integer(bits), LlvmType::Vector { .. })
+        | (LlvmType::Vector { .. }, LlvmType::Integer(bits))
+            if (128..=MAX_WIDE_BITS).contains(bits) && bits.is_power_of_two() =>
+        {
+            Some(*bits)
+        }
+        _ => None,
+    }
+}
+
+/// Boundaries and joins can still read or produce wide integers as limbs.
+pub(crate) fn wide_computation(c: &crate::mir::Context, operation: OperationId) -> bool {
+    use GenericOp::*;
+    let op = c.operation(operation);
+    if matches!(
+        GenericOp::from_id(op.name),
+        Some(
+            Call | BuiltinCall
+                | InlineAsmCall
+                | Invoke
+                | Return
+                | InsertValue
+                | ExtractValue
+                | JoinIntegers
+                | ExtractInteger
+                | Arbitrary
+        )
+    ) {
+        return false;
+    }
+    op.results()
+        .iter()
+        .copied()
+        .chain(op.operands().iter().filter_map(|&o| c.operand(o).value))
+        .any(|v| {
+            matches!(&c.value(v).ty, Type::Llvm(text) if text.starts_with('i')
+                && matches!(LlvmType::from_mir_text(text), LlvmType::Integer(bits) if bits > 64))
+        })
 }

@@ -19,7 +19,8 @@ target/release/cg_test --asm=full input.ll
 `--start-after=PASS` and `--run-pass=PASS` (pass names from `--list-passes`), `--function=NAME`,
 `--print-analysis=NAME`, and `--check` for the `// RUN:` / `// CHECK` tests of `.mi` files. Debug builds
 check the MIR control-flow graph after each pass and run full verification, including an independent
-analysis cache audit, at seven pipeline boundaries. Release builds keep full verification after
+analysis cache audit, at seven pipeline boundaries. Both builds check generic type guarantees before selection.
+Release builds keep full verification after
 register allocation. Use `--verify-each` or `LLPARSE_VERIFY_EACH=1` for full checks after every pass.
 [Build modes](doc/rust_build.md) describes the boundaries and `LLPARSE_VERIFY` settings.
 

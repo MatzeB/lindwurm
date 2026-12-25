@@ -322,6 +322,7 @@ mod tests {
             let errors = f.verify_full(
                 c,
                 None,
+                None,
                 &[],
                 &crate::x86::registers::RegisterUnits::EMPTY,
                 false,

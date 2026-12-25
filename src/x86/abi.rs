@@ -905,44 +905,14 @@ pub fn check_wide_integers_lowered(
     function: &crate::mir::MIFunction,
     before: &str,
 ) {
-    use GenericOp::*;
     for &block in function.blocks(context) {
         for &operation in context.block(block).operations() {
-            let opcode = context.opcode(operation);
-            if [
-                Call,
-                BuiltinCall,
-                InlineAsmCall,
-                Invoke,
-                Return,
-                InsertValue,
-                ExtractValue,
-                JoinIntegers,
-                ExtractInteger,
-                Arbitrary,
-            ]
-            .iter()
-            .any(|o| o.id() == opcode)
-            {
-                continue;
-            }
-            let values = context
-                .operation(operation)
-                .results()
-                .iter()
-                .copied()
-                .chain(matchers::data_inputs(context, operation));
-            for value in values {
-                if let Type::Llvm(text) = &context.value(value).ty
-                    && let LlvmType::Integer(bits) = LlvmType::from_mir_text(text)
-                    && bits > 64
-                {
-                    panic!(
-                        "@{}: {} on a wide integer reached {before}; lower_wide_integers has to run first",
-                        function.name.escaped(),
-                        context.op_name(context.opcode(operation)).name
-                    );
-                }
+            if crate::isel::wide_integers::wide_computation(context, operation) {
+                panic!(
+                    "@{}: {} on a wide integer reached {before}; lower_wide_integers has to run first",
+                    function.name.escaped(),
+                    context.op_name(context.opcode(operation)).name
+                );
             }
         }
     }

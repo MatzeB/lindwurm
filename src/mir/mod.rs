@@ -16,6 +16,7 @@ pub mod returns_twice;
 pub mod state;
 pub mod unreachable;
 mod verify;
+pub(crate) use verify::check_generic_phase;
 mod verify_machine;
 mod verify_quick;
 pub mod verify_registers;
@@ -803,6 +804,8 @@ pub struct ProfileCounts {
 
 #[derive(Debug)]
 pub struct MIFunction {
+    /// Pipeline history only. Rewrite contexts borrow the function immutably.
+    pub generic_phase: std::cell::Cell<Option<crate::isel::phases::GenericPhase>>,
     pub name: ByteString,
     /// The function's LLVM attributes, in LLVM syntax.
     pub attributes: Option<String>,
@@ -857,6 +860,7 @@ impl MIFunction {
             frame_size: 0,
             abi_plan: None,
             policy: None,
+            generic_phase: Default::default(),
         }
     }
     pub fn blocks<'a>(&self, context: &'a Context) -> &'a [BlockId] {
