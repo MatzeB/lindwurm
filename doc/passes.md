@@ -205,9 +205,10 @@ cleanup to a fixpoint, then recovers whole-word operations in one scan.
 
 ## Order before selection
 
-`pipeline_stages()` in `x86/passes.py` fixes the order of the MIR passes before
-instruction selection, and `x86/isel/lowering.py:lower_to_x86()` repeats it
-for unit tests.
+`pipeline_stages()` in `x86/passes.py` fixes the order. The unit test driver
+`lower_to_x86()` runs that list through instruction selection. It can disable
+parallel loads or keep unread loads through both load cleanup and late
+simplification for tests of selection.
 
 A new local rule belongs in an existing registry. Give it a separate
 run or a new pass only for one of these reasons. The reason constrains
@@ -271,9 +272,7 @@ unlowered i128 value would keep its LLVM type through scalar legalization,
 and its calls would stay out of the ABI plan, which is why `plan_x86_abi`
 checks for one. A check for legal vectors at the same point is not made:
 vectors wider than a register stay legitimately at function and call
-boundaries and in the values that feed them. `lower_to_x86()` lacked
-`lower_wide_integers` until that check found it; it still omits
-`cse_constants`. Building both pipelines from one list would end that drift.
+boundaries and in the values that feed them.
 
 ### Inside vector legalization
 

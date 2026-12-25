@@ -71,6 +71,18 @@ def _operations(function: MIFunction) -> list[Operation]:
     return [operation for block in function.blocks for operation in block.operations]
 
 
+def test_selection_keeps_both_parts_of_an_aggregate_load() -> None:
+    """Split the aggregate and honor remove_unread=False for the unused part."""
+    function = _select("""
+        define i64 @field(ptr %p) {
+            %pair = load { i64, i64 }, ptr %p
+            %field = extractvalue { i64, i64 } %pair, 1
+            ret i64 %field
+        }
+    """)
+    assert sum(op.name is I_MOV64rm for op in _operations(function)) == 2
+
+
 def _states(operation: Operation) -> list[Value]:
     return [
         operand.value

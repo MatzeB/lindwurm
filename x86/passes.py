@@ -457,6 +457,7 @@ class X86PipelineOptions:
     # Where the pressure scheduler adds what it did.
     schedule_statistics: PressureScheduleStatistics | None = None
     parallel_loads: bool = True
+    remove_unread: bool = True
     constant_load_state: bool = True
     pure_call_state: bool = True
     safe_div_state: bool = True
@@ -662,7 +663,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             arguments=lambda state: (state.policy,),
             keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
         ),
-        _mir_stage(remove_unread_loads),
+        _mir_stage(
+            remove_unread_loads,
+            keywords=lambda state: {"enabled": state.options.remove_unread},
+        ),
         _mir_stage(cse_constants),
         _mir_stage(lower_x86_switches, arguments=lambda state: (state.policy,)),
         _mir_stage(lower_x86_mir, arguments=lambda state: (state.policy,)),
@@ -690,6 +694,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(
             simplify_legalized_mir,
             arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
+            keywords=lambda state: {"remove_unread": state.options.remove_unread},
         ),
         Stage(
             x86_select_instructions, StageContext.mir, execute=_select, full_after=True

@@ -30,6 +30,6 @@ def unordered_load(operation: Operation) -> bool:
     )
 
 
-def remove_unread_loads(function: MIFunction) -> bool:
+def remove_unread_loads(function: MIFunction, *, enabled: bool = True) -> bool:
     """Remove the unread loads of generic MIR; return whether MIR changed."""
-    return remove_dead_code(function, unordered=unordered_load)
+    return enabled and remove_dead_code(function, unordered=unordered_load)
