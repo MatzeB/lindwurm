@@ -283,7 +283,7 @@ peak was 261.845 MB in register allocation with either path in a single metered
 build. The LSR peak stayed at 13.690 MB and allocations fell from 3,334,648 to
 2,303,083. With jemalloc decay disabled for diagnosis, RSS fell from 386,136 to
 379,104 KiB over four pairs. The evidence points to less time for decay before
-the peak. Allocator settings are unchanged. The reader had identical requested
+the peak. Decay settings are unchanged. The reader had identical requested
 peaks (844.367 MB) and allocation counts (157,957,022) on both paths.
 With the sibling-demand filter (`52e97c860`), reader RSS rose 1.21% while
 requested peaks stayed at 424.431 MB in placement and 844.367 MB overall.
@@ -438,7 +438,8 @@ Both versions retained 86,520,456 bytes after shrinking and peaked at
 peak RSS rose by 14.7 MiB in the pinned pairs. With jemalloc decay disabled,
 the difference fell to 0.52 MiB over five pairs, but absolute peaks
 rose from roughly 934 and 949 MiB to 1,173 MiB each.
-The default allocator settings stay in place.
+The jemalloc build now requests transparent huge pages for data and metadata.
+The dirty and muzzy page decay settings remain at their defaults.
 
 Two measured alternatives were left out.
 

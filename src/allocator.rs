@@ -8,6 +8,13 @@
 use std::alloc::{GlobalAlloc, Layout};
 use tikv_jemallocator::Jemalloc;
 
+// Ask for transparent huge pages to reduce page faults and TLB misses on large
+// functions. jemalloc reads _RJEM_MALLOC_CONF afterwards, so callers can override it.
+#[unsafe(export_name = "_rjem_malloc_conf")]
+pub static MALLOC_CONF: Option<&'static std::ffi::c_char> =
+    // SAFETY: the C string has static storage and includes a terminating zero.
+    Some(unsafe { &*c"thp:always,metadata_thp:always".as_ptr() });
+
 #[cfg(not(feature = "heap_stats"))]
 #[global_allocator]
 static GLOBAL: Moving = Moving;

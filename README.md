@@ -33,6 +33,8 @@ The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dum
 repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables.md](doc/x86_tables.md).
 
 The binaries and tests allocate with jemalloc, the default feature `jemalloc` (`src/allocator.rs`).
+On systems with transparent huge pages, jemalloc requests them for both data and metadata.
+Set `_RJEM_MALLOC_CONF=thp:default,metadata_thp:disabled` to restore jemalloc's own defaults.
 A program that embeds the crate with an allocator of its own turns it off: `default-features = false`
 on the dependency, or `--no-default-features`. A build without Cargo does not set the feature and
 leaves out `src/allocator.rs` and the `tikv-jemallocator` crate.
