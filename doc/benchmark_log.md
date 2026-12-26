@@ -47,6 +47,72 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 08:24 UTC — Loop-entry homes freed, clobbered registers kept from slots and moved recipes
+
+`803360c7a` frees a placed resident's home register at loop entries;
+`932389d52` keeps a value with a filled slot, and a recipe that does not
+arrive there, out of a register the loop clobbers. Both were measured as
+`be1e242de` (the same commits on main `4633484e4`) against `4c80cbe67`,
+which generated the same code as `4633484e4` in the programs compared. Everything with
+`-march=haswell -mtune=znver4` and clang 23.1.0.
+
+Executed instructions (DynamoRIO) of the 152 programs whose code changed,
+in 12 suites (default, folly, cpython, zstd, imagecodecs, spec, zlib,
+jemalloc, bzip2, openssl, xz, function):
+
+| | instructions | stack accesses | functions better / worse |
+|---|---|---|---|
+| PGO+ThinLTO | -0.058% | +0.40% | 247 / 125 |
+| plain | -0.31% | -1.12% | 219 / 99 |
+
+Largest changes, PGO+ThinLTO: gobmk `matchpat_loop` -9.7%,
+`_PyEval_EvalFrameDefault` -0.29%, zstd `ZSTD_compressBlock_doubleFast_extDict_generic`
+-3.5%; gobmk `compute_connection_distances` +1.4%, `dfa_matchpat_loop`
++0.9%, libjpeg `consume_data` +3.6%. Plain: zlib `inflate` -7.0%, gcc
+`constrain_operands` -23%, `sre_ucs1_match` -3.9%; zlib `compress_block`
++1.2%, gobmk `propose_edge_moves` +1.5%. Under PGO the slot limit trades
+instructions for stack reads: a value reads its slot where it had held a
+register restored after each clobber.
+
+User-mode cycles on CPU 10 of a Ryzen 9 9950X, otherwise idle, base and
+change interleaved with alternating order, 15 rounds: median of the
+per-round ratios, change against base, percent.
+
+| Program | cycles, PGO+ThinLTO | instructions | cycles, plain | instructions |
+|---|---|---|---|---|
+| zlib inflate | -0.01 | 0.00 | -0.29 | -2.77 |
+| zlib strategies | -0.05 | 0.00 | -0.62 | -2.65 |
+| zstd test | -0.31 | -0.01 | -1.15 | -0.10 |
+| gobmk train.blunder | +0.50 | -2.48 | +0.34 | -0.81 |
+| gobmk train.atari_atari | +0.13 | -0.76 | +0.04 | -0.39 |
+| gobmk train.arb | +0.54 | -0.48 | +0.71 | -0.27 |
+| folly f14-train | -0.74 | -0.89 | -1.02 | +0.55 |
+| folly conv-train | -0.63 | +0.53 | +0.32 | +0.39 |
+| folly hash-train | +0.14 | +0.20 | +0.07 | +0.10 |
+| BenchmarkGame fannkuch | -2.06 | -2.43 | +1.08 | +0.47 |
+| function fannkuch test | -0.19 | 0.00 | -1.72 | -0.96 |
+| xz decode | -0.04 | 0.00 | -0.07 | -0.31 |
+| libjpeg-turbo jpeg-decode | -0.11 | +0.65 | +0.36 | +0.82 |
+| cpython richards | +0.29 | -0.49 | -0.76 | 0.00 |
+| geometric mean | -0.18 | | -0.20 | |
+
+gobmk ran more cycles with fewer instructions. Profiled, half of its loss
+under PGO and 70% of it without a profile was in functions that execute
+the same instructions as before. Linked with their 40 hottest functions at
+base's addresses modulo 4096, at 0, 16, 32 and 48 bytes further (10 rounds,
+rotated order; base alone moved by up to 1.15% between these positions):
+
+| | cycles, mean of the four positions | instructions |
+|---|---|---|
+| gobmk train.arb, PGO+ThinLTO | -0.30 | -0.48 |
+| gobmk train.blunder, PGO+ThinLTO | -0.33 | -2.48 |
+| gobmk train.arb, plain | +0.29 | -0.27 |
+| gobmk train.blunder, plain | 0.00 | -0.81 |
+
+What remains in arb without a profile fits the two costs TODO.md, "Loop-entry
+registers: what is left", names for `matchpat_loop` and
+`compute_connection_distances`.
+
 ## 2026-12-17 22:30 UTC — Products fused into sums, reductions by halving
 
 Main 80479b6e1 against the change ("Halve float reductions and contract
