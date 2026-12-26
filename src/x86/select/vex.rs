@@ -10,7 +10,32 @@ use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::CLS_VR128;
 
-const VEX_SAME_INPUTS: &[(Opcode, Opcode)] = &[
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VexForm {
+    SameInputs(Opcode),
+    IntConversion(Opcode),
+    FpUnary(Opcode),
+}
+
+// Expand the tables in lookup order. Keep the linear lists for the exhaustive test.
+macro_rules! vex_forms {
+    ($($table:ident => $kind:ident [$(($from:ident, $to:ident),)*])*) => {
+        $(
+            #[cfg(test)]
+            const $table: &[(Opcode, Opcode)] = &[$(($from, $to)),*];
+        )*
+
+        fn vex_form(opcode: Opcode) -> Option<VexForm> {
+            match opcode {
+                $($($from => Some(VexForm::$kind($to)),)*)*
+                _ => None,
+            }
+        }
+    };
+}
+
+vex_forms! {
+VEX_SAME_INPUTS => SameInputs [
     (ADDPDrm, VADDPDrm),
     (ADDPDrr, VADDPDrr),
     (ADDPSrm, VADDPSrm),
@@ -409,22 +434,24 @@ const VEX_SAME_INPUTS: &[(Opcode, Opcode)] = &[
     (PACKUSWBrm, VPACKUSWBrm),
     (PACKUSDWrm, VPACKUSDWrm),
     (PSADBWrm, VPSADBWrm),
-];
-const VEX_INT_CONVERSIONS: &[(Opcode, Opcode)] = &[
+]
+VEX_INT_CONVERSIONS => IntConversion [
     (CVTSI2SDrr, VCVTSI2SDrr),
     (CVTSI2SSrr, VCVTSI2SSrr),
     (CVTSI642SDrr, VCVTSI642SDrr),
     (CVTSI642SSrr, VCVTSI642SSrr),
-];
-const VEX_FP_UNARY: &[(Opcode, Opcode)] = &[
+]
+VEX_FP_UNARY => FpUnary [
     (CVTSD2SSrr, VCVTSD2SSrr),
     (CVTSS2SDrr, VCVTSS2SDrr),
     (ROUNDSDri, VROUNDSDri),
     (ROUNDSSri, VROUNDSSri),
     (SQRTSDr, VSQRTSDr),
     (SQRTSSr, VSQRTSSr),
-];
+]
+}
 
+#[cfg(test)]
 fn lookup(table: &[(Opcode, Opcode)], opcode: Opcode) -> Option<Opcode> {
     table
         .iter()
@@ -526,25 +553,30 @@ impl Selector<'_> {
                 let Some(opcode) = super::memory_opcode(self.cx, operation) else {
                     continue;
                 };
-                if let Some(vex) = lookup(VEX_SAME_INPUTS, opcode) {
-                    self.retarget(operation, vex)?;
-                } else if let Some(vex) = lookup(VEX_INT_CONVERSIONS, opcode) {
-                    // Each conversion reads upper lanes of its own: an uncommitted `arbitrary`
-                    // right in front of it.
-                    let value = crate::x86::regalloc::support::new_arbitrary(
-                        self.cx,
-                        block,
-                        CLS_VR128,
-                        Some(operation),
-                    );
-                    self.vex_unary(operation, vex, value)?;
-                } else if let Some(vex) = lookup(VEX_FP_UNARY, opcode) {
-                    let source = self
-                        .cx
-                        .operand(self.cx.operation(operation).operands()[0])
-                        .value
-                        .ok_or("an empty operand")?;
-                    self.vex_unary(operation, vex, source)?;
+                match vex_form(opcode) {
+                    Some(VexForm::SameInputs(vex)) => {
+                        self.retarget(operation, vex)?;
+                    }
+                    Some(VexForm::IntConversion(vex)) => {
+                        // Each conversion reads upper lanes of its own: an uncommitted `arbitrary`
+                        // right in front of it.
+                        let value = crate::x86::regalloc::support::new_arbitrary(
+                            self.cx,
+                            block,
+                            CLS_VR128,
+                            Some(operation),
+                        );
+                        self.vex_unary(operation, vex, value)?;
+                    }
+                    Some(VexForm::FpUnary(vex)) => {
+                        let source = self
+                            .cx
+                            .operand(self.cx.operation(operation).operands()[0])
+                            .value
+                            .ok_or("an empty operand")?;
+                        self.vex_unary(operation, vex, source)?;
+                    }
+                    None => {}
                 }
             }
         }
@@ -556,6 +588,18 @@ impl Selector<'_> {
 mod tests {
     use super::super::vectors::PACKED_MEMORY_FORMS;
     use super::*;
+
+    #[test]
+    fn retargeting_matches_the_ordered_tables() {
+        for id in 0..=u16::MAX {
+            let op = Opcode(id);
+            let expected = lookup(VEX_SAME_INPUTS, op)
+                .map(VexForm::SameInputs)
+                .or_else(|| lookup(VEX_INT_CONVERSIONS, op).map(VexForm::IntConversion))
+                .or_else(|| lookup(VEX_FP_UNARY, op).map(VexForm::FpUnary));
+            assert_eq!(vex_form(op), expected, "opcode {id}");
+        }
+    }
 
     /// The packed memory forms selection folds loads into all have a VEX form. A legacy memory
     /// operand has to be aligned to 16 bytes, so that a form without one would keep a load that
