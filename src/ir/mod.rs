@@ -79,20 +79,46 @@ id!(EdgeId);
 
 /// A packed opcode identity, local to a Context's registry. Dialects register their
 /// opcodes in a fixed order, so a dialect can map its own enum onto consecutive ids.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OpId(u32);
+/// Store index + 1 so that a deleted operation needs no separate discriminant.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OpId(std::num::NonZeroU32);
 impl OpId {
     pub fn index(self) -> usize {
-        self.0 as usize
+        (self.0.get() - 1) as usize
     }
     /// The id the `index`-th registered opcode of a registry has.
     pub fn from_index(index: usize) -> Self {
-        Self(u32::try_from(index).expect("opcode index fits an OpId"))
+        Self::from_index_const(index)
     }
     /// [`Self::from_index`] for constants.
     pub const fn from_index_const(index: usize) -> Self {
-        assert!(index <= u32::MAX as usize, "opcode index fits an OpId");
-        Self(index as u32)
+        assert!(index < u32::MAX as usize, "opcode index fits an OpId");
+        Self(std::num::NonZeroU32::new(index as u32 + 1).unwrap())
+    }
+}
+impl fmt::Debug for OpId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("OpId").field(&self.index()).finish()
+    }
+}
+impl std::hash::Hash for OpId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        state.write_u32(self.index() as u32);
+    }
+}
+
+#[test]
+fn opcode_identity_uses_the_registry_index() {
+    use std::hash::{BuildHasher, RandomState};
+
+    let hash = RandomState::new();
+    let indices = [0, 1, 65536, u32::MAX - 1];
+    let ids = indices.map(|i| OpId::from_index(i as usize));
+    assert!(ids.is_sorted());
+    for (i, id) in indices.into_iter().zip(ids) {
+        assert_eq!(id.index(), i as usize);
+        assert_eq!(format!("{id:?}"), format!("OpId({i})"));
+        assert_eq!(hash.hash_one(id), hash.hash_one(i));
     }
 }
 
