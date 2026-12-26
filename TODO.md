@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,022 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,023 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,134 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 7298, 7299 and 7300 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 7301
+With default debug verification, seeds 7302, 7303 and 7304 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 7305
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -38,9 +38,24 @@ file passed Python's `--check-regalloc` value-flow check and matched the Rust re
 assembly byte for byte. None reached the 300-second Python timeout. On three sample
 files per mode Python's assembly also matched with the checker off.
 
-Rust's `--check-regalloc` checks liveness and pressure. It passed at `0890eb4bb` and `ae3efabfc`
+At `0890eb4bb` and `ae3efabfc`, Rust's `--check-regalloc` checked liveness and pressure. It passed
 on all 3,475 retargeted files changed by either pin, including 405 where the second
 pin restored the original assembly.
+
+Rust now checks [allocated value flow](doc/regalloc_check.md) too. The release
+compiler matched `7604b19f8` with the option off and on in all 43,428
+comparisons, including diagnostics and exit status. The 1,259 Python checks
+above all matched, including assembly. See the [costs](doc/benchmark_log.md).
+The binary ran the checker twice for each of 451 functions in 12 sampled files.
+On 373 single mutations across 92 functions, Rust and Python agreed on every
+diagnostic and trace. Both reported 359 mutations. The other 14 swapped
+commutable operands (13) or two copies of the same zero (1). Both also
+reported the same wrong comparison operand in a separate 8,407-block function.
+
+All 154 `.mi` and 292 `.t` files using `--check-regalloc` had their compiler inputs
+checked. For the four `--serial-state` cases, Rust started at allocation on
+Python's serial MIR and matched Python's assembly. Python also supplied the
+captured MIR for the inline assembly round trip.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -111,10 +126,7 @@ Python commits that change no output but restructure code Rust has a counterpart
   declarations, function attributes only), the transfer-state switches (`--serial-state`,
   `--[no-]constant-load-state`, `--[no-]pure-call-state`, `--[no-]safe-div-state`,
   `--[no-]fixed-alloca-state`, `--[no-]transparent-intrinsics`, `--[no-]parallel-read-calls`),
-  `--register-pressure`, `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`) and the rest of
-  `--check-regalloc`. Rust checks ordered liveness and pressure peaks, but does not yet verify
-  allocated value flow. Python's checker treats equal operations on sibling edges
-  as one value and skips repeated work (`2408be5f7`, `c285fb3e4`).
+  `--register-pressure` and `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`).
 
 ## Future region support
 

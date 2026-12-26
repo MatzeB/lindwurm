@@ -5,6 +5,42 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Register allocation value-flow checking
+
+At `c1617437b` the release compiler ran once without and once with
+`--check-regalloc` on each input, writing full assembly. Times are single
+runs on a shared machine. The nine inputs use Haswell tuned for znver4
+and static relocation. The last rows show the slowest checked compile
+and the highest checked peak RSS in each sweep.
+
+| Input | Off (wall s) | On (wall s) | Off (MiB) | On (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| reader | 10.496 | 12.112 | 867.1 | 924.7 |
+| 29fc463b | 4.856 | 6.293 | 255.6 | 265.3 |
+| sqlite3 | 3.580 | 4.459 | 167.4 | 169.5 |
+| c3c4c4e3 | 3.515 | 3.591 | 82.0 | 82.4 |
+| ceval | 1.578 | 1.843 | 289.8 | 294.7 |
+| 1a09b112 | 0.717 | 0.761 | 50.1 | 49.5 |
+| 9f660cf2 | 0.230 | 0.247 | 44.6 | 44.6 |
+| 1bd95cf0 | 0.119 | 0.126 | 43.0 | 43.2 |
+| ecaaa | 0.011 | 0.013 | 34.3 | 34.5 |
+| Haswell tuned for znver4 time `bb2fdd6d` | 10.402 | 12.766 | 763.9 | 745.9 |
+| Haswell tuned for znver4 RSS `8156ea20` | 9.994 | 12.165 | 773.2 | 753.0 |
+| Default time `8156ea20` | 6.205 | 8.066 | 490.9 | 531.0 |
+| Default RSS `32429dc3` | 3.233 | 4.481 | 221.5 | 628.1 |
+| Static time `f34a7e3f` | 5.869 | 8.007 | 455.5 | 479.9 |
+| Static RSS `9f678945` | 3.120 | 4.379 | 222.7 | 642.2 |
+
+Summed CPU seconds (user and system), including the 12 unchanged
+feature refusals on the retargeted corpus, give the cost across files.
+
+| Set | Off | On | Change |
+| --- | ---: | ---: | ---: |
+| Nine | 25.04 | 29.37 | +17.3% |
+| Haswell tuned for znver4 | 1,147.50 | 1,347.83 | +17.5% |
+| Default | 1,079.85 | 1,237.27 | +14.6% |
+| Static | 1,070.21 | 1,227.21 | +14.7% |
+
 ## Loop-entry register choices
 
 At `ab3192bc7` a resident stops reserving its incoming register as soon
