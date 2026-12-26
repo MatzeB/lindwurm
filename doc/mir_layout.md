@@ -6,12 +6,19 @@ the measurements.
 
 ## Where MIR lives
 
-- `ir::Context<T, B>` owns the tables of regions, blocks, operations, values, operands and edges;
+- `ir::Context<T, B, O>` owns the tables of regions, blocks, operations, values, operands and edges;
   `mir::Context` is the one for MIR, one per function.
 - MIR arena IDs store the zero-based index plus one in a nonzero 32-bit integer. Optional IDs
   use zero for absence. Positions are checked 32-bit integers. Hashing, display and indexing
   use the original zero-based index.
-- An operation's `Box<dyn Any>` holds `mir::OperationProperties`. Its payload is the generic
+- An operation ID indexes two vectors, a 56-byte operation row and a 48-byte
+  property row. Passes reading only the opcode, operands, results or parent block
+  can skip the second vector. Both rows are created together and cleared on erase.
+  A nonzero `OpId` leaves room for the vacant operation slot. Registry lookup,
+  ordering, hashing and debug output use the original zero-based opcode index.
+- The dialect supplies the usual property type `O`. MIR stores `mir::OperationProperties`
+  directly. Both a boxed foreign payload and the vacant state fit in the same
+  48-byte slot. A MIR payload holds the generic
   record (`GenericProps`) or the machine fields in layout order with an optional call probe.
   A machine instruction without fields uses the plain record. Larger generic records live
   out of line. The constraint slots store their length until the first constraint, then a
@@ -29,8 +36,9 @@ the measurements.
 
 ## Baseline
 
-Rusty `236408a0`, release build, sizes in bytes. The static assertions after `mir::Context`
-(`src/mir/mod.rs`) pin them; a step that changes one updates it there.
+Historical sizes in bytes for the release build at `236408a0`. The static assertions
+after `mir::Context` in `src/mir/mod.rs` track the current sizes, including both
+optional operation and property rows.
 
 | Node | Size | Notes |
 |---|---|---|
@@ -130,8 +138,9 @@ lists kept. In the suggested order:
 1. **One function at a time.** Done in `08ce13bd`: a function is transferred, compiled, emitted and
    freed before the next one, as Python's `cg_function` does. The steps below now matter for the
    working set of a function and the number of allocations, not for the peak of the module.
-2. **Typed properties.** A table of `OperationProperties` in the context instead of `Box<dyn Any>`,
-   and the operand constraints and machine fields as ranges of two pools per context.
+2. **Typed properties.** The separate context table landed in `be0f3aac7`.
+   Machine fields and operand constraints keep their own storage. See the
+   [storage trials](benchmark_log.md#operation-properties) for the alternatives.
 3. **Interned record data.** TBAA tags, alias-scope lists, call attribute lists, sync scopes and
    `LlvmType`s in tables per module, with ids in the records. `GenericProps` can then become a tag
    with inline data, and a row of a side table for the large kinds.

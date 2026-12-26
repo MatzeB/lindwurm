@@ -5,6 +5,114 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Operation properties
+
+Five rotating rounds on CPU 7 compared dist builds against the compiler at
+`e06fc059e`. Both sides emitted static assembly for Haswell tuned for znver4.
+Each slot had its own executable, including the second copy of the base.
+Numbers are changes in median user cycles in percent. Eight excludes the
+reader. The ten holdouts include both large functions and modules with
+many smaller functions. Each panel has its own base and control.
+
+| Trial | Nine | Eight | Holdouts | Reader |
+| --- | ---: | ---: | ---: | ---: |
+| Property panel, same binary | −0.05 | −0.12 | −0.26 | +0.02 |
+| I, inline properties in 104-byte operation slots | −1.03 | −0.85 | −1.01 | −1.37 |
+| V, 56-byte operations and separate 48-byte rows | −2.16 | −0.72 | −0.82 | −4.31 |
+| W, separate rows padded to 64 bytes | −1.71 | −0.70 | −0.64 | −3.12 |
+| Pool panel, same binary | −0.04 | +0.03 | +0.01 | −0.01 |
+| V again | −2.05 | −0.54 | −0.47 | −4.10 |
+| S1, V with shared field storage | −2.56 | −0.70 | −0.62 | −5.12 |
+| S2, V with shared constraint storage | −1.90 | −0.89 | −0.76 | −3.19 |
+| S3, V with both pools | −2.09 | −0.75 | −0.67 | −3.89 |
+
+The earlier box experiment used the same compiler before the documentation
+commit. Aligning each property box to 64 bytes cost 0.99% on the nine,
+0.15% on the eight and 0.12% on the holdouts. The inline version saved
+0.96%, 0.79% and 0.83% respectively. Each layout in both experiments
+preserved assembly, stderr and status on 25 standard inputs, 300 random
+corpus files and the ten holdouts.
+
+V kept the operation row small and cut the reader's requested peak from
+820.21 to 813.40 MB. W removed cache-line straddling but increased that
+peak to 821.79 MB. I was competitive outside the reader but gave up
+most of V's reader gain. We kept V alone.
+
+S1 saved another 0.17 and 0.15 percentage points over V on the eight
+and the holdouts. V itself moved by 0.18 and 0.35 points between panels.
+Most of S1's gain came from the reader. It trailed V on short launches
+and needed unsafe code to manage page ownership in the prototype.
+S2 and S3 raised the reader's requested peak to 825.11 and 825.45 MB.
+Reusing released ranges would matter particularly for constraints.
+
+The pools left holes after growth, replacement and erasure. Of issued
+slots on pages still held at allocation and emission, the following
+percentages were unused. Fully freed pages and unissued tails are excluded.
+The combined build had the same shares as the separate pools.
+
+| Inputs | Fields at allocation | Fields at emission | Constraints at allocation | Constraints at emission |
+| --- | ---: | ---: | ---: | ---: |
+| Nine | 24.70 | 37.67 | 56.39 | 73.43 |
+| Eight | 35.97 | 41.48 | 62.72 | 77.50 |
+| Holdouts | 37.95 | 44.99 | 61.38 | 78.43 |
+| Reader | 1.41 | 30.72 | 42.01 | 61.57 |
+
+### Final V against e06fc059e
+
+At `be0f3aac7` the dialect supplies the property type. Five rounds used
+the same method with separate copies of the base for the A/A control.
+The short inputs used eight launches each per round. All changes are
+percentages relative to the base. Load waits use D6:A2 and L2 misses
+use the difference between demand fills and local L2 fills.
+
+| Inputs | Cycles | A/A cycles | Load waits | L2 misses |
+| --- | ---: | ---: | ---: | ---: |
+| Nine | −2.211 | −0.200 | −4.294 | −5.799 |
+| Eight | −0.997 | −0.174 | −1.366 | −5.267 |
+| Holdouts | −0.876 | −0.270 | −1.052 | −4.614 |
+| Reader | −3.985 | −0.237 | −6.431 | −6.243 |
+| 15 small | −0.563 | −0.671 | −0.511 | −0.093 |
+| Minimal | +0.728 | −0.120 | +0.465 | +1.092 |
+
+Taking each file's median of eight launches first gave −0.624% on the
+small files and +0.267% on minimal. Allocations across the nine fell
+from 353.19 to 350.32 million. The reader's requested peak fell from
+820.21 to 813.40 MB and median resident peak from 869.30 to 852.98 MiB.
+
+Two holdouts exceeded 1% growth in an initial test without large pages.
+The repeats below give minimum, median and maximum resident KiB in 16
+alternating pairs per setting, with three pairs for the last setting.
+
+| Input | Setting | Base | V | Median change |
+| --- | --- | ---: | ---: | ---: |
+| 07c99052 | Built in | 144992 / 149562 / 153552 | 149432 / 151554 / 153732 | +1.33% |
+| 07c99052 | No large pages | 126108 / 132534 / 135052 | 126124 / 134630 / 135504 | +1.58% |
+| 07c99052 | No large pages or decay | 163364 / 163424 / 163824 | 159184 / 159444 / 159844 | −2.44% |
+| d4f7eed6 | Built in | 77960 / 78600 / 78780 | 78328 / 78580 / 78996 | −0.03% |
+| d4f7eed6 | No large pages | 65296 / 65752 / 66112 | 65816 / 66440 / 66888 | +1.05% |
+| d4f7eed6 | No large pages or decay | 65388 / 65816 / 65988 | 65480 / 66084 / 66328 | +0.41% |
+
+We accepted 07c99052 because requested peak fell 0.11% and resident peak
+fell with pages and decay off. The built-in allocator reached the upper
+band (at least 150000 KiB) in 4 of 16 base runs and 12 of 16 V runs.
+The maxima were only 180 KiB apart. The frequency changed, unlike the
+earlier builder trial where the parent never reached ceval's upper band.
+For d4f7eed6 the requested peak rose 0.28% and both the built-in and
+decay-off controls stayed within 1%. No allocator settings changed in code.
+
+On 1bd95cf0 the requested increase from 6.552 to 6.798 MB is real.
+At the allocation peak both vectors had grown to 16,384 slots for 8,328
+issued IDs and 5,801 live operations. The extra 32 bytes per reserved
+slot less 48 bytes per eliminated live box account for 245,840 of
+246,200 extra bytes. Neither vector was resizing at the peak. Resident
+usage was essentially unchanged (−0.07% built in, +0.20% without large pages).
+
+All three code commits matched the base on the 335 inputs. The final
+release matched assembly, stderr and exit status on 14,476 corpus files
+in each of three modes. Haswell tuned for znver4 retained 12 refusals.
+Default and static compiled all files. The 300-file sample also matched
+with `--check-regalloc` enabled.
+
 ## MIR storage at allocator entry
 
 At `4a2fcf949`, five alternating dist rounds on one core compared static
