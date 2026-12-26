@@ -476,6 +476,9 @@ pub fn mask(bits: u32) -> BigInt {
 
 /// `value` modulo 2^bits.
 pub fn modulo(value: &BigInt, bits: u32) -> BigInt {
+    if value.sign() != num_bigint::Sign::Minus && value.bits() <= u64::from(bits) {
+        return value.clone();
+    }
     value & mask(bits)
 }
 
@@ -684,6 +687,11 @@ pub fn splat(sx: &Sx<'_>, term: &Term) -> Option<BigInt> {
 }
 
 pub fn splat_of(constant: &Const) -> Option<BigInt> {
+    if let Const::Int { value, .. } = constant
+        && let LlvmType::Integer(bits) = scalar(constant.ty())
+    {
+        return Some(modulo(value, *bits));
+    }
     let lanes = int_lanes(constant)?;
     let mut defined: Option<&IntLane> = None;
     for lane in &lanes {
@@ -1086,4 +1094,53 @@ pub fn noundef_argument(sx: &Sx<'_>, value: ValueId) -> bool {
             declaration.argument_attributes(index).unwrap_or(&[]),
             "noundef",
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scalar_splats_are_unsigned_at_their_own_width() {
+        for bits in [1, 8, 64, 129] {
+            let modulus = BigInt::one() << bits as usize;
+            for value in [
+                BigInt::from(-1),
+                BigInt::zero(),
+                BigInt::one(),
+                &modulus - 1,
+                modulus.clone(),
+                &modulus + 1,
+            ] {
+                let expected = &value & (&modulus - 1);
+                assert_eq!(
+                    splat_of(&Const::int(LlvmType::Integer(bits), value)),
+                    Some(expected)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn vector_splats_skip_only_poison_lanes() {
+        let ty = LlvmType::from_mir_text("<2 x i8>");
+        assert_eq!(splat_of(&Const::poison(ty.clone())), None);
+        assert_eq!(splat_of(&Const::undef(ty.clone())), None);
+        assert_eq!(
+            splat_of(&Const::zero_aggregate(ty.clone())),
+            Some(BigInt::zero())
+        );
+        let lane = IntLane::Int(255.into());
+        for (other, expected) in [
+            (lane.clone(), Some(255.into())),
+            (IntLane::Poison, Some(255.into())),
+            (IntLane::Undef, None),
+            (IntLane::Int(0.into()), None),
+        ] {
+            assert_eq!(
+                splat_of(&int_constant(&[lane.clone(), other], &ty)),
+                expected
+            );
+        }
+    }
 }
