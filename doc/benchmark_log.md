@@ -5,6 +5,62 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Register allocation and long use lists
+
+The reader, 29fc463b, sqlite3, ceval and c3c4c4e3 accounted for 97% of
+allocator time across nine inputs in the sixth comparison with llc.
+On those five inputs at `1305eb3b7` we identified the phase for 99.5% of
+instruction samples in `x86_allocate_registers`. The prelude and analyses took 43.8%, including
+16.2% in flow summaries and 9.7% in call reload analysis. The block walk
+took 31.4%, including 7.4% for seeding the block and 17.7% for
+`allocate_block`. Reconciliation took 9.4%, boundary simplification 7.7%,
+and the rest went to cleanup, deferred spills and late folds. Stack SSA,
+edge moves, stack coloring and full verification are timed separately.
+
+The 4096-field reader shares its protocol pointer across field paths.
+One entry argument had 36,871 uses. Replacing 36,868 of them took
+503 million comparisons, often finding the use near the front after a
+long reverse scan. In the writer, hits were usually near the end. The reverse
+scan took only 115,000 comparisons for 49,159 replacements. Testing eight IDs at a
+time keeps the reverse search and the order of surviving uses. Deferring
+the edits would have to account for reads of the list between replacements,
+including 12,273 such queries in the writer.
+
+Three independent experiments stayed out. Avoiding three state clones
+saved 0.30% of allocator instructions across nine inputs but cost ceval
+0.84%. Short inline operand, result and constraint buffers saved 0.17%,
+and lazy register candidate order saved 0.05%.
+
+### Search and register ownership
+
+Dist user instructions, Haswell tuned for znver4, static relocation,
+jemalloc transparent huge pages enabled. The first two rows give the
+change from each commit's parent. Allocator counts bracket `x86_allocate_registers`,
+and total counts cover a separate run with timers off. For each of the
+15 small inputs and the minimal function the count is the median of five
+runs. The nine larger inputs ran once each.
+
+| Change | Nine, allocator | Nine, total | Small, allocator | Small, total | Minimal, allocator | Minimal, total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chunked search | −3.678% | −1.013% | +0.011% | +0.00055% | +0.015% | −0.003% |
+| Dense unit owners and direct bit iteration | −2.896% | −0.727% | −5.011% | −0.745% | −4.331% | −0.264% |
+| Both against `1305eb3b7` | −6.468% | −1.732% | −5.000% | −0.744% | −4.317% | −0.267% |
+
+The unit array has 318 entries and lives only during allocation of the
+current block. The saved entry and exit states do not contain it.
+
+Replacing the origin hash map with a dense value-ID table saved a further
+0.572% in allocation and 0.152% overall on the nine, but raised peak RSS
+on some inputs. In three alternating pairs, median peak RSS in KiB rose
+from 38,084 to 40,172 on 9f660cf2 (+5.48%), 154,960 to 157,104 on sqlite3
+(+1.38%) and 37,788 to 38,196 on 1bd95cf0 (+1.08%). The reader went from
+895,540 to 874,624 (−2.34%). The hash map stays.
+
+In a further trial with the dense origin table, initializing the block
+state in the caller instead of returning it from `seed_state` saved 0.063%
+of allocator instructions and 0.0006% overall on the nine. We kept the
+existing return value.
+
 ## Generic MIR phase verification
 
 At `5dbdee42b` the driver checks cumulative legalization guarantees before
