@@ -5,6 +5,58 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Instruction selection after the allocator changes
+
+The dist builds use Haswell tuned for znver4, static relocation and assembly
+output. Each row gives the change in user instructions from its parent on
+the nine inputs, 15 small files and a minimal function. The selection column
+uses the 22 timers in [pass costs](pass_costs.md). The other columns cover
+the whole process with timers off. All 25 assemblies matched at every step.
+
+| Change | Selection, nine | Whole, nine | Small | Minimal |
+| --- | ---: | ---: | ---: | ---: |
+| Compare State directly | −2.992% | −0.991% | −0.390% | −0.017% |
+| Scalar splats and in-range integers | −1.297% | −0.394% | −0.132% | −0.002% |
+| Stream vector members | −0.995% | −0.325% | −0.099% | −0.002% |
+| Match VEX opcodes in table order | −0.947% | −0.290% | −0.217% | +0.006% |
+| `abbf5b9b1` to `433d3ae1a` | −6.101% | −1.986% | −0.836% | −0.015% |
+
+The nine went from 88.879 to 83.456 billion selection instructions
+and from 278.463 to 272.934 billion overall. Applying each stage's
+fractional saving to the sixth comparison gives about 341 ms on the nine,
+68 ms from VEX alone. No quiet cycle run was made.
+
+Median peak RSS over three alternating pairs changed by +0.90% on the
+reader, −0.81% on 29fc463b, −0.21% on ceval, +0.17% on 1a09b112,
+−0.77% on ecaaa and 0.00% on c3c4c4e3. The larger changes on sqlite3
+(+1.35%) and 1bd95cf0 (+4.96%) became −0.44% and −0.79% without large
+pages. On 9f660cf2, +6.17% became +1.50% without large pages and +0.75%
+with page decay disabled as well. Requested heap peaked at 8,275,337
+bytes on both builds for that file.
+
+### Trials left out
+
+* Borrowing machine operand names in inline lists saved 0.19% of whole
+  instructions on the nine, about 34 ms at the sixth comparison's stage
+  rates. With this change before the VEX lookup, 16 alternating ceval runs
+  had a resident peak of 288,820 / 288,864 / 301,228 KiB (min / median / max),
+  with 7 in the high group. `abbf5b9b1` had 291,476 / 291,722 / 291,976 KiB
+  and none in that group. With decay off, the peak went from 314,016 KiB
+  immediately before the builder change to 326,364 just after it.
+  The requested peak on ceval stayed at 225.009 MB. Without the
+  builder change neither binary hit the high group in 16 fresh pairs
+  (medians 290,736 and 291,100 KiB). With decay off both used 314,236 KiB.
+* Dense selector maps saved an estimated 20 ms on the nine but raised the
+  peak on two small modules by over 6% with large pages and on one by
+  1.55% without them. A broad iterator conversion of `data_inputs` saved
+  only 15 ms across many callers. We kept the focused component walk.
+* Appending opcode chains in place saved about 6 ms. Full sharing of rewrite
+  registries would have to separate mutable per-function captures and
+  policy from the rules for an estimated 25–50 ms of the 108 ms spent
+  building registries. Sharing direct callee attributes could save 15–30 ms
+  of 64 ms, but would add a cache and still require per-site merging.
+  Neither justified the extra state.
+
 ## Register allocation value-flow checking
 
 At `c1617437b` the release compiler ran once without and once with

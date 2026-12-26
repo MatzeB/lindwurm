@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 7302, 7303 and 7304 each match on all 100 files
-(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 7305
+With default debug verification, seeds 7306, 7307 and 7308 each match on all 100 files
+(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 7309
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,7 +21,8 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Diagnostics and exit status match `0890eb4bb` in all 43,428 comparisons. The two pins
+At `433d3ae1a` the assembly, diagnostics and exit status match `abbf5b9b1` in all
+43,428 comparisons. The two earlier allocator pins
 change the following numbers of assemblies. Each pin column compares with its parent.
 The net column compares with `0890eb4bb`. Every net change includes instruction changes.
 
@@ -142,23 +143,13 @@ Measurements of finished work and rejected alternatives are in
 
 ### Instruction selection
 
-These candidates from the nine-input profile at `adb7561d3` are still open.
-Times are inclusive and overlap. The ranks refer to that profile.
-
-* 4. Share immutable rewrite rule chains across functions (109 ms in
-  `rewrites_of`). Preserve rule order, overlap errors, statistics and limits.
-  Keep closures and caches that depend on the function separate.
-* 5. Of 16.39 million `data_inputs` queries (197 ms), let read-only callers
-  iterate in operand order. Keep snapshots across mutations.
-* 6. Reuse borrowed vector shape information in `vector_ymm::cost` and
-  `vector_legalize::rejects` (195 ms in vector-stage type lookups). A value ID
-  alone cannot identify a type across rewrites.
-* 7. Avoid constructing one lane and masking an already normalized scalar in
-  splat queries (128 ms, 2.11 million `int_lanes` calls). Check poison, undef,
-  negative integers, i1 and wide integers.
-* 10. Share immutable callee attribute pairs during transfer (70 ms, including
-  43 ms on the reader). Keep call and group attributes in order and invalidate
-  on edits.
+- [ ] Borrow vector type answers without cloning in `vector_ymm::cost` and
+  `vector_legalize::rejects`. Estimated saving on the nine inputs is 40–70 ms
+  for medium effort. A value ID alone cannot identify a type across rewrites.
+- [ ] The narrowing walk prices every vector component although only
+  `BuiltinCall` operations use the result (about 45 ms on the nine in the first
+  profile). Python first, because skipping the query delays the refusal of
+  vectors of `ptr addrspace(1)`.
 
 ### Larger gaps without a small fix
 
