@@ -105,7 +105,19 @@ impl PartialEq for Constraint {
 impl Eq for Constraint {}
 /// Equality ignores what a carrier declares of its upper bits, as Python's does.
 impl PartialEq for Type {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
+        let equal = if matches!(other, Self::State) {
+            matches!(self, Self::State)
+        } else {
+            self.same_type(other)
+        };
+        debug_assert_eq!(equal, self.same_type(other));
+        equal
+    }
+}
+impl Type {
+    fn same_type(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::State, Self::State)
             | (Self::AntiDependency, Self::AntiDependency)
