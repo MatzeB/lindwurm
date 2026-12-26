@@ -2706,6 +2706,38 @@ are copied with `movl` and spilled to 4-byte slots. Left:
   touched once per call and incoming arguments, all of it a question of
   frame size against llc's.
 
+## Loop-entry registers: what is left
+
+A loop-live value that does not keep its home takes a free register at the
+loop entry (`_place_loop_live_in()`); a value with a filled slot and a
+recipe arriving elsewhere no longer take one the loop clobbers. Left:
+
+- zlib's `compress_block`: a recipe takes a register its resident owner
+  freed, which the loop does not clobber, and more of the loop's own values
+  spill around it. A rule that keeps freed homes for values that carry
+  their own register was neutral overall and lost elsewhere; a condition
+  from the loop's demand for the class at the entry is the next thing to
+  try.
+- A value with a filled slot that the outer loop's entry leaves in memory
+  loses its place at the entries of the loops inside: it no longer arrives
+  in a register, so it is placed after the values that do, and where those
+  take the registers the inner loop keeps, only clobbered ones are left
+  for it. gobmk's `matchpat_loop` reloads such a value on every round of
+  its inner pattern scan, where it had been loaded once into a
+  callee-saved register at the scan's entry; the clobber is a rare
+  callback.
+- A recipe that no longer takes a clobbered register is rebuilt at every
+  read, also on the rounds that never run the clobber: gobmk's
+  `compute_connection_distances` rebuilds ten of them (the board's address
+  among them), and `sqrt_errno_asm.mi` its zero, where before only the
+  path through the clobber rebuilt them.
+- Neither of the last two is told apart by a fact at the entry yet.
+  Applying the limits only to clobbers in blocks that dominate every back
+  edge never fires in these functions and amounts to dropping the limits;
+  weighing the clobbering blocks against the loop's reads by frequency
+  lost under PGO. What is left is the cost of a register restored after a
+  rare clobber against a load or rebuild at each read, priced per path.
+
 ## Base registers and REX prefixes
 
 Investigated without a change (doc/regalloc_ideas.md, idea 8): r13 and rbp
