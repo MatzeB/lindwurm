@@ -16,7 +16,7 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, OperationProperties, Type};
 use crate::x86::access::{operand_values, owner_of, value_of_operand};
 use crate::x86::placement::is_frame_ready;
-use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits, UNIT_COUNT};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::{LiveValues, Liveness, PressureBank};
 use std::rc::Rc;
@@ -64,7 +64,7 @@ pub(super) struct RegAllocState {
     /// Held units counted as assigned only because of the hold.
     pub(super) held_free: RegisterUnits,
     pub(super) next_uses: FlowCursor,
-    pub(super) regunit2value: HashMap<usize, ValueId>,
+    pub(super) regunit2value: [Option<ValueId>; UNIT_COUNT],
     pub(super) register: OrderedMap<ValueId, Register>,
     pub(super) current: OrderedMap<ValueId, ValueId>,
     pub(super) in_memory: ValueSet,
@@ -367,10 +367,6 @@ pub(super) fn tied_operand_of(
     result: usize,
 ) -> Option<usize> {
     super::support::result_tied_operand(cx, operation, result)
-}
-
-pub(super) fn iter_bits(units: &RegisterUnits) -> Vec<usize> {
-    units.iter_units().collect()
 }
 
 /// Whether recreating `value` is cheaper and safer than storing it.

@@ -7,8 +7,8 @@ use super::calls::{
 use super::class_constraints::subclass_of;
 use super::context::{
     AllocState, Env, RegAllocContext, RegAllocState, ValueSet, available, clobbered, experiment,
-    get_register, is_back_edge, is_rematerializable, iter_bits, next_use_distance,
-    operand_constraint_of, origin, tied_operand_of, tied_result_of,
+    get_register, is_back_edge, is_rematerializable, next_use_distance, operand_constraint_of,
+    origin, tied_operand_of, tied_result_of,
 };
 use super::costs::{edge_weight, weight};
 use super::flow::Hint;
@@ -1695,8 +1695,8 @@ fn assign_results(
                 if tied_operand_of(env.cx, operation, result_index).is_some() {
                     // Should already be assigned.
                     let register = result_type.assigned.expect("a tied result was assigned");
-                    for unit in iter_bits(&register.units()) {
-                        assert_eq!(state.regunit2value.get(&unit), Some(&result));
+                    for unit in register.units().iter_units() {
+                        assert_eq!(state.regunit2value[unit], Some(result));
                     }
                     continue;
                 }

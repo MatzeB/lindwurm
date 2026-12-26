@@ -4,7 +4,7 @@
 use super::class_constraints::subclass_of;
 use super::context::{
     Env, Moves, RegAllocContext, RegAllocState, SpillPoint, ValueSet, available, clobbered,
-    is_rematerializable, iter_bits, next_use_distance, origin, stand_in,
+    is_rematerializable, next_use_distance, origin, stand_in,
 };
 use super::costs::{loop_reads, two_part_cost};
 use super::hooks::{self, SlotId};
@@ -68,9 +68,9 @@ pub(super) fn assign_register(
     assert!(!state.assigned_units.intersects(&units));
 
     let original = origin(ctx, value);
-    for unit in iter_bits(&units) {
-        assert!(!state.regunit2value.contains_key(&unit));
-        state.regunit2value.insert(unit, original);
+    for unit in units.iter_units() {
+        assert!(state.regunit2value[unit].is_none());
+        state.regunit2value[unit] = Some(original);
     }
     state.assigned_units.insert(&units);
     state.register.insert(original, register);
@@ -118,9 +118,9 @@ pub(super) fn free_register(
     assert!(state.assigned_units.contains(&units));
 
     let original = origin(ctx, value);
-    for unit in iter_bits(&units) {
-        assert_eq!(state.regunit2value.get(&unit), Some(&original));
-        state.regunit2value.remove(&unit);
+    for unit in units.iter_units() {
+        assert_eq!(state.regunit2value[unit], Some(original));
+        state.regunit2value[unit] = None;
     }
     let kept = units.intersection(&state.held_units);
     state.assigned_units = state.assigned_units.without(&units).union(&kept);
@@ -380,8 +380,8 @@ pub(super) fn restore_value(
 /// (a 256-bit value when an XMM register is wanted).
 pub(super) fn register_occupant(state: &RegAllocState, register: Register) -> Option<ValueId> {
     let mut occupant: Option<ValueId> = None;
-    for unit in iter_bits(&register.units()) {
-        let Some(&value) = state.regunit2value.get(&unit) else {
+    for unit in register.units().iter_units() {
+        let Some(value) = state.regunit2value[unit] else {
             continue;
         };
         match occupant {
@@ -395,9 +395,10 @@ pub(super) fn register_occupant(state: &RegAllocState, register: Register) -> Op
 
 /// Values occupying any unit of `register`, including aliasing registers.
 pub(super) fn register_occupants(state: &RegAllocState, register: Register) -> ValueSet {
-    iter_bits(&register.units())
-        .into_iter()
-        .filter_map(|unit| state.regunit2value.get(&unit).copied())
+    register
+        .units()
+        .iter_units()
+        .filter_map(|unit| state.regunit2value[unit])
         .collect()
 }
 

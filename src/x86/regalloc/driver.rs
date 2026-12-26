@@ -34,7 +34,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
-use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits, UNIT_COUNT};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::compute_liveness;
 use std::rc::Rc;
@@ -248,7 +248,7 @@ fn seed_state(
         held_units: RegisterUnits::EMPTY,
         held_free: RegisterUnits::EMPTY,
         next_uses,
-        regunit2value: HashMap::default(),
+        regunit2value: [None; UNIT_COUNT],
         register: OrderedMap::new(),
         current: OrderedMap::new(),
         in_memory: entry.in_memory.clone(),

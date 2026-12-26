@@ -5,7 +5,7 @@
 
 use super::context::{
     CallReloads, Env, RegAllocContext, RegAllocState, Reload, SpillPoint, ValueSet, available,
-    cfg_rpo, clobbered, is_rematerializable, iter_bits, origin, stand_in, tied_result_of,
+    cfg_rpo, clobbered, is_rematerializable, origin, stand_in, tied_result_of,
 };
 use super::costs::{
     edge_weight, rematerialization_cost, spill_restore_cost, spill_store_cost, waits_for_return,
@@ -829,8 +829,8 @@ pub(super) fn displace_register(
     before: OperationId,
     pinned: &ValueSet,
 ) {
-    for unit in iter_bits(&register.units()) {
-        let Some(&value) = state.regunit2value.get(&unit) else {
+    for unit in register.units().iter_units() {
+        let Some(value) = state.regunit2value[unit] else {
             continue;
         };
         assert!(
