@@ -17,12 +17,7 @@
 //! * Python's `tied_to` on the constraints of operands and results does not exist here: the ties
 //!   are the instruction description's, and a result moved into a replacement instruction keeps
 //!   its place in them.
-//! * The folded `TRAP_KEEP` (`trap.rs`) cannot record the slots it reads in its properties
-//!   (Python's `TrapProperties`, which only `regalloc/check.py` and `x86/stack_ssa.py` read); a
-//!   caller that needs them keeps the `(operand index, SlotId)` pairs itself.
-//!
-//! Not ported, as only the value-flow checker (`regalloc/check.py`) uses them:
-//! `commutable_operands`, `replacement_operands`, `recreated_constants`, `value_bits`.
+pub mod value_flow;
 use crate::hash::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -1756,7 +1751,7 @@ fn spill_slot(
 /// `classify_transfer`). A store into or a load from a slot is one only for a slot of `slots`.
 /// The contents of the whole register, as an unsigned number, that an instruction without
 /// register operands sets to an integer; None for other operations.
-fn register_constant(cx: &Context, operation: OperationId) -> Option<u64> {
+pub(super) fn register_constant(cx: &Context, operation: OperationId) -> Option<u64> {
     let opcode = opcode_of(cx, operation)?;
     let constant = match flag_clobbering_constant(opcode) {
         Some(constant) => constant,

@@ -54,6 +54,52 @@ pub(crate) fn non_call_clobbers(c: &Context, operation: OperationId) -> Register
     clobbered_units(c, operation)
 }
 
+/// Only a fixed constraint can put a register in the explicit clobber mask.
+/// A fixed result alone does not exclude an input from its register.
+pub(crate) fn clobber_overlaps<'a>(
+    c: &Context,
+    operation: OperationId,
+    name: impl Fn(ValueId) -> &'a str,
+) -> Vec<String> {
+    let clobbers = non_call_clobbers(c, operation);
+    let mut messages = Vec::new();
+    if clobbers.is_empty() {
+        return messages;
+    }
+    let constraints = crate::x86::regalloc::support::operand_constraints(c, operation);
+    for (index, constraint) in constraints.iter().enumerate() {
+        if matches!(constraint, Some(Type::Register(_))) {
+            continue;
+        }
+        let operand = c.operation(operation).operands()[index];
+        if let Some(value) = c.operand(operand).value
+            && let Some(register) = assigned_register(c, value)
+            && clobbers.intersects(&register.units())
+        {
+            messages.push(format!(
+                "Operand {index}, {}, in ${}, which the operation clobbers",
+                name(value),
+                register.name()
+            ));
+        }
+    }
+    for &result in c.operation(operation).results() {
+        if matches!(c.value(result).ty, Type::Register(_)) {
+            continue;
+        }
+        if let Some(register) = assigned_register(c, result)
+            && clobbers.intersects(&register.units())
+        {
+            messages.push(format!(
+                "Result {} in ${}, which the operation clobbers",
+                name(result),
+                register.name()
+            ));
+        }
+    }
+    messages
+}
+
 /// The values of a function that have a register, numbered in the order of their definitions.
 pub(super) struct RegisterValues {
     values: Vec<(ValueId, Register)>,
@@ -239,57 +285,16 @@ impl Checker<'_> {
         }
     }
 
-    /// Only a fixed constraint can put a register in the explicit clobber mask.
-    /// A fixed result alone does not exclude an input from its register.
     fn clobber_overlaps(&mut self, block: BlockId, operation: OperationId) {
-        let c = self.context;
-        let clobbers = non_call_clobbers(c, operation);
-        if clobbers.is_empty() {
-            return;
-        }
-        let location = || {
-            format!(
-                "Block ^{}: Operation {}",
-                c.block(block).label.to_text(),
-                c.operation_name(operation)
-            )
-        };
-        let constraints = crate::x86::regalloc::support::operand_constraints(c, operation);
-        for (index, constraint) in constraints.iter().enumerate() {
-            if matches!(constraint, Some(Type::Register(_))) {
-                continue;
-            }
-            let operand = c.operation(operation).operands()[index];
-            if let Some(value) = c.operand(operand).value
-                && let Some(register) = assigned_register(c, value)
-                && clobbers.intersects(&register.units())
-            {
-                self.error(
-                    &location(),
-                    format!(
-                        "Operand {index}, {}, in ${}, which the operation clobbers",
-                        self.name(value),
-                        register.name()
-                    ),
-                );
-            }
-        }
-        for &result in c.operation(operation).results() {
-            if matches!(c.value(result).ty, Type::Register(_)) {
-                continue;
-            }
-            if let Some(register) = assigned_register(c, result)
-                && clobbers.intersects(&register.units())
-            {
-                self.error(
-                    &location(),
-                    format!(
-                        "Result {} in ${}, which the operation clobbers",
-                        self.name(result),
-                        register.name()
-                    ),
-                );
-            }
+        for message in clobber_overlaps(self.context, operation, |v| self.name(v)) {
+            self.error(
+                &format!(
+                    "Block ^{}: Operation {}",
+                    self.context.block(block).label.to_text(),
+                    self.context.operation_name(operation)
+                ),
+                message,
+            );
         }
     }
 

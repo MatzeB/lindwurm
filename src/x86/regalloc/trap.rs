@@ -27,8 +27,7 @@
 //! ARBITRARY.
 //!
 //! Python's `TrapProperties` also record the operands folded and the slots they read, for
-//! `--check-regalloc` and `x86/stack_ssa.py`. The instruction's property layout (the generated
-//! table's) has no such fields; a caller that needs them keeps the pairs itself.
+//! `--check-regalloc` and `x86/stack_ssa.py`. Rust stores those pairs in `PropValue::TrapSlots`.
 use crate::hash::HashMap;
 
 use crate::ir::OperationId;

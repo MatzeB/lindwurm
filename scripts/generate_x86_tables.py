@@ -1045,6 +1045,43 @@ def folds(repo: Path) -> str:
         out.append(f'    (i::{name}, {str(mirrored).lower()}, &[{text}]),')
     out.append("];")
     out.append("")
+    # The checker's table also includes retied FMAs from FMA_ENCODINGS,
+    # independently of which forms the selector happens to emit. Resolve
+    # named and implicit reads here, where the Python constraints are available.
+    from x86.mutate import _FOLD_MAPPINGS, ReadRegister, ReadState  # noqa: PLC0415
+
+    out.append("#[derive(Clone, Copy)]")
+    out.append("pub enum FoldSource { Register(usize), Memory, Missing }")
+    out.append("use FoldSource::{Register, Memory, Missing};")
+    out.append("pub const VALUE_FLOW_FOLDS: &[(Opcode, Opcode, bool, &[FoldSource])] = &[")
+    for (original, memory), variants in _FOLD_MAPPINGS.items():
+        count = max((s.operand_index + 1 for s in original.operands_results
+                     if isinstance(s, (ReadRegister, ReadState))), default=0)
+        for folded, renames in variants:
+            reads = {renames.get(s.name, s.name): s.operand_index
+                     for s in memory.operands_results if isinstance(s, ReadRegister) and s.name is not None}
+            implicit = {s.constraint: s.operand_index for s in memory.operands_results
+                        if isinstance(s, ReadRegister) and s.name is None}
+            mapping = ["Missing"] * count
+            for spec in original.operands_results:
+                if not isinstance(spec, ReadRegister):
+                    continue
+                if spec.name == folded:
+                    mapping[spec.operand_index] = "Memory"
+                else:
+                    index = implicit.get(spec.constraint) if spec.name is None else reads.get(spec.name)
+                    if index is not None:
+                        mapping[spec.operand_index] = f"Register({index})"
+            def emit_mapping(conditional: bool) -> None:
+                out.append(f"    (i::{original.name}, i::{memory.name}, {str(conditional).lower()}, &[{', '.join(mapping)}]),")
+            emit_mapping(False)
+            if original in COMPARISONS or original in NATURALLY_COMMUTATIVE:
+                swap = _COMMUTATE_CMP if original in COMPARISONS else _NATURAL_COMMUTATION
+                a, b = swap.index0, swap.index1
+                mapping[a], mapping[b] = mapping[b], mapping[a]
+                emit_mapping(original in COMPARISONS)
+    out.append("];")
+    out.append("")
     from x86.instruction_lists import FMA_COMMUTED  # noqa: PLC0415
 
     out.append("/// (FMA form, the form it becomes when the allocator commutes its addend and a factor: the")
