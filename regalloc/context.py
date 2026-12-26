@@ -125,8 +125,9 @@ from .loop_invariants import CarriedValue
 #   values they read.
 # - entry-takes-clobbered: a value living through a loop takes a free
 #   register the loop clobbers before its next read also where its slot is
-#   filled and every read in the loop has a memory form, rather than
-#   entering in memory (_slot_serves_loop()).
+#   filled, rather than entering in memory, or where it is a recipe that
+#   arrives in another register, rather than being rebuilt where it is read
+#   (_place_loop_live_in()).
 # - keep-addresses: the address of a symbol, which a target's
 #   `long_recreation` hook names, keeps a register that calls leave rather
 #   than being recreated after each call.

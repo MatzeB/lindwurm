@@ -1618,11 +1618,17 @@ def _place_loop_live_in(
             register is not None
             and _clobbered(avoid_units, register)
             and "entry-takes-clobbered" not in ctx.experiments
-            and _slot_serves_loop(ctx, state, value, loop)
+            and (
+                value in state.in_memory
+                or (register is not home and _is_rematerializable(value))
+            )
         ):
-            # The loop clobbers the register before the next read on every
-            # round that runs the clobber: each such round restores or
-            # copies the value, where its slot serves the reads as they are.
+            # The loop clobbers the register before the next read on the
+            # rounds that run the clobber, and each of them restores the
+            # value there or rebuilds it, on the way back to the header too.
+            # A value with a filled slot reads it instead, a recipe is
+            # rebuilt where it is read; one keeps such a register only when
+            # it arrives in it.
             register = None
     # A simple inner loop can restore a hot invariant once at entry by
     # turning out a value needed only after it. Keep complex control flow's
@@ -1663,34 +1669,6 @@ def _place_loop_live_in(
         return
     state.register[value] = register
     budgets.consume(banks)
-
-
-def _slot_serves_loop(
-    ctx: RegAllocContext, state: AllocState, value: Value, loop: Loop[Block]
-) -> bool:
-    """Whether `value` has its slot filled at the entry of `loop` and every
-    read of it inside the loop has a memory form (`folds_reload`), with no
-    edge of the loop passing it on: in memory it costs the loop nothing.
-    A read in a loop nested inside does not count as folded: that loop's
-    entry takes the value into a register of its own where it sees fit,
-    which would reload it on every round of this one."""
-    if value not in state.in_memory:
-        return False
-    assert ctx.flow is not None
-    members = ctx.loop_members[loop]
-    for use in value.uses:
-        if isinstance(use, BlockEdgeOperand):
-            if use.owner.source in members:
-                return False
-            continue
-        assert isinstance(use, OpOperand)
-        block = use.owner.block
-        if block in members and (
-            ctx.flow.loops.node2loop[block] is not loop
-            or not ctx.folds_reload(use.owner, use.number)
-        ):
-            return False
-    return True
 
 
 def _loop_entry_register(

@@ -1,11 +1,12 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // The two N-queens searches of queens_search.ll, run to emission. @first
-// restores its column and the next column after the call, not on every
-// round at the back edge, and materializes its flag's `true` once for the
-// three tests. @all's loop keeps the diagonal pointers where its preheader
-// computes them and copies only what arrives in registers the call
-// clobbers (doc/regalloc.md, "Edge reconciliation", "Choosing loop-entry
-// values").
+// loads its column and the next column from their slots where it reads
+// them on the way to the call, which clobbers their registers, neither
+// restoring them after the call nor on every round at the back edge, and
+// materializes its flag's `true` once for the three tests. @all's loop
+// keeps the diagonal pointers where its preheader computes them and copies
+// only what arrives in registers the call clobbers (doc/regalloc.md,
+// "Edge reconciliation", "Choosing loop-entry values").
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -195,26 +196,26 @@ func @first {
 // 	movq	%r14, %rbp
 // 	movq	%rbx, %r14
 // 	movq	%r9, %rbx
-// 	movl	(%rsp), %edi
-// 	movq	8(%rsp), %rax
 // 	jmp	.LBB0_3
 // 	.p2align	4
 // .LBB0_2:
-// 	testb	$1, %cl
+// 	testb	$1, %al
 // 	je	.LBB0_9
 // .LBB0_3:
 // 	movl	$0, (%r15)
-// 	movl	$1, %ecx
+// 	movl	$1, %eax
 // 	cmpl	$0, (%r12,%r13,4)
 // 	je	.LBB0_8
 // 	cmpl	$0, (%rbp,%r13,4)
 // 	je	.LBB0_8
 // 	cmpl	$0, (%r14,%r13,4)
 // 	je	.LBB0_8
+// 	movq	8(%rsp), %rax
 // 	movl	%r13d, (%rbx,%rax,4)
 // 	movl	$0, (%r12,%r13,4)
 // 	movl	$0, (%rbp,%r13,4)
 // 	movl	$0, (%r14,%r13,4)
+// 	movl	(%rsp), %edi
 // 	movq	%r15, %rsi
 // 	movq	%r12, %rdx
 // 	movq	16(%rsp), %rcx
@@ -229,9 +230,6 @@ func @first {
 // 	xorl	%eax, %eax
 // 	cmpl	$0, (%r15)
 // 	sete	%al
-// 	movl	%eax, %ecx
-// 	movl	(%rsp), %edi
-// 	movq	8(%rsp), %rax
 // .LBB0_8:
 // 	incq	%r13
 // 	cmpq	$8, %r13

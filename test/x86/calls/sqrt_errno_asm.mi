@@ -132,39 +132,38 @@ func @sqrt_loop {
 // 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 48
 // 	xorps	%xmm0, %xmm0
-// 	xorps	%xmm1, %xmm1
 // 	xorl	%r15d, %r15d
 // 	movq	%rdi, %r14
 // 	movq	%rsi, %r13
 // 	jmp	.LBB3_3
 // .LBB3_1:
 // 	movups	%xmm0, (%rsp)
-// 	movaps	%xmm2, %xmm0
+// 	movaps	%xmm1, %xmm0
 // 	callq	sqrt@PLT
-// 	movaps	%xmm0, %xmm2
-// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm1
+// 	xorps	%xmm2, %xmm2
 // 	movups	(%rsp), %xmm0
 // 	jmp	.LBB3_5
 // .LBB3_2:
 // 	movups	%xmm0, (%rsp)
-// 	movaps	%xmm2, %xmm0
+// 	movaps	%xmm1, %xmm0
 // 	callq	sqrt@PLT
-// 	movaps	%xmm0, %xmm2
-// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm1
 // 	movups	(%rsp), %xmm0
 // 	jmp	.LBB3_7
 // 	.p2align	4
 // .LBB3_3:
-// 	movsd	(%r14,%r15,8), %xmm2
-// 	ucomisd	%xmm1, %xmm2
+// 	movsd	(%r14,%r15,8), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	ucomisd	%xmm2, %xmm1
 // 	jb	.LBB3_1
-// 	sqrtsd	%xmm2, %xmm2
+// 	sqrtsd	%xmm1, %xmm1
 // .LBB3_5:
-// 	ucomisd	%xmm1, %xmm2
+// 	ucomisd	%xmm2, %xmm1
 // 	jb	.LBB3_2
-// 	sqrtsd	%xmm2, %xmm2
+// 	sqrtsd	%xmm1, %xmm1
 // .LBB3_7:
-// 	addsd	%xmm2, %xmm0
+// 	addsd	%xmm1, %xmm0
 // 	incq	%r15
 // 	cmpq	%r15, %r13
 // 	jne	.LBB3_3

@@ -303,32 +303,32 @@ func @pass scheduled {
 //     > ^switch19 %133
 //     > ^switch20 %133
 //   ^body.loopexit(%135:state):
+//     %136:state, %137:x.gr64<sub_32bit>[x.r14] = x.MOV32rm [stack.6] %14:state
 //     x.JMP_1
-//     > ^record %135, %103, %104, %105, %106, %107
-//   ^text(%136:state):
-//     %137:state, %138:x.gr64[x.r14] = x.MOV64rm [()] %136:state
-//     %139:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
-//     %140:state, %141:x.rax = x.CALL64pcrel32 [@size@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %137:state, %139:x.rdi, %14:state
-//     %142:x.gr64[x.rdi] = x.MOV64rr %103:x.gr64
-//     %143:x.gr64[x.rsi] = x.MOV64rr %138:x.gr64
-//     %144:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [0]
-//     %145:state, %146:x.rax = x.CALL64pcrel32 [@copy@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %140:state, %142:x.rdi, %143:x.rsi, %144:x.rdx, %14:state
-//     %147:state, %148:x.gr64<sub_32bit>[x.r14] = x.MOV32rm [stack.6] %14:state
+//     > ^record %135, %103, %104, %105, %106, %137
+//   ^text(%138:state):
+//     %139:state, %140:x.gr64[x.r14] = x.MOV64rm [()] %138:state
+//     %141:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
+//     %142:state, %143:x.rax = x.CALL64pcrel32 [@size@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %139:state, %141:x.rdi, %14:state
+//     %144:x.gr64[x.rdi] = x.MOV64rr %103:x.gr64
+//     %145:x.gr64[x.rsi] = x.MOV64rr %140:x.gr64
+//     %146:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [0]
+//     %147:state, %148:x.rax = x.CALL64pcrel32 [@copy@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %142:state, %144:x.rdi, %145:x.rsi, %146:x.rdx, %14:state
+//     %149:state, %150:x.gr64<sub_32bit>[x.r14] = x.MOV32rm [stack.6] %14:state
 //     x.JMP_1
-//     > ^record %145, %103, %104, %105, %106, %148
-//   ^body(%149:state):
-//     %150:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
-//     %151:x.gr64[x.rsi] = x.MOV64rr %103:x.gr64
-//     %152:x.gr64[x.rdx] = x.MOV64rr %105:x.gr64
-//     %153:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
-//     %154:state, %155:x.rax = x.CALL64pcrel32 [@fetch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %149:state, %150:x.rdi, %151:x.rsi, %152:x.rdx, %153:x.rax<sub_8bit>, %14:state
-//     %156:x.gr64[x.rdi] = x.MOV64rr %104:x.gr64
-//     %157:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
-//     %158:x.gr64[x.rdx] = x.MOV64rr %106:x.gr64
-//     %159:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
-//     %160:state, %161:x.rax = x.CALL64pcrel32 [@store@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %154:state, %156:x.rdi, %157:x.rsi, %158:x.rdx, %159:x.rax<sub_8bit>, %14:state
-//     %162:state, %163:x.gr64[x.rax] = x.MOV64rm [stack.0] %14:state
-//     %164:state, %165:x.gr64[x.rcx] = x.MOV64rm [(#1)] %160:state, %163:x.gr64
+//     > ^record %147, %103, %104, %105, %106, %150
+//   ^body(%151:state):
+//     %152:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
+//     %153:x.gr64[x.rsi] = x.MOV64rr %103:x.gr64
+//     %154:x.gr64[x.rdx] = x.MOV64rr %105:x.gr64
+//     %155:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %156:state, %157:x.rax = x.CALL64pcrel32 [@fetch@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %151:state, %152:x.rdi, %153:x.rsi, %154:x.rdx, %155:x.rax<sub_8bit>, %14:state
+//     %158:x.gr64[x.rdi] = x.MOV64rr %104:x.gr64
+//     %159:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
+//     %160:x.gr64[x.rdx] = x.MOV64rr %106:x.gr64
+//     %161:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %162:state, %163:x.rax = x.CALL64pcrel32 [@store@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %156:state, %158:x.rdi, %159:x.rsi, %160:x.rdx, %161:x.rax<sub_8bit>, %14:state
+//     %164:state, %165:x.gr64[x.rax] = x.MOV64rm [(#1)] %162:state, %175:x.gr64
 //     %166:x.eflags = x.TEST8rr %16:x.gr64<sub_8bit>, %16:x.gr64<sub_8bit>
 //     x.JCC_1 [$x.not_equal, probabilities=(0x7c000000, 0x04000000)] %166:x.eflags
 //     > ^body_body
@@ -341,9 +341,10 @@ func @pass scheduled {
 //     %169:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
 //     %170:state, %171:x.rax = x.CALL64pcrel32 [@emit@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %167:state, %168:x.rdi, %169:x.rsi, %14:state
 //     %172:state, %173:x.gr64[x.rax] = x.MOV64rm [saved] %170:state, %14:state
+//     %174:state, %175:x.gr64[x.r14] = x.MOV64rm [stack.0] %14:state
 //     x.JMP_1
 //     > ^body %172
-//   ^exit(%174:state, %175:x.rax, %176:x.rsp, %177:x.rbx, %178:x.rbp, %179:x.r12, %180:x.r13, %181:x.r14, %182:x.r15):
+//   ^exit(%176:state, %177:x.rax, %178:x.rsp, %179:x.rbx, %180:x.rbp, %181:x.r12, %182:x.r13, %183:x.r14, %184:x.r15):
 //   frame {
 //     count: size=4, align=4
 //     flag: size=1, align=1

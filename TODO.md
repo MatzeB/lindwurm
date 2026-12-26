@@ -1575,8 +1575,9 @@ constants there and folds none of the broadcasts.
 A proposal (claude_2's, not tried): a rematerializable value live through a
 loop whose every reader in the loop has a memory form enters the header
 without a register, and each reader folds the pool load (broadcasts become
-`{1toN}` through `shrink_vector_constant_reads()`), as `_slot_serves_loop()`
-does for spilled values with a filled slot. `_fold_allocated_constants()`
+`{1toN}` through `shrink_vector_constant_reads()`), as a spilled value
+with a filled slot does in a loop that clobbers the register it would take
+(`_place_loop_live_in()`). `_fold_allocated_constants()`
 only folds a value with one reader in its own block. Counted on znver5
 after allocation (default, folly, imagecodecs, zstd): of about 8800 such
 rebuilds only about one in ten has every reader foldable, three quarters of
