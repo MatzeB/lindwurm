@@ -104,7 +104,9 @@ pressure, invariant selection and flow. Carrying can change discovery order, whi
 breaks ties in allocation. If carrying edits MIR, allocation rebuilds the snapshot
 once. With `--check-regalloc` or `--verify-each`, it checks the ordered live-ins and
 live-outs and every loop block's pressure peaks against a fresh computation.
-Later edge splits update this private snapshot. The MIR verifier computes its own.
+Only [`--check-regalloc`](regalloc_check.md) also snapshots register reads and checks
+their values after allocation and after hoisting edge moves.
+Later edge splits update the private liveness snapshot. The MIR verifier computes its own.
 
 When collecting register clobbers, allocation also records which blocks contain
 calls. Each loop combines the flags and clobbers of its own blocks and its children

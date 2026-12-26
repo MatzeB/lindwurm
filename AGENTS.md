@@ -63,6 +63,9 @@ nix develop -c cargo test --release --no-fail-fast
 nix develop -c cargo clippy --release --all-targets
 ```
 
+- When a pin changes register allocation, run the release compiler with
+  [`--check-regalloc`](doc/regalloc_check.md) on every changed file in each affected mode.
+  Compare the assembly with the unchecked compile and investigate any failure against Python.
 - `llvm2mir_compare.py` caches Python's output in WORKDIR, keyed by the Python revision, and
   refuses a `target/debug/cg_test` older than the sources. `--stop-after=PASS` compares one stage.
 - For corpus sweeps, use one WORKDIR and disjoint slices of one shuffle,

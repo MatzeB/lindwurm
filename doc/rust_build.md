@@ -31,6 +31,10 @@ after register allocation, after prologue and epilogue insertion and before emis
 alignment. Printing the final MIR of a sliced pipeline or reparsing also requires a full check.
 Use `--verify-each` or `LLPARSE_VERIFY_EACH=1` to force a full check after every pass.
 
+Use [`--check-regalloc`](regalloc_check.md) to check allocated value flow after register
+allocation and after hoisting edge moves. This also checks ordered liveness and pressure.
+`--verify-each` alone leaves the value-flow check off.
+
 `PassRunContext` owns the cache for one function. A pass opts in with `managed_pass` and uses
 `AnalysisManager` to query analyses and mark what survives. A full check independently replays
 all surviving queries in a fresh cache. A stale result fails verification. The SSA check uses
