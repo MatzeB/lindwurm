@@ -41,6 +41,22 @@ feature refusals on the retargeted corpus, give the cost across files.
 | Default | 1,079.85 | 1,237.27 | +14.6% |
 | Static | 1,070.21 | 1,227.21 | +14.7% |
 
+### Evidence that the check reports errors
+
+The release compiler matched `7604b19f8` with the option off and on in all 43,428
+comparisons, including diagnostics and exit status. The 1,259 files that Python's
+checker passed for `ae3efabfc` match as well.
+The binary ran the checker twice for each of 451 functions in 12 sampled files.
+On 373 single mutations across 92 functions, Rust and Python agreed on every
+diagnostic and trace. Both reported 359 mutations. The other 14 swapped
+commutable operands (13) or two copies of the same zero (1). Both also
+reported the same wrong comparison operand in a separate 8,407-block function.
+
+All 154 `.mi` and 292 `.t` files using `--check-regalloc` had their compiler inputs
+checked. For the four `--serial-state` cases, Rust started at allocation on
+Python's serial MIR and matched Python's assembly. Python also supplied the
+captured MIR for the inline assembly round trip.
+
 ## Loop-entry register choices
 
 At `ab3192bc7` a resident stops reserving its incoming register as soon

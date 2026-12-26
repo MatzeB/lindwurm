@@ -38,24 +38,8 @@ file passed Python's `--check-regalloc` value-flow check and matched the Rust re
 assembly byte for byte. None reached the 300-second Python timeout. On three sample
 files per mode Python's assembly also matched with the checker off.
 
-At `0890eb4bb` and `ae3efabfc`, Rust's `--check-regalloc` checked liveness and pressure. It passed
-on all 3,475 retargeted files changed by either pin, including 405 where the second
-pin restored the original assembly.
-
-Rust now checks [allocated value flow](doc/regalloc_check.md) too. The release
-compiler matched `7604b19f8` with the option off and on in all 43,428
-comparisons, including diagnostics and exit status. The 1,259 Python checks
-above all matched, including assembly. See the [costs](doc/benchmark_log.md).
-The binary ran the checker twice for each of 451 functions in 12 sampled files.
-On 373 single mutations across 92 functions, Rust and Python agreed on every
-diagnostic and trace. Both reported 359 mutations. The other 14 swapped
-commutable operands (13) or two copies of the same zero (1). Both also
-reported the same wrong comparison operand in a separate 8,407-block function.
-
-All 154 `.mi` and 292 `.t` files using `--check-regalloc` had their compiler inputs
-checked. For the four `--serial-state` cases, Rust started at allocation on
-Python's serial MIR and matched Python's assembly. Python also supplied the
-captured MIR for the inline assembly round trip.
+With `--check-regalloc` ([value flow](doc/regalloc_check.md)) the release compiler reports
+nothing on the corpus in all three modes and writes the same assembly and diagnostics.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
