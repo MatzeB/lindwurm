@@ -1788,11 +1788,13 @@ fn place_loop_live_in(
         if let Some(chosen) = register
             && clobbered(&avoid, chosen)
             && !experiment(&env.ctx, "entry-takes-clobbered")
-            && slot_serves_loop(env.cx, &env.ctx, state, value, loop_id)
+            && (state.in_memory.contains(&value)
+                || (Some(chosen) != home && is_rematerializable(env.cx, value)))
         {
-            // The loop clobbers the register before the next read on every round that runs the
-            // clobber: each such round restores or copies the value, where its slot serves the
-            // reads as they are.
+            // On rounds that run the clobber, the loop clobbers the register before the next
+            // read. Each such round restores or rebuilds the value there and on the way back
+            // to the header. Read a filled slot instead. Rebuild a recipe at its reads unless
+            // it already arrives in this register.
             register = None;
         }
     }
@@ -1843,51 +1845,6 @@ fn place_loop_live_in(
     };
     state.register.insert(value, register);
     budgets.consume(&banks);
-}
-
-/// Whether `value` has its slot filled at the entry of `loop_id` and every read of it inside the
-/// loop has a memory form (`folds_reload`), with no edge of the loop passing it on: in memory it
-/// costs the loop nothing. A read in a loop nested inside does not count as folded: that loop's
-/// entry takes the value into a register of its own where it sees fit, which would reload it on
-/// every round of this one (Python `_slot_serves_loop`).
-fn slot_serves_loop(
-    cx: &Context,
-    ctx: &RegAllocContext,
-    state: &AllocState,
-    value: ValueId,
-    loop_id: LoopId,
-) -> bool {
-    if !state.in_memory.contains(&value) {
-        return false;
-    }
-    let flow = ctx.flow.as_ref().expect("lookahead");
-    let members = &ctx.loop_members[&loop_id];
-    for &use_ in cx.value(value).uses() {
-        match cx.operand(use_).owner {
-            OperandOwner::Edge(edge) => {
-                if members.contains(&cx.edge(edge).source) {
-                    return false;
-                }
-            }
-            OperandOwner::Operation(operation) => {
-                let block = cx.operation(operation).block.expect("a placed reader");
-                if members.contains(&block) {
-                    let number = cx
-                        .operation(operation)
-                        .operands()
-                        .iter()
-                        .position(|&o| o == use_)
-                        .expect("an operand of its owner");
-                    if flow.loops.node_to_loop[&block] != loop_id
-                        || !hooks::folds_reload(cx, operation, number)
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-    true
 }
 
 /// Prefer survival, body uses, and entry locations before avoiding shuffles.

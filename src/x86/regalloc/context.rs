@@ -215,6 +215,8 @@ pub(super) struct RegAllocContext {
     /// was filled before the loop.
     pub(super) filled_on_entry: ValueSet,
     /// Names from REGALLOC_EXPERIMENTS that are enabled.
+    /// `entry-takes-clobbered` lets a live-in take a free register the loop clobbers
+    /// before its next read even with a filled slot or a recipe arriving elsewhere.
     pub(super) experiments: Vec<String>,
     /// Indexed by loop number, including the root.
     pub(super) outermost_loops: Vec<LoopId>,
