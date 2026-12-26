@@ -522,6 +522,38 @@ pub struct Context<T, B = ()> {
     operands: Vec<Option<Operand>>,
     edges: Vec<Option<BlockEdge>>,
 }
+/// Replacements tend to hit near the end, but a shared value with thousands of
+/// uses can be remapped from near the start. Check eight IDs together so the
+/// compiler can vectorize the search past long runs of unrelated operands.
+fn replacement_position(mut uses: &[OperandId], id: OperandId) -> Option<usize> {
+    while let Some((prefix, chunk)) = uses.split_last_chunk::<8>() {
+        if (chunk[0] == id)
+            | (chunk[1] == id)
+            | (chunk[2] == id)
+            | (chunk[3] == id)
+            | (chunk[4] == id)
+            | (chunk[5] == id)
+            | (chunk[6] == id)
+            | (chunk[7] == id)
+        {
+            break;
+        }
+        uses = prefix;
+    }
+    uses.iter().rposition(|&u| u == id)
+}
+
+#[test]
+fn replacement_search_in_full_and_partial_chunks() {
+    for len in 0..=20 {
+        let uses: Vec<_> = (0..len).map(OperandId::new).collect();
+        for (i, &id) in uses.iter().enumerate() {
+            assert_eq!(replacement_position(&uses, id), Some(i));
+        }
+        assert_eq!(replacement_position(&uses, OperandId::new(len)), None);
+    }
+}
+
 impl<T, B> Default for Context<T, B> {
     fn default() -> Self {
         Self::new()
@@ -996,7 +1028,7 @@ impl<T, B> Context<T, B> {
             let index = if value.is_none() {
                 uses.iter().position(|&u| u == id)
             } else {
-                uses.iter().rposition(|&u| u == id)
+                replacement_position(uses, id)
             };
             uses.remove(index.expect("operand in the old value's use list"));
         }
