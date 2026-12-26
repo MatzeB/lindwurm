@@ -61,6 +61,24 @@ state in the caller instead of returning it from `seed_state` saved 0.063%
 of allocator instructions and 0.0006% overall on the nine. We kept the
 existing return value.
 
+Cycles were measured later on the quiet machine, in five alternating pairs
+of `1305eb3b7` and the code of `f8149ee97` on CPU 7 with the pass timers on.
+Each entry is the ratio of the medians. All assembly matched.
+
+| Input | Allocator cycles | All timed passes |
+| --- | ---: | ---: |
+| reader | −6.73% | −2.30% |
+| 29fc463b | −3.14% | −0.89% |
+| sqlite3 | −3.17% | −0.77% |
+| ceval | −1.44% | −0.37% |
+| c3c4c4e3 | −2.25% | −0.60% |
+| Nine | −4.69% | −1.37% |
+
+Over the five pairs, summed over the nine inputs, the allocator saved 4.48% to 4.87% and all passes 1.27% to
+1.45%. The allocator waited for loads in 46.5% of its cycles on the five
+larger inputs at `1305eb3b7` (reader 59.3%, ceval 45.1%, the others 23% to
+36%) and in 47.5% after the change, which removed work but few of the waits.
+
 ## Generic MIR phase verification
 
 At `5dbdee42b` the driver checks cumulative legalization guarantees before
@@ -78,9 +96,10 @@ column compares against `0414fbaa9`.
 
 Totals sum per-input medians over four rounds for the nine and 64 for the
 small files and minimal function. The largest cost of the check was
-+0.2049% on the reader. All assembly matched. No quiet cycle run was made.
-Under concurrent load the same binary differed by 3.4% in total cycles
-on the nine, too much to resolve the cost of the check.
++0.2049% on the reader. All assembly matched. In two rounds on the quiet
+machine the check cost +0.07% of cycles on the nine, while two runs of the
+identical binary differed by 0.18%: its cost in time is below what the
+measurement resolves.
 
 ## X86 vector rewrite registries
 
