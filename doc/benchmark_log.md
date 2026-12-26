@@ -5,6 +5,20 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Loop-entry register choices
+
+At `ab3192bc7` a resident stops reserving its incoming register as soon
+as the allocator has placed it. At `ae3efabfc` a live-in with a filled
+slot declines a register clobbered before its next read. A rematerializable
+value without a filled slot may keep such a register if it arrives in it.
+
+Across the nine Haswell inputs tuned for znver4, the dist compiler retired
+278,381,453,620 user instructions against 278,470,688,704 at `0890eb4bb`
+(−0.032%). We ran each compiler once per input with static relocation,
+assembly output and pass timers off. The changes ranged from −0.060%
+on sqlite3 to −0.006% on 1a09b112. These are counts for the compiler
+itself. Generated assembly changed on five of the nine inputs.
+
 ## Register allocation and long use lists
 
 The reader, 29fc463b, sqlite3, ceval and c3c4c4e3 accounted for 97% of

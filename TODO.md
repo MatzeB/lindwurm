@@ -12,16 +12,35 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 7294, 7295 and 7296 each match on all 100 files
-(296 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7297 with `--extra-args="--relocation-model=static"`.
+With default debug verification, seeds 7298, 7299 and 7300 each match on all 100 files
+(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 7301
+with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `1305eb3b7` in all 43,428 comparisons.
+Diagnostics and exit status match `0890eb4bb` in all 43,428 comparisons. The two pins
+change the following numbers of assemblies. Each pin column compares with its parent.
+The net column compares with `0890eb4bb`. Every net change includes instruction changes.
+
+| Mode | `ab3192bc7` | `ae3efabfc` | Net | Net with `!prof` | Random sample | Sample with `!prof` | Extra with `!prof` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 2,710 | 3,171 | 3,070 | 2,232 | 1,000 | 732 | 0 |
+| Default | 2,701 | 3,179 | 3,073 | 2,230 | 100 | 66 | 34 |
+| Static | 2,548 | 3,077 | 2,962 | 2,156 | 100 | 75 | 25 |
+
+For each mode we shuffled the sorted list of net changes with Python's `random.Random`
+(seeds 70001, 70002 and 70003 in table order), took the sample and added files with
+`!prof` in shuffle order to cover at least 100 such files. Every sampled and extra
+file passed Python's `--check-regalloc` value-flow check and matched the Rust release
+assembly byte for byte. None reached the 300-second Python timeout. On three sample
+files per mode Python's assembly also matched with the checker off.
+
+Rust's `--check-regalloc` checks liveness and pressure. It passed at `0890eb4bb` and `ae3efabfc`
+on all 3,475 retargeted files changed by either pin, including 405 where the second
+pin restored the original assembly.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
