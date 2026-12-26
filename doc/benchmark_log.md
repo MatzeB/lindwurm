@@ -5,6 +5,26 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## MIR storage at allocator entry
+
+At `4a2fcf949`, five alternating dist rounds on one core compared static
+assembly for Haswell tuned for znver4. Copying live operations, operands
+and values in program order before allocation saved 1.95% of user cycles
+on nine inputs. Keeping the old ID order instead cost 0.48%. Moving that
+monotone copy to the end of selection cost 0.66%, with no downstream gain
+even excluding the copy. In the earlier round, freeing generic payloads
+alone cost 0.17% and cut the reader's requested peak from 820 to 789 MB.
+Both allocator-entry copies reached 718 MB. Program order brought the
+reader's resident peak from 866 to 788 MiB.
+
+Copying only functions with at least 4,096 operations saved 2.18% on the
+nine, 4.74% on the reader and 0.46% without it. Only 473 of 14,476 corpus
+files reached that size. Ten large holdouts saved 0.11% overall, 0.29%
+on the six that crossed the threshold. All variants matched the reference
+assembly on the fixed and sampled inputs. We left the copy out because
+renumbering live IDs mid-pipeline puts ordering decisions at risk for a
+gain concentrated in one input. Revisit if large functions prove common.
+
 ## Instruction selection after the allocator changes
 
 The dist builds use Haswell tuned for znver4, static relocation and assembly
