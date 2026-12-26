@@ -80,12 +80,13 @@ pub enum DriverError {
     /// Python's check_mir prints all errors of the first invalid input function.
     FunctionCheck(Vec<crate::ir::VerifyError>),
     SelectionCheck(Vec<crate::ir::VerifyError>),
+    ValueFlow(String),
 }
 use DriverError::Message;
 impl std::fmt::Display for DriverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::RefusedInput(text) | Message(text) => f.write_str(text),
+            Self::RefusedInput(text) | Self::ValueFlow(text) | Message(text) => f.write_str(text),
             Self::SelectionCheck(errors) => {
                 f.write_str("Generic phase check failed before selection:")?;
                 for error in errors {
@@ -1553,6 +1554,11 @@ fn run_stages(
     // construction, or compiler-generated CFI.
     let naked = crate::x86::naked::is_naked(&module.functions[index]);
     let mut run = crate::passes::run::PassRunContext::default();
+    use crate::x86::regalloc::check::{check_value_flow, snapshot_value_flow};
+    const ALLOCATE: &str = "x86.regalloc.x86_allocate_registers";
+    const HOIST: &str = "scheduler.edge_moves.hoist_edge_moves";
+    let mut snapshot = None;
+    let mut reparsed = None;
     let verification = Verification::current();
     // A resumed capture was checked on input. A pass invalidates that check.
     let mut checked = true;
@@ -1572,6 +1578,13 @@ fn run_stages(
             check_selection_input(module, index, verification)?;
         }
         checked = false;
+        if overrides.check_regalloc && name == ALLOCATE {
+            snapshot = Some(Box::new(snapshot_value_flow(
+                &module.contexts[index],
+                &module.functions[index],
+            )));
+            reparsed = None;
+        }
         // Transfer::next has already produced this function.
         if name == "x86.emit.x86_emit_function" {
             // The real emission is timed in write_functions after frame naming.
@@ -1626,6 +1639,31 @@ fn run_stages(
                 checked = true;
                 pending.clear();
             }
+        }
+        if overrides.check_regalloc && matches!(name, ALLOCATE | HOIST) {
+            let f = &module.functions[index];
+            let errors = if let Some(errors) = reparsed.take() {
+                errors
+            } else if let Some(before) = &snapshot {
+                check_value_flow(&module.contexts[index], f, before)
+            } else {
+                return fail("--check-regalloc requires a snapshot before register allocation");
+            };
+            if name == HOIST {
+                snapshot = None;
+            }
+            if !errors.is_empty() {
+                return Err(DriverError::ValueFlow(format!(
+                    "Value flow check failed after {name} in {}:\n  {}",
+                    f.name.to_text(),
+                    errors.join("\n  ")
+                )));
+            }
+        }
+        if reparse && let Some(before) = snapshot.take() {
+            // A reparse replaces the whole Context. Equal numeric IDs no
+            // longer name the original operations, even at the same position.
+            reparsed = Some(before.removed_by_reparse(&module.contexts[index]));
         }
         if reparse {
             run.forget();

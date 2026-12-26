@@ -447,7 +447,9 @@ fn main() {
         (Ok((text, _)), None) => write_output(arguments.output.as_deref().unwrap_or("-"), &text),
         (Err(error), _) => {
             match error {
-                driver::DriverError::FunctionCheck(_) | driver::DriverError::SelectionCheck(_) => {
+                driver::DriverError::FunctionCheck(_)
+                | driver::DriverError::SelectionCheck(_)
+                | driver::DriverError::ValueFlow(_) => {
                     eprintln!("{error}")
                 }
                 driver::DriverError::RefusedInput(_) => eprintln!("error: {error}"),
