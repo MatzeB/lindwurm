@@ -1,0 +1,343 @@
+//! Positive and negative cases from Python test/unit/test_regalloc_check.py.
+use super::*;
+use crate::mir::verify_registers::assigned_register;
+use crate::x86::extension_analysis::opcode_of;
+use crate::x86::instructions::{INLINEASM, MOV32ri};
+use crate::x86::operands::PropValue;
+use crate::x86::policy::X86Policy;
+
+struct Case {
+    cx: Context,
+    f: MIFunction,
+    snapshot: ValueFlowSnapshot,
+}
+fn allocated(path: &str, name: &str) -> Case {
+    allocate(path, name, false)
+}
+fn allocate(path: &str, name: &str, whole: bool) -> Case {
+    let input = std::fs::read(format!("python/test/x86/{path}")).unwrap();
+    let text = if path.ends_with(".ll") {
+        let mut options = crate::driver::Options::default();
+        options.functions.push(name.into());
+        options.selection.stop_before = Some("x86.regalloc.x86_allocate_registers".into());
+        options.selection.policy.merge_equal_arguments = Some(name != "equal");
+        crate::driver::compile_llvm(input, &options)
+            .unwrap()
+            .to_vec()
+    } else {
+        input
+    };
+    let mut module = crate::mir_parse::parse_file(text).unwrap();
+    let i = module
+        .functions
+        .iter()
+        .position(|f| name.is_empty() || f.name == name)
+        .unwrap();
+    let mut cx = module.contexts.remove(i);
+    let mut f = module.functions.remove(i);
+    let s = snapshot_value_flow(&cx, &f);
+    let policy = X86Policy::of_function(&f).unwrap();
+    super::super::allocate_with_narrow_reads(
+        &mut cx,
+        &mut f,
+        &policy,
+        true,
+        &[],
+        true,
+        &mut crate::passes::run::PassRunContext::default().analyses(),
+        if whole {
+            |_, _| Default::default()
+        } else {
+            hooks::narrow_reads
+        },
+    )
+    .unwrap();
+    let case = Case { cx, f, snapshot: s };
+    assert_eq!(case.errors(), Vec::<String>::new());
+    case
+}
+fn spill() -> Case {
+    allocated("regalloc/spill.ll", "main")
+}
+impl Case {
+    fn checker(&self) -> Checker<'_> {
+        Checker::new(&self.cx, &self.f, &self.snapshot)
+    }
+    fn errors(&self) -> Vec<String> {
+        self.checker().run()
+    }
+    fn operations(&self) -> Vec<OperationId> {
+        self.f
+            .blocks(&self.cx)
+            .iter()
+            .flat_map(|&b| self.cx.block(b).operations().iter().copied())
+            .collect()
+    }
+    fn exchange(&mut self, equal: bool) {
+        let s = &self.snapshot;
+        for op in self.operations() {
+            let Some(o) = s.operations.get(&op) else {
+                continue;
+            };
+            if !o.swaps.is_empty() {
+                continue;
+            }
+            let reads: Vec<_> = o
+                .operands
+                .iter()
+                .enumerate()
+                .filter_map(|(i, v)| v.map(|v| (i, v)))
+                .collect();
+            let [(a, x), (b, y)] = reads[..] else {
+                continue;
+            };
+            if x == y || (s.leader(x) == s.leader(y)) != equal {
+                continue;
+            }
+            let operands = self.cx.operation(op).operands();
+            let (a, b) = (operands[a], operands[b]);
+            let (x, y) = (value_of_operand(&self.cx, a), value_of_operand(&self.cx, b));
+            assert_ne!(x, y);
+            self.cx.set_operand(a, Some(y));
+            self.cx.set_operand(b, Some(x));
+            return;
+        }
+        panic!("no such operation")
+    }
+    fn spill_store(&self, wide: bool) -> OperationId {
+        let check = self.checker();
+        let loaded: HashSet<_> = check
+            .transfers
+            .values()
+            .filter_map(|t| match t {
+                Transfer::SlotLoad { slot, .. } => Some(*slot),
+                _ => None,
+            })
+            .collect();
+        self.operations()
+            .into_iter()
+            .find(|op| {
+                let Some(Transfer::SlotStore {
+                    slot,
+                    operand,
+                    bits,
+                }) = check.transfers.get(op)
+                else {
+                    return false;
+                };
+                loaded.contains(slot)
+                    && (!wide
+                        || bits.is_none()
+                            && value_flow::value_bits(
+                                &self.cx,
+                                operand_value(&self.cx, *op, *operand),
+                            )
+                            .is_none())
+            })
+            .unwrap()
+    }
+    fn narrowed(&self) -> Checker<'_> {
+        let op = self.spill_store(true);
+        let mut check = self.checker();
+        let Transfer::SlotStore { bits, .. } = check.transfers.get_mut(&op).unwrap() else {
+            unreachable!()
+        };
+        *bits = Some(32);
+        check
+    }
+}
+#[test]
+fn allocation_preserves_value_flow() {
+    spill().spill_store(false);
+}
+fn missing(mut case: Case, store: OperationId) {
+    case.cx.invalidate_operation(store);
+    let errors = case.errors();
+    assert!(errors[0].contains("holding nothing known"), "{errors:?}");
+    assert!(
+        errors
+            .join("\n")
+            .contains("no store to the slot on the path")
+    );
+}
+#[test]
+fn missing_spill_store_is_reported() {
+    let c = spill();
+    let store = c.spill_store(false);
+    missing(c, store)
+}
+#[test]
+fn missing_store_of_an_arbitrary_value_is_reported() {
+    let c = allocated("regalloc/regalloc_check_arbitrary.mi", "");
+    let check = c.checker();
+    let store = c
+        .operations()
+        .into_iter()
+        .find(|&op| {
+            let Some(Transfer::SlotStore { operand, .. }) = check.transfers.get(&op) else {
+                return false;
+            };
+            crate::mir::state::is_arbitrary_instance(&c.cx, operand_value(&c.cx, op, *operand))
+        })
+        .unwrap();
+    missing(c, store)
+}
+#[test]
+fn a_wrong_constant_in_a_slot_is_reported() {
+    let mut c = spill();
+    let check = c.checker();
+    let op = c
+        .operations()
+        .into_iter()
+        .find(|op| matches!(check.transfers.get(op), Some(Transfer::SlotConstant { .. })))
+        .unwrap();
+    let fields =
+        c.cx.properties_mut::<OperationProperties>(op)
+            .unwrap()
+            .fields_mut();
+    let PropValue::Int(n) = fields
+        .iter_mut()
+        .find(|p| matches!(p, PropValue::Int(_)))
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    *n += 1000;
+    assert!(c.errors()[0].contains("holding nothing known"))
+}
+#[test]
+fn exchanged_operands_are_reported() {
+    let mut c = spill();
+    c.exchange(false);
+    let errors = c.errors();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors.iter().all(|s| s.contains("expected")));
+}
+#[test]
+fn truncated_wide_value_is_reported() {
+    let errors = allocate("regalloc/spill.ll", "main", true).narrowed().run();
+    assert!(errors.join("\n").contains("(low 32 bits)"), "{errors:?}");
+}
+#[test]
+fn truncation_is_accepted_by_narrow_reads() {
+    let c = allocate("regalloc/spill.ll", "main", true);
+    let mut check = c.narrowed();
+    check.operand_bits = |_, _, _| Some(32);
+    check.value_bits = |cx, v| {
+        Some(
+            if crate::x86::access::owner_block(cx, v)
+                .is_some_and(|b| cx.block(b).outgoing().is_empty())
+            {
+                32
+            } else {
+                64
+            },
+        )
+    };
+    assert_eq!(check.run(), Vec::<String>::new());
+    let mut check = c.narrowed();
+    check.operand_bits = |_, _, _| Some(32);
+    check.value_bits = |_, _| Some(64);
+    assert!(check.run().join("\n").contains("(low 32 bits)"));
+}
+#[test]
+fn equal_invariant_operations_stand_in_for_each_other() {
+    let mut c = allocated("conditions/indirectbr.ll", "interpret");
+    let cx = &mut c.cx;
+    let zeros: Vec<_> = c.snapshot.invariant[&MOV32ri.op_id()]
+        .iter()
+        .filter_map(|r| {
+            let v = r.results[0];
+            (!cx.value(v).uses().is_empty()).then(|| crate::x86::access::owner_of(cx, v).unwrap())
+        })
+        .collect();
+    let keep = zeros[0];
+    let block = c.f.entry(cx).unwrap();
+    cx.move_operation(keep, block, cx.block(block).operations().len() - 1);
+    let mut merged = 0;
+    for &op in &zeros[1..] {
+        if properties(cx, op) == properties(cx, keep) {
+            cx.replace_uses_with(
+                cx.operation(op).results()[0],
+                Some(cx.operation(keep).results()[0]),
+            );
+            cx.invalidate_operation(op);
+            merged += 1;
+        }
+    }
+    assert!(merged > 0);
+    assert_eq!(c.errors(), Vec::<String>::new());
+}
+#[test]
+fn equal_block_arguments_stand_in_for_each_other() {
+    let mut c = allocated("regalloc/equal_arguments.ll", "equal");
+    assert_eq!(c.snapshot.leaders.len(), 2);
+    for (&a, &b) in &c.snapshot.leaders {
+        assert_eq!(
+            c.snapshot.argument_blocks[&a],
+            c.snapshot.argument_blocks[&b]
+        );
+    }
+    c.exchange(true);
+    assert_eq!(c.errors(), Vec::<String>::new());
+}
+#[test]
+fn unequal_block_arguments_do_not() {
+    let mut c = allocated("regalloc/equal_arguments.ll", "equal");
+    c.exchange(false);
+    let errors = c.errors();
+    assert_eq!(errors.len(), 2);
+    assert!(errors.iter().all(|s| s.contains("expected")));
+}
+#[test]
+fn inline_asm_operand_in_its_clobbers_is_reported() {
+    let mut c = allocated("isel/inline_asm_clobbers.ll", "tie_clobber");
+    let op = c
+        .operations()
+        .into_iter()
+        .find(|&op| opcode_of(&c.cx, op) == Some(INLINEASM))
+        .unwrap();
+    let reg =
+        c.cx.operation(op)
+            .results()
+            .iter()
+            .find_map(|&v| assigned_register(&c.cx, v))
+            .unwrap();
+    let prop = c.cx.properties_mut::<OperationProperties>(op).unwrap();
+    let PropValue::Clobbers(units) = prop
+        .fields_mut()
+        .iter_mut()
+        .find(|p| matches!(p, PropValue::Clobbers(_)))
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    units.insert(&reg.units());
+    assert!(
+        c.errors()
+            .iter()
+            .any(|s| s.contains("which the operation clobbers"))
+    );
+}
+
+#[test]
+fn retied_fma_cannot_exchange_a_factor_and_the_addend() {
+    let mut c = allocated("regalloc/regalloc_check_fma.mi", "vfmadd_sd_retie_213");
+    let op = c
+        .operations()
+        .into_iter()
+        .find(|&o| opcode_of(&c.cx, o) == Some(crate::x86::instructions::VFMADD231SDm))
+        .unwrap();
+    let operands = c.cx.operation(op).operands();
+    let (a, b) = (operands[1], operands[2]);
+    let (x, y) = (value_of_operand(&c.cx, a), value_of_operand(&c.cx, b));
+    c.cx.set_operand(a, Some(y));
+    c.cx.set_operand(b, Some(x));
+    let errors = c.errors();
+    assert!(
+        errors
+            .iter()
+            .any(|s| s.contains("x.VFMADD231SDm replacing VFMADD213SDr operand")),
+        "{errors:?}"
+    );
+}

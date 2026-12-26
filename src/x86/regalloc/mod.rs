@@ -6,6 +6,7 @@
 
 pub mod analyses;
 mod calls;
+pub mod check;
 pub mod class_constraints;
 mod context;
 mod costs;
@@ -46,6 +47,30 @@ pub fn x86_allocate_registers(
     check_liveness: bool,
     am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
+    allocate_with_narrow_reads(
+        cx,
+        function,
+        policy,
+        carry_loop_invariants,
+        experiments,
+        check_liveness,
+        am,
+        hooks::narrow_reads,
+    )
+}
+
+// Like Python's replaceable narrow_reads hook, let tests force whole-register spills.
+#[allow(clippy::too_many_arguments)]
+fn allocate_with_narrow_reads(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    policy: &X86Policy,
+    carry_loop_invariants: bool,
+    experiments: &[String],
+    check_liveness: bool,
+    am: &mut crate::mir::analyses::Manager<'_>,
+    narrow_reads: fn(&Context, &MIFunction) -> crate::hash::HashSet<crate::ir::ValueId>,
+) -> Result<(), String> {
     let mut unallocatable_units = prelude::reserved_units();
 
     // Of edges that run equally often, a join takes the first.
@@ -54,7 +79,7 @@ pub fn x86_allocate_registers(
     let forms = evex::evex_forms(&policy.features);
     prelude::narrow_to_use_classes(cx, function, &forms);
     prelude::widen_sign_extended_arguments(cx, function, &|cx, v| hooks::is_narrow(cx, v));
-    let narrow = prelude::narrow_arguments(cx, function, &|cx, f| hooks::narrow_reads(cx, f));
+    let narrow = prelude::narrow_arguments(cx, function, &narrow_reads);
     let whole = hooks::folded_whole_reads(cx, function);
     let moves = Moves {
         narrow,
