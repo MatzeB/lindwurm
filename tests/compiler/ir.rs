@@ -557,3 +557,63 @@ fn incoming_edges_take_the_order_of_their_sources() {
     assert_eq!(c.block(exit).incoming(), [first, second, last]);
     assert!(c.verify_region(r, VerifyOptions::default()).is_empty());
 }
+
+#[test]
+fn operation_payloads_follow_their_rows() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    struct Payload(Arc<AtomicUsize>);
+    impl Drop for Payload {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    struct Foreign {
+        payload: Payload,
+    }
+
+    let drops = Arc::new(AtomicUsize::new(0));
+    let payload = || Payload(drops.clone());
+    let mut c = Context::<(), (), Payload>::new();
+    let r = c.create_region(None);
+    let entry = c.add_block(r, "entry", ());
+    let op = c.add_operation(entry, terminator(), payload());
+    assert!(c.properties::<Payload>(op).is_some());
+    assert!(c.properties_mut::<Foreign>(op).is_none());
+    c.set_properties(op, Foreign { payload: payload() });
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    assert!(c.properties::<Payload>(op).is_none());
+    assert!(Arc::ptr_eq(
+        &c.properties_mut::<Foreign>(op).unwrap().payload.0,
+        &drops
+    ));
+    c.set_properties(op, payload());
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
+    c.invalidate_operation(op);
+    assert_eq!(drops.load(Ordering::SeqCst), 3);
+    assert!(catch_unwind(AssertUnwindSafe(|| c.properties::<Payload>(op))).is_err());
+    assert!(catch_unwind(AssertUnwindSafe(|| c.set_properties(op, payload()))).is_err());
+    assert_eq!(drops.load(Ordering::SeqCst), 4);
+
+    // A rejected insertion must not leave either table ahead of the other.
+    let mut other = Context::<()>::new();
+    let outer = other.create_region(None);
+    other.add_block(outer, "first", ());
+    let missing = other.add_block(outer, "missing", ());
+    let bound = c.operation_bound();
+    assert!(
+        catch_unwind(AssertUnwindSafe(|| c.add_operation(
+            missing,
+            terminator(),
+            payload()
+        )))
+        .is_err()
+    );
+    assert_eq!(c.operation_bound(), bound);
+    assert_eq!(drops.load(Ordering::SeqCst), 5);
+    let next = c.add_operation(entry, terminator(), payload());
+    assert_eq!(next.index(), bound);
+    assert!(c.properties::<Payload>(next).is_some());
+    drop(c);
+    assert_eq!(drops.load(Ordering::SeqCst), 6);
+}

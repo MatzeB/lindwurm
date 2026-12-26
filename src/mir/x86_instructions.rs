@@ -73,7 +73,7 @@ static STATIC_OPS: StaticOps = StaticOps {
 };
 
 /// Give the machine instructions their ids in a MIR context, after the x86 preparation ops.
-pub fn install_x86_instructions<T, B>(context: &mut Context<T, B>) {
+pub fn install_x86_instructions<T, B, O>(context: &mut Context<T, B, O>) {
     assert_eq!(
         context.registered_ops(),
         INSTRUCTION_BASE,
@@ -90,13 +90,13 @@ impl Opcode {
 }
 
 /// The opcode of a machine instruction in `context`: a constant, see [`Opcode::op_id`].
-pub fn instruction_op<T, B>(context: &mut Context<T, B>, opcode: Opcode) -> OpId {
+pub fn instruction_op<T, B, O>(context: &mut Context<T, B, O>, opcode: Opcode) -> OpId {
     debug_assert_eq!(context.static_ops_base(), Some(INSTRUCTION_BASE));
     opcode.op_id()
 }
 
 /// The machine instruction an opcode of `context` is, if it is one.
-pub fn instruction_of<T, B>(context: &Context<T, B>, op: OpId) -> Option<Opcode> {
+pub fn instruction_of<T, B, O>(context: &Context<T, B, O>, op: OpId) -> Option<Opcode> {
     if context.static_ops_base() != Some(INSTRUCTION_BASE) {
         return None;
     }

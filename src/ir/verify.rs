@@ -39,7 +39,7 @@ fn error(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<String
         message: message.into(),
     });
 }
-impl<T, B> Context<T, B> {
+impl<T, B, O> Context<T, B, O> {
     /// Checks structure, def/use links, edge arity, terminators and SSA dominance.
     /// Dialects additionally check types and opcode-specific constraints.
     pub fn verify_region(&self, region: RegionId, options: VerifyOptions) -> Vec<VerifyError> {

@@ -690,12 +690,7 @@ impl MIFunction {
                             errors: &mut errors,
                             location: &location,
                         }
-                        .check_operation(
-                            op,
-                            o,
-                            opcode,
-                            block.outgoing().len(),
-                        );
+                        .check_operation(o, opcode, block.outgoing().len());
                         continue;
                     }
                     if let Some(x86_op) = super::x86_ops::X86Op::from_id(op.name) {

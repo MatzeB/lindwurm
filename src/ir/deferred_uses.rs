@@ -34,7 +34,7 @@ impl DeferredUses {
     }
 
     /// Keep the use list of `value` here from now on.
-    fn keep<T, B>(&mut self, cx: &Context<T, B>, value: ValueId) {
+    fn keep<T, B, O>(&mut self, cx: &Context<T, B, O>, value: ValueId) {
         if !self.kept.insert(value) {
             return;
         }
@@ -57,7 +57,7 @@ impl DeferredUses {
 
     /// `cx.replace_uses_with(old, Some(new))`, for the use lists: the uses of `old` go behind
     /// those of `new`. The operands themselves are given `new` by [`Self::finish`].
-    pub fn replace<T, B>(&mut self, cx: &Context<T, B>, old: ValueId, new: ValueId) {
+    pub fn replace<T, B, O>(&mut self, cx: &Context<T, B, O>, old: ValueId, new: ValueId) {
         assert_ne!(old, new, "a value replaced by itself");
         self.keep(cx, old);
         self.keep(cx, new);
@@ -102,7 +102,7 @@ impl DeferredUses {
     }
 
     /// Write the lists back: each value's uses in their order, each of them reading it.
-    pub fn finish<T, B>(self, cx: &mut Context<T, B>) {
+    pub fn finish<T, B, O>(self, cx: &mut Context<T, B, O>) {
         for &value in &self.values {
             let head = Node::Head(value);
             let mut uses = Vec::new();
@@ -124,7 +124,7 @@ impl DeferredUses {
 /// lists kept aside ([`DeferredUses`]): done one by one, a chain of arguments, each replaced by
 /// the next, moves the uses gathered so far again at every step. A step's value is a value of
 /// that time: it may be an argument replaced in a later step, but not one replaced before.
-pub fn replace_block_arguments<T, B>(cx: &mut Context<T, B>, steps: &[(ValueId, ValueId)]) {
+pub fn replace_block_arguments<T, B, O>(cx: &mut Context<T, B, O>, steps: &[(ValueId, ValueId)]) {
     let mut uses = DeferredUses::new();
     for &(argument, value) in steps {
         uses.replace(cx, argument, value);

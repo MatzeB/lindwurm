@@ -85,9 +85,9 @@ impl SSAConstruct {
     /// Then a block that one definition reaches on all paths starts with what that block leaves
     /// behind, and only the blocks where different ones meet need arguments, for every variable
     /// alike. Find both for the blocks between, in one walk back from the readers.
-    pub fn share_definitions<T, B>(
+    pub fn share_definitions<T, B, O>(
         &mut self,
-        context: &Context<T, B>,
+        context: &Context<T, B, O>,
         definitions: &HashSet<BlockId>,
         readers: &[BlockId],
     ) {
@@ -182,7 +182,7 @@ impl SSAConstruct {
         let value = self.canonical(value);
         self.block_values(block).values.insert(index, value);
     }
-    fn pad_edges<T, B>(context: &mut Context<T, B>, block: BlockId) {
+    fn pad_edges<T, B, O>(context: &mut Context<T, B, O>, block: BlockId) {
         let count = context.block(block).arguments().len();
         for i in 0..context.block(block).incoming().len() {
             let e = context.block(block).incoming()[i];
@@ -192,9 +192,9 @@ impl SSAConstruct {
             }
         }
     }
-    fn read_inner<T: Clone, B>(
+    fn read_inner<T: Clone, B, O>(
         &mut self,
-        context: &mut Context<T, B>,
+        context: &mut Context<T, B, O>,
         mut block: BlockId,
         index: usize,
         ty: T,
@@ -226,9 +226,9 @@ impl SSAConstruct {
         }
         arg
     }
-    pub fn read<T: Clone, B>(
+    pub fn read<T: Clone, B, O>(
         &mut self,
-        context: &mut Context<T, B>,
+        context: &mut Context<T, B, O>,
         block: BlockId,
         index: usize,
         ty: T,
@@ -237,7 +237,11 @@ impl SSAConstruct {
         self.drain(context);
         self.canonical(value)
     }
-    pub fn seal_predecessors<T: Clone, B>(&mut self, context: &mut Context<T, B>, block: BlockId) {
+    pub fn seal_predecessors<T: Clone, B, O>(
+        &mut self,
+        context: &mut Context<T, B, O>,
+        block: BlockId,
+    ) {
         let bv = self.block_values(block);
         if bv.sealed {
             return;
@@ -251,7 +255,7 @@ impl SSAConstruct {
     /// Seal every block of the region, those not seen yet as they are. The use lists the trivial
     /// arguments leave are written back once, at the end: a chain of arguments that become trivial
     /// from its end moves the uses gathered so far at each step.
-    pub fn seal_all<T: Clone, B>(&mut self, context: &mut Context<T, B>) {
+    pub fn seal_all<T: Clone, B, O>(&mut self, context: &mut Context<T, B, O>) {
         self.sealed = true;
         assert!(self.uses.is_none(), "seal_all inside drain");
         self.uses = Some(super::deferred_uses::DeferredUses::new());
@@ -262,7 +266,7 @@ impl SSAConstruct {
         self.check_incoming(context);
     }
     /// Dev builds: the incoming counts are those of the edges.
-    fn check_incoming<T, B>(&self, context: &Context<T, B>) {
+    fn check_incoming<T, B, O>(&self, context: &Context<T, B, O>) {
         if !cfg!(debug_assertions) {
             return;
         }
@@ -283,7 +287,7 @@ impl SSAConstruct {
             assert_eq!(&scanned, counts, "stale incoming counts");
         }
     }
-    fn drain<T: Clone, B>(&mut self, context: &mut Context<T, B>) {
+    fn drain<T: Clone, B, O>(&mut self, context: &mut Context<T, B, O>) {
         if self.uses.is_some() {
             self.drain_inner(context);
         } else {
@@ -293,7 +297,7 @@ impl SSAConstruct {
             self.check_incoming(context);
         }
     }
-    fn drain_inner<T: Clone, B>(&mut self, context: &mut Context<T, B>) {
+    fn drain_inner<T: Clone, B, O>(&mut self, context: &mut Context<T, B, O>) {
         while let Some((arg, index)) = self.pending.pop_front() {
             let ValueProducer::Block(block) = context.value(arg).owner else {
                 unreachable!()

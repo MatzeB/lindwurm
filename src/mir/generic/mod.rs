@@ -79,7 +79,7 @@ impl GenericInfo {
 }
 /// Register all generic opcodes, which must be the first registrations of the context so
 /// that ids and `GenericOp` discriminants agree.
-pub fn register_generic_ops<T, B>(context: &mut crate::ir::Context<T, B>) {
+pub fn register_generic_ops<T, B, O>(context: &mut crate::ir::Context<T, B, O>) {
     assert_eq!(
         context.registered_ops(),
         0,

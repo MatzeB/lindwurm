@@ -3,6 +3,7 @@
 pub mod deferred_uses;
 pub mod dense;
 mod mutate;
+pub(crate) mod operations;
 pub mod ssa_construction;
 mod verify;
 pub use dense::{IdMap, IdSet};
@@ -359,25 +360,25 @@ impl OpRegistry {
 /// What `Context::add_operation` accepts as an opcode: a registered id, or a name that is
 /// registered (or found) on use.
 pub trait IntoOp {
-    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId;
+    fn into_op<T, B, O>(self, context: &mut Context<T, B, O>) -> OpId;
 }
 impl IntoOp for OpId {
-    fn into_op<T, B>(self, _: &mut Context<T, B>) -> OpId {
+    fn into_op<T, B, O>(self, _: &mut Context<T, B, O>) -> OpId {
         self
     }
 }
 impl IntoOp for OperationName {
-    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId {
+    fn into_op<T, B, O>(self, context: &mut Context<T, B, O>) -> OpId {
         context.register(self)
     }
 }
 impl IntoOp for &OperationName {
-    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId {
+    fn into_op<T, B, O>(self, context: &mut Context<T, B, O>) -> OpId {
         context.register(self.clone())
     }
 }
 impl IntoOp for Arc<OperationName> {
-    fn into_op<T, B>(self, context: &mut Context<T, B>) -> OpId {
+    fn into_op<T, B, O>(self, context: &mut Context<T, B, O>) -> OpId {
         context.register((*self).clone())
     }
 }
@@ -436,12 +437,9 @@ impl Operand {
         self.number as usize
     }
 }
-/// Fixed-layout instruction. Its opcode id selects a registry entry holding its
-/// identity and traits; its owned property box may contain a different concrete type for
-/// each opcode.
+/// Fixed-layout instruction. Its ID also indexes the dialect properties in the context.
 pub struct Operation {
     pub name: OpId,
-    properties: Box<dyn Any>,
     pub block: Option<BlockId>,
     operands: OperandList,
     results: SmallVec<[ValueId; 1]>,
@@ -516,18 +514,18 @@ impl Region {
     }
 }
 
-/// T and B are dialect-owned value types and block properties.
-/// Operation properties are owned, type-erased boxes, independently chosen for each opcode.
+/// T, B and O are the dialect's value type, block properties and usual operation
+/// properties. Other operation property types are boxed individually.
 /// Removed objects retain their IDs as tombstones. Arena memory is released with the Context.
 #[derive(Debug)]
-pub struct Context<T, B = ()> {
+pub struct Context<T, B = (), O = ()> {
     /// Shared by the contexts made from one ([`Context::with_ops_of`]): the functions of a
     /// module have a context each, and registering the x86 instructions once per function would
     /// cost more than many functions. Registering in one context copies it first.
     ops: Arc<OpRegistry>,
     regions: Vec<Region>,
     block_data: Vec<Block<B>>,
-    operations: Vec<Option<Operation>>,
+    operations: operations::Operations<O>,
     /// Where each operation was last seen in its block's list: a hint, checked before use, so
     /// that finding an operation's position costs what it moved since, not the block's length.
     positions: Vec<std::cell::Cell<u32>>,
@@ -575,18 +573,18 @@ fn replacement_search_in_full_and_partial_chunks() {
     }
 }
 
-impl<T, B> Default for Context<T, B> {
+impl<T, B, O> Default for Context<T, B, O> {
     fn default() -> Self {
         Self::new()
     }
 }
-impl<T, B> Context<T, B> {
+impl<T, B, O> Context<T, B, O> {
     pub fn new() -> Self {
         Self {
             ops: Arc::default(),
             regions: Vec::new(),
             block_data: Vec::new(),
-            operations: Vec::new(),
+            operations: operations::Operations::new(),
             positions: Vec::new(),
             cursors: Vec::new(),
             type_pool: None,
@@ -610,7 +608,7 @@ impl<T, B> Context<T, B> {
         self.operations.len()
     }
     /// An empty context that knows the opcodes of `other`, with the same ids.
-    pub fn with_ops_of<U, C>(other: &Context<U, C>) -> Self {
+    pub fn with_ops_of<U, C, D>(other: &Context<U, C, D>) -> Self {
         Self {
             ops: Arc::clone(&other.ops),
             ..Self::new()
@@ -652,12 +650,10 @@ impl<T, B> Context<T, B> {
     }
     /// Whether the operation has not been deleted.
     pub fn operation_exists(&self, id: OperationId) -> bool {
-        self.operations[id.index()].is_some()
+        self.operations.try_get(id).is_some()
     }
     pub fn operation(&self, id: OperationId) -> &Operation {
-        self.operations[id.index()]
-            .as_ref()
-            .expect("deleted operation")
+        self.operations.try_get(id).expect("deleted operation")
     }
     pub fn value(&self, id: ValueId) -> &Value<T> {
         &self.values[id.index()]
@@ -672,19 +668,21 @@ impl<T, B> Context<T, B> {
         &mut self.block_data[id.index()].properties
     }
     /// Checked access to the concrete property type chosen by the dialect.
-    pub fn properties<P: Any>(&self, id: OperationId) -> Option<&P> {
-        self.operation(id).properties.downcast_ref()
+    pub fn properties<P: Any>(&self, id: OperationId) -> Option<&P>
+    where
+        O: Any,
+    {
+        self.operations.properties(id)
     }
-    pub fn properties_mut<P: Any>(&mut self, id: OperationId) -> Option<&mut P> {
-        self.operations[id.index()]
-            .as_mut()
-            .unwrap()
-            .properties
-            .downcast_mut()
+    pub fn properties_mut<P: Any>(&mut self, id: OperationId) -> Option<&mut P>
+    where
+        O: Any,
+    {
+        self.operations.properties_mut(id)
     }
     pub fn set_operation_name(&mut self, id: OperationId, name: impl IntoOp) {
         let name = name.into_op(self);
-        self.operations[id.index()].as_mut().unwrap().name = name;
+        self.operations.get_mut(id).name = name;
     }
     /// Register an opcode, or find it if its (namespace, name) is known. Dialects register
     /// theirs in a fixed order to give them stable ids.
@@ -739,11 +737,11 @@ impl<T, B> Context<T, B> {
     }
     /// The opcode of an operation that has not been invalidated.
     pub fn try_opcode(&self, op: OperationId) -> Option<OpId> {
-        self.operations[op.index()].as_ref().map(|o| o.name)
+        self.operations.try_get(op).map(|o| o.name)
     }
     /// Whether the operation has not been invalidated.
     pub fn is_live(&self, op: OperationId) -> bool {
-        self.operations[op.index()].is_some()
+        self.operations.try_get(op).is_some()
     }
     /// Move the operations of `from` for which `moved` holds to the end of `to`, keeping their
     /// order, in one pass over the block.
@@ -760,7 +758,7 @@ impl<T, B> Context<T, B> {
                 .partition(|&op| moved(op));
         self.block_data[from.index()].operations = kept;
         for &op in &taken {
-            self.operations[op.index()].as_mut().unwrap().block = Some(to);
+            self.operations.get_mut(op).block = Some(to);
         }
         self.block_data[to.index()].operations.extend(taken);
     }
@@ -798,8 +796,11 @@ impl<T, B> Context<T, B> {
     pub fn has_trait(&self, op: OperationId, t: &Trait) -> bool {
         self.op_has_trait(self.opcode(op), t)
     }
-    pub fn set_properties<P: Any>(&mut self, id: OperationId, properties: P) {
-        self.operations[id.index()].as_mut().unwrap().properties = Box::new(properties);
+    pub fn set_properties<P: Any>(&mut self, id: OperationId, properties: P)
+    where
+        O: Any,
+    {
+        self.operations.set_properties(id, properties);
     }
     pub(crate) fn has_value_names(&self) -> bool {
         !self.value_names.is_empty()
@@ -932,20 +933,25 @@ impl<T, B> Context<T, B> {
         block: BlockId,
         name: impl IntoOp,
         properties: P,
-    ) -> OperationId {
+    ) -> OperationId
+    where
+        O: Any,
+    {
         let name = name.into_op(self);
-        let id = OperationId::new(self.operations.len());
-        self.operations.push(Some(Operation {
-            name,
-            properties: Box::new(properties),
-            block: Some(block),
-            operands: SmallVec::new(),
-            results: SmallVec::new(),
-        }));
-        self.positions.push(std::cell::Cell::new(position(
-            self.block_data[block.index()].operations.len(),
-        )));
-        self.block_data[block.index()].operations.push(id);
+        // Check the destination and its position before publishing either row.
+        let operations = &mut self.block_data[block.index()].operations;
+        let index = position(operations.len());
+        let id = self.operations.push(
+            Operation {
+                name,
+                block: Some(block),
+                operands: SmallVec::new(),
+                results: SmallVec::new(),
+            },
+            properties,
+        );
+        self.positions.push(std::cell::Cell::new(index));
+        operations.push(id);
         id
     }
     /// The position of the placed operation `op` in its block's list. The position it had when
@@ -978,11 +984,7 @@ impl<T, B> Context<T, B> {
             self.operation(op).results.len(),
             ty,
         );
-        self.operations[op.index()]
-            .as_mut()
-            .unwrap()
-            .results
-            .push(id);
+        self.operations.get_mut(op).results.push(id);
         id
     }
     /// Python's `operation.results.pop()`: drops the last result, which nothing may use.
@@ -992,7 +994,7 @@ impl<T, B> Context<T, B> {
             self.value(id).uses.is_empty(),
             "a popped result is still used"
         );
-        self.operations[op.index()].as_mut().unwrap().results.pop();
+        self.operations.get_mut(op).results.pop();
         id
     }
     fn operand_list(&self, owner: OperandOwner) -> &[OperandId] {
@@ -1003,9 +1005,7 @@ impl<T, B> Context<T, B> {
     }
     fn operand_list_mut(&mut self, owner: OperandOwner) -> &mut OperandList {
         match owner {
-            OperandOwner::Operation(o) => {
-                &mut self.operations[o.index()].as_mut().unwrap().operands
-            }
+            OperandOwner::Operation(o) => &mut self.operations.get_mut(o).operands,
             OperandOwner::Edge(e) => &mut self.edges[e.index()].as_mut().unwrap().operands,
         }
     }
@@ -1276,24 +1276,16 @@ impl<T, B> Context<T, B> {
         }
         self.block_data[block.index()].operations.insert(index, op);
         self.positions[op.index()].set(position(index));
-        self.operations[op.index()].as_mut().unwrap().block = Some(block);
+        self.operations.get_mut(op).block = Some(block);
     }
     /// Make the result `value` of one operation the next result of `op` instead.
     pub fn transfer_result(&mut self, value: ValueId, op: OperationId) {
         let ValueProducer::Operation(old) = self.value(value).owner else {
             panic!("a result")
         };
-        self.operations[old.index()]
-            .as_mut()
-            .unwrap()
-            .results
-            .retain(|r| *r != value);
+        self.operations.get_mut(old).results.retain(|r| *r != value);
         let number = self.operation(op).results.len();
-        self.operations[op.index()]
-            .as_mut()
-            .unwrap()
-            .results
-            .push(value);
+        self.operations.get_mut(op).results.push(value);
         self.values[value.index()].owner = ValueProducer::Operation(op);
         self.values[value.index()].number = position(number);
     }
@@ -1318,14 +1310,12 @@ impl<T, B> Context<T, B> {
             0,
             self.operation(op).operands.len(),
         );
-        self.operations[op.index()] = None;
+        self.operations.erase(op);
     }
     pub fn value_block(&self, v: ValueId) -> Option<BlockId> {
         match self.value(v).owner {
             ValueProducer::Block(b) => Some(b),
-            ValueProducer::Operation(o) => {
-                self.operations[o.index()].as_ref().and_then(|op| op.block)
-            }
+            ValueProducer::Operation(o) => self.operations.try_get(o).and_then(|op| op.block),
         }
     }
     pub fn successors(&self, b: BlockId) -> Vec<BlockId> {
@@ -1365,7 +1355,7 @@ impl<T, B> Context<T, B> {
 }
 
 /// The blocks and edges of all regions, each block's edges in their order.
-impl<T, B> crate::graph::Graph for Context<T, B> {
+impl<T, B, O> crate::graph::Graph for Context<T, B, O> {
     type Node = BlockId;
     fn successors(&self, node: BlockId) -> impl Iterator<Item = BlockId> {
         self.successors_iter(node)

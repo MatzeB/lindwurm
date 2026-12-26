@@ -102,7 +102,7 @@ impl X86Op {
 }
 
 /// Register the x86 opcodes, right after the generic ones.
-pub fn register_x86_ops<T, B>(context: &mut crate::ir::Context<T, B>) {
+pub fn register_x86_ops<T, B, O>(context: &mut crate::ir::Context<T, B, O>) {
     assert_eq!(
         context.registered_ops(),
         GENERIC_OP_COUNT,

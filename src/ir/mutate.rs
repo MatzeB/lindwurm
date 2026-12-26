@@ -2,7 +2,7 @@
 
 use super::{BlockId, Context, EdgeId, RegionId};
 
-impl<T, B> Context<T, B> {
+impl<T, B, O> Context<T, B, O> {
     /// Preserves the outgoing slot and original destination edge/operands. Caller adds a terminator.
     pub fn split_edge(
         &mut self,

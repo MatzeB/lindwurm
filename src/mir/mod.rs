@@ -610,13 +610,13 @@ mod operand_constraints;
 pub use operand_constraints::OperandConstraints;
 
 mod type_pool;
-pub type Context = ir::Context<Type, BlockProperties>;
+pub type Context = ir::Context<Type, BlockProperties, OperationProperties>;
 
 // The sizes of the most numerous nodes, pinned so that a change that grows them is noticed
 // (doc/mir_layout.md).
 #[cfg(not(debug_assertions))]
 const _: () = {
-    assert!(std::mem::size_of::<ir::Operation>() == 72);
+    assert!(std::mem::size_of::<ir::Operation>() == 56);
     assert!(std::mem::size_of::<ir::Value<Type>>() == 48);
     assert!(std::mem::size_of::<ir::Operand>() == 16);
     assert!(std::mem::size_of::<BlockProperties>() == 48);
@@ -624,13 +624,14 @@ const _: () = {
     assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 176);
     assert!(std::mem::size_of::<ir::BlockEdge>() == 32);
     // The tables hold erased rows as `None`: in a niche.
-    assert!(std::mem::size_of::<Option<ir::Operation>>() == 72);
+    assert!(std::mem::size_of::<Option<ir::Operation>>() == 56);
     assert!(std::mem::size_of::<Option<ir::Operand>>() == 16);
     assert!(std::mem::size_of::<Option<ir::BlockEdge>>() == 32);
     assert!(std::mem::size_of::<std::rc::Rc<ir::ValueType<Type>>>() == 8);
     assert!(std::mem::size_of::<Type>() == 48);
     assert!(std::mem::size_of::<OperandConstraints>() == 16);
     assert!(std::mem::size_of::<OperationProperties>() == 48);
+    assert!(std::mem::size_of::<Option<ir::operations::Properties<OperationProperties>>>() == 48);
     assert!(std::mem::size_of::<GenericProps>() == 32);
     assert!(std::mem::size_of::<crate::x86::operands::PropValue>() == 64);
 };

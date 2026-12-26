@@ -376,13 +376,13 @@ impl MachineCheck<'_> {
 
     pub(super) fn check_operation(
         &mut self,
-        op: &crate::ir::Operation,
         o: crate::ir::OperationId,
         opcode: Opcode,
         edges: usize,
     ) {
         let c = self.context;
         let info = opcode.info();
+        let op = c.operation(o);
         let Some(properties) = c.properties::<OperationProperties>(o) else {
             self.error("wrong property object type for MIR");
             return;
