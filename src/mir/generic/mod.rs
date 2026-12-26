@@ -144,8 +144,7 @@ pub fn piece_properties(
 ) -> Result<GenericProps, String> {
     if context.opcode(source) == op.id() {
         let record = &context
-            .operation(source)
-            .properties::<crate::mir::OperationProperties>()
+            .properties::<crate::mir::OperationProperties>(source)
             .expect("MIR properties")
             .generic();
         let memory_access = matches!(record.kind(), PropsKind::Load | PropsKind::Store);

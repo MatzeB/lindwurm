@@ -238,8 +238,7 @@ fn single_address(
     operation: OperationId,
 ) -> Option<(usize, crate::x86::operands::AddressProps)> {
     let machine = &cx
-        .operation(operation)
-        .properties::<crate::mir::OperationProperties>()?
+        .properties::<crate::mir::OperationProperties>(operation)?
         .fields();
     let mut found = None;
     for (field, value) in machine.iter().enumerate() {

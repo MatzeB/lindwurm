@@ -156,9 +156,7 @@ impl OperationProperties {
     }
 }
 pub fn call_probe(cx: &Context, op: OperationId) -> Option<&PseudoProbe> {
-    cx.operation(op)
-        .properties::<OperationProperties>()?
-        .call_probe()
+    cx.properties::<OperationProperties>(op)?.call_probe()
 }
 pub fn merge_call_probes(cx: &mut Context, kept: OperationId, removed: OperationId) {
     if call_probe(cx, kept).is_some() && call_probe(cx, kept) != call_probe(cx, removed) {

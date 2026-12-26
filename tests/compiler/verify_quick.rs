@@ -73,7 +73,7 @@ fn parts(c: &Context, function: &MIFunction) -> Parts {
         for &operation in c.block(block).operations() {
             parts.values.extend(c.operation(operation).results());
             parts.operands.extend(c.operation(operation).operands());
-            let properties = c.operation(operation).properties::<OperationProperties>();
+            let properties = c.properties::<OperationProperties>(operation);
             if properties.is_some_and(|properties| {
                 let mut fields = properties.fields().iter();
                 fields.any(|field| matches!(field, PropValue::Clobbers(_)))

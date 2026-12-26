@@ -63,8 +63,7 @@ fn operand_class(
     number: usize,
 ) -> Option<crate::mir::ClassConstraint> {
     match cx
-        .operation(operation)
-        .properties::<OperationProperties>()?
+        .properties::<OperationProperties>(operation)?
         .operand_constraints
         .get(number)?
     {
@@ -138,11 +137,7 @@ fn fold_operand(
         if self_test.is_some() {
             builder = builder.value(field.name, PropValue::Int(0));
         } else if let Some(position) = old_layout.iter().position(|f| f.name == field.name) {
-            let value = cx
-                .operation(operation)
-                .properties::<OperationProperties>()?
-                .fields()[position]
-                .clone();
+            let value = cx.properties::<OperationProperties>(operation)?.fields()[position].clone();
             builder = builder.value(field.name, value);
         }
     }
@@ -239,8 +234,7 @@ fn clobbering_loop_blocks(cx: &Context, function: &MIFunction) -> HashSet<BlockI
                 .properties()
                 .iter()
                 .position(|f| f.name == "clobbers")?;
-            cx.operation(operation)
-                .properties::<OperationProperties>()?
+            cx.properties::<OperationProperties>(operation)?
                 .fields()
                 .get(position)
         }) {

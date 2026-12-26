@@ -263,8 +263,7 @@ fn split_undefined_reads(cx: &mut Context, function: &MIFunction) {
             }
             let name = cx.operation(operation).name;
             let properties = cx
-                .operation(operation)
-                .properties::<OperationProperties>()
+                .properties::<OperationProperties>(operation)
                 .expect("MIR properties")
                 .clone();
             let ty = cx.value(result).ty.clone();
@@ -587,11 +586,7 @@ impl<'a> Selector<'a> {
         let mut symbols = crate::hash::HashSet::default();
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {
-                let Some(properties) = self
-                    .cx
-                    .operation(operation)
-                    .properties::<OperationProperties>()
-                else {
+                let Some(properties) = self.cx.properties::<OperationProperties>(operation) else {
                     continue;
                 };
                 for value in properties.fields() {

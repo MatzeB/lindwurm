@@ -700,8 +700,7 @@ fn test_result(
 ) -> Option<OperationId> {
     let opcode = opcode_of(cx, operation)?;
     let machine = cx
-        .operation(operation)
-        .properties::<OperationProperties>()?
+        .properties::<OperationProperties>(operation)?
         .fields()
         .to_vec();
     let (logic, width) = flag_producer_kind(opcode, &machine)?;

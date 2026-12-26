@@ -489,8 +489,7 @@ fn block_events(
         let mut fixed_reads: Vec<(ValueId, Register)> = Vec::new();
         let operands = cx.operation(operation).operands();
         let constraints = cx
-            .operation(operation)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(operation)
             .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
                 &p.operand_constraints
             });

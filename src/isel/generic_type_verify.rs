@@ -213,15 +213,14 @@ impl Shape {
 /// logical width of the result, for a comparison that of its operands (Python's
 /// `implied_operation_bits`).
 fn operation_bits(c: &Context, operation: OperationId) -> Option<u32> {
-    let own = c
-        .operation(operation)
-        .properties::<OperationProperties>()
-        .and_then(|properties| match properties.generic() {
-            GenericProps::BinOp(record) => record.operation_bits,
-            GenericProps::Compare(record) => record.operation_bits,
-            GenericProps::Cast(record) => record.operation_bits,
-            _ => None,
-        });
+    let own =
+        c.properties::<OperationProperties>(operation)
+            .and_then(|properties| match properties.generic() {
+                GenericProps::BinOp(record) => record.operation_bits,
+                GenericProps::Compare(record) => record.operation_bits,
+                GenericProps::Cast(record) => record.operation_bits,
+                _ => None,
+            });
     if let Some(bits) = own {
         return u32::try_from(bits).ok();
     }
@@ -457,8 +456,7 @@ fn check_compared_extensions(
         return;
     }
     let signed = matches!(
-        c.operation(operation)
-            .properties::<OperationProperties>()
+        c.properties::<OperationProperties>(operation)
             .map(|properties| properties.generic()),
         Some(GenericProps::Compare(record))
             if matches!(record.pred, Predicate::Slt | Predicate::Sle | Predicate::Sgt | Predicate::Sge)
@@ -489,8 +487,7 @@ fn check_compared_extensions(
 /// zeros, as LLVM stores the value zero-extended to its store size (Python's `_check_store`).
 fn check_store(c: &Context, operation: OperationId, errors: &mut Vec<String>) {
     let width = match c
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .map(|properties| properties.generic())
     {
         Some(GenericProps::Store(record)) => record.memory_bits,
@@ -643,8 +640,7 @@ fn check_shuffle(c: &Context, operation: OperationId, errors: &mut Vec<String>) 
 
 fn indices(c: &Context, operation: OperationId) -> Vec<i64> {
     match c
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .map(|properties| properties.generic())
     {
         Some(GenericProps::Indices(Indices { indices })) => indices.clone(),

@@ -569,8 +569,7 @@ fn ties_of(
     let operands = cx.operation(operation).operands().to_vec();
     let commutations = can_commute.map(|f| f(cx, operation)).unwrap_or_default();
     let constraints = cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
             &p.operand_constraints
         });

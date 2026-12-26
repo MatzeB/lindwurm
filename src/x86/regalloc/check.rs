@@ -65,8 +65,7 @@ struct Recipe {
 }
 
 fn properties(cx: &Context, op: OperationId) -> Option<OperationProperties> {
-    cx.operation(op)
-        .properties::<OperationProperties>()
+    cx.properties::<OperationProperties>(op)
         .cloned()
         .map(|mut p| {
             p.operand_constraints = Default::default();

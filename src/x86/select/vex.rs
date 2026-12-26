@@ -467,8 +467,7 @@ impl Selector<'_> {
         let old_layout = old.info().properties();
         let mut properties = self
             .cx
-            .operation(operation)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(operation)
             .cloned()
             .ok_or("no properties")?;
         let values = properties.fields();

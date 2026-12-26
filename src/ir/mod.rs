@@ -431,11 +431,6 @@ impl fmt::Debug for Operation {
     }
 }
 impl Operation {
-    /// Checked access to the concrete property type chosen by the dialect.
-    pub fn properties<P: Any>(&self) -> Option<&P> {
-        self.properties.downcast_ref()
-    }
-
     pub fn operands(&self) -> &[OperandId] {
         &self.operands
     }
@@ -649,6 +644,10 @@ impl<T, B> Context<T, B> {
     }
     pub fn block_properties_mut(&mut self, id: BlockId) -> &mut B {
         &mut self.block_data[id.index()].properties
+    }
+    /// Checked access to the concrete property type chosen by the dialect.
+    pub fn properties<P: Any>(&self, id: OperationId) -> Option<&P> {
+        self.operation(id).properties.downcast_ref()
     }
     pub fn properties_mut<P: Any>(&mut self, id: OperationId) -> Option<&mut P> {
         self.operations[id.index()]

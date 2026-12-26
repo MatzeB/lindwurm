@@ -223,8 +223,7 @@ fn mi_operand_removal_follows_constraints_and_use_lists() {
     let op = module.contexts[0].block(b).operations()[0];
     mir::remove_mi_operands(&mut module.contexts[0], op, 0, 1);
     let props = module.contexts[0]
-        .operation(op)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(op)
         .unwrap();
     assert!(props.operand_constraints.iter().eq(&[Some(Type::State)]));
     assert_valid(&module);

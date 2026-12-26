@@ -322,8 +322,7 @@ impl Selector<'_> {
         }
         let constraints = self
             .cx
-            .operation(call)
-            .properties::<crate::mir::OperationProperties>()
+            .properties::<crate::mir::OperationProperties>(call)
             .map(|p| p.operand_constraints.clone())
             .unwrap_or_default();
         let block = self.parent(call);

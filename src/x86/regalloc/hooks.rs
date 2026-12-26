@@ -100,8 +100,7 @@ fn set_property(
 
 /// The constraint of operand `index` of `operation`.
 fn operand_constraint_of(cx: &Context, operation: OperationId, index: usize) -> Option<Type> {
-    cx.operation(operation)
-        .properties::<OperationProperties>()?
+    cx.properties::<OperationProperties>(operation)?
         .operand_constraints
         .get(index)
         .cloned()
@@ -711,8 +710,7 @@ pub fn rematerialize(cx: &mut Context, before: OperationId, value: ValueId) -> V
     }
 
     let mut properties = cx
-        .operation(defining)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(defining)
         .expect("MIR properties")
         .clone();
     properties.operand_constraints = Default::default();
@@ -1624,8 +1622,7 @@ fn fold_operand(
             set_property(cx, replacement, memory, field.name, PropValue::Int(0));
         } else if let Some(position) = old_layout.iter().position(|f| f.name == field.name) {
             let value = cx
-                .operation(operation)
-                .properties::<OperationProperties>()
+                .properties::<OperationProperties>(operation)
                 .expect("MIR properties")
                 .fields()[position]
                 .clone();

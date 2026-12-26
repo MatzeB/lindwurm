@@ -32,8 +32,8 @@ fn rebuild(
     let context = &module.contexts[function];
     let operation = context.operation(op);
     let block = operation.block.unwrap();
-    let properties = operation
-        .properties::<OperationProperties>()
+    let properties = context
+        .properties::<OperationProperties>(op)
         .unwrap()
         .clone();
     let value = |index: usize| -> ValueId {
@@ -141,8 +141,8 @@ fn difference(
     let context = &module.contexts[function];
     let (a, b) = (context.operation(original), context.operation(rebuilt));
     let (pa, pb) = (
-        a.properties::<OperationProperties>().unwrap(),
-        b.properties::<OperationProperties>().unwrap(),
+        context.properties::<OperationProperties>(original).unwrap(),
+        context.properties::<OperationProperties>(rebuilt).unwrap(),
     );
     if a.operands().len() != b.operands().len() {
         return Some("operand count".into());

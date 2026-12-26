@@ -294,8 +294,7 @@ struct Emitter<'a> {
 }
 
 fn properties_of(cx: &Context, operation: OperationId) -> Res<&OperationProperties> {
-    cx.operation(operation)
-        .properties::<OperationProperties>()
+    cx.properties::<OperationProperties>(operation)
         .ok_or_else(|| "an operation without properties".to_string())
 }
 

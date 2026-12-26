@@ -107,8 +107,7 @@ fn fixed(cx: &Context, use_: OperandId) -> bool {
         }
         OperandOwner::Operation(o) => {
             let properties = cx
-                .operation(o)
-                .properties::<OperationProperties>()
+                .properties::<OperationProperties>(o)
                 .expect("constraints");
             matches!(
                 properties.operand_constraints[operand.number()],

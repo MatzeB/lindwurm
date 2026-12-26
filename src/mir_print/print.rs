@@ -84,12 +84,14 @@ fn function_dialects(context: &Context, function: &MIFunction) -> (bool, bool) {
                 .results()
                 .iter()
                 .any(|&r| in_register(&context.value(r).ty));
-            x86 |= op.properties::<OperationProperties>().is_some_and(|p| {
-                p.operand_constraints
-                    .iter()
-                    .flatten()
-                    .any(|t| matches!(t, Type::Register(_)))
-            });
+            x86 |= context
+                .properties::<OperationProperties>(o)
+                .is_some_and(|p| {
+                    p.operand_constraints
+                        .iter()
+                        .flatten()
+                        .any(|t| matches!(t, Type::Register(_)))
+                });
         }
     }
     (generic, x86)
@@ -592,8 +594,8 @@ pub fn print_function_with_notes(
                 "g"
             };
             write!(out, "{alias}.{}", name.name).unwrap();
-            let p = op
-                .properties::<OperationProperties>()
+            let p = context
+                .properties::<OperationProperties>(o)
                 .expect("MIR operation properties");
             let mut attrs = attribute_texts(context, o, p);
             // The block's probabilities print with its terminator.
@@ -940,7 +942,7 @@ pub fn function_references(
             }
         }
         for &op in context.block(block).operations() {
-            let Some(properties) = context.operation(op).properties::<OperationProperties>() else {
+            let Some(properties) = context.properties::<OperationProperties>(op) else {
                 continue;
             };
             // A machine instruction names its symbols in its properties.

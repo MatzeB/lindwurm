@@ -169,10 +169,7 @@ pub(crate) fn instruction_count(context: &Context, block: BlockId) -> usize {
         .operations()
         .iter()
         .filter(|&&o| {
-            context
-                .operation(o)
-                .properties::<OperationProperties>()
-                .is_some()
+            context.properties::<OperationProperties>(o).is_some()
                 && !context.has_trait(o, &Trait::Unscheduled)
                 && !context.has_trait(o, &Trait::NoCode)
         })
@@ -293,8 +290,7 @@ pub(crate) fn jump_predecessors(
 pub(crate) fn clonable(context: &Context, block: BlockId) -> bool {
     context.block(block).operations().iter().all(|&o| {
         context
-            .operation(o)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(o)
             .is_some_and(|p| {
                 // The operand lists of inline assembly and the programs of x87 expressions are
                 // objects the copy of properties does not know.
@@ -347,8 +343,7 @@ pub(crate) fn copy_into(
     let originals = context.block(block).operations().to_vec();
     for &operation in &originals {
         let mut properties = context
-            .operation(operation)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(operation)
             .expect("properties")
             .clone();
         properties.operand_constraints = Default::default();
@@ -368,8 +363,7 @@ pub(crate) fn copy_into(
     for (&operation, &clone) in originals.iter().zip(&clones) {
         let operands = context.operation(operation).operands().to_vec();
         let constraints = context
-            .operation(operation)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(operation)
             .expect("properties")
             .operand_constraints
             .clone();

@@ -355,8 +355,7 @@ pub fn property<'a>(cx: &'a Context, operation: OperationId, field: &str) -> Opt
         .properties()
         .iter()
         .position(|f| f.name == field)?;
-    cx.operation(operation)
-        .properties::<crate::mir::OperationProperties>()?
+    cx.properties::<crate::mir::OperationProperties>(operation)?
         .fields()
         .get(position)
 }

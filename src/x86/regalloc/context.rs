@@ -349,8 +349,7 @@ pub(super) fn operand_constraint_of(
     operation: OperationId,
     number: usize,
 ) -> Option<Type> {
-    cx.operation(operation)
-        .properties::<OperationProperties>()?
+    cx.properties::<OperationProperties>(operation)?
         .operand_constraints
         .get(number)
         .cloned()

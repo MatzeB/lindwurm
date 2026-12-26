@@ -52,10 +52,7 @@ fn bounds_of(table: &[(Opcode, (u32, u32))], opcode: Opcode) -> Option<(u32, u32
 }
 
 fn memory_extra(cx: &Context, operation: OperationId) -> Option<u32> {
-    let machine = &cx
-        .operation(operation)
-        .properties::<OperationProperties>()?
-        .fields();
+    let machine = &cx.properties::<OperationProperties>(operation)?.fields();
     let addresses: Vec<_> = machine
         .iter()
         .filter_map(|v| match v {

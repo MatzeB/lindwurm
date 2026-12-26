@@ -64,8 +64,7 @@ pub fn fold_trap(
     let mut properties = OperationProperties::machine(opcode);
     // The operands folded into slots and the slot each now reads instead.
     let mut folded = match cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .and_then(|p| p.fields().first())
     {
         Some(PropValue::TrapSlots(slots)) => slots.clone(),
@@ -75,8 +74,7 @@ pub fn fold_trap(
     properties.fields_mut()[0] = PropValue::TrapSlots(folded);
     let replacement = cx.add_operation(block, name, properties);
     let constraints = cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .expect("MIR properties")
         .operand_constraints
         .clone();

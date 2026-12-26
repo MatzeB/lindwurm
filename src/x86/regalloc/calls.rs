@@ -559,8 +559,7 @@ fn reads_before_call(
             table.clear();
         }
         let constraints = &cx
-            .operation(operation)
-            .properties::<crate::mir::OperationProperties>()
+            .properties::<crate::mir::OperationProperties>(operation)
             .expect("MIR properties")
             .operand_constraints;
         for &operand in cx.operation(operation).operands() {

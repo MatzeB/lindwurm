@@ -692,6 +692,7 @@ impl MIFunction {
                         }
                         .check_operation(
                             op,
+                            o,
                             opcode,
                             block.outgoing().len(),
                         );
@@ -716,7 +717,7 @@ impl MIFunction {
                     }
                     continue;
                 };
-                let Some(p) = op.properties::<OperationProperties>() else {
+                let Some(p) = c.properties::<OperationProperties>(o) else {
                     report(
                         &mut errors,
                         &ctx,

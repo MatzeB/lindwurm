@@ -146,8 +146,7 @@ fn surviving_memory_comparison(cx: &Context, operation: OperationId) -> Option<V
     let operations = cx.block(block).operations();
     let end = operations.iter().position(|&o| o == operation).unwrap();
     let machine = |op: OperationId| {
-        cx.operation(op)
-            .properties::<OperationProperties>()
+        cx.properties::<OperationProperties>(op)
             .map(|p| p.fields().to_vec())
     };
     let opcode = opcode_of(cx, operation);

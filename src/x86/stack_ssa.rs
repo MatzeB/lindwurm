@@ -74,7 +74,7 @@ fn addresses_of(
     let Some(opcode) = opcode_of(cx, operation) else {
         return Ok(result);
     };
-    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else {
+    let Some(properties) = cx.properties::<OperationProperties>(operation) else {
         return Ok(result);
     };
     let layout = opcode.info().properties();
@@ -272,8 +272,7 @@ fn with_trap_reads(
     for (block_index, &block) in function.blocks(cx).iter().enumerate() {
         for (operation_index, &operation) in cx.block(block).operations().iter().enumerate() {
             position.insert(operation, (block_index, operation_index));
-            let Some(properties) = cx.operation(operation).properties::<OperationProperties>()
-            else {
+            let Some(properties) = cx.properties::<OperationProperties>(operation) else {
                 continue;
             };
             for value in properties.fields() {
@@ -310,8 +309,7 @@ pub fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
     let blocks = function.blocks(cx).to_vec();
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
-            let Some(properties) = cx.operation(operation).properties::<OperationProperties>()
-            else {
+            let Some(properties) = cx.properties::<OperationProperties>(operation) else {
                 continue;
             };
             let constraints = properties.operand_constraints.clone();

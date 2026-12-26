@@ -13,8 +13,7 @@ use num_bigint::BigInt;
 
 pub fn properties(context: &Context, op: OperationId) -> &OperationProperties {
     context
-        .operation(op)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(op)
         .expect("MIR properties")
 }
 

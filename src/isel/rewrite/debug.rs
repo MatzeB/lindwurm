@@ -170,8 +170,8 @@ pub fn function_fingerprint(context: &Context, function: &MIFunction) -> Vec<Fin
                     .iter()
                     .map(|&r| context.value(r).ty.clone())
                     .collect(),
-                properties: operation
-                    .properties::<OperationProperties>()
+                properties: context
+                    .properties::<OperationProperties>(op)
                     .cloned()
                     .map(Box::new),
             });

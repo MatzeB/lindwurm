@@ -86,8 +86,7 @@ pub fn replacement_operands(
             .map(Register)
             .collect();
         if let Some(PropValue::TrapSlots(folded)) = cx
-            .operation(op)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(op)
             .and_then(|p| p.fields().first())
         {
             for (index, name) in folded {

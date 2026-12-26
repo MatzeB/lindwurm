@@ -29,8 +29,7 @@ impl Selector<'_> {
     pub(super) fn read_around(&mut self, operation: OperationId) {
         let last = self
             .cx
-            .operation(operation)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(operation)
             .expect("MIR properties")
             .operand_constraints
             .len()

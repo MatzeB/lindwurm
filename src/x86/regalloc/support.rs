@@ -120,8 +120,7 @@ pub fn copy_arbitrary(
 ) -> ValueId {
     let owner = crate::x86::access::owner_of(cx, value).expect("an arbitrary");
     let properties = cx
-        .operation(owner)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(owner)
         .expect("MIR properties")
         .clone();
     let ty = cx.value(value).ty.clone();
@@ -215,8 +214,7 @@ pub fn operand_constraints(
     cx: &Context,
     operation: OperationId,
 ) -> &crate::mir::OperandConstraints {
-    &cx.operation(operation)
-        .properties::<OperationProperties>()
+    &cx.properties::<OperationProperties>(operation)
         .expect("MIR properties")
         .operand_constraints
 }
@@ -275,8 +273,7 @@ pub fn retarget_opcode(cx: &mut Context, operation: OperationId, new: Opcode) {
     let old_layout = old.info().properties();
     let new_layout = new.info().properties();
     let values = cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .expect("MIR properties")
         .fields()
         .to_vec();

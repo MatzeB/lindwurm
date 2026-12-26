@@ -84,8 +84,8 @@ fn same_constraint(a: &Option<Type>, b: &Option<Type>) -> bool {
 
 /// Whether two operations of one opcode emit the same, as far as their properties say.
 fn same_properties(cx: &Context, x: OperationId, y: OperationId) -> bool {
-    let a = cx.operation(x).properties::<OperationProperties>();
-    let b = cx.operation(y).properties::<OperationProperties>();
+    let a = cx.properties::<OperationProperties>(x);
+    let b = cx.properties::<OperationProperties>(y);
     let (Some(a), Some(b)) = (a, b) else {
         return a.is_none() && b.is_none();
     };

@@ -1934,10 +1934,7 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
     let mut symbols: HashSet<ByteString> = HashSet::default();
     for &block in function.blocks(context) {
         for &operation in context.block(block).operations() {
-            let Some(properties) = context
-                .operation(operation)
-                .properties::<OperationProperties>()
-            else {
+            let Some(properties) = context.properties::<OperationProperties>(operation) else {
                 continue;
             };
             for value in properties.fields() {

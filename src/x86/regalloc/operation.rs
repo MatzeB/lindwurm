@@ -171,7 +171,7 @@ pub(super) fn compute_last_uses(
 
 /// Move each marker in `dying` to a tied operand reading the same value.
 fn prefer_tied_last_uses(cx: &Context, operation: OperationId, dying: &mut [(ValueId, OperandId)]) {
-    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else {
+    let Some(properties) = cx.properties::<OperationProperties>(operation) else {
         return;
     };
     let operands = cx.operation(operation).operands();

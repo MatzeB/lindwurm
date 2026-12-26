@@ -128,8 +128,7 @@ pub fn operand_tied_result(cx: &Context, operation: OperationId, number: usize) 
     let opcode = crate::x86::extension_analysis::opcode_of(cx, operation)?;
     if let Some(PropValue::Asm(asm)) = property(cx, operation, "asm") {
         let constraints = &cx
-            .operation(operation)
-            .properties::<crate::mir::OperationProperties>()?
+            .properties::<crate::mir::OperationProperties>(operation)?
             .operand_constraints;
         if !matches!(constraints.get(number), Some(Some(Type::Class(_)))) {
             return None;
@@ -241,8 +240,7 @@ pub(crate) fn pressure(
         }
     }
     let constraints = cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
             &p.operand_constraints
         });

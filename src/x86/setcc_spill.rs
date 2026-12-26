@@ -52,8 +52,7 @@ pub fn store_spilled_setcc(cx: &mut Context, function: &mut MIFunction) -> Resul
     let mut trapped: HashSet<usize> = HashSet::default();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
-            let Some(properties) = cx.operation(operation).properties::<OperationProperties>()
-            else {
+            let Some(properties) = cx.properties::<OperationProperties>(operation) else {
                 continue;
             };
             for value in properties.fields() {

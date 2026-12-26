@@ -413,8 +413,7 @@ impl Selector<'_> {
                 let marker = opcode == LIFETIME_START || opcode == LIFETIME_END;
                 let Some(properties) = self
                     .cx
-                    .operation(operation)
-                    .properties::<crate::mir::OperationProperties>()
+                    .properties::<crate::mir::OperationProperties>(operation)
                 else {
                     continue;
                 };

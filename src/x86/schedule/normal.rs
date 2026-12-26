@@ -435,8 +435,7 @@ fn clone_before(
     let block = block_of(cx, before);
     let name = cx.operation(operation).name;
     let constraints = cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .expect("properties")
         .operand_constraints
         .clone();
@@ -1553,8 +1552,7 @@ fn schedule_dependencies(
             let count = cx.operation(operation).operands().len();
             tie_order = local.iter().map(|&d| (d, count + index[&d])).collect();
             let constraints = cx
-                .operation(operation)
-                .properties::<OperationProperties>()
+                .properties::<OperationProperties>(operation)
                 .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
                     &p.operand_constraints
                 });
@@ -1811,8 +1809,7 @@ func @f {{
             assert_eq!(
                 flag_producer_kind(
                     opcode_of(cx, shift).unwrap(),
-                    cx.operation(shift)
-                        .properties::<OperationProperties>()
+                    cx.properties::<OperationProperties>(shift)
                         .unwrap()
                         .fields()
                 ),

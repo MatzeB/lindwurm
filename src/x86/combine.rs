@@ -561,8 +561,7 @@ fn combine_out_of_bounds_store(
 
 fn constraint_of(cx: &Context, operation: OperationId, number: usize) -> Option<ClassConstraint> {
     match cx
-        .operation(operation)
-        .properties::<OperationProperties>()?
+        .properties::<OperationProperties>(operation)?
         .operand_constraints
         .get(number)?
     {
@@ -873,8 +872,7 @@ fn combine_tail_target(cx: &mut Context, operation: OperationId) {
     }
     let source = operand_value(cx, copy, 0);
     let constraints = &cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .expect("a tail jump")
         .operand_constraints;
     let fixed = operands

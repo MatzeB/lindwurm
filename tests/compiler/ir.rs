@@ -121,10 +121,10 @@ fn operations_own_heterogeneous_property_objects() {
         let b = c.add_block(r, "entry", ());
         let a = c.add_operation(b, OperationName::new("constant"), Immediate(42));
         let owned = c.add_operation(b, terminator(), Owned(drops.clone()));
-        assert_eq!(c.operation(a).properties::<Immediate>().unwrap().0, 42);
-        assert!(c.operation(a).properties::<Owned>().is_none());
+        assert_eq!(c.properties::<Immediate>(a).unwrap().0, 42);
+        assert!(c.properties::<Owned>(a).is_none());
         c.properties_mut::<Immediate>(a).unwrap().0 = -7;
-        assert_eq!(c.operation(a).properties::<Immediate>().unwrap().0, -7);
+        assert_eq!(c.properties::<Immediate>(a).unwrap().0, -7);
         c.invalidate_operation(owned);
         assert_eq!(drops.load(Ordering::SeqCst), 1);
         c.add_operation(b, terminator(), Owned(drops.clone()));

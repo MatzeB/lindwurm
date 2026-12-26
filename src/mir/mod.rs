@@ -1279,10 +1279,7 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                     reach(name);
                 }
             }
-            let Some(properties) = context
-                .operation(operation)
-                .properties::<OperationProperties>()
-            else {
+            let Some(properties) = context.properties::<OperationProperties>(operation) else {
                 continue;
             };
             for value in properties.fields() {

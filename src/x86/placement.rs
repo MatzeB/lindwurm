@@ -38,9 +38,7 @@ pub(crate) fn clone_properties(
     operation: OperationId,
 ) -> Option<OperationProperties> {
     let opcode = opcode_of(cx, operation)?;
-    let properties = cx
-        .operation(operation)
-        .properties::<OperationProperties>()?;
+    let properties = cx.properties::<OperationProperties>(operation)?;
     if properties
         .fields()
         .iter()
@@ -673,8 +671,7 @@ impl Compare {
     fn equal(self, cx: &Context, a: OperationId, b: OperationId) -> bool {
         match self {
             Self::Properties => {
-                cx.operation(a).properties::<OperationProperties>()
-                    == cx.operation(b).properties::<OperationProperties>()
+                cx.properties::<OperationProperties>(a) == cx.properties::<OperationProperties>(b)
             }
             Self::Immediate => {
                 crate::x86::extension_analysis::property(cx, a, "src2")
@@ -705,7 +702,7 @@ fn structural_key(cx: &Context, operation: OperationId) -> Key {
     Key::Structural(
         op.name,
         op.operands().iter().map(|&o| cx.operand(o).value).collect(),
-        property_hash(op.properties::<OperationProperties>()),
+        property_hash(cx.properties::<OperationProperties>(operation)),
         X86Cse::result_classes(cx, operation),
     )
 }
@@ -1372,8 +1369,7 @@ fn clone_operation(
 ) -> OperationId {
     let name = cx.operation(operation).name;
     let constraints = cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .expect("properties")
         .operand_constraints
         .clone();

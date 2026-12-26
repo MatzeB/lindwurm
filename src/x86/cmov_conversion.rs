@@ -161,8 +161,7 @@ fn reads_upper_bits(cx: &Context, value: ValueId) -> bool {
         };
         let number = cx.operand(use_).number();
         let constraint = cx
-            .operation(owner)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(owner)
             .and_then(|p| p.operand_constraints.get(number));
         match constraint {
             Some(Some(Type::Class(class))) if class.subregister.is_none() => return true,
@@ -181,8 +180,7 @@ fn zero_extended(cx: &Context, value: ValueId) -> bool {
 
 fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Positions) -> bool {
     if cmovs.iter().any(|&cmov| {
-        cx.operation(cmov)
-            .properties::<OperationProperties>()
+        cx.properties::<OperationProperties>(cmov)
             .is_some_and(|properties| crate::x86::operands::unpredictable(properties.fields()))
     }) {
         // The source said the condition follows no pattern: a branch on it would be
@@ -408,7 +406,7 @@ fn loop_block_order(cx: &Context, info: &LoopInfo<BlockId>, id: LoopId) -> Optio
 /// optimized, after each iteration.
 /// The operand indices of `operation`'s memory addresses.
 fn address_operands(cx: &Context, operation: OperationId) -> Vec<usize> {
-    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else {
+    let Some(properties) = cx.properties::<OperationProperties>(operation) else {
         return Vec::new();
     };
     properties
@@ -735,8 +733,7 @@ fn sinkable(cx: &Context, operation: OperationId) -> bool {
             )
             .any(|v| is_state(cx, v))
         && !cx
-            .operation(operation)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(operation)
             .is_some_and(|p| {
                 p.operand_constraints
                     .iter()
@@ -779,7 +776,7 @@ fn group_probabilities(cx: &Context, group: &Group) -> Option<(Vec<u32>, bool)> 
     let first = condition(cx, group.cmovs[0]);
     let mut found = None;
     for &cmov in &group.cmovs {
-        let Some(properties) = cx.operation(cmov).properties::<OperationProperties>() else {
+        let Some(properties) = cx.properties::<OperationProperties>(cmov) else {
             continue;
         };
         let Some((Some(probabilities), profiled)) =

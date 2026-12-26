@@ -347,8 +347,7 @@ impl Selector<'_> {
         let width = if opcode == LEA64r { 64 } else { 32 };
         let properties = self
             .cx
-            .operation(lea)
-            .properties::<crate::mir::OperationProperties>()
+            .properties::<crate::mir::OperationProperties>(lea)
             .cloned()
             .ok_or("no properties")?;
         let Some(PropValue::Mem(address)) = properties.fields().first().cloned() else {
@@ -451,8 +450,7 @@ impl Selector<'_> {
         };
         let machine = self
             .cx
-            .operation(producer)
-            .properties::<crate::mir::OperationProperties>()
+            .properties::<crate::mir::OperationProperties>(producer)
             .map(|p| p.fields().to_vec())
             .unwrap_or_default();
         let Some((logic, width)) = flag_producer_kind(opcode, &machine) else {

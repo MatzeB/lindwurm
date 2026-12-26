@@ -641,8 +641,8 @@ fn same_moves(cx: &Context, a: &MoveKey, b: &MoveKey) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|((x, xo, xr), (y, yo, yr))| {
             cx.operation(*x).name == cx.operation(*y).name
-                && cx.operation(*x).properties::<OperationProperties>()
-                    == cx.operation(*y).properties::<OperationProperties>()
+                && cx.properties::<OperationProperties>(*x)
+                    == cx.properties::<OperationProperties>(*y)
                 && xo == yo
                 && xr == yr
         })
@@ -871,8 +871,8 @@ fn merge_duplicates(cx: &mut Context, moves: &[OperationId], blocks: &[BlockId])
             let twin = moves.iter().copied().find(|&mv| {
                 cx.operation(mv).name == cx.operation(operation).name
                     && !cx.has_trait(mv, &Trait::Distinct)
-                    && cx.operation(mv).properties::<OperationProperties>()
-                        == cx.operation(operation).properties::<OperationProperties>()
+                    && cx.properties::<OperationProperties>(mv)
+                        == cx.properties::<OperationProperties>(operation)
                     && cx.operation(mv).results().len() == 1
                     && cx.operation(operation).results().len() == 1
                     && operand_list(cx, mv) == operand_list(cx, operation)

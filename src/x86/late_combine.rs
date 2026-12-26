@@ -403,8 +403,7 @@ fn memory_incdec(cx: &mut Context, operation: OperationId) -> OperationId {
     }
     let opcode = if amount == 1 { increment } else { decrement };
     let old = cx
-        .operation(operation)
-        .properties::<OperationProperties>()
+        .properties::<OperationProperties>(operation)
         .expect("MIR properties")
         .clone();
     let source = property(cx, operation, "src1")
@@ -1293,8 +1292,7 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
         let number = cx.operand(use_).number() as i32;
         let layout = user_opcode.expect("an x86 instruction").info().properties();
         let machine = &cx
-            .operation(user)
-            .properties::<OperationProperties>()
+            .properties::<OperationProperties>(user)
             .expect("MIR properties")
             .fields();
         let mut found = None;

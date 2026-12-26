@@ -22,8 +22,7 @@ use crate::x86::registers::*;
 use crate::x86::schedule::normal::clobbered_register_units;
 
 fn constraint_of(cx: &Context, operation: OperationId, number: usize) -> Option<Type> {
-    cx.operation(operation)
-        .properties::<OperationProperties>()?
+    cx.properties::<OperationProperties>(operation)?
         .operand_constraints
         .get(number)?
         .clone()

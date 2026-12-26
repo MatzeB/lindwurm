@@ -788,8 +788,7 @@ impl Selector<'_> {
         let block = self.cx.operation(source).block.expect("a placed operation");
         let constraints = self
             .cx
-            .operation(source)
-            .properties::<crate::mir::OperationProperties>()
+            .properties::<crate::mir::OperationProperties>(source)
             .expect("MIR properties")
             .operand_constraints
             .clone();
@@ -861,8 +860,7 @@ impl Selector<'_> {
         let old_fields = original.info().properties();
         let old_values = self
             .cx
-            .operation(operation)
-            .properties::<crate::mir::OperationProperties>()
+            .properties::<crate::mir::OperationProperties>(operation)
             .expect("MIR properties")
             .fields()
             .to_vec();
@@ -992,8 +990,7 @@ impl Selector<'_> {
                 let fields = name.info().properties();
                 let mut machine = self
                     .cx
-                    .operation(call)
-                    .properties::<crate::mir::OperationProperties>()
+                    .properties::<crate::mir::OperationProperties>(call)
                     .expect("MIR properties")
                     .fields()
                     .to_vec();
