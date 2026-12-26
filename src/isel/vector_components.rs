@@ -71,27 +71,53 @@ pub fn vector_components<X>(
             if is_constant_operation(context.opcode(op)) || bridges.contains(&op) {
                 continue;
             }
-            let mut inputs = matchers::data_inputs(context, op);
-            if context.opcode(op) == GenericOp::ShuffleVector.id() {
-                inputs.truncate(2);
-            }
-            let values: Vec<ValueId> = context
-                .operation(op)
-                .results()
+            let limit = if context.opcode(op) == GenericOp::ShuffleVector.id() {
+                2
+            } else {
+                usize::MAX
+            };
+            let operation = context.operation(op);
+            let inputs = operation
+                .operands()
                 .iter()
-                .copied()
-                .chain(inputs)
-                .filter(|&v| is_vector_value(cx, v))
-                .collect();
-            if values.is_empty() {
-                continue;
-            }
-            operations.push(op);
-            for v in values {
-                if vector(v) {
+                .filter_map(|&operand| context.operand(operand).value)
+                .filter(|&v| !matches!(context.value(v).ty, Type::State))
+                .take(limit);
+            // Compare the entire ordered stream, including members that do not join
+            // a graph. Bridges and constant definitions were skipped above.
+            #[cfg(debug_assertions)]
+            let mut expected = {
+                let mut inputs = matchers::data_inputs(context, op);
+                if context.opcode(op) == GenericOp::ShuffleVector.id() {
+                    inputs.truncate(2);
+                }
+                operation
+                    .results()
+                    .iter()
+                    .copied()
+                    .chain(inputs)
+                    .filter(|&v| is_vector_value(cx, v))
+                    .map(|v| (v, vector(v)))
+            };
+            let mut member = false;
+            for v in operation.results().iter().copied().chain(inputs) {
+                if !is_vector_value(cx, v) {
+                    continue;
+                }
+                if !member {
+                    operations.push(op);
+                    member = true;
+                }
+                let shared = !matchers::defining_op(context, v)
+                    .is_some_and(|o| is_constant_operation(context.opcode(o)));
+                #[cfg(debug_assertions)]
+                assert_eq!(expected.next(), Some((v, shared)));
+                if shared {
                     sets.union(Node::Operation(op), Node::Value(v));
                 }
             }
+            #[cfg(debug_assertions)]
+            assert!(expected.next().is_none());
         }
     }
     let mut order: Vec<Node> = Vec::new();
