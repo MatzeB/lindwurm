@@ -588,6 +588,7 @@ pub(super) fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor)
                 claimed_units,
                 reserved_homes,
             );
+            homes.remove(&argument);
             assigned_units = state.assigned_units().union(&env.ctx.unallocatable_units);
             continue;
         }
