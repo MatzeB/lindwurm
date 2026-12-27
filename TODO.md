@@ -319,530 +319,83 @@ See doc/x86_flags.md and doc/x86_isel.md.
 - Avoid copying the second load pair into the result block registers
   in `memcmp_12` (test/x86/memory/memcmp_asm.mi, doc/isel.md).
 
-## Round leads: llvm-test-suite programs behind llc
+## Scheduling and pressure search
 
-From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
-`doc/benchmark_log.md`). Ordered by cycles lost; the first two are cheap.
+See doc/scheduling.md, doc/register_pressure.md and
+doc/vector_legalization.md.
 
-- **Load before the memory-add in min-plus cells, small effort.**
-  Polybench `floyd-warshall`: llpc orders load A, add-memory, load B, compare,
-  cmov, store; llc issues the independent load B first. Swapping them in a
-  copy of the binary gains 9% with equal layout. Add a latency-aware
-  ready-load tie-break to `scheduler/schedule.py` and keep it through
-  `scheduler/pressure.py` under the same pressure budget. The reducer
-  `min_plus` of the report shows the order; test aliasing among the three
-  pointers and the store order.
-- **Independent divide started late, small effort.** `Misc/flops-7`: the
-  scalar FMA/divide independent of the packed reduction starts after it;
-  starting it first recovers 1.2% of 6.4%. Give divide latency to the
-  ready-operation choice without reassociating, keeping the flops-6/8
-  pressure guards. The rest of the gap is open (see "FMA ties versus
-  scheduling" below).
-- **ZMM work split into YMM, large effort.** IRSmk and PAQ8p `Mixer::p`
-  now take ZMM pieces (item 25); JM `lencod` is left: its hot loops are
-  128-bit gathers whose indices are four strided words, which llpc puts
-  together with `movzwl`/`vpinsrw` where llc takes them with a masked
-  `vmovdqu16` and `vpermt2w`.
-- **Mask widths: what the conversion count leaves, small effort.**
-  ReedSolomon's round trip is gone: a mask made from masks takes the lane
-  width with the fewest conversions (`_settle_widths()`,
-  doc/vector_legalization.md). Left: masks that no compare or truncation
-  feeds keep 32-bit lanes whatever their readers take, because byte lanes
-  inserted one by one legalize worse than dword lanes truncated
-  (`llvm.smul.with.overflow.v2i64` with its flags stored as bytes, 13
-  instructions more); and the count treats every conversion alike, though
-  a qword mask of eight lanes is two registers and a narrowing two
-  instructions, a widening three. Do not undo the scalar multiply combine
-  in `rsdec_204`, whose equal-layout control loses.
-- **SIBsim4: what the one-word load leaves, small effort each.**
-  `link_msps` loads its `<2 x i32>` as one word into a general register
-  for the rejecting guards and moves it to XMM only where it subtracts
-  (isel/extracted_lanes.py), which recovers about three of the five
-  percent behind llc; the rest is unexplained. Left: a lane that is the
-  only reader, `trunc(lshr(word, 32))` of a load with no other use, takes
-  `movq`, `shrq` and a move where a load of the upper half does
-  (`single_high` in test/x86/vector/shared_signed_extracts.ll); and
-  vectors of more than 64 bits keep their `pextr` in front of scalar
-  readers. Loading such lanes on their own beside the vector load is not
-  the answer where the line misses the first-level cache: each further
-  load waits for the same fill (doc/benchmark_log.md, 2026-11-15).
-- **8b10b branch structure and placement, medium investigation.** Intel
-  reproduces the cycle loss with near-equal instruction counts. Duplicating
-  the second bit test by predecessor, with or without removing the join
-  jump, lowers cycles and branch misses at some offsets but slightly
-  regresses another. Keep that regression visible: precise predictor
-  aliasing/history versus frontend effects and the residual remain open.
-  Profile-aware tail duplication needs address sweeps and LBR evidence;
-  the current controls do not justify a default-on policy. What llc does
-  in `calc`: its tail duplication before register allocation copies the
-  join between the two table tests, a store, a `test` and the conditional
-  branch, into both predecessors (three instructions, within the four of
-  `-O3`), and layout then lets each copy fall into one of the two
-  successors. Ours copies returns before allocation and two-instruction
-  blocks that jump on after layout (doc/tail_duplication.md, "Not done":
-  conditional tails). Copying this join needs its block arguments repaired
-  in both successors and a layout that uses the two copies, and our join
-  has five instructions, since placement hoists the `and` with 29 that
-  both successors share into it.
-  After layout, conditional tails of up to six instructions are now copied
-  into predecessors that jump to them (doc/tail_duplication.md,
-  "Conditional tails after layout"); the early design, which also gets the
-  copies placed, is in "Conditional tails before allocation: a design".
-- **siod and enc-3des: Genoa losses do not reproduce as stable Intel
-  aggregate losses.** siod changes sign across offsets, while enc-3des
-  stays near parity despite extra instructions. Keep siod's timing
-  layout-sensitive. The latter's table-base residency/extraction copies
-  remain instruction-count leads, not a proved local cycle regression.
-  All five workloads now enable timing: their old check-only metadata
-  recorded uncertainty pending measurements, not a demonstrated exclusion.
-  Intel controls and limits are in `doc/benchmark_log.md` and
-  `~/bench_reports_keep/codex2_unproven_losers/report.md`.
-- **Masks.** TSVC Searching-dbl now tests a mask register with
-  `kortest` and blends under it, and Expansion s253 loads and stores under
-  it (item 25); CrossingThresholds scalar scatter keeps many carried
-  addresses live.
-
-## Scheduling against a loop-carried register
-
-Misc/pi's loop carries a float in XMM0. Once its comparisons feed `sbb`
-directly, the pressure scheduler computes the next value of that float
-before an earlier temporary in XMM0 dies, so the value gets another
-register and the back edge a `vmovaps`: 20M instructions of the 80M by
-which pi trailed llc. Neither the scheduler nor the allocator weighs that a
-block argument wants a register a temporary still holds; a preference for
-placing the carried value's definition after the temporary's last use, or
-for giving the temporary another register, would remove it.
-
-The copy is still there, but it costs an instruction rather than latency:
-Zen 4 eliminates the register move at rename, and llvm-mca prices the loop
-the same with and without it. pi's cycle gap on Zen 4 came from its float
-recurrence, `yran - ymod*(float)(long)(yran/ymod)`, going through a GPR
-for the truncation. llc keeps it in the XMM register with
-`vcvttps2qq`/`vcvtqq2ps`, and so does selection now (doc/x86_isel.md,
-"Round trips through an integer"). llvm-mca still finds about 2% between
-the two loops after that: llpc groups the loop's divisions, which leaves
-more of them waiting for the divider.
+- Prioritize independent loads in min-plus cells without changing alias
+  or store order. Start independent divides earlier in flops-7 and
+  check divider contention in pi. Retain the flops-6/8 pressure guards.
+- Try moving the other reader before a tied overwrite in a finished
+  schedule. Backtrack or use a beam at greedy dead ends. Weight call
+  crossings earlier and scale search effort by frequency and excess.
+- Compare predicted and allocated costs for cftmdl, rmatmult3,
+  hypre_SMGResidual, eamForce, massive_count, decrypt and fp80 calls.
+  Trace the RGB-to-gray scalar spills before retrying the shift/truncate
+  shuffle (benchmark log, dadefc087).
+- Factor remaining local functions in schedule and pressure search.
+  Check whether adjacent scheduling can reuse liveness.
+- Price fusion against load hoisting after allocation, repair split
+  pairs where dependencies allow and refine CPU-specific pairing.
+- Try reordering loops with a separate back-edge block once a
+  latency-bound example turns up.
+- Check strided word gathers in lencod, weighted mask conversion costs
+  and masks built without compares or truncations. Investigate upper
+  half loads (`single_high`), wide extracts and the residual SIBsim4
+  gap. Check table-base residency and extraction copies in enc-3des.
 
 ## Carried sums with many accumulators
 
-`isel/contraction.py` keeps a product out of the sum that a loop carries where
-a fused operation takes longer than an addition. With enough accumulators the
-ports limit such a loop rather than its chains, and fusing would save an
-operation per product: Haswell adds on one port and fuses on two. Not
-measured on an Intel CPU, so there is no rule for it. A rule would compare
-the recurrence with the operations per iteration over the ports. With four
-accumulators on Zen 5 the unfused loop is still the faster one.
+Compare recurrence latency with port demand on targets where FMA has
+more throughput than add. Try distributing `x * (y + 1)` under contract
+and ninf (doc/x86_isel.md).
 
-Also left out there, with LLVM doing both: `x * (y + 1)` as `x * y + x`
-(`visitFMULForFMADistributiveCombine()`, needs `contract` and `ninf`), and
-`-(a * b)` with `nsz` as a fused operation with a zero, which saves nothing.
+## Branch probabilities and profiles
 
-## Loop order after allocation: loops through a back-edge block
+See doc/branch_probability.md, doc/bench_pgo.md and doc/cold_code.md.
 
-`scheduler/loop_order.py` reorders only blocks that branch to themselves.
-A loop whose back edge runs through a block of its own, such as the one
-that rebuilds constants in the fbgemm SpMDM kernels, is left alone. A patch
-that also takes those (only the body is reordered; the back-edge block
-runs in front of it as before) is in
-`~/bench_reports_keep/claude_3_uni2/lo/backedge_block.patch`. It is not
-applied because it measured neutral: the kernels' loops dispatch about 3 FP
-operations per cycle, near the pipe limit, so they are bound by throughput
-and no order helps them, although their FP scheduler is full in about 40%
-of the cycles. The test whether an order can help is FP operations per
-cycle well below the pipe limit (perlin: 2.1), not the scheduler stall
-alone. Apply it when a loop of that shape that is latency bound turns up.
+- Compare MIR probabilities with llc after finalize-isel. Recheck static
+  duplicate switch successor rounding and sqlite3BtreeRollbackStmt exits.
+- Review frequency saturation and retune static thresholds with profiles
+  for allocation, alignment, duplication, move hoisting, CMOV and demand
+  placement. Include measured call frequencies in spill costs.
+- Consider size optimization of cold blocks in warm functions, ordering
+  hot functions by entry count, splitting cold blocks and laying out
+  chains by measured edge counts.
+- Account for unweighted selects and throughput-bound loops in CMOV
+  conversion. Try peeling dominant profiled switch cases.
+- Start any common-tail follow-up with a repeated cleanup and check
+  successor code, operand homes and unwind states (doc/block_merging.md).
 
-## Constants rebuilt on a loop's back edge
+## Layout and control-flow edges
 
-In the fbgemm SpMDM fp16 kernel for 508 columns all 32 vector registers
-are taken in the hot loop, 25 of them by loop-invariant constants. Three
-values that need a register of xmm0 to xmm15 (VEX-only `vpblendvb`) find
-all sixteen low ones holding constants; `_evict_register()` evicts the
-cheapest, `_spill_value()` drops them as rematerializable, the header keeps
-them as arguments, and `reconcile_edge()` rebuilds a zero and two
-broadcasts in the back-edge block in every iteration. More than 32 values
-are live, so some value is rebuilt whatever the assignment; llc keeps 23
-constants there and folds none of the broadcasts.
+See doc/block_layout.md, doc/tail_duplication.md and doc/x86_emit.md.
 
-A proposal (claude_2's, not tried): a rematerializable value live through a
-loop whose every reader in the loop has a memory form enters the header
-without a register, and each reader folds the pool load (broadcasts become
-`{1toN}` through `shrink_vector_constant_reads()`), as a spilled value
-with a filled slot does in a loop that clobbers the register it would take
-(`_place_loop_live_in()`). `_fold_allocated_constants()`
-only folds a value with one reader in its own block. Counted on znver5
-after allocation (default, folly, imagecodecs, zstd): of about 8800 such
-rebuilds only about one in ten has every reader foldable, three quarters of
-them in the synthetic Adobe-C++ tests; fp16_508 would lose 2 of 84
-instructions per iteration (its zero sits where no memory form reads it).
-Not worth allocator work alone; reconsider together with embedded
-broadcasts.
+- Sweep alignment thresholds and weight rotation entries by frequency.
+  Investigate size-aware function alignment and hot return sites.
+- Separate code size from placement in sqlite3. Consider original IR
+  order to break branch ties, dispatch duplication and moving cold
+  members out of compact loops.
+- Try conditional tails before allocation with SSA repair and selecting
+  hot predecessors. Check 8b10b with address sweeps and branch traces
+  to separate predictor effects from fetch. Keep siod layout-sensitive.
+- Address moves blocked by the other path's live registers, invokes,
+  stateful reloads and flag writes. Check share estimates against
+  profiles (`simple_ladder_defend`).
 
-The low-register demand comes from selection: the rounding and overflow
-mask group of the conversion to half stays in vector registers (`_saves()`
-of `x86/isel/mask_groups.py`; in mask registers it was 10% slower), and
-its two blends were VEX `vpblendvb`. Branch `claude_3_ternlog_blend`
-(option `--ternary-logic-blends`, not on main) selects such blends, XMM
-and YMM lanes under a vector mask with AVX-512VL, as `vpternlogd`, which
-takes any of the 32 registers and overwrites an operand only the blend
-reads. It removes two of the three rebuilds per iteration and all of them
-in the generic fp16 kernel: 1.5% fewer executed instructions in the
-508-column kernels, 2% in the generic one, 55 functions changed in the
-suites (static -29 instructions, -28 stack accesses). Cycles are neutral:
-on Zen 5 `vpternlogd ymm` has twice the throughput of `vpblendvb` and the
-same latency, and over 8 code offsets the kernels move by -0.3% to +0.4%;
-the gains and losses of one placement were placement. Not landed; the
-topic of these constants is closed unless a loop turns up where the
-rebuilds are on the critical path.
+## Benchmark configurations
 
-## Pressure search: what is left
+See doc/bench.md.
 
-From the review of 2026-11-10 and the ledger after it (benchmark log,
-2026-11-11); the search is `scheduler/pressure.py`, its design
-`doc/scheduling_plan.md`. `cg_test.py --register-pressure` prints what the
-search did per function.
-
-- **Tied copies do not steer the search.** Copies in front of tied operands
-  and values that cross a call rank last among partial schedules, behind
-  peaks and live areas, and only choose among the complete ones a beam has
-  left; over the blocks the search changes their weighted count does not
-  move. The copy inventory has the copies in front of tied operands as a
-  fifth of all copy weight.
-  A pass over the ties of a finished schedule, as `_hoist_above_calls()`
-  is one over its calls, could move the other reader in front where the
-  cost key allows; ranking copies earlier in the partial key lost
-  schedules without excess when it was tried.
-- **A dead end discards the greedy run.** Where no ready operation stays
-  within the peak bound the search returns its baseline, whatever it had
-  placed. With the bound at capacity that happens half as often in short
-  blocks; stepping back one operation, or handing the block to a beam,
-  would use the rest.
-- **Losses of the retry of long blocks**, each a schedule the model
-  prefers: oourafft `cftmdl` +0.11% (the function the retry of short
-  blocks was made for), IRSmk `rmatmult3` +0.30%, smg2000
-  `hypre_SMGResidual` +0.34%; of the bound at capacity: CoMD `eamForce`
-  +0.16%, espresso `massive_count` +0.39%, rijndael `decrypt` +0.49%.
-  Compare their allocated code with the model's count. In
-  `test/x86/calls/fp80_abi_asm.mi` a vector computation moved behind a
-  call now keeps its integer input in a callee-saved register, a push and
-  a pop where a vector store and load were.
-- **Blocks with calls.** Most blocks left above capacity contain a call,
-  and wider beams change next to none of them; what crosses a call is
-  counted (`crossed`) but only weighed after the peaks.
-- **Effort by frequency.** Every block gets the same budgets. Beams of 64
-  and 256 states for short blocks moved no executed count, so more effort
-  needs a reason per block, such as its frequency times its excess.
-- **A shorter vector part costs scalar spills.** Branch
-  `claude_3_shift_truncate` (dadefc087, reverted on main) makes a right
-  shift and a truncation in an XMM register one `vpshufb`. In
-  `png_do_read_transformations` of libpng (haswell), the loop from RGB to
-  gray without a gamma table, unrolled by eight, tests bytes of vectors for
-  eight groups of `cmov`; with the shuffle the rest of the block comes out
-  in another order and more scalars are live at once: per eight pixels 5
-  instructions (253 to 258) and 17 stack accesses (40 to 57) more, and 9%
-  more cycles in a driver of `png_set_rgb_to_gray()` on Zen 5, at two
-  placements. Each of the two shuffles in the loop causes all of it on its
-  own, the three elsewhere in the function nothing, and their constants
-  take no general register. The order is the suspect; its choice has not
-  been traced. The shuffle comes back when this loop does not lose by it.
-  No benchmark of ours runs the loop.
-- **Code.** `_restore_flags()`, `_dominance_query()`,
-  `_schedule_dependencies()` and `_problem()` define inner functions, which
-  AGENTS.md asks to avoid; `schedule_adjacent()` runs before and after the
-  search with a liveness computation each.
-
-## Remaining macro-fusion work
-
-CPU-supported flag/Jcc pairs are clustered by both schedulers, within their
-dependency and pressure limits (`doc/x86_macro_fusion.md`). Still to do:
-
-- Cost the post-allocation choice between retaining fusion and hoisting an
-  edge copy that removes a jump. A conflicting copy currently stays on its
-  edge to preserve the pair.
-- Recover pairs split by register allocation where physical dependencies
-  permit it. There is no general post-allocation clustering pass.
-- Model finer per-CPU fusion differences beyond the generated LLVM tuning
-  flags, including newer AMD OR/XOR forms and final byte-placement limits.
-
-## Code placement makes timings unreliable
-
-Shootout/sieve takes 2.25s or 2.76s depending on three bytes in front of its
-loops: flag reuse replaced `leal -1(%r15), %r15d; testl` with `decl` in a
-block laid out before them. `perf stat` shows the same 25.0G instructions
-either way, but 143M branch misses instead of 67M and 10.4G cycles instead of
-8.5G; moving the loops back with a three-byte `nop` gives 75M misses and
-8.9G cycles. Where the branches of a hot loop land matters to the predictor,
-and we align nothing but functions.
-
-- Block layout aligns hot loop blocks entered by a jump to 16 bytes, with
-  LLVM's rule (`doc/block_layout.md`, "Loop alignment"), and the headers of
-  innermost loops that run eight times per fall-through. Averaged over code
-  positions the latter gains 4% on sieve and nothing elsewhere (2026-10-13);
-  the threshold is the one value measured.
-- Loop rotation (`doc/block_layout.md`, "Rotation") weighs a loop's entries
-  and exits only as a tie-breaker against its iterations, because static
-  estimates make multi-exit loops look like they hardly iterate. The
-  estimates are LLVM's now (doc/branch_probability.md), but a loop with
-  twelve exiting branches still comes out at under three iterations; try
-  weighing entries by frequency once timings of the probability change
-  are in.
-- Functions start at llc's alignment for an assembler other than its own,
-  `.p2align` of `prefalign(N)` or 16 bytes (doc/x86_emit.md, "Function
-  alignment"). llc 23's integrated assembler pads only as far as a
-  function's size calls for (`.prefalign`), so in its objects a function
-  of 8 bytes or less starts less aligned and the next one moves up. Writing
-  `.prefalign` ourselves needs clang 23's assembler (GNU as 2.46 and clang
-  21 reject it); computing it needs encoded sizes, which we do not have.
-- With a profile, a small function entered very often has its entry
-  aligned to 32 or 64 bytes, so that what each entry runs stays within one
-  64-byte line (`x86/entry_alignment.py`, doc/x86_emit.md). Not done: a hot
-  block after a call in any other function, where the return lands, can
-  straddle a line the same way; llc avoids it in ackermann's `Ack` only by
-  chance. It needs byte sizes at layout or executed padding; no rule yet.
-- `scripts/bench.py --offsets 4 -r 3` averages over the four 16-byte
-  positions of a function in a cache line; single-position timings of these
-  benchmarks are not to be trusted.
-- Measure with `perf stat -r 5 -e cycles,instructions,branch-misses`,
-  pinned to a performance core (`taskset`), rather than by wall time: other
-  work on the machine and the efficiency cores skew the latter. Judge a code
-  change by instructions first and by more than one benchmark's cycles.
-
-## Branch probabilities: what is left
-
-doc/branch_probability.md has the design; its "Risks for a timing run" the
-places to measure first.
-
-- Joins of live-through values now compare summed edge frequencies for
-  matching complete register-and-memory bundles (`_join_model_edge()`).
-  The matching early exits in `@best_pair` outweigh its loop path without
-  independent per-value votes or their register rotations. Admission and
-  loop-entry rules remain unchanged (doc/regalloc.md).
-- Join arguments now weigh their known loop-header destination on backedges
-  among existing incoming registers (doc/regalloc.md). This fixes nsieve's
-  count changing register between its join and header under the zero
-  heuristic. The live-through join-state vote above remains separate.
-- Audited late combine and tail duplication after the epilogue: late
-  combine keeps branch terminators, and return duplication copies only
-  single-successor EXIT terminators, which have no explicit probability
-  tuple. Neither drops valid probabilities; `late_branch_probabilities.mi`
-  guards their weighted branches through both passes. Future replacements
-  of multi-successor terminators must preserve unchanged edge slots.
-- `scripts/branch_probability_compare.py` checks the IR analysis against
-  opt; nothing checks MIR's probabilities against llc's machine block
-  probabilities (`llc -print-after=finalize-isel` prints them).
-- On sqlite3's profile-guided IR (2026-11-09) every block with `!prof`
-  agrees with opt. 42 of 16478 static ones do not:
-  - 40 switches without weights and with a duplicate successor are one
-    numerator off, a rounding of the summed slots;
-  - two loop exits in `sqlite3BtreeRollbackStmt` get 0.2% where LLVM gives
-    3.12%.
-
-## Profile-guided IR: what llpc does with it
-
-`scripts/bench.py --pgo` (doc/bench_pgo.md) gives both backends IR clang
-optimized with a training profile. llpc already takes its `!prof` branch
-weights, and compiles what the profile calls cold for size. What is left:
-
-- **Section prefixes by default: measured, not adopted.**
-  `function_section_prefix()` (x86/elf_sections.py) puts functions into
-  `.text.hot.` and `.text.unlikely.` as CodeGenPrepare does, but only where
-  a section option is given (`-function-sections` and the like); otherwise
-  everything goes to `.text`. llc does it with every profile. Doing the same
-  gained no cycles and lost some on zstd and folly's iobuf
-  (doc/benchmark_log.md, 2026-12-13). It may pay together with an order
-  within the hot section (below), or in programs larger than these.
-- **Tails of cold blocks: measured, not adopted.** Keeping tail copies out
-  of cold blocks and sharing their common tails slows code the training did
-  not reach, which looks like code that never runs (doc/cold_code.md, "What
-  was left out"). Limiting them to functions that training entered leaves
-  too little to be worth a rule of its own.
-- **Common-tail frequency cap: keep 0.05.** At caps 0.05, 0.20, 0.50
-  and 1.00, mvfst `writeFrame` emits 9,206, 9,197, 9,172 and 9,172 bytes.
-  The largest cap closes 34 of the 3,087 bytes to llc and raises estimated
-  direct jumps from 1.300 to 1.358 per call. It saves 38,180 bytes in
-  CPython and 15,552 in GCC, with another 15.89M and 2.35M direct jumps
-  projected over training. The six Folly reference images save 0–366
-  bytes each. Cap 0.20 already adds a jump site to `scanstring_unicode`,
-  `_parse_object_unicode` and `scan_once_unicode`, all with training
-  count zero. The December `json_loads` regression shows the cost that
-  this profile can miss. Defer a region pass. Start any follow-up with a
-  concrete repeated cleanup and check its successor code, operand homes
-  and unwind states (doc/block_merging.md, "What is left").
-- **Cold blocks of warm functions.** Cold functions are compiled for size,
-  and cold blocks get no padding (doc/cold_code.md). llc chooses smaller
-  instructions by block too.
-- **The frequency cap under real counts.**
-  `BlockFrequencyInfo.bounded_weight()` caps at 10^6 visits per entry,
-  which flattens the hot loop nests of a `main`.
-- **Rules tuned on the static estimates.** Loop trip count 32 and 62.5%
-  comparisons were the only inputs so far. Block layout's joins take
-  LLVM's profile thresholds (51%, 68% for triangles) in profiled
-  functions. Allocation, layout alignment, tail duplication, edge-move
-  hoisting (`_MIN_SHARE`), cmov conversion and demand placement need a
-  ledger under skewed weights.
-- **Cmov conversion beyond the bias.** Weights tell how often a branch
-  goes each way, not how well it is predicted; the conversion now assumes
-  the bias's mispredictions (doc/x86_cmov_conversion.md). What the
-  measured cases leave open: `!unpredictable` is not carried onto CMOVs
-  yet; selects instcombine rebuilt (`!"unknown"`) and those of min/max
-  intrinsics have no weights at all; and the critical-path gain
-  overestimates loops that are not latency-bound (PAQ8 `ContextMap::mix1`
-  keeps converting at 70-77% with weights, bzip2's binary searches would
-  convert at 50/50 if the upper-bits guard let them).
-- **Switch peeling.** SelectionDAG peels a case above 66% before building
-  the tree. Only profiles make one that dominant, and `isel/lower_switch.py`
-  has no peeling.
-
-Beyond llc (surpass, not match):
-
-- **Function order by entry count** within the hot section: llc keeps
-  source order, so hot callers and callees can sit pages apart.
-- **Cold-block splitting** into `.text.unlikely.` parts of a function:
-  llc leaves it off by default (MachineFunctionSplitter), though profiles
-  say exactly which blocks never ran.
-- **Layout from edge counts** instead of chain heuristics: with exact
-  counts, an ExtTSP-like order is affordable. llc keeps its greedy chains
-  unless an option enables ExtTSP.
-- **Spill placement on measured frequencies across calls:** the
-  call-exchange pricing (doc/regalloc_ideas.md) guesses how often a
-  value's calls run, and a profile knows.
-
-## Block placement against LLVM's MachineBlockPlacement
-
-Compared on sqlite3 and zstd with `--code-bytes --include-padding`,
-DynamoRIO instruction rows and the executed 64-byte lines they touch
-(doc/benchmark_log.md, 2026-10-28, has the numbers). The hottest pending
-chain now goes next (doc/block_layout.md, step 4); what is left:
-
-- **The footprint is code size, not layout.** sqlite3 touches more
-  executed lines than llc's build in about the proportion by which the
-  executed instructions take more bytes; the lines a perfect packing
-  would need grow alike, and both compilers spread the hottest bytes
-  over a similar multiple of that packing. The bytes come from longer
-  encodings (more `(%rsp)` accesses than llc, which pushes and pops
-  more), see "Narrow copies and spills" and "Pushing callee-saved
-  registers"; layout cannot make that up.
-- **Ties between a branch's arms.** With no static bias (a pointer `<`
-  compare, which no LLVM heuristic covers) layout lets the IR branch's
-  false successor fall through, LLVM the block that comes next in the IR,
-  usually the `then` arm. In `sqlite3VdbeExec`'s `OP_Column` header loop
-  the `then` arm always runs and takes three branches per iteration with
-  us, one with llc. Preferring the taken edge instead lost (more jumps in
-  zstd, longer branches in sqlite3), so the IR block order itself would
-  have to reach layout; split blocks are inserted after their source and
-  do not keep it. Weigh deriving it against carrying an order number from
-  `llvm2mir` (both ends need care: inserted blocks have no IR position).
-- **Static estimates at the opcode dispatch.** In `sqlite3VdbeExec` the
-  most frequent path into the switch dispatch jumps over a never-run
-  block and a less frequent one to reach it, because the estimates make
-  the release path the likelier fall-through. llc's dispatch is entered
-  by jumps as often; it is not a difference to llc, but tail duplicating
-  the dispatch (LLVM's `TailDupIndirectBranchSize`, see "Tail
-  duplication") would remove those jumps for both.
-- **Cold blocks inside loops.** Loop compaction keeps every member of a
-  loop together, so cold members stay inside the loop (at its end, since
-  the hottest chain goes first); LLVM does the same without profile data
-  (`collectLoopBlockSet()`). Moving blocks the estimate makes very cold
-  (into `unreachable`, `noreturn` or `cold` calls) behind the function's
-  hot code would shrink sqlite3VdbeExec's hot span; a chain also still
-  extends into a cold fall-through successor where it ends.
-- **Executed padding** is lower than llc's in sqlite3 and zstd. The
-  largest, the copy loop of `ZSTD_decompressSequences`, runs about once
-  per entry but is estimated at 32 iterations and aligned by both
-  compilers (the `_PADDED_ITERATIONS` rule and LLVM's alignBlocks()); no
-  static rule tells it apart from a long loop.
-
-## Tail duplication
-
-Small return and tail-call blocks are duplicated both before register
-allocation, where this removes join arguments and exposes placement
-opportunities, and after frame lowering, where it removes jumps to short
-epilogues (`scheduler/tail_duplication.py`, `doc/tail_duplication.md`). Still
-open are duplicating small blocks with successors or indirect branches, which
-requires SSA repair, and choosing only hot predecessors using profile
-frequencies rather than duplicating into every eligible predecessor.
-
-## Moves on control-flow edges cost a jump each
-
-Critical edge splitting gives an edge its own block for the moves it needs;
-an empty one is forwarded away by block layout, but one with a move has to
-jump to its target, since only one predecessor of a join block can fall
-through into it. `hoist_edge_moves()` (`scheduler/edge_moves.py`) moves the
-register-only instructions of the block of an edge from a conditional branch
-in front of the branch, where the other paths do not need what they write,
-so that the block empties. On 2026-09-26 that took 118 of 525 local jumps out
-of the 78 programs `scripts/bench.py` had built; 126 jumps still end a block
-of only moves, 101 of them register copies. Why blocks stay, in that corpus:
-
-- **The other path needs the register.** Most often a loop's back-edge copies
-  write registers the exit path still reads. Bias the allocator towards
-  giving a block argument the register its incoming values have, as llc's
-  allocator mostly does, weighted by edge frequency, so that the back edge of
-  a loop and other hot edges are the last to carry a move.
-- **The predecessor is an invoke** (56 blocks with any content): moves cannot
-  go in front of the call. **It ends in a plain jump** (38): a chain the
-  forwarding of layout does not merge. **The edge is rare** (60): less than a
-  third of the other successors' frequency.
-- **A static profile that misses.** With no probability to go by, a branch
-  splits evenly, and the share test hoists a move onto the hot path: gobmk's
-  `simple_ladder_defend` runs `mov $5, %eax` in front of a `jne` that goes
-  the other way three times in four, to save a `jmp` on the rare path.
-- **Both edges need the same move.** When the blocks of both edges of a
-  branch copy the same value into the same register (heapsort's
-  `movq %rcx, %r8`), hoisting one makes the other redundant but keeps it
-  and its jump: r8 is now live on that path. Drop a copy into a register
-  that already holds a copy of the same value.
-- **Reloads and flag writes** stay put: a reload would need its state
-  rethreaded, a zeroing `xor` has to stay a `mov` (the pass runs before late
-  combining for that reason).
-- **Tail duplication (block layout / emission).** Where the target of such a
-  block is short and ends in a branch or a return, copy it into the block:
-  the block then ends with the target's own branch instead of a `jmp`. Trades
-  code size for the jump; only for a few instructions, and only where the
-  edge is frequent enough to matter.
-
-## MultiSource benchmarks: what fails
-
-Use `scripts/bench.py --code-size medium` with the MultiSource entries in
-`scripts/benchmarks.toml` to refresh whole-program status (backend item 1).
-The historical inventories and failures are in doc/benchmark_log.md;
-parser/selector coverage alone is not a runtime result.
-
-**For later: flake variants.** Consider packages such as `benchmark-simd`
-alongside `benchmark`, with consistent names for size and run-type variants.
-Keep compiler/source variants separate from workload sizes and test/train/ref
-selection, and let variants share fetched inputs and committed references.
-Settle the naming before extending `--external-flake` selection.
-
-## The gcc configuration: what is left
-
-`-c gcc` (doc/bench.md, "GCC") builds and checks the default sets, zstd,
-sqlite3 and the SPEC2006 suite. What keeps it from a full third column:
-
-- **Functions by name.** gcc names its clones after the original
-  (`.constprop.N`, `.isra.N`, `.part.N`) and the cold parts it splits off
-  `.cold`, so the per-function tables of bench.py and bench_diff.py show a
-  function as missing in gcc's build. Folding those suffixes into the
-  original name would compare the clones; inlining still differs, which
-  needs attribution by source line (`-g` line tables in both) rather than
-  by function.
-- **consumer-typeset.** Wrong output at gcc -O3 from lout's out-of-bounds
-  trailing array, a program bug. Per-program gcc flags in
-  `benchmarks.toml` (`-fno-aggressive-loop-optimizations` there) would
-  admit it; until then it fails. Prefer the source repair proposed in
-  [upstream PR #405](https://github.com/llvm/llvm-test-suite/pull/405).
-  The separate llpc failure was a logical-select canonicality bug, fixed
-  independently; see the consumer-typeset investigation in the benchmark log.
-- **Local `.ll` files** have no sources and cannot take gcc.
-- **Other toolchains.** The program is linked with the `--toolchain`'s
-  clang; bench-llvm23 links GCC 15.3.0's libstdc++, the version of
-  bench-gcc. `--toolchain path` or a `nixpkgs` update may pair gcc's
-  headers with another libstdc++; nothing checks that they match.
-- **Flags only clang knows.** `CLANG_ONLY_FLAGS` holds the one the
-  llvm-test-suite records; a suite recording others fails in gcc until
-  they are added.
-- **Timing.** No gcc timing round yet; `--offsets` padding does not move
-  gcc's `.text.startup` and `.text.unlikely` code (doc/bench.md).
+- Refresh whole-program MultiSource results with medium code size.
+  Settle flake variant names and share inputs and references across
+  compiler variants while keeping workload sizes separate.
+- Attribute inlined code by source line across compilers. For GCC check
+  consumer-typeset against [the source repair](https://github.com/llvm/llvm-test-suite/pull/405)
+  or per-program loop flags, check header and runtime compatibility,
+  and filter additional compiler-specific flags as needed. Account for
+  startup and unlikely sections in placement controls.
 
 ## Leads 2026-10-22 vector and media programs
 

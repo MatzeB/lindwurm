@@ -47,9 +47,91 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Earlier placement and scheduling controls
+
+- **Common-tail frequency cap: keep 0.05.** At caps 0.05, 0.20, 0.50
+  and 1.00, mvfst `writeFrame` emits 9,206, 9,197, 9,172 and 9,172 bytes.
+  The largest cap closes 34 of the 3,087 bytes to llc and raises estimated
+  direct jumps from 1.300 to 1.358 per call. It saves 38,180 bytes in
+  CPython and 15,552 in GCC, with another 15.89M and 2.35M direct jumps
+  projected over training. The six Folly reference images save 0–366
+  bytes each. Cap 0.20 already adds a jump site to `scanstring_unicode`,
+  `_parse_object_unicode` and `scan_once_unicode`, all with training
+  count zero. The December `json_loads` regression shows the cost
+  that this profile can miss.
+
+Shootout/sieve takes 2.25s or 2.76s depending on three bytes in front of its
+loops: flag reuse replaced `leal -1(%r15), %r15d; testl` with `decl` in a
+block laid out before them. `perf stat` shows the same 25.0G instructions
+either way, but 143M branch misses instead of 67M and 10.4G cycles instead of
+8.5G; moving the loops back with a three-byte `nop` gives 75M misses and
+8.9G cycles.
+
+In the 2026-09-26 edge survey hoisting removed 118 of 525 local jumps
+in 78 programs. Of 126 remaining jumps after moves, 101 followed register
+copies. There were 56 nonempty blocks after invokes.
+
+Reordering just the body of a loop with a separate back-edge block
+was neutral in SpMDM. About 3 FP operations per cycle already approached
+the throughput limit despite an FP scheduler full about 40% of cycles
+(perlin ran at 2.1 operations per cycle).
+
+In the fbgemm SpMDM fp16 kernel for 508 columns all 32 vector registers
+are taken in the hot loop, 25 of them by loop-invariant constants. Three
+values that need a register of xmm0 to xmm15 (VEX-only `vpblendvb`) find
+all sixteen low ones holding constants; `_evict_register()` evicts the
+cheapest, `_spill_value()` drops them as rematerializable, the header keeps
+them as arguments, and `reconcile_edge()` rebuilds a zero and two
+broadcasts in the back-edge block in every iteration. More than 32 values
+are live, so some value is rebuilt whatever the assignment; llc keeps 23
+constants there and folds none of the broadcasts.
+
+Folding all readers instead of rebuilding a constant was only counted.
+Counted on znver5
+after allocation (default, folly, imagecodecs, zstd): of about 8800 such
+rebuilds only about one in ten has every reader foldable, three quarters of
+them in synthetic C++ tests; fp16_508 would lose 2 of 84
+instructions per iteration (its zero sits where no memory form reads it).
+
+The low-register demand comes from selection: the rounding and overflow
+mask group of the conversion to half stays in vector registers (`_saves()`
+of `x86/isel/mask_groups.py`; in mask registers it was 10% slower), and
+its two blends were VEX `vpblendvb`. Branch with ternary blends
+(option `--ternary-logic-blends`, not on main) selects such blends, XMM
+and YMM lanes under a vector mask with AVX-512VL, as `vpternlogd`, which
+takes any of the 32 registers and overwrites an operand only the blend
+reads. It removes two of the three rebuilds per iteration and all of them
+in the generic fp16 kernel: 1.5% fewer executed instructions in the
+508-column kernels, 2% in the generic one, 55 functions changed in the
+suites (static -29 instructions, -28 stack accesses). Cycles are neutral:
+on Zen 5 `vpternlogd ymm` has twice the throughput of `vpblendvb` and the
+same latency, and over 8 code offsets the kernels move by -0.3% to +0.4%;
+the gains and losses of one placement were placement. Not landed; the
+topic of these constants is closed unless a loop turns up where the
+rebuilds are on the critical path.
+
+- **A shorter vector part costs scalar spills.** Branch
+  shift/truncate (dadefc087, reverted on main) makes a right
+  shift and a truncation in an XMM register one `vpshufb`. In
+  `png_do_read_transformations` of libpng (haswell), the loop from RGB to
+  gray without a gamma table, unrolled by eight, tests bytes of vectors for
+  eight groups of `cmov`; with the shuffle the rest of the block comes out
+  in another order and more scalars are live at once: per eight pixels 5
+  instructions (253 to 258) and 17 stack accesses (40 to 57) more, and 9%
+  more cycles in a driver of `png_set_rgb_to_gray()` on Zen 5, at two
+  placements. Each of the two shuffles in the loop causes all of it on its
+  own, the three elsewhere in the function nothing, and their constants
+  take no general register. The order is the suspect; its choice has not
+  been traced.
+
+In the mask-width trial inserting byte lanes directly for
+`llvm.smul.with.overflow.v2i64` flags took 13 more instructions than
+truncating dword lanes. Reversing the scalar multiply combine in
+`rsdec_204` lost at equal layout.
+
 ## 2026-12-26 — Earlier memory selection survey
 
-How often the benchmarks call them, constant sizes (calls in the IR, not
+Memory and comparison call counts, constant sizes (calls in the IR, not
 executions): 403.gcc `bcmp` 16 (4: 7, 8: 4, 24: 5), 445.gobmk `bcmp` 17 (2
 to 6 and 16 bytes), 456.hmmer `bcmp` 29 (5 bytes: 21), most against string
 constants; `memset` above 256 bytes that 16 32-byte stores cover:

@@ -603,7 +603,7 @@ measured, not a tuned one.
 The hope was predictability. Where the branches of a hot loop land matters
 to the branch predictor and to fetch, and small benchmarks move by a fifth
 of their time when unrelated changes shift their code by a few bytes
-(`TODO.md`, "Code placement makes timings unreliable"). Averaged over code
+(the sieve placement control in doc/benchmark_log.md). Averaged over code
 positions, though, alignment turned out neutral on most benchmarks and a
 loss on one; it does not remove the spread either, since calls, returns and
 the branches inside a loop still land wherever they do. Whether to restrict

@@ -346,7 +346,7 @@ split is a side effect whose effect on prediction is not known in advance.
 
 **Risks.** Experiments that duplicated the second test by hand lowered
 cycles and branch misses at some code offsets and slightly raised them at
-another (TODO.md, 8b10b), so predictor aliasing can turn either way, and
+another (8b10b controls in doc/benchmark_log.md), so predictor aliasing can turn either way, and
 the rule needs address sweeps and LBR evidence (scripts/block_cycles.py)
 before it is on by default. Code grows by the join's size per copy. New
 successor arguments add joins that allocation must reconcile, which can

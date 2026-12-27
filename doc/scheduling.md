@@ -564,3 +564,14 @@ LLVM goes further: its flags are ordinary virtual registers that live across
 any number of edges once MachineCSE removed a comparison, and its tail
 merging then shares a single `seta; ret` among all of `mainGtU`'s exits,
 whose flags come from different comparisons.
+
+### Choosing a loop order experiment
+
+For a loop with a separate back-edge block, keep its instructions
+before the reordered body when modeling an iteration. Check achieved
+FP throughput against the port limit first. A full scheduler alone
+also occurs at peak throughput. Similarly, removing rebuilds by using
+ternary blends in place of VEX blends frees low registers but need
+not shorten the critical path. Revisit only for dependent rebuilds.
+For tied copies prefer testing a finished schedule. Pricing them early
+in a partial schedule discarded solutions without excess pressure.

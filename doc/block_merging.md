@@ -171,7 +171,7 @@ same split on the next round.
   cleanup and preserve the frequent path's fall-through. Check executed
   jumps on inputs that reach it: CPython training leaves
   `scanstring_unicode`, `_parse_object_unicode` and `scan_once_unicode`
-  at entry count zero. See [the cap sweep](../TODO.md#profile-guided-ir-what-llpc-does-with-it)
+  at entry count zero. See the cap sweep in doc/benchmark_log.md
   for the measured tradeoff.
 - **Tails of blocks that run often.** A block that runs often could give
   its tail to the others if layout were sure to let it fall through; it
