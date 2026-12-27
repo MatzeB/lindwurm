@@ -47,6 +47,31 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Earlier memory selection survey
+
+How often the benchmarks call them, constant sizes (calls in the IR, not
+executions): 403.gcc `bcmp` 16 (4: 7, 8: 4, 24: 5), 445.gobmk `bcmp` 17 (2
+to 6 and 16 bytes), 456.hmmer `bcmp` 29 (5 bytes: 21), most against string
+constants; `memset` above 256 bytes that 16 32-byte stores cover:
+445.gobmk 400 bytes 43 times, zstd 376 bytes 3 times; three-way `memcmp`
+of a constant size: none.
+
+- **Masked stores for lanes at a constant stride**: libquantum stores the
+  eight qwords of a vector one by one, 16 bytes apart. Edited by hand to a
+  `vpermq` and a masked `vmovdqu64` for each half, the program executes 5%
+  fewer instructions and takes 1.0% fewer cycles on Zen 5 than with single
+  lane stores. A scan of 1202 units of the suites found the pattern in
+  little else: two 12-bit forward DCTs of libjpeg-turbo and gobmk's `buildSpiralOrder`.
+
+Using 64-byte accesses wherever the CPU preferred 512 bits changed most
+programs but gave no timing gain on Zen 5. In curve448 `sc_montmul`,
+MULX needed one RDX copy per product and two more spill slots than MUL,
+also with llc.
+
+The published direct-remainder comparison (2019, "Faster Remainder
+by Direct Computation") reported up to 25–30% over division through
+a quotient for 32-bit inputs. A 64-bit input needs 128-bit fractions.
+
 ## 2026-12-26 — Earlier spill and register reserve measurements
 
 jemalloc's `ecache_alloc` (kernels-ref, PGO+ThinLTO, znver5) makes 4.1

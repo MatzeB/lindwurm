@@ -259,332 +259,65 @@ Resolve hot edge copies and repeated loop loads before enabling
 fp80 separately and retain ordered loads if a tail call can write
 the incoming area (doc/regalloc.md).
 
-## BMI2: what is left
+## Integer and vector selection
 
-The BMI2 selections are described in doc/x86_isel.md and measured in
-doc/benchmark_log.md.
+See doc/x86_isel.md and doc/x86_vectors.md.
 
-- Vector `llvm.pdep`/`llvm.pext` (clang's `__builtin_elementwise_pdep`) are
-  not selected: LLVM unrolls them to scalar PDEP/PEXT under BMI2, and else
-  expands them lane-wise. Scalar ones are done.
-- MULX folds no volatile factor load, which llc does where the width stays,
-  and no load with a store before the product, which llc hoists the MULX
-  over. A factor in RDX is chosen at selection only: the allocator cannot
-  commute MULX's fixed RDX operand with its other factor. A factor shared
-  by several products, a limb of a schoolbook multiplication, would better
-  stay in RDX than each of its partners be copied there: OpenSSL's curve448
-  `sc_montmul` needs a copy per product and two more spill slots with MULX
-  than with MUL, as llc's code does too.
-- BZHI: `x & zext(mask32)` of an i64 `x`, a mask computed in 32 bits, is a
-  32-bit BZHI of `x` in llc, through a narrowing combine we lack. A guard
-  `n >= width ? x : x & mask` could be the BZHI alone where `n` is known
-  below 256, since BZHI keeps all bits from the width up; llc keeps the
-  `cmp`/`cmov` as we do.
-
-## Division by constants: what is left
-
-`_divide_by_constant()` replaces every division and remainder by a non-zero
-constant (see doc/x86_isel.md). A remainder compared for equality with a
-constant becomes an inverse multiply, bias, rotate and unsigned range
-compare before selection, at every scalar width (doc/isel.md,
-"Divisibility tests"). A remainder with other users keeps ordinary
-lowering, as do vectors. Zero divisors, unit divisors and powers of two
-keep their existing paths.
-
-Not done yet:
-
-- **Remainder directly** (Lemire, Kaser, Kurz, "Faster Remainder by Direct
-  Computation", 2019): for a 32-bit `urem` without a use of the quotient,
-  `r = mulhi64(lowbits64(c * x), d)` with `c = ceil(2^64 / d)`, two multiplies
-  and no subtraction; measured up to 25-30% faster than the quotient route.
-  Not practical at 64 bits, where it needs 128-bit fractions.
-- **Packed vector division by different divisors**: one constant in every
-  lane is packed (`select_constant_divrem()`); different ones per lane go
-  lane by lane. LLVM uses per-lane magic numbers, and for the
-  different shifts a multiply by a power of two (`pmulhuw` by `2^(16-s)`) or
-  a shift per distinct count and blends. Unsigned divisors of at least half
-  the range are a compare (`x >= d`) in LLVM; ours run the multiply.
-- **Masked stores for lanes at a constant stride**: libquantum stores the
-  eight qwords of a vector one by one, 16 bytes apart. Edited by hand to a
-  `vpermq` and a masked `vmovdqu64` for each half, the program executes 5%
-  fewer instructions and takes 1.0% fewer cycles on Zen 5 than with single
-  lane stores. A scan of 1202 units of the suites found the pattern in
-  little else: two 12-bit forward DCTs of libjpeg-turbo and gobmk's
-  `buildSpiralOrder`. Worth doing if a second hot program has it.
-- **64-byte copies and clears for accesses in another function**: memcpy,
-  memmove and memset use 64-byte accesses only for memory that the same
-  function accesses with 512-bit vectors (doc/x86_isel.md). Memory that only
-  a callee or the caller reads with 64-byte loads keeps its 32-byte stores,
-  and the loads wait for them to retire; the same for an object reached
-  through a loaded pointer, and for byval copies. LLVM's rule, 64 bytes
-  wherever the CPU prefers 512 bits, covers them on Zen; the branch
-  `claude_3_vector_followups` has it. It changed most programs of the suites,
-  and timing showed no gain there on Zen 5.
-- **YMM for the rest of the cross-half graphs**: lane-wise operations and
-  shuffles without a 256-bit form work on halves (doc/x86_vectors.md, "YMM
-  registers"); graphs with other reductions, wide movmsk, conversions over a
-  factor of two from 256 bits, or incompatible lane widths still use 128-bit
-  pieces.
+- Lower vector PDEP and PEXT. For MULX, look at width-preserving
+  volatile folds and motion across independent stores. Prefer a common
+  RDX factor or allow allocation to commute the factors (`sc_montmul`).
+- Use a narrow BZHI for a zero-extended mask. Remove the width guard
+  when the count is known below 256.
+- Try direct 32-bit unsigned remainder without a quotient use, using
+  `mulhi64(low64(ceil(2^64/d) * x), d)`. For distinct vector divisors
+  try per-lane reciprocals with high multiplies or blended shifts, and
+  compare for unsigned divisors in the upper half of the range.
+- Look for another hot case before implementing constant-stride masked
+  stores. Investigate 64-byte copies where only a caller, callee or
+  indirect access reveals the wide reader. Extend YMM graphs to mixed
+  lane widths, remaining reductions, movemasks and wider conversions.
 
 ## Code placement: what is left
 
-`ir_transform/placement.py` runs between critical edge splitting and
-`schedule_function`. It hoists every operation that is free to move to the deepest definition among
-its operands, runs CSE over the whole function with the target's policy,
-which at that moment finds every common subexpression, and sinks each
-operation to the block of
-lowest frequency between there and the nearest common dominator of its uses.
-Whatever takes part in the state chain stays in its block, and so does what
-reads an unspillable register; the definition of one follows its users.
+See doc/placement.md, doc/demand_placement.md and doc/regalloc.md.
 
-Left to do:
-
-- Loop invariants: `regalloc/loop_invariants.py` carries the invariants a
-  loop has room for in a register of their own (doc/regalloc.md, "Carrying
-  invariants through loops"). Left out so far:
-  - Rematerializable invariants are carried only through loops without
-    calls. In a loop with one, the clone made on the way in got a register
-    the call clobbers, while the allocator's handling of loop constants
-    keeps the original in one that survives (test/x86/regalloc_loops/regalloc_loop_constants.ll).
-    Deciding the clone's register with the same preference would lift that.
-  - The callee-saved register an argument needs across a call in the loop
-    costs a save and a restore per call of the function, which the choice
-    does not weigh against the reloads it saves.
-  - The room comes from bank-wide counts measured before any split; a loop
-    whose peak is set by fixed registers or a subclass can still spill the
-    argument.
-  - Values a loop does not read keep their registers through it where the
-    loop's pressure leaves room (`_delayed_kept()`, after libfirm's
-    `decide_start_workset()`), but only rematerializable ones that an
-    enclosing loop reads in place follow that choice. The others keep their
-    register at the header regardless and lose it to whatever the loop
-    evicts first; choosing them by next use and room as well would decide
-    which stay. Ptrdist/ft gained 18M instructions from keeping constants
-    whose next use is a single read after their loop, while
-    Shootout-C++/lists lost 30M the same way (doc/regalloc.md); telling
-    the two apart needs the cost of the register at the later loop.
-- Demand placement (`doc/demand_placement.md`) duplicates an operation
-  instead of sinking it to the common dominator of its uses, but is off by
-  default: a block argument joining copies of a constant loses the
-  allocator's rematerialization (doc/placement.md, "Ideas and what is
-  left").
-- A constant's definitions are chosen for all its uses, however many
-  definitions it arrives as and wherever they were built: copies wherever
-  one definition above several uses would run on a path that needs none
-  (doc/placement.md, "Constants"). Left:
-  - zstd's sequence decoders lose by it through allocation
-    (doc/benchmark_log.md, 2026-11-14): a zero that only block arguments
-    and an overwritten operand take is recreated by the allocator at each
-    use and its definition removed, with one definition as with four
-    copies, but while it is allocated the one definition holds a register
-    in front of the hot loop, and with it one register less is free at the
-    loop's entry. The loop then admitted one argument fewer that its
-    header turns out unread. The allocator fixed that on 2026-11-15
-    (step 4 below "Register allocation: direction and next steps"), and
-    the decoders are ahead of where they were. A rule of placement that
-    leaves constants which are only passed on under the earlier split
-    had restored zstd too and gave up what CPython gains (same entry).
-  - A use on an edge or in a fixed register takes an instruction of its
-    own wherever the definition is. Leaving such uses out of the decision
-    and giving them a definition of their own moves far more code than the
-    rule that went in, with gains and losses of several percent in single
-    programs (linpack, fannkuch, mandel, fasta; same entry): to pick up
-    once the allocator depends less on which values exist.
-  - Constants with operands of the ARBITRARY state, such as constant-pool
-    loads, are still placed as one operation each, merged only where CSE's
-    preview allows.
-  - The first copy's register often still holds the constant where a path
-    runs two copies (`test/x86/memory/memset_fill_constants_asm.mi`, the
-    second `movabs` of `row`): the allocator could know two definitions
-    of one constant as one value.
-- A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
-  compare that feeds it.
-- Loop constants that a call separates from their loop (FLOPS-3; Misc/pi
-  now loads them once, after its `puts`).
-  Placement puts them in the only block above the loop, the one with the
-  introductory `puts`, which is right at the block level. The scheduler then
-  puts them in front of the call: not Sethi-Ullman's doing, but the order of
-  its roots. The call is a dependency of the terminator, since its state
-  leaves on the edge, and the terminator's dependencies come after every
-  other root, the constants among them. The allocator then loads a constant
-  before the call and again after it. Branch `sched-late-constants` moves
-  such values after the call in blocks with one; it is parked because the
-  allocator makes the gain disappear: fldry reloads a spilled vector
-  constant inside its loop instead of before it, and in pi the late
-  constants no longer see the clobbers that made the allocator put them
-  straight into their loop registers, so copies appear. Take it up again
-  together with vector constants from the constant pool and with restoring
-  in front of a loop (above).
-
-## Address modes and folding: what libfirm does beyond us
-
-Compared with libfirm's ia32 backend (`ir/be/ia32/x86_address_mode.c`,
-`ia32_use_source_address_mode()` and `use_dest_am()` in
-`ia32_transform.c`) on 2026-09-27. Both match the same address forms and
-fold the common cases across blocks; libfirm's rules paid off on larger
-programs than ours, so revisit these once the benchmarks grow.
-
-- **Liveness decides whether a shared address computation is folded.**
-  libfirm folds an `Add`/`Shl` with one user always, in any block, and one
-  with several users into each of them unless neither operand is an
-  immediate and both die in the add's own block (`mark_non_address_nodes()`):
-  folding costs no register when the operands live on anyway, while one LEA
-  is cheaper when both die. We decide by use instead: a `PtrAdd` whose uses
-  are all load/store addresses is folded into every access in any block
-  (`_only_addressed` in `x86/isel/_isel_address.py`), with no liveness test, so a
-  pointer computed before a loop and used only inside it keeps base and index
-  live through the loop where one register would do; a shared value with
-  other users stays one LEA even where its operands live on anyway.
-  Integer `add`/`shl`/`mul` are only opened with a single use in the same
-  block, where libfirm opens a single-use one anywhere. Over the benchmark
-  set after isel preparation (12,989 loads and stores), the single-use
-  arithmetic in another block never occurs; 124 register `PtrAdd`s are
-  folded across blocks and 288 shared ones stay LEAs (36 of them in another
-  block than an access), which is where the liveness test would decide
-  differently. It needs liveness during selection, which works on LLVM IR,
-  or the decision could move after placement, onto MIR.
-- **Folding a load into its user across stateful operations.** libfirm folds
-  a single-use load in the user's block unless the user's other operands
-  depend on the load's memory (`prevents_AM()`, a reachability check on the
-  graph). `_match_load_address_operand()` in `x86/isel/__init__.py` now crosses
-  ordinary sibling loads with identical input states, with a data/state
-  dependency-cycle check, and moves the load past stores the alias query
-  separates (doc/memory_disambiguation.md). Calls, serial reads and other
-  effects remain barriers until the query knows calls.
-- Read-modify-write (`use_dest_am()`) needs load, operation and store in one
-  block on both sides; nothing to take over there.
-
-### Future work: address-folding profitability
-
-The address-protection prepass now keeps pointer sums whose register-value
-uses collectively cover every path from their definition, including edge
-uses on their particular edges. Keep this structural rule as the baseline;
-a conditional register use alone must not force materialization onto the
-other paths. See `doc/x86_isel.md` for the implemented policy.
-
-Investigate whether a more precise rule improves the remaining tradeoffs:
-
-- Compare base/index liveness and pressure with keeping the computed address
-  live, including across calls, loop backedges and joins. Guaranteed
-  materialization alone does not guarantee fewer spills or saved registers.
-- Account for the dependency introduced by loading through a computed
-  address versus folding its arithmetic directly into the memory operand.
-- Consider decisions per memory consumer after placement, rather than one
-  protection decision for the whole value. Avoid extra computations on
-  bypass paths; use frequencies only where the analysis can distinguish them.
-- Compare libfirm's liveness-based marks and LLVM's selection/LEA reuse
-  policies on concrete cases. Measure dynamic instructions, stack traffic
-  and cycles separately with `--no-x86-isel-am-protect` as the control.
+- Choose a surviving register for invariant clones across partial class
+  clobbers. Price callee saves, fixed registers and subclass limits.
+  Account for the register needed in the next loop when keeping a
+  dormant value (`ft` versus `lists`).
+- Preserve rematerialization across joins of demand-placed copies.
+  Consider separate placement for fixed and edge uses once allocation
+  is less sensitive. Extend split placement to constant-pool reads and
+  recognize an earlier copy still in a register (`memset_fill_constants`).
+- Try moving SETCC or CMOV with its compare. Revisit scheduling loop
+  constants after calls together with preheader restores and pool reads.
+- Price address folding per consumer after placement. Compare base and
+  index pressure with the computed address lifetime and load latency.
+  Extend memory disambiguation to calls before folding through them
+  (doc/memory_disambiguation.md).
 
 ## Comparisons: what is left
 
-Instruction selection picks the final instruction for every `icmp`: `cmp`,
-`test` and `bt`, in the forms `_isel_icmp_flags()` documents. A `cmp`
-next to a `sub` of the same operands shares its flags through the x86 CSE
-policy (`x86/cse.py`), which placement runs over the whole function.
+See doc/x86_flags.md and doc/x86_isel.md.
 
-- The old combine also merged `mov C; sub C, x` with `cmp x, C`, giving `abs`
-  its `neg` + `cmovl` (`test/x86/conditions/abs_asm.mi` has a `test` more since). That needs a
-  rule of its own, in the CSE policy or in combine.
-
-Still to do from the list of comparison patterns:
-
-- Research whether flag reuse pays in time, not just in size. It is on by
-  default (`REUSE_FLAGS` in `x86/isel/__init__.py`, `cg_test.py --no-flag-reuse` turns
-  it off) because it saves the `test`. Open: how `lea` + `test` + `jcc` and
-  `mov` + `add` + `jcc` or `dec` + `jcc` count in micro-ops on current cores
-  (CPU-tuned macro-fusion scheduling is now implemented; move elimination and
-  the flag merge `inc`/`dec` need remain to be evaluated), and
-  whether the different code shape affects branch prediction beyond the
-  placement effect seen on sieve (see "Code placement makes timings
-  unreliable").
-- Flag reuse covers `add`, `sub`, `and`, `or`, `xor`, `neg`, `inc`, `dec`
-  and full-width immediate shifts compared against zero (`_reuse_flags()`).
-  Constant shifts now share ZF/SF when their hardware-masked count is nonzero;
-  scheduler reconstruction tests their saved result across clobbers. Variable
-  counts, promoted narrow values, rotates and BMI2 shifts retain their
-  separate comparisons. The focused benchmark entry records the affected
-  decompression and CRC-combine functions. The measured savings are mainly
-  setup/header checks; CRC-combine helpers were cold, and alignment NOPs
-  made one zstd function longer overall despite less useful work. This does
-  not resolve decoder register residency or establish a cycle improvement.
-  Not yet: `add nsw`,
-  after which greater and less-or-equal than
-  zero would be sound as well; and a LEA selected before the comparison
-  whose operands were still pending, which keeps its `test`.
-- Narrow `test $imm` to `testb` when the mask fits a byte, in memory also at
-  the byte the mask lies in.
-- Carry arithmetic (`_isel_carry_arithmetic()`) covers `add`/`sub`/`ptradd`
-  of a single-use `zext`/`sext` of an unsigned or zero comparison. Not yet:
-  the carry of a `bt` (`x + ((y >> n) & 1)`), of a `sub` compared with its
-  operands, `llvm.uadd.with.overflow` feeding an add, `select c, 2^32, 0`
-  of a carry (llc's `cmov` of a constant register; we `setb` and `shl`),
-  a `select c, x + 1, x`, a
-  constant other operand.
-  Native-width sign extensions of private, same-block integer comparisons
-  now use `SETB_C32r`/`SETB_C64r` where carry alone describes the predicate:
-  emission is `sbb %r, %r`, optionally inverted for opposite polarity.
-  Shared/frozen predicates and signed conditions retain their normal path.
-  See `test/x86/arith/carry_masks_asm.mi` and doc/x86_isel.md.
-- Extensions nobody reads above their source's width are free
-  (`_demanded_low_bits()`), but the operations around them keep their
-  width: llc computes CRC32's `(crc ^ zext(c)) & 255` as a 32-bit `xor` and
-  a `movzbl`, we as a 64-bit `xor` and `and $255`. Same count; shorter
-  encodings. A general demanded-bits pass on generic MIR could also narrow
-  constants and drop masks the users make redundant.
-- A branch on a floating-point condition that needs the parity flag
-  (`oeq`, `une`; `doc/x86_flags.md`) is emitted as two jumps, but block
-  layout and `X86CostModel` price it as one conditional branch. Layout
-  loses no fall-through by it, as every order needs the `jp`, but the cost
-  estimates it compares, and those `--emit-cost` reports, are one
-  instruction short per such branch. `X86CostModel.__call__` could add a
-  jump where `ccode_needs_parity()` holds; layout would then see the real
-  price of the block, if not a different best order.
-- A load folded into a compare whose flags feed both a `cmov` and a
-  zero-extended `setcc` is read twice: `movzbl (%rdi), %eax; cmpb $2, %al;
-  cmovel` and then `xorl; cmpb $2, (%rdi); sete`. Kept in a register it is
-  one load, one compare, and the `xor` in front of it. Either don't fold when
-  the flags have several users, or keep the flags live across the `xor`.
-  Seen in sqlite3's `sqlite3VdbeHalt` (benchmark log, "freezes for merged
-  selects").
+- Measure flag reuse with fusion and move elimination. Try using
+  subtraction flags in `abs_asm.mi`, signed tests after `add nsw` and
+  revisiting LEAs selected before their compare.
+- Check remaining carry forms against `_isel_carry_arithmetic()` and
+  its overflow rules, especially bit tests, conditional increments,
+  shifted constants and immediate operands.
+- Use demanded bits to narrow surrounding operations and constants and
+  remove redundant masks (CRC32).
+- Price the extra parity jump in layout and cost reports. Check for
+  duplicate reads when CMOV and zero-extended SETCC share a folded
+  compare (`sqlite3VdbeHalt`).
 
 ## Library calls LLVM's backend expands
 
-What llc expands inline among the memory and comparison calls that reach
-the backend, against llpc. Calls the middle end rewrites (SimplifyLibCalls,
-InstCombine) do not reach it: clang's `-O2` IR has `bzero` as `memset`,
-`mempcpy` as `memcpy` and a `getelementptr`, `abs()` as `llvm.abs`,
-`memcmp(...) == 0` as `bcmp`, and string calls on constants folded; x86
-has no target expansion of `memchr`. Sources: `X86ISelLowering.cpp`
-(store budgets), `getOptimalMemOpType()` (`X86ISelLoweringCall.cpp`),
-`X86SelectionDAGInfo.cpp` (`rep movs`/`rep stos`), `ExpandMemCmp.cpp` and
-`X86TTIImpl::enableMemCmpExpansion()`, LLVM 23.
-
-| Call | llc (x86-64) | llpc | Left |
-|---|---|---|---|
-| `memcpy`/`memmove`, constant size | loads and stores, at most 8 stores (4 with `optsize`), no byte limit; widest type 32 bytes with AVX (`v32i8`), 16 with SSE2, overlapping last access; the rest after a vector goes as `i64` | the same (doc/isel.md, doc/x86_isel.md) | none |
-| `memset`, constant size | the same with 16 stores (8 with `optsize`), the byte splatted | the same; dword splats with SSE2 alone | none |
-| leftovers up to 128 bytes, constant size | with ERMSB `rep movsb`, else `rep movsq`/`movsl` for 4-byte aligned copies; `rep stos` for aligned sets; with `minsize` always `rep movsb`/`stosb` | library call | sizes up to 128 bytes that the store budget misses: none with 16-byte vectors, which cover 128 bytes in 8 stores; only targets without SSE2 or with slow unaligned 16-byte accesses and unaligned ranges; `minsize` |
-| `llvm.memcpy.inline`/`memset.inline` | expanded at every constant size, whatever the budget | the same | a size not known (`rep movsb`/`stosb` in LLVM) |
-| `bcmp`, `memcmp` only compared with zero | `ExpandMemCmp`: at most 2 load pairs per call (`MaxLoadsPerMemcmp`, also with `optsize`; none with `minsize`), 2 per block so one block; loads of 32 (AVX), 16 (SSE2), 8, 4, 2, 1 bytes; overlapping when the greedy split needs more than 2; `xor`, `or`, compared with zero; vectors become `pxor`+`ptest` or `pcmpeqb`+`pmovmskb` | the same in `rewrite_memcmp()` (doc/isel.md, "Comparing memory"), overlapping also on a tie | none |
-| `memcmp`, three-way | loads of 8, 4, 2, 1 bytes, at most 2; one load: sizes 1 and 2 subtract, others `llvm.ucmp` or the one predicate a single user tests; two loads: a block per load with byte-swapped values and an early exit to a block selecting -1 or 1 | the same | the allocator copies the second pair into `res_block`'s argument registers, two `mov`s llc does not have (`memcmp_12` in test/x86/memory/memcmp_asm.mi) |
-| `llvm.abs` | `neg` + `cmov` | the same (doc/x86_isel.md) | none |
-
-How often the benchmarks call them, constant sizes (calls in the IR, not
-executions): 403.gcc `bcmp` 16 (4: 7, 8: 4, 24: 5), 445.gobmk `bcmp` 17 (2
-to 6 and 16 bytes), 456.hmmer `bcmp` 29 (5 bytes: 21), most against string
-constants; `memset` above 256 bytes that 16 32-byte stores cover:
-445.gobmk 400 bytes 43 times, zstd 376 bytes 3 times; three-way `memcmp`
-of a constant size: none.
-
-Also left from this comparison:
-
-- A 16-bit compare against an immediate that is no `imm8`, as of a
-  `pmovmskb` mask with 0xffff (`cmpw $65535, %ax`), has a length-changing
-  prefix that stalls the decoders of Intel cores. LLVM's `EmitCmp`
-  compares in 32 bits instead, zero- or sign-extending both sides, unless
-  the CPU has `TuningFastImm16` or the function is optimized for size; a
-  `pmovmskb` result is extended already.
+- Consider repeated string operations for gaps in the store budget,
+  minimum size and variable-size inline operations (doc/x86_isel.md).
+- Avoid copying the second load pair into the result block registers
+  in `memcmp_12` (test/x86/memory/memcmp_asm.mi, doc/isel.md).
 
 ## Round leads: llvm-test-suite programs behind llc
 

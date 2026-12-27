@@ -469,3 +469,16 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   merged definitions, loop preheaders, CFG preservation, fallback and allocation.
 - `test/x86/loops/demand_placement{,_enabled}.mi`: placement in both
   modes across branch choices and loop trip counts.
+
+### Splitting constants and scheduling across calls
+
+Leaving constants that are only passed on under the earlier split
+recovered the decoder case but lost the interpreter gain. Header
+admission addresses the pressure at its source. Fixed and edge uses
+can cost a move anywhere, yet separating them changes join homes.
+
+The late-constants experiment moved roots past a preheader call that
+otherwise followed them as a dependency of the terminator. In fldry
+the reload moved inside the loop. In pi removing the clobber from the
+live range lost the preference for the loop register and added copies.
+Moving roots alone therefore does not solve the placement problem.
