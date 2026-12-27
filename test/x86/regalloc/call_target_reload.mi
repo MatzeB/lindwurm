@@ -1,0 +1,89 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// The call reading its target from the slot keeps the register form's state
+// operand and result, its argument registers, AL count and frame readiness,
+// and its fixed results (x86/mutate.py:fold_reload()).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @g()
+declare i64 @variadic(ptr, i64)
+declare i64 @pair(ptr, i64)
+}
+g = import generic
+x = import x86
+func @variadic scheduled {
+  constant_pool {
+    @const.variadic.f64.3ff0000000000000 = private unnamed_addr constant double 1.000000e+00, align 8
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.arbitrary_state
+    %11:state = g.frame_setup %0:state
+    %12:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %11:state
+    %13:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %12:state, %11:state
+    %14:state, %15:x.vr128 = x.MOVSDrm [@const.variadic.f64.3ff0000000000000@RIPREL] %10:state
+    %16:x.gr64<sub_32bit> = x.MOV32ri [1]
+    %17:state, %18:x.rax = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %13:state, %1:x.gr64, %2:x.rdi, %15:x.xmm0, %16:x.rax<sub_8bit>, %11:state
+    %19:x.gr64 = x.LEA64r [(#0,#1)] %18:x.gr64, %2:x.gr64
+    x.RET64
+    > ^exit %17, %19, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
+}
+// ```output
+// func @variadic scheduled registers_assigned {
+//   constant_pool {
+//     @const.variadic.f64.3ff0000000000000 = private unnamed_addr constant double 1.000000e+00, align 8
+//   }
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.arbitrary_state
+//     %11:state = g.frame_setup %0:state
+//     %12:state = x.MOV64mr [stack] %11:state, %2:x.gr64
+//     %13:state = x.MOV64mr [stack.0] %11:state, %1:x.gr64
+//     %14:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %11:state
+//     %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %14:state, %11:state
+//     %16:state, %17:x.vr128[x.xmm0] = x.MOVSDrm [@const.variadic.f64.3ff0000000000000@RIPREL] %10:state
+//     %18:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     %19:state, %20:x.gr64[x.rdi] = x.MOV64rm [stack] %11:state
+//     %21:state, %22:x.rax = x.CALL64m [stack.0, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %20:x.rdi, %17:x.xmm0, %18:x.rax<sub_8bit>, %11:state
+//     %23:state, %24:x.gr64[x.rax], %25:x.eflags = x.ADD64rm [stack] %11:state, %22:x.gr64
+//     x.RET64
+//     > ^exit %21, %24, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+func @pair scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %10:state
+    %12:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %11:state, %10:state
+    %13:state, %14:x.rax, %15:x.rdx = x.CALL64r [0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %12:state, %1:x.gr64, %2:x.rdi, %10:state
+    %16:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %15:x.gr64
+    %17:x.gr64 = x.LEA64r [(#0,#1)] %16:x.gr64, %2:x.gr64
+    x.RET64
+    > ^exit %13, %17, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+}
+// ```output
+// func @pair scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state = x.MOV64mr [stack] %10:state, %2:x.gr64
+//     %12:state = x.MOV64mr [stack.0] %10:state, %1:x.gr64
+//     %13:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %0:state, %10:state
+//     %14:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %13:state, %10:state
+//     %15:state, %16:x.gr64[x.rdi] = x.MOV64rm [stack] %10:state
+//     %17:state, %18:x.rax, %19:x.rdx = x.CALL64m [stack.0, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %14:state, %16:x.rdi, %10:state
+//     %20:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %18:x.gr64, %19:x.gr64
+//     %21:state, %22:x.gr64[x.rax], %23:x.eflags = x.ADD64rm [stack] %10:state, %20:x.gr64
+//     x.RET64
+//     > ^exit %17, %22, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

@@ -2043,6 +2043,10 @@ def _fold_operand_reload(
     if folded is None:
         return None
     replacement, moved = folded
+    # A call read through its slot is still the call the exchange prices.
+    position = ctx.call_positions.pop(operation, None)
+    if position is not None:
+        ctx.call_positions[replacement] = position
     # Reading the slot may have set up the frame in front of everything.
     state.instructions_inserted = True
     if DEBUG:

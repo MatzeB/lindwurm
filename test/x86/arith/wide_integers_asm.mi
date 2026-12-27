@@ -576,8 +576,7 @@ func @wide_indirect {
 // 	movq	%rdx, %rsi
 // 	movq	%rcx, %rdx
 // 	movq	%r8, %rcx
-// 	movq	(%rsp), %rax
-// 	callq	*%rax
+// 	callq	*(%rsp)
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

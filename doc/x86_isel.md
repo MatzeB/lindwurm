@@ -1221,7 +1221,12 @@ introduced, which is why Zen 2 on are included, measured on Zen 5 only.
 folly's function_ref benchmarks, which keep both callee and counter in
 memory, are such loops; llc happened to call through a register there.
 Tail jumps keep the memory form: they push no return address, and only
-calls were seen to suffer. LLVM folds the load for every CPU but those
+calls were seen to suffer. A call target that register allocation left in
+a stack slot follows the same policy: the allocator reads it from the slot,
+`call *slot`, where loads fold, and reloads it into a register on Zen 2 on
+(doc/regalloc.md, "Reading a spilled operand from its slot"); that is the
+shape measured, a callee kept in a stack slot across calls. A tail jump
+reloads its target in either case, since the epilogue frees the slot first. LLVM folds the load for every CPU but those
 with `slow-two-mem-ops` (Atom, Silvermont, Knights Landing).
 An extension reads nothing but its load, so it takes the load's state and
 folds it even where a store follows the load in the block's unscheduled

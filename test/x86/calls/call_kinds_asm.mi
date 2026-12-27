@@ -40,8 +40,7 @@ func @calls {
 // 	.cfi_def_cfa_offset 16
 // 	callq	ordinary@PLT
 // 	movq	%rax, %rdi
-// 	movq	(%rsp), %rax
-// 	callq	*%rax
+// 	callq	*(%rsp)
 // 	bswapl	%eax
 // 	#APP
 // 	#NO_APP

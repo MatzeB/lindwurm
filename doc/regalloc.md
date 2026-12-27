@@ -928,7 +928,15 @@ allocator already tracks, and its last-use operands carry over. On x86,
 `RELOAD_FOLDS` lists the memory forms: scalar and packed arithmetic, integer
 arithmetic and comparisons, `cmp` and `test` against an immediate, which
 carries over, and multiply-adds, which read the addend in the `213` or `231`
-form and a multiplicand in the `132` form. A memory form reading more bytes
+form and a multiplicand in the `132` form, and an ordinary call's target,
+`call *slot`, where the policy folds call target loads (doc/x86_isel.md,
+"Folding loads"); not a tail jump, which runs after the epilogue has freed
+the slot, nor an invoke, a terminator. A call reading its target from the
+slot keeps its own state operand and result, and its argument registers,
+frame readiness and fixed results, which its opcode does not declare, move
+over with their constraints; the call exchange's position for the call moves
+to the replacement (`ctx.call_positions`). The fold asserts that it carries
+over every operand but the folded one and every result. A memory form reading more bytes
 than the slot holds, a 64-bit one from a narrow value's 4-byte slot, is
 declined; the x86 slot of a value that such an instruction reads keeps 8
 bytes instead. An operand that names the low
@@ -1097,8 +1105,8 @@ block, by value, from the last call to the first: a query reads the records
 of one value in its own block, and none of the value's other calls, however
 many there are. Every call has its position there (`ctx.call_positions`),
 which the exchange asserts: an operation that replaces a call during the
-walk, such as a reload folded into a call target, which x86 does not do
-yet, has to take over the call's position. It also records the dominator tree for the pricing, and the
+walk, such as a call reading its target from a stack slot
+(`_fold_operand_reload()`), takes over the call's position. It also records the dominator tree for the pricing, and the
 blocks that a call follows, by one walk back from the blocks with calls, for
 the joins below. The experiments that count later blocks' calls also get, for
 each block, the set of blocks reachable from it: quadratic in time and memory,

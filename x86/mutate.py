@@ -64,6 +64,7 @@ from .gen.instructions import (
     I_JMP_1,
     I_ADD32rm,
     I_ADD64rm,
+    I_CALL64r,
     I_CMP8mi,
     I_CMP16mi,
     I_CMP32mi,
@@ -171,6 +172,7 @@ from .operands import (
     select_hints,
 )
 from .placement import clone_properties
+from .policy import function_policy
 
 
 def invert_ccode(ccode: CCODE) -> CCODE:
@@ -980,7 +982,10 @@ def fold_reload(
     have; the load depends on frame setup only, as reload() explains.
     An integer comparison may swap operands to fold its left input when
     every flags consumer has a corresponding condition. Returned operand
-    indices still refer to the original, unswapped operation.
+    indices still refer to the original, unswapped operation. An ordinary
+    call reads its target from the slot where the policy folds call target
+    loads; it keeps its state operand and result, and its operands and
+    results beyond those its opcode declares.
 
     `dying` holds the operands whose values `operation` reads last, and
     `living_on` the registers holding values that live on past it. A LEA
@@ -990,6 +995,8 @@ def fold_reload(
     """
     function = operation.block.parent
     assert isinstance(function, MIFunction)
+    if operation.name is I_CALL64r and not _call_target_folds(function):
+        return None
     address = ConstantAddress(
         offset=0,
         relocation=RelocationType.STACK_ADDRESS,
@@ -1462,6 +1469,12 @@ def constant_read(operation: Operation) -> tuple[object, int, int] | None:
     return _constant_key(operation, spec)
 
 
+def _call_target_folds(function: MIFunction) -> bool:
+    """Whether a call may read its target from a stack slot: as for a load
+    folded in selection (`fold_call_target_loads`)."""
+    return function_policy(function).fold_call_target_loads
+
+
 def folds_reload(operation: Operation, index: int) -> bool:
     """Whether fold_reload() has a memory form reading operand `index` of
     `operation` from a stack slot, without building it: RELOAD_FOLDS's
@@ -1482,6 +1495,11 @@ def folds_reload(operation: Operation, index: int) -> bool:
         ),
         None,
     )
+    if name is I_CALL64r:
+        function = operation.block.parent
+        assert isinstance(function, MIFunction)
+        if not _call_target_folds(function):
+            return False
     if folded is None or (name, folded) not in RELOAD_FOLDS:
         if name not in COMPARISONS:
             return False

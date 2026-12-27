@@ -1163,6 +1163,9 @@ def _reload_folds() -> dict[
         ((register, "src1"), (memory, {}))
         for register, memory in _FIRST_OPERAND_MEMORY_FORMS
     )
+    # An ordinary call's target; not a tail jump, whose slot the epilogue
+    # frees, nor an invoke, a terminator. x86/mutate.py checks the policy.
+    folds[ins.I_CALL64r, "dst"] = (ins.I_CALL64m, {})
     # Multiply-adds read their addend or a multiplicand from memory. The 213
     # form multiplies src1 and src2, the 231 form src2 and src3; the 132 form
     # multiplies src1 with memory and adds src2.
