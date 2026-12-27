@@ -47,6 +47,32 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Additional media measurements from the earlier surveys
+
+Masked pointer store trial (90474aa99 against 0793acc77). Only stores of
+computed lanes under variable masks changed. PGO GCC and default hash
+assembly were unchanged. Four PGO JPEG cases saved 0.20–0.47% instructions
+but gained 0.89% cycles geometrically. Clean encode and transcode took
+1.44% and 1.19% longer across placements.
+
+Additional details from the 2026-10-22 media survey (16709397), in
+executed instructions relative to llc unless marked static.
+
+- Row IVs in s231 +109M (+39.8%), s235 +42.3%, s2233 +107M. In s343
+  eight bases and repeated LEAs, +171M (+17%).
+- GSM filtering +82M (+37%), preprocessing +9M. In lame 20M pairs
+  of extensions in window_subband, ten YMM reloads per outer iteration,
+  fft_long/short +6.7M/+4.9M (+70%). BF_addEntry −4.2M (−28%).
+- DoBufferCopy +44M (+48%), OneComponentChromaPrediction4x4_regenerate
+  +73M, computeSATD +71M, gradients_and_invJ_and_detJ +90M (+22%).
+  At x86-64-v3 SetupFastFullPelSearch +150M, HadamardSAD4x4 +55M
+  and s128 float +364M (+49.9%).
+- Static stack accesses +75% in media. StructMatvecCompute +85.6% size
+  and 2,600 extra stack accesses, BuildRAP variants +64% to +127%,
+  unexecuted calc_MAD +982% (constant pointers). XSBench hash saved
+  32.5% instructions but its multiply takes three cycles against two.
+  In setCornerDiv llc made 115M stack vmovsd accesses.
+
 ## 2026-12-26 — Earlier placement and scheduling controls
 
 - **Common-tail frequency cap: keep 0.05.** At caps 0.05, 0.20, 0.50

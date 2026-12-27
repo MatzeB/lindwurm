@@ -2068,3 +2068,15 @@ the ordinary extraction plan.
 These named target rules document their exact matching conditions in
 `x86/isel/shuffle_rewrites.py` and `packed_extracts.py` for forwarding to
 combinespec. They do not claim an existing combinespec family.
+
+### Masked pointers and low subregisters
+
+Keep pointer vectors on scalar paths. Restricting native handling to
+variable-mask stores of computed lanes reduced instructions in JPEG
+but lost time even on the clean encodes. The comparison is recorded
+under 90474aa99 in the benchmark log.
+
+Reading the low quarter of a ZMM in place needs allocation to respect
+the narrower register set. Folding the extract on its own introduced
+a full-width copy in ary2. Keep charging the extract until both changes
+can be made together.
