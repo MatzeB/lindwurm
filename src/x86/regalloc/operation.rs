@@ -2373,6 +2373,10 @@ fn fold_operand_reload(
         &dying_indices,
         &living,
     )?;
+    // The exchange still prices this call at the same point in its block.
+    if let Some(position) = env.ctx.call_positions.remove(&operation) {
+        env.ctx.call_positions.insert(replacement, position);
+    }
     // Reading the slot may have set up the frame in front of everything.
     state.instructions_inserted = true;
     // The operands that were last uses are the replacement's now.

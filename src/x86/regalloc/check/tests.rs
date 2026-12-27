@@ -341,3 +341,58 @@ fn retied_fma_cannot_exchange_a_factor_and_the_addend() {
         "{errors:?}"
     );
 }
+
+fn folded_call() -> (Case, OperationId) {
+    let case = allocated("regalloc/call_target_reload.mi", "variadic");
+    let call = case
+        .operations()
+        .into_iter()
+        .find(|&op| opcode_of(&case.cx, op) == Some(crate::x86::instructions::CALL64m))
+        .expect("target folded into call");
+    (case, call)
+}
+
+#[test]
+fn folded_call_must_read_the_original_arguments() {
+    let (mut case, call) = folded_call();
+    // Feed the AL count to the first argument instead of the value in RDI.
+    let argument = case.cx.operation(call).operands()[1];
+    let count = operand_value(&case.cx, call, 3);
+    case.cx.set_operand(argument, Some(count));
+    let errors = case.errors();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("CALL64r operand 2: expected")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn folded_call_must_read_the_target_slot() {
+    let (mut case, call) = folded_call();
+    let fields = case
+        .cx
+        .properties_mut::<OperationProperties>(call)
+        .unwrap()
+        .fields_mut();
+    let PropValue::Mem(address) = fields
+        .iter_mut()
+        .find(|p| matches!(p, PropValue::Mem(_)))
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    let other = (0..case.f.stack_objects.len())
+        .map(|i| hooks::slot_address(&case.f, SlotId(i)))
+        .find(|slot| Some(slot) != address.address.as_ref())
+        .expect("a second spill slot for the argument");
+    address.address = Some(other);
+    let errors = case.errors();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("CALL64r operand 1: expected") && e.contains("read from a slot")),
+        "{errors:?}"
+    );
+}

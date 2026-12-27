@@ -1183,11 +1183,27 @@ fn argument_read(
     Some((address, size, state))
 }
 
+/// Use the same decision as a call target load folded during selection.
+/// A standalone MIR function can reach the allocator without a stored policy.
+fn call_target_folds(function: &MIFunction) -> bool {
+    if let Some(policy) = &function.policy {
+        return policy.fold_call_target_loads;
+    }
+    crate::x86::policy::X86Policy::of_function(function)
+        .expect("a valid x86 allocation policy")
+        .fold_call_target_loads
+}
+
 /// Whether `fold_reload` has a memory form reading operand `index` of `operation` from a stack
 /// slot, without building it: `RELOAD_FOLDS`'s form, a self-test's comparison with zero, or an
 /// integer comparison's with its operands swapped. A LEA, whose fold depends on what dies there,
 /// does not count (Python `folds_reload`).
-pub fn folds_reload(cx: &Context, operation: OperationId, index: usize) -> bool {
+pub fn folds_reload(
+    cx: &Context,
+    function: &MIFunction,
+    operation: OperationId,
+    index: usize,
+) -> bool {
     let Some(opcode) = opcode_of(cx, operation) else {
         return false;
     };
@@ -1206,6 +1222,9 @@ pub fn folds_reload(cx: &Context, operation: OperationId, index: usize) -> bool 
         .into_iter()
         .find(|&(_, at)| at == index)
         .map(|(name, _)| name);
+    if opcode == CALL64r && !call_target_folds(function) {
+        return false;
+    }
     if !folded.is_some_and(|name| reload_folds().contains_key(&(opcode, name))) {
         if !is_comparison(opcode) {
             return false;
@@ -1365,13 +1384,16 @@ pub fn fold_reload(
     dying: &HashSet<usize>,
     living_on: &HashSet<Register>,
 ) -> Option<Folded> {
+    let opcode = opcode_of(cx, operation)?;
+    if opcode == CALL64r && !call_target_folds(function) {
+        return None;
+    }
     let address = slot_address(function, slot);
     let state = frame_setup(cx, function);
     let size = address_slot_size(function, &address);
     if let Some(folded) = fold_operand(cx, operation, index, &address, state, size) {
         return Some(folded);
     }
-    let opcode = opcode_of(cx, operation)?;
     if matches!(opcode, LEA64_32r | LEA64r) {
         return fold_lea(
             cx, operation, index, &address, state, size, dying, living_on,

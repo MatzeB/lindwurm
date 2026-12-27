@@ -349,7 +349,8 @@ pub(super) fn call_reloads(
     let local_reads: IdMap<BlockId, Reads> = order
         .iter()
         .map(|&block| {
-            let reads = reads_before_call(cx, &env.ctx, block, &entries, &mut table, None);
+            let reads =
+                reads_before_call(cx, function, &env.ctx, block, &entries, &mut table, None);
             (block, reads)
         })
         .collect();
@@ -406,6 +407,7 @@ pub(super) fn call_reloads(
         let start = reloads.records.len();
         reads_before_call(
             cx,
+            function,
             &env.ctx,
             block,
             &entries,
@@ -523,6 +525,7 @@ fn reachable_blocks(
 /// its weight, after it as often as the successors' reloads run through the edges from here.
 fn reads_before_call(
     cx: &Context,
+    function: &MIFunction,
     ctx: &RegAllocContext,
     block: BlockId,
     entries: &IdMap<BlockId, Reads>,
@@ -570,7 +573,7 @@ fn reads_before_call(
                 constraints.get(number),
                 Some(Some(crate::mir::Type::Class(_)))
             ) && tied_result_of(cx, operation, number).is_none()
-                && !super::hooks::folds_reload(cx, operation, number)
+                && !super::hooks::folds_reload(cx, function, operation, number)
             {
                 table.set_in_register(value, w);
             }
