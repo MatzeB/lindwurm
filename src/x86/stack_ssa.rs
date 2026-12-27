@@ -12,7 +12,7 @@ use crate::mir::{
     Context, FunctionProperty, MIFunction, OperationProperties, StackModel, Type, add_mi_operand,
     remove_mi_operands,
 };
-use crate::x86::access::{block_of, operand_value};
+use crate::x86::access::block_of;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::gen_tables::folds::{is_bounded_access, is_full_store};
 use crate::x86::instructions::{LIFETIME_END, LIFETIME_START, Opcode, OperandSpec, traits};
@@ -26,6 +26,7 @@ fn is_marker(opcode: Opcode) -> bool {
 /// index of its slot in `function.stack_objects`.
 pub(crate) struct StackReference {
     pub(crate) operation: OperationId,
+    pub(crate) asm_index: usize,
     pub(crate) field: &'static str,
     pub(crate) properties: AddressProps,
     pub(crate) slot: usize,
@@ -77,6 +78,49 @@ fn addresses_of(
     let Some(properties) = cx.properties::<OperationProperties>(operation) else {
         return Ok(result);
     };
+    if matches!(
+        opcode,
+        crate::x86::instructions::INLINEASM | crate::x86::instructions::INLINEASM_BR
+    ) {
+        for value in properties.fields() {
+            let PropValue::Asm(asm) = value else { continue };
+            for (i, entry) in asm.entries.iter().enumerate() {
+                let Some(address) = &entry.address else {
+                    continue;
+                };
+                let Some(constant) = &address.address else {
+                    continue;
+                };
+                let AddressTarget::FrameSlot(name) = &constant.target else {
+                    continue;
+                };
+                if constant.relocation != Relocation::StackAddress
+                    || asm.entries[..i].iter().any(|e| {
+                        e.address
+                            .as_ref()
+                            .is_some_and(|a| std::sync::Arc::ptr_eq(a, address))
+                    })
+                {
+                    continue;
+                }
+                let Some(&slot) = slots.get(name.as_bytes()) else {
+                    return Err(format!(
+                        "{} refers to the unknown slot {}",
+                        opcode.name(),
+                        name.escaped()
+                    ));
+                };
+                result.push(StackReference {
+                    operation,
+                    field: "asm",
+                    asm_index: i,
+                    properties: (**address).clone(),
+                    slot,
+                });
+            }
+        }
+        return Ok(result);
+    }
     let layout = opcode.info().properties();
     for spec in opcode.info().operands() {
         let OperandSpec::Address { name, .. } = spec else {
@@ -106,6 +150,7 @@ fn addresses_of(
         };
         result.push(StackReference {
             operation,
+            asm_index: usize::MAX,
             field: name,
             properties: address.clone(),
             slot,
@@ -115,7 +160,7 @@ fn addresses_of(
 }
 
 /// Do not allocate storage for objects referenced only by markers.
-fn discard_unused_lifetimes(cx: &mut Context, references: &[StackReference]) {
+pub(crate) fn discard_unused_lifetimes(cx: &mut Context, references: &[StackReference]) {
     let is_marker_of =
         |cx: &Context, r: &StackReference| opcode_of(cx, r.operation).is_some_and(is_marker);
     let used: HashSet<usize> = references
@@ -129,8 +174,8 @@ fn discard_unused_lifetimes(cx: &mut Context, references: &[StackReference]) {
         }
         let operation = reference.operation;
         let result = cx.operation(operation).results()[0];
-        let state = operand_value(cx, operation, 0);
-        cx.replace_uses_with(result, Some(state));
+        let state = cx.operand(cx.operation(operation).operands()[0]).value;
+        cx.replace_uses_with(result, state);
         cx.invalidate_operation(operation);
     }
 }

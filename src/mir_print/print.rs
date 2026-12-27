@@ -182,7 +182,22 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> ByteString {
             join(&slots, ", ")
         }
         PropValue::Asm(asm) => {
-            let entries: Vec<_> = asm.entries.iter().map(|e| quote_string(e.text())).collect();
+            let entries: Vec<_> = asm
+                .entries
+                .iter()
+                .map(|e| match &e.address {
+                    None => quote_string(e.text()),
+                    Some(a)
+                        if a.base >= 0
+                            && a.index < 0
+                            && a.address.is_none()
+                            && a.segment.is_none() =>
+                    {
+                        quote_string(format!("m{}:{}", a.base, e.bits))
+                    }
+                    Some(a) => bformat!("\"m:{}\" {}", e.bits, format_address(a)),
+                })
+                .collect();
             let mut text = bformat!("({})", join(&entries, ", "));
             if !asm.ties.is_empty() {
                 let ties: Vec<_> = asm
@@ -961,6 +976,12 @@ pub fn function_references(
                 // An inline assembly template names the symbols of its symbolic immediates.
                 if let PropValue::Asm(asm) = value {
                     for entry in &asm.entries {
+                        if let Some(a) = &entry.address
+                            && let Some(c) = &a.address
+                            && let AddressTarget::Symbol(name) = &c.target
+                        {
+                            add(name, &mut roots);
+                        }
                         if let Some(symbol) = &entry.symbol {
                             add(symbol.as_bytes(), &mut roots);
                         }

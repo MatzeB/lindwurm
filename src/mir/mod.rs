@@ -1291,6 +1291,17 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                     continue;
                 }
                 let constant = match value {
+                    PropValue::Asm(asm) => {
+                        for entry in &asm.entries {
+                            if let Some(a) = &entry.address
+                                && let Some(c) = &a.address
+                                && let AddressTarget::FrameSlot(name) = &c.target
+                            {
+                                reach(name);
+                            }
+                        }
+                        continue;
+                    }
                     PropValue::Mem(address) => address.address.as_ref(),
                     PropValue::Address(constant) => Some(constant),
                     _ => None,
@@ -1374,6 +1385,19 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                     continue;
                 }
                 let constant = match value {
+                    PropValue::Asm(asm) => {
+                        for entry in &mut asm.entries {
+                            if let Some(a) = &mut entry.address
+                                && let Some(c) = &a.address
+                                && let AddressTarget::FrameSlot(name) = &c.target
+                                && let Some(final_name) = names.get(name)
+                            {
+                                std::sync::Arc::make_mut(a).address.as_mut().unwrap().target =
+                                    AddressTarget::FrameSlot(final_name.clone());
+                            }
+                        }
+                        continue;
+                    }
                     PropValue::Mem(address) => address.address.as_mut(),
                     PropValue::Address(constant) => Some(constant),
                     _ => None,

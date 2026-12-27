@@ -408,7 +408,26 @@ impl AsmOperands {
     ) -> Vec<String> {
         let mut errors = Vec::new();
         for (number, entry) in self.entries.iter().enumerate() {
-            let address = matches!(entry.kind, AsmOperandKind::Memory | AsmOperandKind::Address);
+            if entry.kind == AsmOperandKind::Memory {
+                let Some(address) = entry.address.as_ref().filter(|a| a.scale <= 3) else {
+                    errors.push(format!(
+                        "inline asm operand {number} needs a valid memory address"
+                    ));
+                    continue;
+                };
+                for i in [address.base, address.index] {
+                    if i >= 0
+                        && let Some(binding) = operands.get(i as usize)
+                        && !matches!(binding, Some(Type::Class(c)) if c.subregister.is_none())
+                    {
+                        errors.push(format!(
+                            "inline asm operand {number} needs a full address register"
+                        ));
+                    }
+                }
+                continue;
+            }
+            let address = entry.kind == AsmOperandKind::Address;
             if entry.kind == AsmOperandKind::Label {
                 if entry.index <= 0 || entry.index >= edges as i64 {
                     errors.push(format!("inline asm operand {number} has no label edge"));

@@ -587,7 +587,13 @@ impl MachineCheck<'_> {
         for value in properties.fields() {
             if let PropValue::Asm(asm) = value {
                 for entry in &asm.entries {
-                    if entry.names_operand() {
+                    if let Some(address) = &entry.address {
+                        for number in [address.base, address.index] {
+                            if number >= 0 {
+                                described.insert(number as usize);
+                            }
+                        }
+                    } else if entry.names_operand() {
                         described.insert(entry.index as usize);
                     }
                 }
@@ -618,6 +624,31 @@ impl MachineCheck<'_> {
         // Referenced operands and frame slots.
         for value in properties.fields() {
             if let PropValue::Asm(asm) = value {
+                for entry in &asm.entries {
+                    if let Some(address) = &entry.address {
+                        for index in [address.base, address.index] {
+                            if index >= 0 && index as usize >= operand_values.len() {
+                                self.error(format!(
+                                    "asm refers to operand {index}, operation has {}",
+                                    operand_values.len()
+                                ));
+                            }
+                        }
+                        if let Some(constant) = &address.address
+                            && let AddressTarget::FrameSlot(name) = &constant.target
+                            && !self
+                                .function
+                                .stack_objects
+                                .iter()
+                                .any(|slot| &slot.name == name)
+                        {
+                            self.error(format!(
+                                "unknown stack slot '{}'; globals require @",
+                                name.escaped()
+                            ));
+                        }
+                    }
+                }
                 for error in asm.reference_errors(&results, constraints, edges) {
                     self.error(error);
                 }

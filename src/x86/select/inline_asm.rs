@@ -24,7 +24,7 @@ use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, KMOVDkr, KMOVDrk, KMOVQkr, KMOVQrk, KMOVWkr, KMOVWrk, MOV64toPQIrr,
     MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode, SHL32ri, SHR32ri,
 };
-use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands, PropValue};
+use crate::x86::operands::{AddressProps, AsmOperand, AsmOperandKind, AsmOperands, PropValue};
 use crate::x86::registers::{
     CLS_GR64, CLS_VK16WM, CLS_VK32WM, CLS_VK64, CLS_VK64WM, CLS_VR128, CLS_VR128X, CLS_VR256,
     CLS_VR256X, CLS_VR512, Register, RegisterClass, RegisterUnits, SubRegIndex, sub_8bit,
@@ -903,13 +903,34 @@ impl Selector<'_> {
             let ty = matchers::value_type(self.cx, argument);
             if constraint.indirect {
                 check_indirect(constraint)?;
-                operand_count += 1;
-                builder = builder.extra_operand(
-                    Type::Class(ClassConstraint::new(CLS_GR64)),
-                    self.input_of(argument),
-                );
+                let found = self.match_address(
+                    argument,
+                    64,
+                    self.cx.value(argument).uses().len() == 1,
+                    true,
+                )?;
                 let bits = self.element_bits(call, position);
-                entries.push(AsmOperand::new(AsmOperandKind::Memory, operand_count, bits));
+                let (address, frame) = self.address_input(&found, false)?;
+                let mut props = AddressProps::new(crate::x86::instructions::AddressKind::Plain);
+                props.address = address.constant;
+                props.scale = address.scale;
+                props.segment = address.segment;
+                for (input, number) in [
+                    (address.base, &mut props.base),
+                    (address.index, &mut props.index),
+                ] {
+                    if let Some(input) = input {
+                        operand_count += 1;
+                        *number = operand_count as i32;
+                        builder = builder
+                            .extra_operand(Type::Class(ClassConstraint::new(CLS_GR64)), input);
+                    }
+                }
+                if let Some(frame) = frame {
+                    operand_count += 1;
+                    builder = builder.extra_operand(Type::State, frame);
+                }
+                entries.push(AsmOperand::memory(bits, props));
                 continue;
             }
             if let Some(tied) = constraint.tied {

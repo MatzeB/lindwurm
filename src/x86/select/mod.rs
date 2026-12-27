@@ -557,7 +557,13 @@ impl<'a> Selector<'a> {
         self.thread_stack_pointer();
         self.order_outgoing_stack_arguments();
         self.fold_direct_inputs()?;
-        self.discard_unused_lifetimes();
+        // Give the provisional slot names their objects before walking
+        // frame references, including addresses inside asm templates.
+        self.register_frame_slots();
+        if !self.function.stack_objects.is_empty() {
+            let references = crate::x86::stack_ssa::stack_addresses(self.cx, &self.function)?;
+            crate::x86::stack_ssa::discard_unused_lifetimes(self.cx, &references);
+        }
         self.substitute_states();
         crate::mir::dead_code::remove_unused_block_arguments(self.cx, &self.function);
         if !self.pool_entries.is_empty() {
@@ -572,7 +578,6 @@ impl<'a> Selector<'a> {
         }
         self.prune_constant_pool();
         self.select_vex()?;
-        self.register_frame_slots();
         self.function.type_infos = self.function_type_infos();
         Ok(self.function)
     }

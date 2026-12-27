@@ -1939,6 +1939,17 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
             };
             for value in properties.fields() {
                 let constant = match value {
+                    PropValue::Asm(asm) => {
+                        for entry in &asm.entries {
+                            if let Some(a) = &entry.address
+                                && let Some(c) = &a.address
+                                && let AddressTarget::Symbol(name) = &c.target
+                            {
+                                symbols.insert(name.clone());
+                            }
+                        }
+                        continue;
+                    }
                     PropValue::Mem(address) => address.address.as_ref(),
                     PropValue::Address(constant) => Some(constant),
                     _ => None,

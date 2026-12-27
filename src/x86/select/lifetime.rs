@@ -7,7 +7,6 @@ use crate::isel::rewrite::matchers;
 use crate::mir::{Context, GenericOp, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
-use crate::x86::operands::{AddressTarget, PropValue};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Event {
@@ -399,52 +398,5 @@ impl Selector<'_> {
             }
         }
         Ok((self.builtin_state(call)?, None))
-    }
-
-    /// Do not allocate storage for objects referenced only by markers.
-    pub(super) fn discard_unused_lifetimes(&mut self) {
-        let mut used = HashSet::default();
-        let mut markers = Vec::new();
-        for block in self.function.blocks(self.cx).to_vec() {
-            for operation in self.cx.block(block).operations().to_vec() {
-                let Some(opcode) = crate::x86::select::memory_opcode(self.cx, operation) else {
-                    continue;
-                };
-                let marker = opcode == LIFETIME_START || opcode == LIFETIME_END;
-                let Some(properties) = self
-                    .cx
-                    .properties::<crate::mir::OperationProperties>(operation)
-                else {
-                    continue;
-                };
-                for value in properties.fields() {
-                    let constant = match value {
-                        PropValue::Mem(address) => address.address.as_ref(),
-                        PropValue::Address(constant) => Some(constant),
-                        _ => None,
-                    };
-                    if let Some(constant) = constant
-                        && let AddressTarget::FrameSlot(name) = &constant.target
-                    {
-                        if marker {
-                            markers.push((operation, name.clone()));
-                        } else {
-                            used.insert(name.clone());
-                        }
-                    }
-                }
-            }
-        }
-        for (operation, name) in markers {
-            if !used.contains(&name) {
-                let result = self.cx.operation(operation).results()[0];
-                let state = self
-                    .cx
-                    .operand(self.cx.operation(operation).operands()[0])
-                    .value;
-                self.cx.replace_uses_with(result, state);
-                self.cx.invalidate_operation(operation);
-            }
-        }
     }
 }

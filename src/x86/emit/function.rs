@@ -980,7 +980,7 @@ impl<'a> Emitter<'a> {
         let PropValue::Mem(props) = field(self.cx, operation, opcode, name)? else {
             return Err(format!("{name} of {} is not an address", opcode.name()));
         };
-        self.address_text(operation, opcode, props)
+        self.address_text(operation, opcode, props, false)
     }
 
     fn address_text(
@@ -988,6 +988,7 @@ impl<'a> Emitter<'a> {
         operation: OperationId,
         opcode: Opcode,
         props: &AddressProps,
+        intel: bool,
     ) -> Res<ByteString> {
         let mut result = ByteString::new();
         let mut base_reg: Option<&str> = None;
@@ -1046,6 +1047,48 @@ impl<'a> Emitter<'a> {
             }
         }
         let (base, index) = (props.base, props.index);
+        if intel {
+            let reg = |number: i32| -> Res<&str> {
+                Ok(
+                    operand_register(self.cx, operation, opcode, number as usize, None)?
+                        .info()
+                        .asm_name,
+                )
+            };
+            let mut terms = Vec::new();
+            if let Some(base) = base_reg {
+                terms.push(ByteString::from(base.trim_start_matches('%')));
+            } else if base >= 0 {
+                terms.push(reg(base)?.into());
+            }
+            if index >= 0 {
+                let mut term = ByteString::from(reg(index)?);
+                if props.scale > 0 {
+                    term.push_str(&format!("*{}", 1u32 << props.scale));
+                }
+                terms.push(term);
+            }
+            if !result.is_empty() {
+                terms.push(result);
+            }
+            let mut text = ByteString::new();
+            if let Some(segment) = props.segment {
+                text.push_str(segment.name());
+                text.push(':');
+            }
+            text.push('[');
+            if terms.is_empty() {
+                text.push('0');
+            }
+            for (i, term) in terms.iter().enumerate() {
+                if i != 0 {
+                    text.push_str(" + ");
+                }
+                text.push_bytes(term);
+            }
+            text.push(']');
+            return Ok(text);
+        }
         let absolute = base_reg.is_none() && base < 0 && index < 0;
         if absolute && result.is_empty() {
             result = "0".into();
@@ -1456,7 +1499,7 @@ impl<'a> Emitter<'a> {
                 return Ok(label.into());
             }
             inline_asm_operand(
-                cx,
+                self,
                 operation,
                 entry,
                 modifier,
@@ -1973,7 +2016,7 @@ fn default_sub_register(
 
 /// `$number` of an `INLINEASM` template, with its modifier (Python `_inline_asm_operand`).
 fn inline_asm_operand(
-    cx: &Context,
+    emitter: &Emitter,
     operation: OperationId,
     entry: &AsmOperand,
     modifier: Option<&str>,
@@ -1981,6 +2024,7 @@ fn inline_asm_operand(
     intel: bool,
     (function, template): (&[u8], &[u8]),
 ) -> Res<ByteString> {
+    let cx = emitter.cx;
     if entry.kind == AsmOperandKind::Symbol {
         let symbol = entry
             .symbol
@@ -2003,16 +2047,24 @@ fn inline_asm_operand(
         return crate::x86::inline_asm::format_immediate(i128::from(entry.index), modifier, intel)
             .map(Into::into);
     }
-    let mut register = inline_asm_register(cx, operation, entry)?;
-    if matches!(entry.kind, AsmOperandKind::Address | AsmOperandKind::Memory) {
-        if entry.kind == AsmOperandKind::Address {
-            if modifier != Some("a") {
-                return Err("inline asm address operand requires modifier a".into());
-            }
-        } else if let Some(m) = modifier
+    if entry.kind == AsmOperandKind::Memory {
+        if let Some(m) = modifier
             && !(intel && matches!(m, "b" | "h" | "w" | "k" | "q"))
         {
             return Err(format!("inline asm modifier {m} of memory"));
+        }
+        let opcode = crate::x86::extension_analysis::opcode_of(cx, operation).unwrap();
+        return emitter.address_text(
+            operation,
+            opcode,
+            entry.address.as_ref().expect("memory address"),
+            intel,
+        );
+    }
+    let mut register = inline_asm_register(cx, operation, entry)?;
+    if entry.kind == AsmOperandKind::Address {
+        if modifier != Some("a") {
+            return Err("inline asm address operand requires modifier a".into());
         }
         return Ok(if intel {
             format!("[{}]", register.info().asm_name).into()

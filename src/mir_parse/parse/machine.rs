@@ -259,6 +259,8 @@ impl Parser<'_> {
                 None => (&head[1..], None),
             };
             let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+            let long_memory = kind == AsmOperandKind::Memory && index.is_empty();
+            let index = if long_memory { "-1" } else { index };
             if !digits(index.strip_prefix('-').unwrap_or(index)) || !bits.is_none_or(digits) {
                 return Err(malformed());
             }
@@ -295,6 +297,16 @@ impl Parser<'_> {
                     return Err(malformed());
                 }
                 _ => {}
+            }
+            if kind == AsmOperandKind::Memory {
+                let address = if long_memory {
+                    self.address(AddressKind::Plain)?
+                } else {
+                    let mut address = AddressProps::new(AddressKind::Plain);
+                    address.base = index.try_into().map_err(|_| malformed())?;
+                    address
+                };
+                entry = AsmOperand::memory(entry.bits, address);
             }
             asm.entries.push(entry);
             if !self.eat(',') {

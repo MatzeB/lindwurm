@@ -348,6 +348,8 @@ impl AsmOperandKind {
 /// the register allocation needs to preserve.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AsmOperand {
+    /// Tied memory entries share one address, including the base added by frame lowering.
+    pub address: Option<std::sync::Arc<AddressProps>>,
     pub kind: AsmOperandKind,
     pub index: i64,
     /// The width of the value; 0 for a register, whose constraint has it.
@@ -361,8 +363,16 @@ pub struct AsmOperand {
 }
 
 impl AsmOperand {
+    pub fn memory(bits: u32, address: AddressProps) -> Self {
+        Self {
+            address: Some(address.into()),
+            ..Self::new(AsmOperandKind::Memory, -1, bits)
+        }
+    }
+
     pub fn new(kind: AsmOperandKind, index: i64, bits: u32) -> Self {
         Self {
+            address: None,
             kind,
             index,
             bits,
@@ -403,10 +413,7 @@ impl AsmOperand {
     }
     /// Whether the entry names an operand of the operation by its index.
     pub fn names_operand(&self) -> bool {
-        matches!(
-            self.kind,
-            AsmOperandKind::Operand | AsmOperandKind::Memory | AsmOperandKind::Address
-        )
+        matches!(self.kind, AsmOperandKind::Operand | AsmOperandKind::Address)
     }
 }
 
@@ -455,7 +462,11 @@ impl PropValue {
             }
             Self::Asm(asm) => {
                 for entry in &mut asm.entries {
-                    if entry.names_operand() {
+                    if let Some(address) = &mut entry.address {
+                        let address = std::sync::Arc::make_mut(address);
+                        address.base = remap(address.base.into()) as i32;
+                        address.index = remap(address.index.into()) as i32;
+                    } else if entry.names_operand() {
                         entry.index = remap(entry.index);
                     }
                 }

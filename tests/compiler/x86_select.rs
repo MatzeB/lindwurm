@@ -369,3 +369,35 @@ fn unreachable_blocks() {
 fn duplicate_targets() {
     super::run_with_checker("x86/conditions/duplicate_targets", &["--check-regalloc"]);
 }
+
+#[test]
+fn asm_only_stack_reference_keeps_lifetime_markers() {
+    let mut options = Options::default();
+    options.selection.stop_after = Some("x86.isel.x86_select_instructions".into());
+    let selected = driver::compile(
+        "asm_local.ll",
+        r#"target triple = "x86_64-unknown-linux-gnu"
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
+define void @asm_local() {
+  %slot = alloca i32, align 4
+  call void @llvm.lifetime.start.p0(ptr %slot)
+  call void asm sideeffect "movl $$1, $0", "=*m"(ptr elementtype(i32) %slot)
+  call void @llvm.lifetime.end.p0(ptr %slot)
+  ret void
+}
+"#,
+        &options,
+    )
+    .unwrap()
+    .into_utf8()
+    .unwrap();
+    let markers: Vec<_> = selected
+        .lines()
+        .filter(|line| line.contains("x.LIFETIME_") || line.contains("x.INLINEASM"))
+        .collect();
+    assert_eq!(markers.len(), 3, "{selected}");
+    assert!(markers[0].contains("x.LIFETIME_START"));
+    assert!(markers[1].contains("x.INLINEASM"));
+    assert!(markers[2].contains("x.LIFETIME_END"));
+}

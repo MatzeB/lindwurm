@@ -550,16 +550,34 @@ fn resolve_frame_addresses(
             .info()
             .properties()
             .iter()
-            .position(|f| f.name == reference.field && matches!(f.kind, PropKind::Address(_)))
+            .position(|f| {
+                f.name == reference.field && matches!(f.kind, PropKind::Address(_) | PropKind::Asm)
+            })
             .expect("an address property");
         let replaced = AddressProps {
             address: Some(ConstantAddress::offset(offset)),
             base,
             ..reference.properties.clone()
         };
-        cx.properties_mut::<OperationProperties>(reference.operation)
+        let field = &mut cx
+            .properties_mut::<OperationProperties>(reference.operation)
             .expect("MIR properties")
-            .fields_mut()[position] = PropValue::Mem(replaced);
+            .fields_mut()[position];
+        if let PropValue::Asm(asm) = field {
+            let old = asm.entries[reference.asm_index].address.clone().unwrap();
+            let resolved = std::sync::Arc::new(replaced);
+            for entry in &mut asm.entries {
+                if entry
+                    .address
+                    .as_ref()
+                    .is_some_and(|a| std::sync::Arc::ptr_eq(a, &old))
+                {
+                    entry.address = Some(resolved.clone());
+                }
+            }
+        } else {
+            *field = PropValue::Mem(replaced);
+        }
     }
     Ok(())
 }
