@@ -2,7 +2,7 @@
 
 ## Excluded: what not to do
 
-Strict FP, constrained intrinsics, returns-twice and IR upgrades stay excluded.
+Excluded: strict FP, constrained FP, returns-twice, bitcode and IR upgrades.
 
 ## External-codegen options
 
@@ -128,6 +128,8 @@ See doc/x86_isel.md, "Calls".
 
 ### Inline assembly
 
+- Select alternatives such as `=*r|m` while preserving indirect storage,
+  ties, element types, clobbers and memory effects, even for empty asm.
 - Support direct memory values and folded indirect addresses, x87 outputs,
   other vector widths, stack alignment and unwinding, plus flag and
   register-move outputs on asm goto. Cover vector masks, EGPR operands
@@ -386,6 +388,8 @@ See doc/block_layout.md, doc/tail_duplication.md and doc/x86_emit.md.
 
 See doc/bench.md.
 
+- Define fixed-iteration opt-in commands for calibrated programs.
+  Preserve file checks and distinguish exit-only smoke tests.
 - Refresh whole-program MultiSource results with medium code size.
   Settle flake variant names and share inputs and references across
   compiler variants while keeping workload sizes separate.
@@ -622,246 +626,26 @@ See doc/llvm_comparison.md, doc/x86_vectors.md and doc/x86_isel.md.
   spills and predicates, CLAMR cross-bank selects, Ocean call survivors
   and the mixed printer and switch costs in Kimwitu.
 
-## Leads 2026-10-24 compile time
+## Compile time
 
-Ranked by share of `llpc` CPU time over a 17-unit corpus of large modules
-(gcc, gobmk, zstd, tramp3d-v4, sqlite3, lua, ClamAV) on main da183a8d
-with this branch's fixes; measurements, profiles and the corpus are in
-doc/benchmark_log.md (2026-10-24, "compile time: verifier use lists").
-Done there: each operand's use-list membership checked once, and indexed
-for long lists; the allocator's register pressure computed once, only for
-the blocks of loops. Earlier: flow initialization in CFG postorder and
-LoopSimplify's predecessor order (2026-10-21), merged passes verified once
-(2026-10-24). "Algorithmic" means the cost grows faster than the function;
-"constant" means a linear walk that is merely slow.
+Wait for profiles of real inputs before optimizing the synthetic cases.
+See doc/strength_reduction.md, doc/regalloc.md and doc/scheduling.md.
 
-1. **Verification, about 28% (constant; policy).** `check_function()`
-   still runs after 23 passes per function, each a full walk: per operation
-   the generic and MIR structure, constraint and spec checks (each with a
-   context object and a closure), a dominator tree and the dominance walk
-   (about 7% of all time before the merge), and after allocation
-   `check_register_lifetimes()` (`_check_overlap`, `_live_outs`). Decided
-   2026-10-25: `llpc` and `scripts/bench.py` keep full verification by
-   default. Ways to make it cheaper: push contexts
-   only when an error is reported (check first, describe on failure), and
-   share the dominator tree between verifications of a function whose CFG
-   did not change.
-2. **Register allocation, about 25% (constant).** `compute_flow()` was the
-   largest part (about 12% of all time). Since 2026-12-21 its worklist
-   carries only the values that changed and its summaries hold positions, so
-   nothing is shifted per event (doc/regalloc.md, "Lookahead before
-   mutation"); most of what is left builds one `Summary` per event and
-   changed exit. Register pressure of loop blocks remains about 6% on
-   loop-heavy units, most of it `_match_count()`'s bipartite matching and
-   `instruction_pressure()` per instruction; their results depend only on
-   the instruction's constraints, clobbers and which operands cross, so they
-   can be cached by that signature.
-3. **Strength reduction, about 14%, most of it gobmk `readconnect.c`
-   (algorithmic).** Recurrence description (`_merge`, `_warm_up`, `linear`)
-   dominates `compute_connection_distances`; `_merge` drops provisional
-   descriptions after each phi, and keeping them needs a proof about cycles
-   (codex_3's note, 2026-10-21). Separately, `strength_reduce()` computes
-   the function's loops twice and its dominator tree once per innermost
-   loop (`function_loops()` in the driver and in `_prepare()`,
-   `dominator_tree()`): O(loops × function size). LoopSimplify may add
-   blocks between loops, so reusing them needs invalidation on CFG change;
-   loop objects are also modified in place by `simplify_loop()`.
-4. **Scheduling, about 12% (bounded search).** `schedule_pressure()` is a
-   beam search with up to 20,000 evaluations per ordinary search of a
-   block and 100,000 for its retries
-   (`PressureScheduleOptions`); its cost is `step()` and
-   `instruction_pressure()` (cached per operation and crossing set). Lower
-   budgets change schedules, so that is a code-quality trade, measured
-   with benchmarks. `schedule_adjacent()` and `schedule_pressure()` each
-   compute liveness (under 1%): reusing it needs the live-out dicts' order,
-   which feeds the search's value numbering, to stay the same.
-5. **Edge-move hoisting, about 1.5% (algorithmic).** `hoist_edge_moves()`
-   hoists one block per round, then rescans from the first block and
-   re-solves register liveness from empty sets: O(hoists × blocks). Keeping
-   the decisions identical needs the first acceptable block in order each
-   round; an incremental solve must not keep registers a hoist made dead.
-6. **The rest, constant.** Emission about 3%, selection 2%, `llvm2mir` 2%,
-   parsing and output 3%, frame layout and stack contents about 1% each.
-   Dataclass construction is about 7% of self time across passes.
+- Avoid describing every dominating test for each loop in
+  `_remember_tested_invariants()`. Preserve term ranks and invalidate
+  descriptions on rewrites. Prove cycle safety before retaining
+  provisional descriptions past a phi.
+- Avoid linear position searches and edits per operation in long blocks
+  during insertion, reload folding and invalidation.
+- Share flow summaries and distances across chains without events for a
+  value. Check the cost of matching register pressure by constraints,
+  clobbers and crossing operands before caching it.
+- Preserve value numbering when sharing scheduler liveness. Check
+  search budgets against code quality before lowering them.
 
-### What still grows faster than its input (2026-12-14)
+## Strength reduction
 
-Found with generated initializers of growing size; none is the bulk of the
-compile time of a real input we have, so each waits for one that needs it.
-
-- **Descriptions repeated per loop.** `_remember_tested_invariants()` of
-  `llvm_transform/strength_reduction.py` describes, for every loop, each
-  value tested in a block above it (`_warm_up()`, `linear()` of
-  `llvm_analysis/recurrence.py`): loops times tests in a long chain of
-  loops. Either keep descriptions across loops and invalidate them as
-  strength reduction rewrites, or skip those no loop asks for and accept
-  slightly different code: describing a value ranks its terms, and the
-  ranks order the additions built later.
-- **Positions in long blocks.** `list.index()`, `insert()` and `remove()` on
-  `block.operations` in `insert_before()`, `_fold_allocated_reloads()`,
-  `_fold_unchanged_private_reload()` and `invalidate_operation()` walk the
-  block for each inserted, folded or removed instruction. It takes block
-  lists that know the position of an operation.
-- **Allocator summaries.** `compute_flow()` of `regalloc/flow.py` and the
-  liveness sets touch every live value in every block at least once: values
-  times blocks where many values live through a long function. In a block
-  without an event for the value the entry and exit summary are one object;
-  going further means passing over such blocks, with one summary for a chain
-  of them and the distance to its end.
-
-## LLVM benchmarking-only coverage follow-up (2026-10-29)
-
-The root-suite inventory, every missing target and the compiler diagnostics
-are in the dated coverage audit of `doc/benchmark_log.md`. These are observed
-first blockers, not promises that each program will compile after one fix.
-Keep allocation changes outside this work. The user assigned 7zip and the
-`disable-tail-calls`/`no-builtin-*` attribute issues to another agent; retain
-them here for tracking, not implementation in this audit. Bitcode input
-remains excluded by policy even after individual Halide blockers are fixed.
-Prioritize reductions by effort:
-
-1. **Packed high-word multiply intrinsic selection — small.** Halide blur's
-   driver and bitcode use `llvm.x86.sse2.pmulh.w` and `pmulhu.w`. Select the
-   signed/unsigned high-half packed word forms with the appropriate feature
-   and exact memory-width rules. Reduce both signednesses and check extreme
-   lane values against an independent LLVM checker. This does not address
-   its separate shared-runtime attribute blocker.
-2. **Honor `disable-tail-calls` — small/medium.** All Halide bitcode targets
-   reject it on their shared runtime's `default_malloc`. Carry the function
-   policy into every path that creates a tail call; test both suppression
-   and normal tail-call selection. Do not simply ignore the attribute.
-3. **Honor `no-builtin-memcmp` — small/medium.** MicroBenchmarks/MemFunctions
-   rejects it on `RealMemCmp`. Preserve the actual library call, including
-   through our own partial inlining and memcmp expansion. Add a function
-   policy test and a runtime call-observer test; do not silently erase the
-   benchmark's request to measure the library implementation.
-4. **Wide XOR/OR equality networks — medium.** ClamAV's `cli_scanpe` in
-   `libclamav_pe.c` has `i256` loads XORed with constants, ORed together and
-   compared with zero. Existing wide equality legalization rejects the
-   bitwise network. Reduce that shape before proposing arbitrary wide
-   arithmetic support; preserve each load's access width and state ordering.
-5. **Vector-result constant GEP typing — medium.** 7zip's `Alloc.c`, beginning
-   in `VirtualAlloc`, uses vector constant indices into `g_HugePageAddr` and
-   pointer-vector phis. `llvm_ir/gep.py` rejects the result type before machine
-   selection. Model the vector result and then legalize its lane addresses;
-   cover vector indices, vector bases, poison flags and constant expressions.
-   Keep 7zip's calibrated benchmark mode excluded from fixed-work defaults.
-6. **Alternative inline-assembly operands — medium/large.** Google Benchmark
-   barriers produce `=*r|m`, rejected by our decoder. Affects Builtins/Int128,
-   LCALS subset B/C raw and lambda loops, LoopInterchange, all LoopVectorization
-   drivers and SLPVectorization. Choose a legal alternative while preserving
-   indirect output storage, tied inputs, element types, clobbers and memory
-   effects; do not remove the barrier just because its template is empty.
-   Reduce a barrier from the saved IR before changing constraint selection.
-   See also "8. Inline assembly" above for the related output constraints.
-
-The passing image drivers and LCALS subset A checks are useful correctness
-coverage, but their normal Google Benchmark commands calibrate the amount of
-work. A future opt-in collection should state fixed iteration commands and
-preserve every file VERIFY; distinguish exit-only smoke checks from output
-oracles. They should not enter the default measurement set via an implicit
-argument rewrite. No eligible SingleSource/MultiSource program is missing
-from the current catalog; successful policy-skipped runs do not justify
-removing their documented suitability exclusions.
-
-## Strength reduction: ideas not taken (2026-11-01)
-
-The Rust port's comparison listed ways our LSR output could improve
-(`~/python_improvements.md`, triaged on `claude_2_lsr_ideas`; the report is
-`~/bench_reports_keep/claude2_lsr_ideas.md`). These are left, with reasons:
-
-- **Reuse program values for an expression** (SCEVExpander's
-  `ExprValueMap` with `canReuseInstruction()`, which drops the flags that
-  could make the value poison). Ours reuses nearby identical instructions,
-  six back in the insertion block, invariants a dominating branch tested,
-  and, for the registers of an exit compare's formula, a flag-free value
-  found by walking up from the expression's leaves, else the compare's own
-  operand (`_compared_invariant()`, claude_3_lsr_open; with it `_min_max()`
-  takes selects against constants, which alone made heapsort's `main`
-  rebuild its trip count). Other expansions still build anew: reusing a
-  value elsewhere needs its flags dropped or its whole chain flag-free,
-  and a map from descriptions to values rather than the bounded walk.
-  Two ideas wait for that:
-  - **LoopSimplify form for enclosing loops before LSR**, as llc's pass
-    order gives it: expansion hoists into the outermost loop where a value
-    is invariant, and without a preheader of its own that is a block that
-    also branches past the loop (queens). In a new preheader the
-    six-instruction window finds nothing, so values are rebuilt there
-    (`zext %r` beside `%r64`). Queens' assembly kept its instruction
-    count: MIR placement already sinks the speculated instructions.
-  - **An outer recurrence the program computes** (`%rem = sub nsw 99, %k`
-    in test/x86/loops/lsr_epilogue_resume.ll, `{99,+,-1}<outer>`) gets a
-    new `lsr.iv` phi, as in LLVM 23. Reusing `%rem` means dropping its
-    `nsw`, which our nearby reuse refuses for flagged instructions.
-- **A reused phi whose description relies on `nsw`** (`_reusable_phi`:
-  start `sext (add nsw %lo, 1)` described as `sext %lo + 1`) serves uses
-  where it is poison and the expression is defined. LLVM reuses the same
-  way. Dropping flags does not help: without `nsw` the phi computes a
-  different value. Being sound means not reusing such a phi for uses that
-  do not derive from it; no input has shown the case.
-- **Post-increment start `a - s`** (`@rows_ok` in
-  test/x86/loops/invariant_phis_check.ll): the same as LLVM 23. Starting
-  at `a` and reading before the increment saves a `sub` before the loop
-  but keeps the old and new counter live together in it, which costs a
-  copy per iteration with two-address `add`.
-- **Integer counters for a global base** (`phi ptr [null, ...]` with
-  `ptrtoint`, test/x86/loops/short_rows.ll): the same as LLVM 23, and
-  `ptrtoint` selects to nothing; the loop addresses `(%base,%iv)` either
-  way.
-- **Deterministic tie-breaks** in `_narrow_by_picking_winner_regs` and
-  `delete_formula`: both follow LLVM, whose `RegUses` is an insertion
-  ordered `SetVector` and whose `DeleteFormula` swaps with the last
-  formula. A different order would lose parity with LLVM's decisions in
-  ties, which `scripts/lsr_compare.py` relies on.
-- **Folding constant expressions while reading, and a strict mode that
-  checks what LLVM's verifier checks**: the reader keeps the text as
-  written on purpose (`llvm_parse/parser.py:parse()`); neither changes
-  code.
-
-## gobmk training inputs on Genoa (2026-11-11)
-
-llpc needs about 4% more cycles than llc on the eight 445.gobmk training
-inputs at equal instruction counts (benchmark_log, "445.gobmk on Genoa"). No
-single function exceeds 0.6 points: argument residency across a cold call
-(`approxlib`), hot edge fallthrough and loop-edge copies (`matchpat_loop`),
-stack traffic (`order_moves`, `do_play_move`), pointer update before the
-dependent load (`popgo`). Each needs a controlled toggle and a ledger.
-
-## Leads from the doom and zstd investigations (2026-11-11)
-
-- doom `R_DrawSpan`: load independent lookup pointers ahead of the index
-  arithmetic (1.3% of the program in a binary copy), within a pressure
-  budget and without moving over aliasing stores. Not `or` versus `add`,
-  the loop test or stack traffic. Needs a ledger. (`R_DrawColumn`'s add
-  chain is one addition since `R_COMBINE_REPEATED_ADDS`; cycles to be
-  confirmed on Genoa.)
-- xz `lzma_mf_bt4_find` (+0.6 points, more stack accesses and instructions),
-  zlib `longest_match` and `compress_block`: allocation and placement
-  candidates, no isolated patch.
-- Keep llpc's direct-branch trees for small switches (xz `rc_encode`, 1.45%
-  over llc's table jump). Original five-command lowering and runtime guards
-  are in `range_command_switch.mi` and its LLVM checker; no policy retuning
-  is needed to preserve this measured win.
-- zstd `ZSTD_compressBlock_lazy2_row` (+1.5 points on train: more `mov`, more
-  unconditional jumps) and `HUF_decompress4X1_usingDTable_internal`.
-- The xxh64 byte-load combine has independent original-IR regression coverage
-  in `hash_byte_composition.ll` / `.mi`, including disjoint ADD fields and
-  overlap/volatile rejection. Keep this hash advantage separate from codec
-  and renderer performance.
-
-## PGO and ThinLTO: where llpc loses more than llc (2026-11-13)
-
-Under `--pgo train --lto thin` llc gains more than llpc on CPython and Doom
-(doc/benchmark_log.md, "PGO and ThinLTO against llc on Genoa"). The frame
-loads, stores and LEAs of `_PyEval_EvalFrameDefault` were its dispatch
-(doc/regalloc_ideas.md, "Dispatches under a profile"); what is left
-there: the dispatch block stores an argument it keeps in a register into
-its slot every round, where a store in front of the calls that need the
-copy would do, and the cycles on Genoa are to be measured. Leads: ackermann's
-argument stored and reloaded around its recursive call where llc keeps the
-decremented value in a callee-saved register (one instruction and a
-store-to-load forward per call are left), pathfinder (1.41 against 1.02
-without PGO). Doom's reversal has no per-function study yet. Selects
-their profile predicts are branches now, as llc's (ks, fourinarow, half of
-the profiled selects of Doom and CPython); the suites need their cycles
-measured again.
+- Reuse dominating program expressions beyond the local expansion
+  window with a value map and poison proofs. Cover the outer recurrence
+  in lsr_epilogue_resume.ll before adding preheaders systematically
+  (doc/strength_reduction.md).

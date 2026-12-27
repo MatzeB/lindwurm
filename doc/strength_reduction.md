@@ -555,8 +555,10 @@ uses (doc/placement.md), in queens the split edge that enters the middle
 loop. An enclosing loop that several edges enter, or an `invoke` whose result
 the hoisted code may read, has no such block and gets a preheader
 (`enter_loop()`, test/x86/loops/lsr_outer_entry.ll); where its edges cannot be
-moved, as those of a `callbr`, the loops in it are not reduced. A preheader made for the enclosing loops waits for value reuse, as
-TODO.md says.
+moved, as those of a `callbr`, the loops in it are not reduced. Giving every enclosing
+loop a dedicated preheader waits for broader reuse. A new block has
+no nearby expressions to reuse, so even an available extension can be
+rebuilt there.
 
 Only natural loops count, those whose header dominates all their blocks,
 which are the only loops LLVM's LoopInfo knows: `function_loops()` of
@@ -647,8 +649,7 @@ In order of expected use:
 
 ### Left out
 
-- Debug info salvaging: we carry metadata but do not interpret it, and
-  nothing in the backend emits debug locations yet.
+- Salvaging debug values through LSR rewrites (doc/debug_info.md).
 - The SCEV features LSR only consults indirectly: trip counts of loops with
   several exits, `smax`/`umin` expressions beyond the trip-count pattern of
   `OptimizeMax`, and the cache that lets `opt` share SCEV between passes.
@@ -677,3 +678,17 @@ In order of expected use:
   after allocation.
 - **Macro fusion**: LLVM keeps a compare next to its branch so the two fuse.
   Our scheduler already places a flag definition next to its consumer.
+
+## Expansion choices kept for parity
+
+In invariant_phis_check.ll, starting at `a - s` lets the increment
+supply the first use. Starting at `a` would remove a setup subtraction
+but overlap the old and new counter, requiring a copy for a two-address
+add in the loop. In short_rows.ll a pointer counter with a null start
+and a ptrtoint needs the same indexed address as an integer counter.
+The cast costs no instruction.
+
+Keep register choices in insertion order in
+`_narrow_by_picking_winner_regs` and swap the final formula into a
+deleted formula's position. These deterministic tie breaks match the
+decisions compared by scripts/lsr_compare.py.

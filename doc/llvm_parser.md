@@ -23,3 +23,8 @@ own assembler and printer. scripts/parser_fidelity_expected.txt records
 expected exceptions and the script checks for newly matching cases too.
 scripts/parser_inventory.py checks our own read-print-read cycle without
 LLVM. scripts/backend_inventory.py measures selection separately.
+
+Bitcode input is excluded independently of which benchmark drivers
+compile. Keep constant expressions as written at parse time. Folding
+them or reproducing every LLVM verifier check in the reader was set
+aside because neither was needed for code generation.

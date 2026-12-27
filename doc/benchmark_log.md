@@ -47,6 +47,16 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Interpreting the 2026-10-24 compile time survey
+
+The rounded working estimates on the large-module corpus after the
+use-list changes were 28% verification, 25% allocation (about 12% flow
+and 6% pressure in loop-heavy units), 14% strength reduction, 12%
+scheduling, 1.5% edge hoisting, 3% emission, 2% each selection and
+transfer, 3% parsing and output and 1% each frame and stack contents.
+These estimates combine profiles with different coverage. The sampled
+subsets and individual timings are under the original date.
+
 ## 2026-12-26 — Additional details of the 2026-10-22 integer survey
 
 Follow-up to the SPEC table on 16709397. The format-string loop ran
