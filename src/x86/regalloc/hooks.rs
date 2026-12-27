@@ -1299,6 +1299,10 @@ pub fn fold_constant(
     index: usize,
     definition: ValueId,
 ) -> Option<Folded> {
+    // A target in an incoming argument slot follows the same policy as a spill.
+    if opcode_of(cx, operation) == Some(CALL64r) && !call_target_folds(function) {
+        return None;
+    }
     let ValueProducer::Operation(load) = cx.value(definition).owner else {
         return None;
     };
