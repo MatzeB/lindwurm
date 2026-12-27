@@ -360,6 +360,7 @@ class Constraint:
 class Constraints:
     operands: list[Constraint] = field(default_factory=list)
     clobbers: RegisterUnits = 0
+    memory_clobber: bool = False
 
 
 _LETTER_REGISTERS = {
@@ -504,6 +505,7 @@ def _parse_column(text: str) -> Constraints:
         if entry.startswith("~"):
             if not (entry.startswith("~{") and entry.endswith("}")):
                 raise InlineAsmError(f"inline asm clobber {entry}")
+            result.memory_clobber |= entry[2:-1].lower() == "memory"
             result.clobbers |= _clobber(entry[2:-1])
             continue
         rest = entry.lstrip("=+&*%")
@@ -630,6 +632,16 @@ def format_immediate(value: int, modifier: str | None, *, intel: bool = False) -
     if modifier is not None:
         raise InlineAsmError(f"inline asm modifier {modifier} of an immediate")
     return str(value) if intel else f"${value}"
+
+
+def permits_memory(template: str, number: int) -> bool:
+    """Direct register inputs can change form only with plain references.
+    Be conservative across dialect variants, even for Intel size modifiers.
+    """
+    return not any(
+        braced and int(braced) == number and modifier != ""
+        for _, braced, modifier, _, _ in _TEMPLATE.findall(template)
+    )
 
 
 def format_inline_asm(

@@ -38,6 +38,9 @@ its code.
   writes each result as a constant plus that sum, so an input or a value
   live across it in a register the assembly overwrites gives a wrong sum.
   Calls before it put values in RAX.
+  Indexed loads feed memory-capable inputs. Volatility, another read
+  or an intervening write can keep a load separate. Some templates
+  overwrite the source through a pointer before reading the input.
 - **joins**: a loop whose body is a DAG of blocks with branches and
   switches. Every edge exchanges values of the same type, so joins and the
   back edge need parallel copies, many of them cycles, over critical edges;

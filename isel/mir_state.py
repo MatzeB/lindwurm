@@ -298,13 +298,27 @@ def contract_load_state(load: Operation, consumer: Operation) -> Value | None:
     """The consumer input with a folded load replaced by that load's input."""
     reference = optional_input_state(consumer)
     assert reference is not None
+    retained = contract_load_inputs(load, [reference])
+    if retained is None:
+        return None
+    if len(retained) == 1 and retained[0] is reference:
+        return reference
+    return join_states(consumer.block, retained)
+
+
+def contract_load_inputs(
+    load: Operation, references: list[Value]
+) -> list[Value] | None:
+    """Contract a load without creating a join during operand choice.
+    Pass the retained inputs to the next contraction for parallel loads.
+    """
     outputs = [value for value in load.results if value.type is type_state]
     if not outputs:
-        return reference
+        return references
     (output,) = outputs
     incoming = optional_input_state(load)
     assert incoming is not None
-    pending = [reference]
+    pending = list(references)
     retained: list[Value] = []
     while pending:
         value = pending.pop()
@@ -318,7 +332,7 @@ def contract_load_state(load: Operation, consumer: Operation) -> Value | None:
     # state output: otherwise folding would introduce a dependency cycle.
     if _depends_on(retained, load):
         return None
-    return join_states(consumer.block, retained)
+    return retained
 
 
 def _reads_load_after(target: Value, load: Operation, work: int) -> bool | None:

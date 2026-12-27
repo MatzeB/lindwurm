@@ -1,0 +1,138 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare dso_local i64 @viaptr(ptr noundef) local_unnamed_addr
+declare dso_local i64 @viaout(ptr noundef) local_unnamed_addr
+declare dso_local i64 @separate(ptr noundef, ptr noalias) local_unnamed_addr
+declare dso_local i64 @unknown(ptr noundef, ptr) local_unnamed_addr
+declare i64 @parallel(ptr, ptr, i64)
+}
+g = import generic
+func @viaptr {
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<i64>, %3:state = g.load [align=8] %1, %0
+    %4:llvm<i64>, %5:state = g.inline_asm_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false)), ()), asm_string=b"movq $$0,($1)\n\tmovq $2,$0", constraints=b"=&r,r,rm,~{memory},~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (ptr, i64)">, side_effects=true, tail_kind=$g.tail_call.tail] %1, %2, %3
+    g.return
+    > ^exit %5, %4
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	viaptr
+// .p2align	4, 0x90
+// .type	viaptr,@function
+// viaptr:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	#APP
+// 	movq $0,(%rdi)
+// 	movq %rax,%rcx
+// 	#NO_APP
+// 	movq	%rcx, %rax
+// 	retq
+// .Lfunc_end0:
+// .size	viaptr, .Lfunc_end0-viaptr
+// 	.cfi_endproc
+// ```
+func @viaout {
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<i64>, %3:state = g.load [align=8] %1, %0
+    %4:llvm<i64>, %5:state = g.inline_asm_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="elementtype", argument=llvm<i64>, is_string=false)), ()), asm_string=b"movq $$0,$1\n\tmovq $2,$0", constraints=b"=&r,=*m,rm,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.tail] %1, %2, %3
+    g.return
+    > ^exit %5, %4
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	viaout
+// .p2align	4, 0x90
+// .type	viaout,@function
+// viaout:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	#APP
+// 	movq $0,(%rdi)
+// 	movq %rax,%rcx
+// 	#NO_APP
+// 	movq	%rcx, %rax
+// 	retq
+// .Lfunc_end1:
+// .size	viaout, .Lfunc_end1-viaout
+// 	.cfi_endproc
+// ```
+func @separate {
+  ^entry(%0:state, %1:llvm<ptr>, %out:llvm<ptr>):
+    %2:llvm<i64>, %3:state = g.load [align=8] %1, %0
+    %4:llvm<i64>, %5:state = g.inline_asm_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="elementtype", argument=llvm<i64>, is_string=false)), ()), asm_string=b"movq $$0,$1\n\tmovq $2,$0", constraints=b"=&r,=*m,rm,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.tail] %out, %2, %3
+    g.return
+    > ^exit %5, %4
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	separate
+// .p2align	4, 0x90
+// .type	separate,@function
+// separate:
+// 	.cfi_startproc
+// 	#APP
+// 	movq $0,(%rsi)
+// 	movq (%rdi),%rax
+// 	#NO_APP
+// 	retq
+// .Lfunc_end2:
+// .size	separate, .Lfunc_end2-separate
+// 	.cfi_endproc
+// ```
+func @unknown {
+  ^entry(%0:state, %1:llvm<ptr>, %out:llvm<ptr>):
+    %2:llvm<i64>, %3:state = g.load [align=8] %1, %0
+    %4:llvm<i64>, %5:state = g.inline_asm_call [argument_attributes=((Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="elementtype", argument=llvm<i64>, is_string=false)), ()), asm_string=b"movq $$0,$1\n\tmovq $2,$0", constraints=b"=&r,=*m,rm,~{dirflag},~{fpsr},~{flags}", function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.tail] %out, %2, %3
+    g.return
+    > ^exit %5, %4
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	unknown
+// .p2align	4, 0x90
+// .type	unknown,@function
+// unknown:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	#APP
+// 	movq $0,(%rsi)
+// 	movq %rdi,%rax
+// 	#NO_APP
+// 	retq
+// .Lfunc_end3:
+// .size	unknown, .Lfunc_end3-unknown
+// 	.cfi_endproc
+// ```
+func @parallel {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %b:llvm<i64>):
+    %a:llvm<i64>, %1:state = g.load %p, %0
+    %v:llvm<i64>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<i64>, %4:state = g.inline_asm_call [asm_string=b"addq $2,$0; addq $3,$0", constraints=b"=r|r,0,r|m,r|m,~{flags}", function_type=llvm<"i64 (i64, i64, i64)">] %b, %a, %v, %3
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	parallel
+// .p2align	4, 0x90
+// .type	parallel,@function
+// parallel:
+// 	.cfi_startproc
+// 	movq	%rdx, %rax
+// 	#APP
+// 	addq (%rdi),%rax; addq (%rsi),%rax
+// 	#NO_APP
+// 	retq
+// .Lfunc_end4:
+// .size	parallel, .Lfunc_end4-parallel
+// 	.cfi_endproc
+// ```

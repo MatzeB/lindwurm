@@ -311,6 +311,42 @@ def generate_asm(body: Body) -> str:
         template += [
             f"leaq {rng.randint(1, 999)}(%r11), ${j}" for j in range(len(results))
         ]
+        # Feed a single-use load to an instruction accepting memory.
+        # Sometimes a second use or a write keeps the load separate.
+        if rng.random() < 0.4:
+            slot = body.op("alloca [4 x i64], align 16")
+            offset = body.op(f"and i64 {rng.choice(values)}, 3")
+            addr = body.op(f"getelementptr i64, ptr {slot}, i64 {offset}")
+            body.emit(f"store i64 {rng.choice(values)}, ptr {addr}")
+            # Prevent store forwarding before the address matcher runs.
+            body.emit('call void asm sideeffect "", "~{memory}"()')
+            mode = rng.randrange(6)
+            load = "load volatile" if mode == 1 else "load"
+            value = body.op(f"{load} i64, ptr {addr}")
+            if mode in (4, 5):
+                # An early write through the pointer must not change the
+                # input, whether expressed by a clobber or an output.
+                if mode == 4:
+                    write = "movq $$0, ($1)"
+                    codes = "=&r,r,rm,~{memory}"
+                    ptr = f"ptr {addr}"
+                else:
+                    write = "movq $$0, $1"
+                    codes = "=&r,=*m,rm"
+                    ptr = f"ptr elementtype(i64) {addr}"
+                value = body.op(
+                    f'call i64 asm sideeffect "{write}; movq $2, $0", '
+                    f'"{codes}"({ptr}, i64 {value})'
+                )
+            if mode == 2:
+                values.append(value)
+            if mode == 3:
+                body.emit(f"store i64 0, ptr {addr}")
+            template.insert(
+                len(template) - len(results),
+                f"addq ${len(results) + len(inputs)}, %r11",
+            )
+            inputs.append(("rm", value))
         constraints = [c for c, _ in results] + [c for c, _ in inputs]
         if "r" in constraints and rng.random() < 0.5:
             # All operands choose the same column. Ties follow their output.

@@ -135,10 +135,9 @@ See doc/x86_isel.md, "Calls".
 
 ### Inline assembly
 
-- Support direct memory values and folded indirect addresses, x87 outputs,
-  other vector widths, stack alignment and unwinding, plus flag and
-  register-move outputs on asm goto. Cover vector masks, EGPR operands
-  and upper XMM/YMM outputs (doc/x86_isel.md, "Inline assembly").
+- Support x87 outputs, other vector widths, stack alignment and unwinding,
+  plus flag and register-move outputs on asm goto. Cover vector masks, EGPR
+  operands and upper XMM/YMM outputs (doc/x86_isel.md, "Inline assembly").
 
 ## Symbol addresses as immediates: what is left
 

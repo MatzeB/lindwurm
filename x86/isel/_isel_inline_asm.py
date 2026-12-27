@@ -39,9 +39,12 @@ from ir.ssa_construction import (
 )
 from isel import matchers as g
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import I_PtrToInt, InlineAsmCallProperties
+from isel.generic_ops import I_Load, I_PtrToInt, InlineAsmCallProperties, LoadProperties
 from isel.isel import isel_map_state, isel_map_value, isel_parent
+from isel.memory_disambiguate import accesses_disjoint
+from isel.mir_state import contract_load_inputs, load_fold_crosses_barrier
 from llvm_ir.constants import BlockAddress, ConstantPointerNull
+from llvm_ir.data_layout import LayoutError
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import (
     IntegerType,
@@ -65,6 +68,7 @@ from mir.mioperation import (
     new_mi_operation,
     operand_constraints,
 )
+from mir.mistate import join_states
 from mir.registers import Register, RegisterClass, get_recursive_sub_register
 from mir.symbol import SymbolName
 
@@ -117,6 +121,7 @@ from ..inline_asm import (
     gpr_class,
     gpr_subregister,
     parse_constraints,
+    permits_memory,
 )
 from ..operands import (
     AddressProperties,
@@ -125,6 +130,7 @@ from ..operands import (
     add_reg_res_direct,
     add_state_res,
 )
+from ._isel_address import AddressMatch
 from .isel_context import X86ISel
 from .vector import element_bits
 
@@ -481,13 +487,89 @@ def _fits_immediate(code: str, value: int) -> bool:
             return True
 
 
+def _asm_load(
+    ctx: X86ISel, call: Operation, value: Value, template: str, index: int
+) -> tuple[Operation, AddressMatch] | None:
+    """Only ordinary reads from this block and this parallel load group.
+    In particular, never sink a read while trying out a column.
+    """
+    load = value.owner
+    if (
+        not isinstance(load, Operation)
+        or load.name is not I_Load
+        or load.block is not call.block
+    ):
+        return None
+    access = load.props(LoadProperties)
+    if (
+        not permits_memory(template, index)
+        or load_fold_crosses_barrier(ctx.standing, load, call)
+        or access.memory_bits not in (None, _bits(g.value_type(value)))
+    ):
+        return None
+    return isel._match_load_address_operand(ctx, value)
+
+
+def _foldable_inputs(
+    ctx: X86ISel, call: Operation, template: str, constraints: Constraints
+) -> tuple[dict[int, tuple[Operation, AddressMatch]], list[Value]]:
+    """Check a complete column, including the contractions, without edits.
+    An asm may write an output before reading the input. Never move an
+    earlier read into the template unless those writes cannot affect it.
+    """
+    retained = [isel._state_input(ctx, call)]
+    folded: dict[int, tuple[Operation, AddressMatch]] = {}
+    if constraints.memory_clobber:
+        return folded, retained
+    outputs: list[tuple[Value, int]] = []
+    values = iter(enumerate(g.call_arguments(call)))
+    for index, c in enumerate(constraints.operands):
+        if c.label or (c.output and not c.indirect):
+            continue
+        position, value = next(values)
+        if c.output:
+            typ = _element_type(call, position)
+            if typ is None:
+                return {}, retained
+            try:
+                size = ctx.data_layout.store_size(typ)
+            except LayoutError:
+                return {}, retained
+            outputs.append((value, size))
+            continue
+        if c.indirect or not allows_memory(c):
+            continue
+        match = _asm_load(ctx, call, value, template, index)
+        if match is None:
+            continue
+        load, _ = match
+        if any(
+            not accesses_disjoint(
+                load.operands[0].value,
+                g.memory_access_size(load, ctx.data_layout),
+                ptr,
+                size,
+                ctx.data_layout,
+                ctx.policy.disambiguation,
+            )
+            for ptr, size in outputs
+        ):
+            continue
+        contracted = contract_load_inputs(load, retained)
+        if contracted is not None:
+            retained = contracted
+            folded[index] = match
+    return folded, retained
+
+
 def _alternative_cost(
-    ctx: X86ISel, call: Operation, branch: bool, constraints: Constraints
+    ctx: X86ISel, call: Operation, branch: bool, template: str, constraints: Constraints
 ) -> int:
     """Count direct inputs needing registers. Indirect operands must
     name memory and direct outputs must fit registers in every usable
     column. Test bindings without selecting or modifying any value.
     """
+    folded, _ = _foldable_inputs(ctx, call, template, constraints)
     outputs = iter(
         _output_types(
             call, sum(c.output and not c.indirect for c in constraints.operands)
@@ -517,6 +599,8 @@ def _alternative_cost(
                 if not c.codes:
                     raise InlineAsmError(f"immediate {number} out of range")
             if _immediate(c, value, typ) is not None:
+                continue
+            if index in folded:
                 continue
             cost += 1
             if "p" in c.codes:
@@ -559,8 +643,9 @@ def select_inline_asm(
     if asm.can_unwind:
         raise InlineAsmError("inline asm that may unwind")
     branch = name is I_INLINEASM_BR
+    template = asm.asm_string.decode("utf-8", errors="surrogateescape")
     constraints = parse_constraints(
-        asm.constraints, partial(_alternative_cost, ctx, call, branch)
+        asm.constraints, partial(_alternative_cost, ctx, call, branch, template)
     )
     direct_outputs = [
         constraint
@@ -572,12 +657,14 @@ def select_inline_asm(
 
     block = isel_parent(ctx, call)
     properties = InlineAsmProperties(
-        template=asm.asm_string.decode("utf-8", errors="surrogateescape"),
+        template=template,
         clobbers=constraints.clobbers,
         intel_dialect=asm.intel_dialect,
     )
     operation = new_mi_operation(name, block, properties)
-    isel._isel_state_op(ctx, operation, name.OP_state, isel._state_input(ctx, call))
+    folded, retained = _foldable_inputs(ctx, call, template, constraints)
+    incoming = retained[0] if len(retained) == 1 else join_states(call.block, retained)
+    isel._isel_state_op(ctx, operation, name.OP_state, incoming)
     state = add_state_res(operation, name.RES_state)
     # The indirect destinations' edges follow the default one.
     labels = iter(range(1, len(g.value_block(call).outs) if branch else 1))
@@ -586,7 +673,7 @@ def select_inline_asm(
     ties: list[tuple[int, int]] = []
     bindings: dict[int, _RegisterBinding] = {}
     results: list[Value] = []
-    for constraint in constraints.operands:
+    for index, constraint in enumerate(constraints.operands):
         if constraint.label:
             edge_index = next(labels, None)
             if edge_index is None:
@@ -652,6 +739,15 @@ def select_inline_asm(
         if immediate is not None:
             entries.append(immediate)
             continue
+        if index in folded:
+            load, match = folded[index]
+            address = AddressProperties()
+            isel._fill_address(ctx, operation, address, match)
+            isel_map_state(ctx, load, state)
+            entries.append(
+                AsmOperand(AsmOperandKind.MEMORY, -1, _bits(typ), address=address)
+            )
+            continue
         if "p" in constraint.codes:
             if not isinstance(typ, PointerType) and typ != IntegerType(64):
                 raise InlineAsmError(
@@ -710,16 +806,22 @@ def select_inline_asm(
     return state, None
 
 
-def _element_bits(call: Operation, position: int) -> int:
-    """The width of the memory an indirect operand names, from its
-    `elementtype`, which only matters to a modifier-less register print."""
+def _element_type(call: Operation, position: int) -> Type | None:
     attributes = g.call_properties(call).argument_attributes or ()
     for attribute in attributes[position] if position < len(attributes) else ():
         if attribute.name == "elementtype" and isinstance(attribute.argument, Type):
-            try:
-                return _bits(attribute.argument)
-            except InlineAsmError:
-                return 64
+            return attribute.argument
+    return None
+
+
+def _element_bits(call: Operation, position: int) -> int:
+    """A display width only. Never use this fallback to prove disjointness."""
+    typ = _element_type(call, position)
+    if typ is not None:
+        try:
+            return _bits(typ)
+        except InlineAsmError:
+            pass
     return 64
 
 

@@ -689,12 +689,32 @@ template keeps the operation, its state, operands and clobbers.
 A column has to work as a whole. Parse it as ordinary constraints and
 check the bindings against the types, target registers and constants
 before adding any operands. Indirect operands use their existing memory
-and direct outputs need registers. Among usable columns prefer the one
-needing the fewest register inputs, taking an immediate for a constant
-where permitted. The first wins ties. In particular, unlike llc, which
-can store a direct `rm` input to a temporary just to read it back in
-the template, we take the register. Selection never creates a slot to
-satisfy a memory constraint. Only the chosen bindings reach machine IR.
+and direct outputs need registers. Prefer immediates for constants and
+foldable loads for memory inputs, minimizing register inputs, first on
+ties. Selection never creates a slot just to satisfy a memory constraint.
+Only the chosen bindings reach machine IR.
+
+For a direct `rm`, `g`, `imr` or `xm` input, selection can read an
+exact-width load at the asm. The read must have one user in its block
+and cross no effect outside its group of parallel reads. Use the load
+matcher to exclude volatile, atomic, extending or cyclic reads. Contract
+each chosen load out of the input state and map its state to the asm
+result. Column choice tries these same contractions without creating
+joins. An operand modifier keeps the direct input in a register.
+
+A template can write through a pointer before reading the input. Clang
+can preserve the original value in a temporary in this case. Reading the
+source in place could silently substitute the new value. Keep a separate
+load with a memory clobber or unless `accesses_disjoint()` proves that
+every indirect output is separate, using its real `elementtype` size.
+This restriction concerns the original load. A private spill slot cannot
+be written through the original pointer.
+
+Unlike llc, which can store a direct value to a temporary and then read
+it back, we prefer a register to that round trip. A template allowing
+two memory inputs must accept them together. Clang 23 passes both inputs
+of a two-input `rm,rm` comparison in memory and its assembler rejects
+the resulting memory-to-memory comparison.
 
 These are llc's classes in 64-bit mode, where `q` and `l` mean any
 general register. With several of these codes the first of `r`, `q`, `l`,
