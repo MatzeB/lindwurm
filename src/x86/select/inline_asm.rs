@@ -8,6 +8,7 @@
 //! (`=&r`) is written before the inputs are read. The operation takes the call's state and makes
 //! one, whether or not the assembly has side effects: it stays where the program has it.
 
+use super::address::AddressMatch;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -18,7 +19,7 @@ use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureEGPR, Features};
 use crate::x86::inline_asm::{
     ColumnError, Constraint, Constraints, GPR_CLASSES, gpr_class, gpr_subregister,
-    parse_constraints,
+    parse_constraints, permits_memory,
 };
 use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, KMOVDkr, KMOVDrk, KMOVQkr, KMOVQrk, KMOVWkr, KMOVWrk, MOV64toPQIrr,
@@ -398,6 +399,12 @@ impl RegisterBinding {
     }
 }
 
+#[derive(Default)]
+struct FoldableInputs {
+    loads: std::collections::BTreeMap<usize, (OperationId, AddressMatch)>,
+    retained: Vec<ValueId>,
+}
+
 type ColumnResult<T> = std::result::Result<T, ColumnError>;
 
 fn check_tied_width(ctx: &Selector<'_>, binding: &RegisterBinding, ty: &LlvmType) -> Result<u32> {
@@ -594,12 +601,8 @@ impl Selector<'_> {
         }
     }
 
-    /// The width of the memory an indirect operand names, from its `elementtype`, which only
-    /// matters to a modifier-less register print.
-    fn element_bits(&self, call: OperationId, position: usize) -> u32 {
-        let Some(view) = matchers::call_view(self.cx, call) else {
-            return 64;
-        };
+    fn element_type(&self, call: OperationId, position: usize) -> Option<LlvmType> {
+        let view = matchers::call_view(self.cx, call)?;
         for attribute in view
             .argument_attributes
             .get(position)
@@ -613,10 +616,17 @@ impl Selector<'_> {
             if field("name") == Some(&DataValue::String("elementtype".into()))
                 && let Some(DataValue::Type(Type::Llvm(text))) = field("argument")
             {
-                return self.asm_bits(&LlvmType::from_mir_text(text)).unwrap_or(64);
+                return Some(LlvmType::from_mir_text(text));
             }
         }
-        64
+        None
+    }
+
+    /// A display width only. Never use this fallback to prove disjointness.
+    fn element_bits(&self, call: OperationId, position: usize) -> u32 {
+        self.element_type(call, position)
+            .and_then(|ty| self.asm_bits(&ty).ok())
+            .unwrap_or(64)
     }
 
     fn output_types(
@@ -701,15 +711,155 @@ impl Selector<'_> {
         Ok(None)
     }
 
+    fn asm_memory(
+        &mut self,
+        mut builder: MachineBuilder,
+        operand_count: &mut i64,
+        bits: u32,
+        found: &AddressMatch,
+    ) -> Result<(MachineBuilder, AsmOperand)> {
+        let (address, frame) = self.address_input(found, false)?;
+        let mut props = AddressProps::new(crate::x86::instructions::AddressKind::Plain);
+        props.address = address.constant;
+        props.scale = address.scale;
+        props.segment = address.segment;
+        for (input, number) in [
+            (address.base, &mut props.base),
+            (address.index, &mut props.index),
+        ] {
+            if let Some(input) = input {
+                *operand_count += 1;
+                *number = *operand_count as i32;
+                builder = builder.extra_operand(Type::Class(ClassConstraint::new(CLS_GR64)), input);
+            }
+        }
+        if let Some(frame) = frame {
+            *operand_count += 1;
+            builder = builder.extra_operand(Type::State, frame);
+        }
+        Ok((builder, AsmOperand::memory(bits, props)))
+    }
+
+    /// Reject barriers before the general load matcher can sink a read.
+    fn asm_load(
+        &mut self,
+        call: OperationId,
+        value: ValueId,
+        template: &[u8],
+        index: usize,
+    ) -> Result<Option<(OperationId, AddressMatch)>> {
+        let Some(load) = matchers::defining_op(self.cx, value) else {
+            return Ok(None);
+        };
+        if self.cx.opcode(load) != GenericOp::Load.id()
+            || self.cx.operation(load).block != self.cx.operation(call).block
+        {
+            return Ok(None);
+        }
+        let crate::mir::generic::GenericProps::Load(access) = matchers::generic(self.cx, load)
+        else {
+            unreachable!()
+        };
+        if !permits_memory(template, index)
+            || self.load_fold_crosses_barrier(load, call)
+            || (access.memory_bits.is_some()
+                && access.memory_bits
+                    != Some(i64::from(
+                        self.asm_bits(&matchers::value_type(self.cx, value))?,
+                    )))
+        {
+            return Ok(None);
+        }
+        self.match_load_address_operand(value, &super::fold::Fold::default())
+    }
+
+    /// Trial contractions leave the state chain alone. Indirect outputs
+    /// can clobber any overlapping input before the template reads it.
+    fn foldable_inputs(
+        &mut self,
+        call: OperationId,
+        template: &[u8],
+        constraints: &Constraints,
+    ) -> ColumnResult<FoldableInputs> {
+        use crate::isel::memory_disambiguate::{
+            MemoryView, accesses_disjoint, memory_access_size, store_size,
+        };
+        let mut folded = FoldableInputs {
+            retained: vec![self.state_input(call)],
+            ..Default::default()
+        };
+        if constraints.memory_clobber {
+            return Ok(folded);
+        }
+        fn view<'a>(this: &'a Selector<'_>) -> MemoryView<'a> {
+            MemoryView {
+                context: this.cx,
+                function: this.source,
+                data: this.data,
+                layout: &this.layout,
+                policy: this.policy.disambiguation,
+            }
+        }
+        let mut outputs = vec![];
+        let mut values = matchers::call_arguments(self.cx, call)
+            .into_iter()
+            .enumerate();
+        for (index, c) in constraints.operands.iter().enumerate() {
+            if c.label || (c.output && !c.indirect) {
+                continue;
+            }
+            let (position, value) = values
+                .next()
+                .ok_or(ColumnError::Fatal("fewer arguments than inputs"))?;
+            if c.output {
+                let Some(size) = self
+                    .element_type(call, position)
+                    .and_then(|ty| store_size(&view(self), &ty))
+                else {
+                    folded.loads.clear();
+                    return Ok(folded);
+                };
+                outputs.push((value, size));
+                continue;
+            }
+            if c.indirect || !c.allows_memory() {
+                continue;
+            }
+            let Some((load, address)) = self.asm_load(call, value, template, index)? else {
+                continue;
+            };
+            if !outputs.is_empty() {
+                let memory = view(self);
+                let pointer =
+                    matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
+                let Some(width) = memory_access_size(&memory, load) else {
+                    continue;
+                };
+                if outputs.iter().any(|&(ptr, size)| {
+                    !accesses_disjoint(&memory, pointer, width, ptr, size, None)
+                }) {
+                    continue;
+                }
+            }
+            if let Some(retained) = self.contract_load_inputs(load, &folded.retained) {
+                folded.retained = retained;
+                folded.loads.insert(index, (load, address));
+            }
+        }
+        Ok(folded)
+    }
+
     /// Count direct inputs needing registers. Only the candidate's codes
     /// change here. No input is selected until the whole column wins.
     fn alternative_cost(
-        &self,
+        &mut self,
+        template: &[u8],
         call: OperationId,
         branch: bool,
         constraints: &mut Constraints,
     ) -> ColumnResult<usize> {
         use ColumnError::{Fatal, Reject};
+        let folded = self.foldable_inputs(call, template, constraints)?;
         let mut outputs = self.output_types(call, constraints)?.into_iter();
         let mut arguments = matchers::call_arguments(self.cx, call).into_iter();
         let mut bindings = vec![None; constraints.operands.len()];
@@ -744,6 +894,9 @@ impl Selector<'_> {
                     }
                 }
                 if self.asm_immediate(c, value, &ty)?.is_some() {
+                    continue;
+                }
+                if folded.loads.contains_key(&index) {
                     continue;
                 }
                 cost += 1;
@@ -822,12 +975,21 @@ impl Selector<'_> {
                 "inline asm constraint string",
             )
             .map_err(|error| error.to_string())?,
-            Some(&|cs| self.alternative_cost(call, branch, cs)),
+            Some(&mut |cs| self.alternative_cost(&record.asm_string, call, branch, cs)),
         )?;
         let output_types = self.output_types(call, &constraints)?;
         let arguments = matchers::call_arguments(self.cx, call);
         let block = self.parent(call);
-        let state_input = self.state_input(call);
+        let folded = self.foldable_inputs(call, &record.asm_string, &constraints)?;
+        let state_input = match folded.retained.as_slice() {
+            [state] => *state,
+            retained => crate::mir::state::join_states(
+                self.cx,
+                self.cx.operation(call).block.unwrap(),
+                retained,
+                None,
+            ),
+        };
 
         // The operands and results after the state, as constraints, to build the operation.
         let opcode = if branch { INLINEASM_BR } else { INLINEASM };
@@ -857,7 +1019,7 @@ impl Selector<'_> {
         } else {
             1
         };
-        for constraint in &constraints.operands {
+        for (index, constraint) in constraints.operands.iter().enumerate() {
             if constraint.label {
                 let edge_index = labels
                     .next()
@@ -910,27 +1072,9 @@ impl Selector<'_> {
                     true,
                 )?;
                 let bits = self.element_bits(call, position);
-                let (address, frame) = self.address_input(&found, false)?;
-                let mut props = AddressProps::new(crate::x86::instructions::AddressKind::Plain);
-                props.address = address.constant;
-                props.scale = address.scale;
-                props.segment = address.segment;
-                for (input, number) in [
-                    (address.base, &mut props.base),
-                    (address.index, &mut props.index),
-                ] {
-                    if let Some(input) = input {
-                        operand_count += 1;
-                        *number = operand_count as i32;
-                        builder = builder
-                            .extra_operand(Type::Class(ClassConstraint::new(CLS_GR64)), input);
-                    }
-                }
-                if let Some(frame) = frame {
-                    operand_count += 1;
-                    builder = builder.extra_operand(Type::State, frame);
-                }
-                entries.push(AsmOperand::memory(bits, props));
+                let (next, entry) = self.asm_memory(builder, &mut operand_count, bits, &found)?;
+                builder = next;
+                entries.push(entry);
                 continue;
             }
             if let Some(tied) = constraint.tied {
@@ -984,6 +1128,13 @@ impl Selector<'_> {
             }
             if let Some(operand) = self.asm_immediate(constraint, argument, &ty)? {
                 entries.push(operand);
+                continue;
+            }
+            if let Some((_, found)) = folded.loads.get(&index) {
+                let (next, entry) =
+                    self.asm_memory(builder, &mut operand_count, self.asm_bits(&ty)?, found)?;
+                builder = next;
+                entries.push(entry);
                 continue;
             }
             if constraint.codes.contains('p') {
@@ -1092,6 +1243,9 @@ impl Selector<'_> {
         }
 
         let state = Selected::Value(built.state().expect("an inline asm's state"));
+        for (load, _) in folded.loads.into_values() {
+            self.map_state(load, state);
+        }
         self.map_state(call, state);
         if results.len() > 1 {
             let source = matchers::result_value(self.cx, call);

@@ -250,7 +250,11 @@ impl Selector<'_> {
     /// and reads of that same state: equal input states prove that the reads belong to one
     /// parallel group. Serial loads, calls, stores and unknown effects are barriers. A consumer
     /// without a place crosses nothing. This does not replace the dependency cycle check.
-    fn load_fold_crosses_barrier(&self, load: OperationId, consumer: OperationId) -> bool {
+    pub(super) fn load_fold_crosses_barrier(
+        &self,
+        load: OperationId,
+        consumer: OperationId,
+    ) -> bool {
         let same_block = self.cx.operation(consumer).block == self.cx.operation(load).block;
         if same_block && !stands_with_readers(self.cx, consumer) {
             return false;

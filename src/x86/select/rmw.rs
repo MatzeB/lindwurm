@@ -109,6 +109,22 @@ impl Selector<'_> {
 
     fn contract_load_state(&mut self, load: OperationId, consumer: OperationId) -> Option<ValueId> {
         let reference = crate::mir::state::optional_input_state(self.cx, consumer)?;
+        let retained = self.contract_load_inputs(load, &[reference])?;
+        if retained == [reference] {
+            return Some(reference);
+        }
+        let block = self.cx.operation(consumer).block?;
+        Some(crate::mir::state::join_states(
+            self.cx, block, &retained, None,
+        ))
+    }
+
+    /// Contract a load without building a join during operand choice.
+    pub(super) fn contract_load_inputs(
+        &self,
+        load: OperationId,
+        references: &[ValueId],
+    ) -> Option<Vec<ValueId>> {
         let outputs: Vec<ValueId> = self
             .cx
             .operation(load)
@@ -118,11 +134,11 @@ impl Selector<'_> {
             .filter(|&r| self.cx.value(r).ty == Type::State)
             .collect();
         if outputs.is_empty() {
-            return Some(reference);
+            return Some(references.to_vec());
         }
         let output = outputs[0];
         let incoming = crate::mir::state::optional_input_state(self.cx, load)?;
-        let mut pending = vec![reference];
+        let mut pending = references.to_vec();
         let mut retained: Vec<ValueId> = Vec::new();
         while let Some(value) = pending.pop() {
             if value == output {
@@ -145,10 +161,7 @@ impl Selector<'_> {
         if self.depends_on(retained.clone(), load) {
             return None;
         }
-        let block = self.cx.operation(consumer).block?;
-        Some(crate::mir::state::join_states(
-            self.cx, block, &retained, None,
-        ))
+        Some(retained)
     }
 
     /// Whether `store` stores an operation on a load from its own pointer that one instruction on

@@ -33,6 +33,7 @@ pub struct Constraint {
 
 #[derive(Clone, Debug, Default)]
 pub struct Constraints {
+    pub memory_clobber: bool,
     pub operands: Vec<Constraint>,
     pub clobbers: RegisterUnits,
 }
@@ -144,13 +145,13 @@ impl From<ColumnError> for String {
     }
 }
 
-type Score<'a> = dyn Fn(&mut Constraints) -> Result<usize, ColumnError> + 'a;
+type Score<'a> = dyn FnMut(&mut Constraints) -> Result<usize, ColumnError> + 'a;
 
 /// Pick a single column before building operands. A naked body has no
 /// selector and takes the first column with only immediate inputs.
 pub(crate) fn parse_constraints(
     text: &str,
-    score: Option<&Score<'_>>,
+    mut score: Option<&mut Score<'_>>,
 ) -> Result<Constraints, String> {
     if !text.contains('|') {
         return parse_column(text);
@@ -190,7 +191,7 @@ pub(crate) fn parse_constraints(
         let trial = parse_column(&column)
             .map_err(ColumnError::Reject)
             .and_then(|mut candidate| {
-                let cost = if let Some(score) = score {
+                let cost = if let Some(score) = &mut score {
                     score(&mut candidate)?
                 } else if candidate.operands.iter().all(Constraint::allows_immediate) {
                     0
@@ -234,6 +235,7 @@ fn parse_column(text: &str) -> Result<Constraints, String> {
             if !(entry.starts_with("~{") && entry.ends_with('}')) {
                 return Err(format!("inline asm clobber {entry}"));
             }
+            result.memory_clobber |= entry[2..entry.len() - 1].eq_ignore_ascii_case("memory");
             result.clobbers = result.clobbers.union(&clobber(&entry[2..entry.len() - 1])?);
             continue;
         }
@@ -378,6 +380,32 @@ pub fn constraint_part(constraint: &Type) -> Option<SubRegIndex> {
         Type::Class(class) => class.subregister,
         _ => None,
     }
+}
+
+/// Plain references only, across both variants of a template. A doubled
+/// dollar sign starts no reference, even if a brace follows it.
+pub(crate) fn permits_memory(mut template: &[u8], number: usize) -> bool {
+    while let Some(start) = template.iter().position(|&c| c == b'$') {
+        template = &template[start + 1..];
+        if let Some(rest) = template.strip_prefix(b"$") {
+            template = rest;
+        } else if let Some(rest) = template.strip_prefix(b"{") {
+            let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+            if let Some(modifier) = rest[digits..].strip_prefix(b":") {
+                let letters = modifier
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphabetic())
+                    .count();
+                if letters != 0
+                    && modifier.get(letters) == Some(&b'}')
+                    && std::str::from_utf8(&rest[..digits]).unwrap().parse() == Ok(number)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 impl AsmOperand {
@@ -550,7 +578,7 @@ mod column_tests {
 
     #[test]
     fn shared_entries_and_first_minimum() {
-        let parsed = parse_constraints("%&+r|q,0,!i,~{cc}", Some(&|_| Ok(1))).unwrap();
+        let parsed = parse_constraints("%&+r|q,0,!i,~{cc}", Some(&mut |_| Ok(1))).unwrap();
         let c = &parsed.operands[0];
         assert!(c.output && c.early_clobber);
         assert_eq!(c.codes, "r");
