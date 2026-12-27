@@ -203,7 +203,19 @@ def _valid_slot_read(entry: AsmOperand, operation: MIOperation) -> bool:
     )
 
 
-def _valid_memory_width(binding: RegisterClassOperand, bits: int) -> bool:
+def permits_reload(
+    binding: AsmRegisterConstraint | None, bits: int, template: str, number: int
+) -> bool:
+    """Can this register input read its own spill slot at the given width?
+    Mask inputs pass through a conversion and have no such reload fold.
+    """
+    if (
+        not isinstance(binding, RegisterClassOperand)
+        or binding.tied_to is not None
+        or binding.outer_class is not None
+        or not permits_memory(template, number)
+    ):
+        return False
     if uses_gpr(binding):
         return bits == _GPR_PART_BITS.get(binding.subregister_index, 64)
     if binding.register_class is CLS_VR128:
@@ -252,12 +264,8 @@ class AsmOperands:
                 props = operation.props(InlineAsmProperties)
                 if (
                     entry.kind is not AsmOperandKind.OPERAND
-                    or not isinstance(binding, RegisterClassOperand)
-                    or binding.tied_to is not None
-                    or binding.outer_class is not None
                     or entry.spelling is not None
-                    or not permits_memory(props.template, number)
-                    or not _valid_memory_width(binding, entry.bits)
+                    or not permits_reload(binding, entry.bits, props.template, number)
                 ):
                     yield f"inline asm operand {number} cannot fold a reload"
             if entry.kind is AsmOperandKind.LABEL:

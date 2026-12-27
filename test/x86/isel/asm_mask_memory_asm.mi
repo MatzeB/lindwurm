@@ -1,0 +1,160 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @mask1_znver4(i1) "target-cpu"="znver4"
+declare void @mask16_znver4(i16) "target-cpu"="znver4"
+declare void @mask64_znver4(i64) "target-cpu"="znver4"
+declare void @constant_znver4() "target-cpu"="znver4"
+declare void @high_znver4(i8) "target-cpu"="znver4"
+declare void @upper_znver4(double) "target-cpu"="znver4"
+declare void @tied_haswell(i64) "target-cpu"="haswell"
+declare void @fallback_haswell(i16) "target-cpu"="haswell"
+}
+g = import generic
+func @mask1_znver4 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %v:llvm<i1>):
+    %1:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"^Yk|m", function_type=llvm<"void (i1)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// mask1_znver4:
+// 	.cfi_startproc
+// 	andl	$1, %edi
+// 	kmovd	%edi, %k1
+// 	#APP
+// 	# %k1
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask16_znver4 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %v:llvm<i16>):
+    %1:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"^Yk|m", function_type=llvm<"void (i16)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// mask16_znver4:
+// 	.cfi_startproc
+// 	kmovd	%edi, %k1
+// 	#APP
+// 	# %k1
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask64_znver4 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %v:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"^Yk|m", function_type=llvm<"void (i64)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// mask64_znver4:
+// 	.cfi_startproc
+// 	kmovq	%rdi, %k1
+// 	#APP
+// 	# %k1
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @constant_znver4 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state):
+    %1:llvm<i16> = g.iconst [13]
+    %2:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"^Yk|m", function_type=llvm<"void (i16)">, side_effects=true] %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// constant_znver4:
+// 	.cfi_startproc
+// 	movl	$13, %eax
+// 	kmovd	%eax, %k1
+// 	#APP
+// 	# %k1
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @high_znver4 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %v:llvm<i8>):
+    %1:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"{ah}|m", function_type=llvm<"void (i8)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// high_znver4:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shll	$8, %eax
+// 	#APP
+// 	# %ah
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @upper_znver4 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %v:llvm<double>):
+    %1:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"{xmm16}|m", function_type=llvm<"void (double)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// upper_znver4:
+// 	.cfi_startproc
+// 	vmovaps	%xmm0, %xmm16
+// 	#APP
+// 	# %xmm16
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tied_haswell {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %v:llvm<i64>):
+    %result:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"# $0 $1", constraints=b"=r|m,0", function_type=llvm<"i64 (i64)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// tied_haswell:
+// 	.cfi_startproc
+// 	#APP
+// 	# %rdi %rdi
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fallback_haswell {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %v:llvm<i16>):
+    %1:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"^Yk|m|r", function_type=llvm<"void (i16)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// fallback_haswell:
+// 	.cfi_startproc
+// 	#APP
+// 	# %di
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```

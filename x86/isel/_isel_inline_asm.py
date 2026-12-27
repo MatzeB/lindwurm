@@ -122,6 +122,7 @@ from ..inline_asm import (
     gpr_subregister,
     parse_constraints,
     permits_memory,
+    permits_reload,
 )
 from ..operands import (
     AddressProperties,
@@ -776,9 +777,10 @@ def select_inline_asm(
                 operand.number,
                 bits=binding.bits,
                 memory_allowed=(
-                    isinstance(operand_constraint, RegisterClassOperand)
-                    and (allows_memory(constraint) or constraint.memory_alternative)
-                    and permits_memory(template, index)
+                    (allows_memory(constraint) or constraint.memory_alternative)
+                    and permits_reload(
+                        operand_constraint, binding.bits, template, index
+                    )
                 ),
                 register_class=operand_constraint.register_class
                 if isinstance(operand_constraint, RegisterClassOperand)

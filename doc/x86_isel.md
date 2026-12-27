@@ -723,6 +723,9 @@ even in an unselected dialect variant. For a separate memory column,
 permission requires the other rows to stay identical. Grant at most one
 such switch, since two alternatives need not be legal together. Ordinary
 mixed codes like `rm` in the chosen column stay independent.
+Selection and verification use `permits_reload()` for the register class
+and width. A mask input such as `^Yk|m` can use a mask register, but the
+conversion into that register has no spill-slot form for the asm input.
 
 The allocator can then read an existing spill slot (doc/regalloc.md,
 "Reading a spilled operand from its slot"). MIR prints `"m:64:2" slot`
