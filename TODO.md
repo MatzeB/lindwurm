@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,026 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,033 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,138 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 7701, 7702 and 7703 each match on all 100 files
-(300 distinct files from the local corpus of 14,476), as do all 50 files of seed 7704
+With default debug verification, seeds 7801, 7802 and 7803 each match on all 100 files
+(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 7804
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,22 +21,19 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-The first reload refactoring (`672cc21a7`) matched `2b3ba7280` on every file in default mode.
-The table compares `4eabc816d` with `2b3ba7280`. Diagnostics and exit status stayed the same.
-Instruction counts cover the changed functions. Each extra stack-relative indirect call
-replaces a register call. All 614 changed Haswell functions had the cold profile property.
+The table compares `987964add` with `c382a9f36`. Diagnostics and exit status stayed the same.
+Instruction counts cover the functions whose instructions changed.
 
-| Mode | Changed files | Changed functions | Reloads folded | Instructions before | After | Exact with Python |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Haswell tuned for znver4 | 346 | 614 | 1,291 | 68,582 | 67,279 | 346 |
-| Default | 594 | 1,122 | 2,605 | 284,451 | 281,834 | 309 |
-| Static | 597 | 1,124 | 2,601 | 300,907 | 298,292 | 314 |
+| Mode | Changed files | Changed functions | Instructions before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 15 | 30 | 8,066 | 7,992 |
+| Default | 15 | 30 | 8,079 | 8,005 |
+| Static | 15 | 30 | 7,957 | 7,883 |
 
-All changed files passed the Rust release [value-flow check](doc/regalloc_check.md)
-with assembly identical to the unchecked run. We compared all Haswell changes with Python.
-For default and static we shuffled the sorted changed filenames with Python’s `random.Random`
-(seeds 77002 and 77003), took 300 each and added the 20 files with the most folded calls
-in each mode, excluding duplicates. Every comparison matched byte for byte.
+Every changed file matched Python byte for byte and passed the release
+[value-flow check](doc/regalloc_check.md) with identical assembly.
+For Haswell tuned for znver4, only the first pin (`a846b426a`, inline assembly
+addressing modes) changed output. The load and reload folds left it unchanged.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -57,8 +54,7 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 - the LLVM parser folds `getelementptr (i8, ptr @g, i64 0)` to `@g`, as LLVM does, where Python keeps the
   expression (`test/x86/memory/store_runs_check.ll`), and an `addrspacecast` of an `addrspacecast` back to
   the original space to its operand (`test/x86/emit/cg_profile.ll`);
-- a naked function's assembly, which Python writes between the functions of a dump after selection
-  (`test/x86/emit/naked.ll`, `intel_inline_asm.ll`) and Rust leaves out;
+- naked functions with `--stop-after` can print generic MIR here where Python prints assembly or refuses the input;
 - a module without functions stopped after a pass: Python writes nothing, Rust the target lines.
 
 `--rewrite-statistics` agrees with Python's but for one rule only Rust has, `retag_thread_local`:

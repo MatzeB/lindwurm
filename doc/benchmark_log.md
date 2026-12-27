@@ -5,6 +5,43 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Inline assembly memory operands
+
+Release builds at `c382a9f36` and `987964add` emitted identical static assembly
+for the nine Haswell inputs tuned for znver4. One count of user instructions
+on CPU 7 went from 283,181,549,598 to 283,230,736,559 (+0.017% in total,
+−0.082% to +0.126% per input).
+
+For 984 generated inputs in each of four configurations (Haswell tuned for
+znver4, default, znver4 and static relocation), 3,567 assembly outputs matched
+Python byte for byte and 369 refusals had matching messages. Of the refusals,
+104 had an extra Rust panic wrapper. After selection, allocation, frame layout
+and prologue insertion, the only dump differences were three naked functions
+in each configuration. The lifetime marker counts agreed at every stage.
+
+With seed 78, all 300 inline assembly cases from `regalloc_fuzz.py` passed
+`--check-regalloc` and matched llc 23.1.5 at execution. The Haswell runs tuned
+for znver4 folded 57 loads in 52 cases and 158 reloads in 143 cases.
+
+## Indirect calls through spill slots
+
+The first reload refactoring (`672cc21a7`) matched `2b3ba7280` on every file in default mode.
+The table compares `4eabc816d` with `2b3ba7280`. Diagnostics and exit status stayed the same.
+Instruction counts cover the changed functions. Each extra stack-relative indirect call
+replaces a register call. All 614 changed Haswell functions had the cold profile property.
+
+| Mode | Changed files | Changed functions | Reloads folded | Instructions before | After | Exact with Python |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 346 | 614 | 1,291 | 68,582 | 67,279 | 346 |
+| Default | 594 | 1,122 | 2,605 | 284,451 | 281,834 | 309 |
+| Static | 597 | 1,124 | 2,601 | 300,907 | 298,292 | 314 |
+
+All changed files passed the Rust release [value-flow check](regalloc_check.md)
+with assembly identical to the unchecked run. We compared all Haswell changes with Python.
+For default and static we shuffled the sorted changed filenames with Python’s `random.Random`
+(seeds 77002 and 77003), took 300 each and added the 20 files with the most folded calls
+in each mode, excluding duplicates. Every comparison matched byte for byte.
+
 ## Operation properties
 
 Five rotating rounds on CPU 7 compared dist builds against the compiler at
