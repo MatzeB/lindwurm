@@ -78,6 +78,27 @@ pub fn replacement_operands(
     let Some(memory) = opcode_of(cx, op) else {
         return vec![];
     };
+    if old == memory
+        && matches!(memory, INLINEASM | INLINEASM_BR)
+        && let Some(PropValue::Asm(asm)) = property(cx, op, "asm")
+    {
+        let mut mapping: Vec<_> = (0..cx.operation(op).operands().len())
+            .map(Register)
+            .collect();
+        for entry in &asm.entries {
+            if let Some(a) = &entry.address
+                && entry.index >= 0
+            {
+                let slot = a.address.as_ref().and_then(|c| match &c.target {
+                    AddressTarget::FrameSlot(name) => slots.get(name),
+                    _ => None,
+                });
+                mapping[entry.index as usize] =
+                    slot.map_or(Missing, |&s| Slot(s, Some(entry.bits)));
+            }
+        }
+        return vec![mapping];
+    }
     if KEEPING.contains(&memory) {
         if !KEEPING.contains(&old) {
             return vec![];

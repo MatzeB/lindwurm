@@ -199,6 +199,19 @@ fn stack_access(
     let address = properties.address.as_ref().expect("a stack address");
     let slot = &function.stack_objects[reference.slot];
     let opcode = opcode_of(cx, operation).expect("an x86 instruction");
+    if reference.field == "asm"
+        && let Some(PropValue::Asm(asm)) =
+            crate::x86::extension_analysis::property(cx, operation, "asm")
+        && asm.entries[reference.asm_index].index >= 0
+    {
+        return Ok(StackAccess {
+            operation,
+            slot: reference.slot,
+            reads: true,
+            writes: false,
+            full_write: false,
+        });
+    }
     if is_marker(opcode) {
         if address.offset != 0
             || properties.base != -1

@@ -1164,11 +1164,11 @@ impl Selector<'_> {
                 fixed_inputs.push((operand_count, register));
             }
             builder = builder.extra_operand(binding.operand(), input);
-            entries.push(AsmOperand::register(
-                AsmOperandKind::Operand,
-                operand_count,
-                None,
-            ));
+            let mut entry = AsmOperand::new(AsmOperandKind::Operand, operand_count, binding.bits);
+            entry.memory_allowed = matches!(binding.location, Location::Class(_))
+                && (constraint.allows_memory() || constraint.memory_alternative)
+                && permits_memory(&record.asm_string, index);
+            entries.push(entry);
         }
         if labels.next().is_some() {
             return Err("asm goto destination without a label constraint".into());

@@ -589,8 +589,15 @@ impl MachineCheck<'_> {
                 for entry in &asm.entries {
                     if let Some(address) = &entry.address {
                         for number in [address.base, address.index] {
-                            if number >= 0 {
-                                described.insert(number as usize);
+                            if let Ok(index) = usize::try_from(number)
+                                && let Some(binding) = constraints.get(index)
+                            {
+                                described.insert(index);
+                                self.check_register_constraint(
+                                    &|| format!("operand {index} (asm address)"),
+                                    binding.as_ref(),
+                                    Constraint::Class(CLS_GR64),
+                                );
                             }
                         }
                     } else if entry.names_operand() {
@@ -625,23 +632,28 @@ impl MachineCheck<'_> {
         for value in properties.fields() {
             if let PropValue::Asm(asm) = value {
                 for entry in &asm.entries {
-                    if let Some(address) = &entry.address {
-                        for index in [address.base, address.index] {
-                            if index >= 0 && index as usize >= operand_values.len() {
-                                self.error(format!(
-                                    "asm refers to operand {index}, operation has {}",
-                                    operand_values.len()
-                                ));
-                            }
-                        }
-                        if let Some(constant) = &address.address
-                            && let AddressTarget::FrameSlot(name) = &constant.target
-                            && !self
-                                .function
-                                .stack_objects
-                                .iter()
-                                .any(|slot| &slot.name == name)
+                    if let Some(a) = &entry.address
+                        && let Some(c) = &a.address
+                        && let AddressTarget::FrameSlot(name) = &c.target
+                    {
+                        let f = self.function;
+                        if f.properties.contains(&FunctionProperty::FrameLowered) {
+                            self.error("asm: lowered frame still has a symbolic frame address");
+                        } else if let Some(slot) = f.stack_objects.iter().find(|s| &s.name == name)
                         {
+                            if f.properties.contains(&FunctionProperty::FrameLayouted) {
+                                match slot.offset {
+                                    Some(offset) if offset >= 0 => {
+                                        if slot.incoming_offset.is_none()
+                                            && offset as u64 + slot.size_bytes > f.frame_size
+                                        {
+                                            self.error("asm: stack object lies outside the frame");
+                                        }
+                                    }
+                                    _ => self.error("asm: stack object has no valid frame offset"),
+                                }
+                            }
+                        } else {
                             self.error(format!(
                                 "unknown stack slot '{}'; globals require @",
                                 name.escaped()
@@ -649,8 +661,39 @@ impl MachineCheck<'_> {
                         }
                     }
                 }
-                for error in asm.reference_errors(&results, constraints, edges) {
+                let template = properties
+                    .fields()
+                    .iter()
+                    .find_map(|v| match v {
+                        PropValue::Template(t) => Some(t.as_bytes()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                for error in asm.reference_errors(
+                    &results,
+                    constraints,
+                    edges,
+                    template,
+                    &operand_values,
+                    self.function,
+                ) {
                     self.error(error);
+                }
+                for entry in &asm.entries {
+                    if let Some(address) = &entry.address {
+                        for index in [
+                            i64::from(address.base),
+                            i64::from(address.index),
+                            entry.index,
+                        ] {
+                            if index >= 0 && index as usize >= operand_values.len() {
+                                self.error(format!(
+                                    "asm refers to operand {index}, operation has {}",
+                                    operand_values.len()
+                                ));
+                            }
+                        }
+                    }
                 }
             }
             let (address, constant) = match value {

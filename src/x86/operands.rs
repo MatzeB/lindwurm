@@ -348,6 +348,8 @@ impl AsmOperandKind {
 /// the register allocation needs to preserve.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AsmOperand {
+    /// A register input whose spill can be read directly by the template.
+    pub memory_allowed: bool,
     /// Tied memory entries share one address, including the base added by frame lowering.
     pub address: Option<std::sync::Arc<AddressProps>>,
     pub kind: AsmOperandKind,
@@ -372,6 +374,7 @@ impl AsmOperand {
 
     pub fn new(kind: AsmOperandKind, index: i64, bits: u32) -> Self {
         Self {
+            memory_allowed: false,
             address: None,
             kind,
             index,
@@ -396,6 +399,9 @@ impl AsmOperand {
     /// symbol.
     pub fn text(&self) -> crate::bytes::ByteString {
         let key = format!("{}{}", self.kind.letter(), self.index);
+        if self.memory_allowed {
+            return format!("{key}:{}:m", self.bits).into();
+        }
         if self.is_direct_register() {
             return match self.spelling {
                 None => key.into(),
@@ -463,6 +469,8 @@ impl PropValue {
             Self::Asm(asm) => {
                 for entry in &mut asm.entries {
                     if let Some(address) = &mut entry.address {
+                        // Folded reloads keep frame readiness at the old input index.
+                        entry.index = remap(entry.index);
                         let address = std::sync::Arc::make_mut(address);
                         address.base = remap(address.base.into()) as i32;
                         address.index = remap(address.index.into()) as i32;

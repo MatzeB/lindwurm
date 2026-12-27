@@ -15,6 +15,7 @@ use crate::mir::{Context, OperationProperties, Type};
 /// One comma-separated entry of LLVM's constraint string.
 #[derive(Clone, Debug, Default)]
 pub struct Constraint {
+    pub memory_alternative: bool,
     pub output: bool,
     pub indirect: bool,
     pub early_clobber: bool,
@@ -187,8 +188,8 @@ pub(crate) fn parse_constraints(
 
     let mut best = None;
     let mut errors = Vec::new();
-    for column in columns {
-        let trial = parse_column(&column)
+    for column in &columns {
+        let trial = parse_column(column)
             .map_err(ColumnError::Reject)
             .and_then(|mut candidate| {
                 let cost = if let Some(score) = &mut score {
@@ -205,8 +206,8 @@ pub(crate) fn parse_constraints(
         match trial {
             Ok((_, candidate)) if score.is_none() => return Ok(candidate),
             Ok((cost, candidate)) => {
-                if best.as_ref().is_none_or(|(old, _)| cost < *old) {
-                    best = Some((cost, candidate));
+                if best.as_ref().is_none_or(|(old, _, _)| cost < *old) {
+                    best = Some((cost, candidate, column));
                 }
             }
             Err(ColumnError::Reject(reason)) => {
@@ -217,12 +218,34 @@ pub(crate) fn parse_constraints(
             Err(ColumnError::Fatal(reason)) => return Err(reason.into()),
         }
     }
-    best.map(|(_, candidate)| candidate).ok_or_else(|| {
+    let (_, mut chosen, winner) = best.ok_or_else(|| {
         format!(
             "inline asm constraint '{text}' has no usable alternative: {}",
             errors.join("; ")
         )
-    })
+    })?;
+    // A spill can change one binding only if every other row stays legal.
+    // Two independent changes might not have a column together.
+    for column in &columns {
+        let mut changes = column
+            .split(',')
+            .zip(winner.split(','))
+            .enumerate()
+            .filter(|(_, (a, b))| a != b);
+        if let Some((i, (code, _))) = changes.next()
+            && changes.next().is_none()
+            && code.trim_start_matches('%') == "m"
+        {
+            let operand = column
+                .split(',')
+                .take(i)
+                .filter(|row| !row.starts_with('~'))
+                .count();
+            chosen.operands[operand].memory_alternative = true;
+            break;
+        }
+    }
+    Ok(chosen)
 }
 
 fn parse_column(text: &str) -> Result<Constraints, String> {
@@ -424,6 +447,41 @@ impl AsmOperand {
     }
 }
 
+fn valid_memory_width(binding: &crate::mir::ClassConstraint, bits: u32) -> bool {
+    use super::registers::{CLS_VR128, CLS_VR256, CLS_VR512};
+    match binding.class {
+        class if GPR_CLASSES.contains(&class) => bits == gpr_part_bits(binding.subregister),
+        CLS_VR128 => matches!(bits, 32 | 64 | 128),
+        CLS_VR256 => bits == 256,
+        CLS_VR512 => bits == 512,
+        _ => false,
+    }
+}
+
+fn valid_slot_read(
+    entry: &AsmOperand,
+    values: &[Option<&Type>],
+    function: &crate::mir::MIFunction,
+) -> bool {
+    let Some(a) = &entry.address else {
+        return false;
+    };
+    let Some(c) = &a.address else { return false };
+    let super::operands::AddressTarget::FrameSlot(name) = &c.target else {
+        return false;
+    };
+    a.base == -1
+        && a.index == -1
+        && a.segment.is_none()
+        && c.offset == 0
+        && entry.bits > 0
+        && function
+            .stack_objects
+            .iter()
+            .any(|slot| slot.name == *name && u64::from(entry.bits) <= 8 * slot.size_bytes)
+        && matches!(values.get(entry.index as usize), Some(Some(Type::State)))
+}
+
 impl AsmOperands {
     /// What is wrong with the registers and edges the template's entries and ties refer to, in an
     /// operation with these results, operand constraints and `edges` outgoing edges (Python's
@@ -433,10 +491,27 @@ impl AsmOperands {
         results: &[&Type],
         operands: &crate::mir::OperandConstraints,
         edges: usize,
+        template: &[u8],
+        values: &[Option<&Type>],
+        function: &crate::mir::MIFunction,
     ) -> Vec<String> {
         let mut errors = Vec::new();
         for (number, entry) in self.entries.iter().enumerate() {
+            if entry.memory_allowed
+                && (entry.kind != AsmOperandKind::Operand
+                    || !matches!(entry.constraint(results,operands),Some(Type::Class(c)) if c.outer.is_none() && valid_memory_width(c,entry.bits))
+                    || self.ties.iter().any(|&(operand, _)| operand == entry.index)
+                    || entry.spelling.is_some()
+                    || !permits_memory(template, number))
+            {
+                errors.push(format!("inline asm operand {number} cannot fold a reload"));
+            }
             if entry.kind == AsmOperandKind::Memory {
+                if entry.index >= 0 && !valid_slot_read(entry, values, function) {
+                    errors.push(format!(
+                        "inline asm operand {number} needs slot and frame state"
+                    ));
+                }
                 let Some(address) = entry.address.as_ref().filter(|a| a.scale <= 3) else {
                     errors.push(format!(
                         "inline asm operand {number} needs a valid memory address"

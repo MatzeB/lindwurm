@@ -195,7 +195,14 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> ByteString {
                     {
                         quote_string(format!("m{}:{}", a.base, e.bits))
                     }
-                    Some(a) => bformat!("\"m:{}\" {}", e.bits, format_address(a)),
+                    Some(a) => {
+                        let frame = if e.index >= 0 {
+                            format!(":{}", e.index)
+                        } else {
+                            String::new()
+                        };
+                        bformat!("\"m:{}{}\" {}", e.bits, frame, format_address(a))
+                    }
                 })
                 .collect();
             let mut text = bformat!("({})", join(&entries, ", "));

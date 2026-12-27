@@ -396,3 +396,128 @@ fn folded_call_must_read_the_target_slot() {
         "{errors:?}"
     );
 }
+
+fn asm_input(template: &str, bits: u32) -> (Context, MIFunction, OperationId) {
+    let text = format!(
+        r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {{
+declare void @f(i64)
+}}
+g = import generic
+x = import x86
+func @f scheduled {{
+    ^entry(%s:state, %x:x.rdi):
+      %f:state = g.frame_setup %s:state
+      %out:state = x.INLINEASM ["{template}", ("o1:{bits}:m"), 0x0] %s:state, %x:x.gr64
+      x.RET64
+      > ^exit %out
+    ^exit(%s2:state):
+    frame {{ slot: size=4, align=4, does_not_escape=true, model=direct }}
+}}"#
+    );
+    let mut module = crate::mir_parse::parse_file(text).unwrap();
+    let cx = module.contexts.remove(0);
+    let f = module.functions.remove(0);
+    let asm = cx.block(f.blocks(&cx)[0]).operations()[1];
+    (cx, f, asm)
+}
+
+#[test]
+fn asm_reload_requires_a_wide_enough_slot_and_a_frame() {
+    let (mut cx, mut f, asm) = asm_input("$0", 64);
+    assert!(hooks::folds_reload(&cx, &f, asm, 1));
+    assert!(
+        hooks::fold_reload(
+            &mut cx,
+            &f,
+            asm,
+            1,
+            SlotId(0),
+            &HashSet::default(),
+            &HashSet::default()
+        )
+        .is_none()
+    );
+    f.attributes = Some("naked".into());
+    f.stack_objects[0].size_bytes = 8;
+    assert!(!hooks::folds_reload(&cx, &f, asm, 1));
+    assert!(
+        hooks::fold_reload(
+            &mut cx,
+            &f,
+            asm,
+            1,
+            SlotId(0),
+            &HashSet::default(),
+            &HashSet::default()
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn asm_reload_requires_plain_references_of_the_right_width() {
+    for (template, bits) in [("${0:h}", 64), ("${0:b}", 64), ("$0", 32)] {
+        let (cx, f, _) = asm_input(template, bits);
+        let errors = f.verify(&cx);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("operand 0 cannot fold a reload")),
+            "{errors:?}"
+        );
+    }
+}
+
+fn folded_asm() -> (Case, OperationId) {
+    let case = allocated("regalloc/asm_reload.mi", "probe");
+    let op=case.operations().into_iter().find(|&op|
+        matches!(crate::x86::extension_analysis::property(&case.cx,op,"asm"),Some(PropValue::Asm(asm)) if asm.entries.iter().any(|e| e.address.is_some() && e.index==2))
+    ).expect("slot folded into inline asm");
+    (case, op)
+}
+
+#[test]
+fn folded_asm_must_read_the_original_register_input() {
+    let (mut case, op) = folded_asm();
+    let input = case.cx.operation(op).operands()[1];
+    let other = case.cx.block(case.f.blocks(&case.cx)[0]).arguments()[1];
+    case.cx.set_operand(input, Some(other));
+    let errors = case.errors();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("INLINEASM operand 1: expected")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn folded_asm_must_read_the_original_slot() {
+    let (mut case, op) = folded_asm();
+    let fields = case
+        .cx
+        .properties_mut::<OperationProperties>(op)
+        .unwrap()
+        .fields_mut();
+    let address = fields
+        .iter_mut()
+        .find_map(|v| match v {
+            PropValue::Asm(asm) => asm.entries[2].address.as_mut(),
+            _ => None,
+        })
+        .unwrap();
+    let other = (0..case.f.stack_objects.len())
+        .map(|i| hooks::slot_address(&case.f, SlotId(i)))
+        .find(|slot| Some(slot) != address.address.as_ref())
+        .unwrap();
+    std::sync::Arc::make_mut(address).address = Some(other);
+    let errors = case.errors();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("INLINEASM operand 2: expected") && e.contains("read from a slot")),
+        "{errors:?}"
+    );
+}

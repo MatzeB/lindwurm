@@ -573,6 +573,7 @@ fn resolve_frame_addresses(
                     .is_some_and(|a| std::sync::Arc::ptr_eq(a, &old))
                 {
                     entry.address = Some(resolved.clone());
+                    entry.index = -1;
                 }
             }
         } else {

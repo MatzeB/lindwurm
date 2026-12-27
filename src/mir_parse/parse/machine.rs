@@ -269,7 +269,7 @@ impl Parser<'_> {
                 .map(|bits| bits.parse().map_err(|_| malformed()))
                 .transpose()?;
             let mut entry = AsmOperand::new(kind, index, bits.unwrap_or(0));
-            if entry.is_direct_register() {
+            if entry.is_direct_register() && detail != Some(b"m") {
                 // The legacy spelling always included a width. `finish_inline_asm` discards it
                 // when the register constraint already implies the same view.
                 entry = AsmOperand::register(kind, index, bits.and_then(gpr_subregister));
@@ -277,6 +277,10 @@ impl Parser<'_> {
                 return Err(malformed());
             }
             match (kind, detail) {
+                (AsmOperandKind::Operand, Some(b"m")) if bits.is_some() => {
+                    entry.memory_allowed = true
+                }
+                (AsmOperandKind::Memory, Some(_)) if long_memory => {}
                 (AsmOperandKind::FlagOutput, Some(detail)) => {
                     let condition: u8 = std::str::from_utf8(detail)
                         .ok()
@@ -299,6 +303,14 @@ impl Parser<'_> {
                 _ => {}
             }
             if kind == AsmOperandKind::Memory {
+                let frame = if let Some(frame) = detail.filter(|f| !f.is_empty()) {
+                    std::str::from_utf8(frame)
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .ok_or_else(malformed)?
+                } else {
+                    -1
+                };
                 let address = if long_memory {
                     self.address(AddressKind::Plain)?
                 } else {
@@ -307,6 +319,7 @@ impl Parser<'_> {
                     address
                 };
                 entry = AsmOperand::memory(entry.bits, address);
+                entry.index = frame;
             }
             asm.entries.push(entry);
             if !self.eat(',') {

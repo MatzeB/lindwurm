@@ -35,7 +35,7 @@ use crate::x86::extension_analysis::{immediate_number, memory_property, opcode_o
 use crate::x86::gen_tables::folds::{COMMUTATIONS, CONDITIONAL_MOVES, FMA_COMMUTED, RELOAD_FOLDS};
 use crate::x86::instructions::*;
 use crate::x86::operands::{
-    AddressProps, AddressTarget, CondCode, ConstantAddress, PropValue, Relocation,
+    AddressProps, AddressTarget, AsmOperand, CondCode, ConstantAddress, PropValue, Relocation,
 };
 use crate::x86::placement::{can_invert_ccode_uses, is_frame_ready};
 use crate::x86::registers::{
@@ -1218,6 +1218,9 @@ pub fn folds_reload(
     {
         return self_test_fold(opcode).is_some();
     }
+    if matches!(opcode, INLINEASM | INLINEASM_BR) {
+        return asm_input(cx, function, operation, index).is_some();
+    }
     let folded = named_registers(opcode)
         .into_iter()
         .find(|&(_, at)| at == index)
@@ -1303,14 +1306,14 @@ pub fn fold_constant(
         if memory_form_size(cx, operation, index, false) != Some(size) {
             return None;
         }
-        return fold_operand(cx, operation, index, &address, state, None);
+        return fold_operand(cx, function, operation, index, &address, state, None);
     }
     let (address, size, state) = argument_read(cx, function, load)?;
     let form = memory_form_size(cx, operation, index, true)?;
     if form > size {
         return None;
     }
-    fold_operand(cx, operation, index, &address, state, None)
+    fold_operand(cx, function, operation, index, &address, state, None)
 }
 
 /// `TEST x,x` and `CMP x,0` produce the same modeled flags. Unlike an ordinary register/memory
@@ -1388,10 +1391,17 @@ pub fn fold_reload(
     if opcode == CALL64r && !call_target_folds(function) {
         return None;
     }
+    if matches!(opcode, INLINEASM | INLINEASM_BR)
+        && !dying.contains(&index)
+        && cx.value(operand_value(cx, operation, index)).uses().len() > 1
+    {
+        // Another reader (possibly on an edge) would still need this reload.
+        return None;
+    }
     let address = slot_address(function, slot);
     let state = frame_setup(cx, function);
     let size = address_slot_size(function, &address);
-    if let Some(folded) = fold_operand(cx, operation, index, &address, state, size) {
+    if let Some(folded) = fold_operand(cx, function, operation, index, &address, state, size) {
         return Some(folded);
     }
     if matches!(opcode, LEA64_32r | LEA64r) {
@@ -1412,7 +1422,8 @@ pub fn fold_reload(
         swap.index0
     };
     swap.commute(cx, operation);
-    let Some((replacement, moved)) = fold_operand(cx, operation, other, &address, state, size)
+    let Some((replacement, moved)) =
+        fold_operand(cx, function, operation, other, &address, state, size)
     else {
         swap.commute(cx, operation);
         return None;
@@ -1582,10 +1593,34 @@ fn declared_operands(opcode: Opcode) -> usize {
         .count()
 }
 
+/// Only fixed stack addresses survive an asm that leaves RSP alone.
+fn asm_input<'a>(
+    cx: &'a Context,
+    function: &MIFunction,
+    operation: OperationId,
+    index: usize,
+) -> Option<&'a AsmOperand> {
+    if function
+        .properties
+        .contains(&crate::mir::FunctionProperty::DynamicStack)
+        || matches!(property(cx,operation,"clobbers"),Some(PropValue::Clobbers(units)) if units.intersects(&crate::x86::registers::R_RSP.units()))
+        || crate::x86::naked::is_naked(function)
+    {
+        return None;
+    }
+    let PropValue::Asm(asm) = property(cx, operation, "asm")? else {
+        return None;
+    };
+    asm.entries
+        .iter()
+        .find(|entry| entry.memory_allowed && entry.index == index as i64)
+}
+
 /// `fold_reload()` for any constant address, read in `state`; `slot_size` is the size of the
 /// frame slot the address names, if it names one.
 fn fold_operand(
     cx: &mut Context,
+    function: &MIFunction,
     operation: OperationId,
     index: usize,
     address: &ConstantAddress,
@@ -1607,7 +1642,16 @@ fn fold_operand(
         .count()
         > 1;
     let self_test = self_test_fold(opcode).filter(|_| repeated);
+    let asm_input = if matches!(opcode, INLINEASM | INLINEASM_BR) {
+        if repeated || !matches!(address.target, AddressTarget::FrameSlot(_)) {
+            return None;
+        }
+        Some(asm_input(cx, function, operation, index)?.bits)
+    } else {
+        None
+    };
     let (memory, renames): (Opcode, Renames) = match self_test {
+        _ if asm_input.is_some() => (opcode, Vec::new()),
         Some(memory) => (memory, Vec::new()),
         None => {
             // Folding only one occurrence still needs a reload for the other.
@@ -1618,9 +1662,11 @@ fn fold_operand(
             (*memory, renames.clone())
         }
     };
-    let access = memory.info().operands().iter().find_map(|s| match s {
-        OperandSpec::Address { bits, .. } => Some(i64::from(*bits)),
-        _ => None,
+    let access = asm_input.map(i64::from).or_else(|| {
+        memory.info().operands().iter().find_map(|s| match s {
+            OperandSpec::Address { bits, .. } => Some(i64::from(*bits)),
+            _ => None,
+        })
     })?;
     // A 64-bit read of a narrow value's 4-byte slot.
     if slot_size.is_some_and(|size| access > 8 * size as i64) {
@@ -1665,6 +1711,26 @@ fn fold_operand(
                 .clone();
             set_property(cx, replacement, memory, field.name, value);
         }
+    }
+    if let Some(bits) = asm_input {
+        let fields = cx
+            .properties_mut::<OperationProperties>(replacement)
+            .unwrap()
+            .fields_mut();
+        let entry = fields
+            .iter_mut()
+            .find_map(|v| match v {
+                PropValue::Asm(asm) => asm
+                    .entries
+                    .iter_mut()
+                    .find(|e| e.memory_allowed && e.index == index as i64),
+                _ => None,
+            })
+            .expect("copied asm input");
+        let mut props = AddressProps::new(AddressKind::Plain);
+        props.address = Some(address.clone());
+        *entry = AsmOperand::memory(bits, props);
+        entry.index = index as i64;
     }
     if let Some(probe) = crate::mir::pseudo_probe::call_probe(cx, operation).cloned() {
         cx.properties_mut::<OperationProperties>(replacement)
@@ -1742,6 +1808,11 @@ fn fold_operand(
 
     // Carry over the operands and results beyond the instruction description.
     for source in declared_operands(opcode)..cx.operation(operation).operands().len() {
+        if asm_input.is_some() && source == index {
+            // Keep every other operand number intact, including ties and address registers.
+            add_mi_operand(cx, replacement, Some(state), Some(Type::State));
+            continue;
+        }
         let constraint =
             operand_constraint_of(cx, operation, source).expect("extra operand constraint");
         let input = cx.operand(cx.operation(operation).operands()[source]).value;
