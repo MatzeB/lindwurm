@@ -1545,6 +1545,21 @@ fn keep_low_half(cx: &mut Context, operation: OperationId, number: usize, old: O
     new.subregister = old.subregister;
 }
 
+/// Operands of the opcode itself. Calls can also carry arguments and frame readiness.
+fn declared_operands(opcode: Opcode) -> usize {
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .filter(|spec| {
+            matches!(
+                spec,
+                OperandSpec::ReadRegister { .. } | OperandSpec::ReadState { .. }
+            )
+        })
+        .count()
+}
+
 /// `fold_reload()` for any constant address, read in `state`; `slot_size` is the size of the
 /// frame slot the address names, if it names one.
 fn fold_operand(
@@ -1629,24 +1644,40 @@ fn fold_operand(
             set_property(cx, replacement, memory, field.name, value);
         }
     }
-    let mut old_results: Vec<ValueId> = opcode
-        .info()
-        .operands()
+    if let Some(probe) = crate::mir::pseudo_probe::call_probe(cx, operation).cloned() {
+        cx.properties_mut::<OperationProperties>(replacement)
+            .expect("MIR properties")
+            .set_call_probe(Some(probe));
+    }
+    // transfer_result removes the result from its old owner. Keep the original
+    // numbering while moving the state and register results in spec order.
+    let results = smallvec::SmallVec::<[ValueId; 4]>::from_slice(cx.operation(operation).results());
+    let specs = opcode.info().operands();
+    let mut old_results = specs.iter().filter_map(|spec| match *spec {
+        OperandSpec::WriteRegister { result, .. } => Some(results[usize::from(result)]),
+        _ => None,
+    });
+    let mut old_states = specs.iter().filter_map(|spec| match *spec {
+        OperandSpec::WriteState { result } => Some(results[usize::from(result)]),
+        _ => None,
+    });
+    // A call stays at its own place in the state chain. Other memory forms
+    // depend on frame setup alone.
+    let own_state = specs
         .iter()
-        .filter_map(|spec| match *spec {
-            OperandSpec::WriteRegister { result, .. } => {
-                Some(cx.operation(operation).results()[usize::from(result)])
+        .find_map(|spec| match *spec {
+            OperandSpec::ReadState { operand } => {
+                Some(operand_value(cx, operation, operand.into()))
             }
             _ => None,
         })
-        .collect();
-    old_results.reverse();
+        .unwrap_or(state);
     let mut moved = HashMap::default();
     let mut sources = sources.into_iter();
     for spec in memory.info().operands() {
         match *spec {
             OperandSpec::ReadState { .. } => {
-                add_mi_operand(cx, replacement, Some(state), Some(Type::State));
+                add_mi_operand(cx, replacement, Some(own_state), Some(Type::State));
             }
             OperandSpec::ReadRegister {
                 operand,
@@ -1669,20 +1700,59 @@ fn fold_operand(
             OperandSpec::Address { name, kind, .. } => {
                 set_address(cx, replacement, memory, name, kind, address);
             }
+            OperandSpec::WriteState { .. } if let Some(result) = old_states.next() => {
+                cx.transfer_result(result, replacement);
+            }
             OperandSpec::WriteState { .. } | OperandSpec::AntiDependencyState { .. } => {
                 cx.add_result(replacement, Type::State);
             }
             OperandSpec::WriteRegister { .. } => {
                 // The register form's results, in the same order.
                 let result = old_results
-                    .pop()
+                    .next()
                     .expect("a register result of the register form");
                 cx.transfer_result(result, replacement);
             }
             _ => {}
         }
     }
-    assert!(old_results.is_empty());
+    assert!(old_results.next().is_none());
+
+    // Carry over the operands and results beyond the instruction description.
+    for source in declared_operands(opcode)..cx.operation(operation).operands().len() {
+        let constraint =
+            operand_constraint_of(cx, operation, source).expect("extra operand constraint");
+        let input = cx.operand(cx.operation(operation).operands()[source]).value;
+        moved.insert(source, cx.operation(replacement).operands().len());
+        add_mi_operand(cx, replacement, input, Some(constraint));
+    }
+    for &result in results
+        .iter()
+        .skip(cx.operation(replacement).results().len())
+    {
+        cx.transfer_result(result, replacement);
+    }
+    assert!(
+        cx.operation(operation)
+            .operands()
+            .iter()
+            .enumerate()
+            .all(|(i, &o)| {
+                let input = cx.operand(o).value;
+                moved.contains_key(&i) || input == Some(value) || input == Some(own_state)
+            }),
+        "{}: an operand is lost in the fold into {}",
+        opcode.name(),
+        memory.name()
+    );
+    assert!(
+        results
+            .iter()
+            .all(|&r| cx.value(r).owner == ValueProducer::Operation(replacement)),
+        "{}: a result is lost in the fold into {}",
+        opcode.name(),
+        memory.name()
+    );
     cx.invalidate_operation(operation);
     Some((replacement, moved))
 }

@@ -148,6 +148,9 @@ pub fn replacement_operands(
                     FoldSource::Memory => read.clone(),
                     FoldSource::Missing => Missing,
                 })
+                // A replacement reads extra operands in their original order,
+                // starting after the memory form's own operands.
+                .chain((declared_operands(memory)..cx.operation(op).operands().len()).map(Register))
                 .collect()
         })
         .collect()
