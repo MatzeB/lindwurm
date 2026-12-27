@@ -148,6 +148,7 @@ from .gen.instructions import (
     I_XOR64mr,
     I_XOR64rm,
 )
+from .inline_asm import InlineAsmProperties
 from .instruction_lists import FULL_STORES, MOVE_LOADS
 from .lifetime import LIFETIME_MARKERS, discard_unused_lifetimes
 from .operands import AddressOperand, AddressProperties
@@ -305,6 +306,11 @@ def _stack_access(
         ):
             raise ValueError("Lifetime boundary must name an entire stack object")
         return StackAccess(operation, slot, reads=False, writes=True, full_write=True)
+    if isinstance(operation.properties, InlineAsmProperties) and any(
+        entry.address is properties and entry.index >= 0
+        for entry in operation.properties.asm.entries
+    ):
+        return StackAccess(operation, slot, reads=True, writes=False)
     addresses = [
         spec for spec in opcode.operands_results if isinstance(spec, AddressOperand)
     ]

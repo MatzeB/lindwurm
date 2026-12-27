@@ -136,7 +136,7 @@ def _resolve_frame_addresses(
         if isinstance(operation.properties, InlineAsmProperties):
             asm = operation.properties.asm
             asm.entries = tuple(
-                replace(entry, address=resolved)
+                replace(entry, address=resolved, index=-1)
                 if entry.address is properties
                 else entry
                 for entry in asm.entries

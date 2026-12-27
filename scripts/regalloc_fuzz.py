@@ -373,6 +373,16 @@ def generate_asm(body: Body) -> str:
                 body.op(f"extractvalue {typ} {aggregate}, {j}")
                 for j in range(len(results))
             ]
+    if rng.random() < 0.5:
+        # Two last uses across a barrier that leaves no caller-saved GPR.
+        a = body.op(f"add i64 {rng.choice(values)}, 17")
+        b = body.op(f"xor i64 {rng.choice(values)}, 23")
+        clobbers = ",".join("~{" + reg + "}" for reg in (*GPRS, "r11", "r15", "rbp"))
+        body.emit(f'call void asm sideeffect "nop", "{clobbers}"()')
+        code = rng.choice(("=r,0,rm", "=r,0,imr", "=r|r,0,r|m"))
+        values.append(
+            body.op(f'call i64 asm "addq $2,$0", "{code},~{{flags}}"(i64 {a},i64 {b})')
+        )
     return body.mix(values, ["i64"] * len(values))
 
 

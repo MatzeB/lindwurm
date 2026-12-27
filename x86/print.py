@@ -170,7 +170,8 @@ def _asm_operands_text(
         ):
             entries.append(quote_string(f"m{address.base}:{entry.bits}"))
         else:
-            entries.append(f'"m:{entry.bits}" {_address_str(address, function)}')
+            frame = f":{entry.index}" if entry.index >= 0 else ""
+            entries.append(f'"m:{entry.bits}{frame}" {_address_str(address, function)}')
     text = "(" + ", ".join(entries) + ")"
     if properties.asm.ties:
         ties = ", ".join(

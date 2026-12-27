@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import copy
-from dataclasses import fields
+from dataclasses import fields, replace
 from typing import cast
 
 from graph.loops import Loop, compute_loopinfo
@@ -18,7 +18,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation
 from mir.arbitrary import is_arbitrary
-from mir.mifunction import MIFunction
+from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
     AntiDependencyState,
     FixedRegisterOperand,
@@ -142,8 +142,10 @@ from .gen.registers import (
     CLS_VR512,
     CLS_VR512_0_15,
     R_EFLAGS,
+    R_RSP,
     X86SubReg,
 )
+from .inline_asm import AsmOperand, AsmOperandKind, InlineAsmProperties
 from .instruction_lists import (
     COMPARISONS,
     CONDITIONAL_MOVES,
@@ -995,6 +997,14 @@ def fold_reload(
     """
     function = operation.block.parent
     assert isinstance(function, MIFunction)
+    if (
+        isinstance(operation.properties, InlineAsmProperties)
+        and index not in dying
+        and len(operation.operands[index].value.uses) > 1
+    ):
+        # Keep a reload needed by another reader, including on an edge.
+        # A post-allocation restore with a single use can always disappear.
+        return None
     if operation.name is I_CALL64r and not _call_target_folds(function):
         return None
     address = ConstantAddress(
@@ -1128,6 +1138,26 @@ def _keep_low_half(
         new.subregister_index = constraint.subregister_index
 
 
+def _asm_input(operation: Operation, index: int) -> AsmOperand | None:
+    properties = operation.props(InlineAsmProperties)
+    function = operation.block.parent
+    assert isinstance(function, MIFunction)
+    if (
+        function.has_property(DYNAMIC_STACK)
+        or properties.clobbers & R_RSP.register_units
+        or function_policy(function).naked
+    ):
+        return None
+    return next(
+        (
+            entry
+            for entry in properties.asm.entries
+            if entry.memory_allowed and entry.index == index
+        ),
+        None,
+    )
+
+
 def _fold_operand(
     operation: Operation, index: int, address: ConstantAddress, state: Value
 ) -> tuple[MIOperation, dict[int, int]] | None:
@@ -1143,7 +1173,15 @@ def _fold_operand(
     value = operation.operands[index].value
     repeated = sum(operand.value is value for operand in operation.operands) > 1
     self_test = name in _SELF_TEST_FOLDS and repeated
-    if self_test:
+    asm_input = None
+    if isinstance(operation.properties, InlineAsmProperties):
+        if repeated or not isinstance(address.symbol_or_stackaddress, StackObject):
+            return None
+        asm_input = _asm_input(operation, index)
+        if asm_input is None:
+            return None
+        memory, renames = name, {}
+    elif self_test:
         memory, renames = _SELF_TEST_FOLDS[name], {}
     else:
         # Folding only one occurrence still needs a reload for the other.
@@ -1154,10 +1192,14 @@ def _fold_operand(
             return None
         memory, renames = entry
     slot = address.symbol_or_stackaddress
-    access = next(
-        spec.size
-        for spec in memory.operands_results
-        if isinstance(spec, AddressOperand)
+    access = (
+        asm_input.bits
+        if asm_input is not None
+        else next(
+            spec.size
+            for spec in memory.operands_results
+            if isinstance(spec, AddressOperand)
+        )
     )
     if isinstance(slot, StackObject) and access > 8 * slot.size_bytes:
         # A 64-bit read of a narrow value's 4-byte slot.
@@ -1182,6 +1224,20 @@ def _fold_operand(
         if field.init and (self_test or hasattr(operation.properties, field.name))
     }
     properties = properties_type(**immediates)
+    if asm_input is not None:
+        assert isinstance(properties, InlineAsmProperties)
+        read = AsmOperand(
+            AsmOperandKind.MEMORY,
+            index,
+            asm_input.bits,
+            address=AddressProperties(address),
+        )
+        properties.asm = replace(
+            properties.asm,
+            entries=tuple(
+                read if item is asm_input else item for item in properties.asm.entries
+            ),
+        )
     replacement: MIOperation = Operation(
         name=memory, block=INVALID_BLOCK, properties=properties
     )
@@ -1239,6 +1295,11 @@ def _fold_operand(
     declared = _declared_operands(name)
     constraints = operand_constraints(operation)
     for source in range(declared, len(operation.operands)):
+        if asm_input is not None and source == index:
+            # Frame readiness in the old input position preserves every
+            # other operand number, including ties and address references.
+            add_mi_operand(replacement, type_state, state)
+            continue
         constraint = constraints[source]
         assert constraint is not None
         moved[source] = len(replacement.operands)
@@ -1487,6 +1548,8 @@ def folds_reload(operation: Operation, index: int) -> bool:
     value = operation.operands[index].value
     if sum(operand.value is value for operand in operation.operands) > 1:
         return name in _SELF_TEST_FOLDS
+    if isinstance(operation.properties, InlineAsmProperties):
+        return _asm_input(operation, index) is not None
     folded = next(
         (
             spec.name
@@ -1955,6 +2018,18 @@ def replacement_operands(
     memory = operation.name
     assert isinstance(original, MIOperationName)
     assert isinstance(memory, MIOperationName)
+    if original is memory and isinstance(operation.properties, InlineAsmProperties):
+        mapping: list[OperandSource] = list(range(len(operation.operands)))
+        for item in operation.properties.asm.entries:
+            if item.address is not None and item.index >= 0:
+                constant = item.address.address
+                assert constant is not None and isinstance(
+                    constant.symbol_or_stackaddress, StackObject
+                )
+                mapping[item.index] = SlotRead(
+                    constant.symbol_or_stackaddress, item.bits
+                )
+        return [tuple(mapping)]
     address = next(
         (spec for spec in memory.operands_results if isinstance(spec, AddressOperand)),
         None,

@@ -774,6 +774,12 @@ def select_inline_asm(
             AsmOperand(
                 AsmOperandKind.OPERAND,
                 operand.number,
+                bits=binding.bits,
+                memory_allowed=(
+                    isinstance(operand_constraint, RegisterClassOperand)
+                    and (allows_memory(constraint) or constraint.memory_alternative)
+                    and permits_memory(template, index)
+                ),
                 register_class=operand_constraint.register_class
                 if isinstance(operand_constraint, RegisterClassOperand)
                 else None,

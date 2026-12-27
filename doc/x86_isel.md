@@ -716,6 +716,22 @@ two memory inputs must accept them together. Clang 23 passes both inputs
 of a two-input `rm,rm` comparison in memory and its assembler rejects
 the resulting memory-to-memory comparison.
 
+An untied direct input that still accepts memory prints as `"o2:64:m"`
+for operand 2 reading 64 bits. Only plain template references qualify.
+Width, high-byte, vector and other modifiers keep the register spelling,
+even in an unselected dialect variant. For a separate memory column,
+permission requires the other rows to stay identical. Grant at most one
+such switch, since two alternatives need not be legal together. Ordinary
+mixed codes like `rm` in the chosen column stay independent.
+
+The allocator can then read an existing spill slot (doc/regalloc.md,
+"Reading a spilled operand from its slot"). MIR prints `"m:64:2" slot`
+where operand 2 now supplies frame readiness. Resolving the frame leaves
+an ordinary address. An indirect output, a tie, a fixed register or an
+input in a naked function or with a moving stack pointer cannot fold a
+reload. Selection still prefers an immediate, then a load at its original
+address, before asking for a register.
+
 These are llc's classes in 64-bit mode, where `q` and `l` mean any
 general register. With several of these codes the first of `r`, `q`, `l`,
 `Q` and `R` decides, as in llc: `Qr` is Q, so `${N:h}` works with it, and

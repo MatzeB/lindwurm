@@ -908,6 +908,16 @@ an operand or result in the explicit clobbers of a non-call
 
 ## Reading a spilled operand from its slot
 
+On x86 an inline assembly input marked as accepting memory can use a
+spill slot at its declared read width. It goes through the same fold as
+a call with extra operands. The replacement keeps the opcode, the state
+chain and every result. Frame readiness takes the input's old position
+so that all ties, address registers and other operands keep their numbers.
+The value checker maps that position to a read of the slot. Stack contents
+SSA sees a read, even though the opaque assembly may have other effects.
+An ordinary indirect address carries no such promise. See doc/x86_isel.md,
+"Inline assembly", for the selection and stack restrictions.
+
 Before an operation is allocated, an operand whose value is only in its stack
 slot, and which nothing after it in the block reads, is read from the slot by
 the operation itself where the target has a memory form for it

@@ -52,6 +52,7 @@ from mir.mioperation import (
     remapped_operand_index,
 )
 from mir.mistack import StackObject
+from mir.mistate import type_state
 from mir.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 from mir.symbol import SymbolName
 
@@ -60,6 +61,9 @@ from .gen.registers import (
     CLS_GR64,
     CLS_GR64_ABCD,
     CLS_GR64_NOREX,
+    CLS_VR128,
+    CLS_VR256,
+    CLS_VR512,
     R_DF,
     R_EFLAGS,
     R_FPSW,
@@ -98,14 +102,19 @@ class AsmOperand:
     symbol: SymbolName | None = None
     spelling: X86SubReg | None = None
 
-    # MEMORY uses the whole address instead of an operand index.
+    # A register input which may instead read these bits from its spill.
+    memory_allowed: bool = False
+    # For a folded reload index names the frame operand that replaced
+    # the register. Other MEMORY entries have no such operand (-1).
     address: AddressProperties | None = None
 
     def remapped(self, mapping: Sequence[int | None]) -> AsmOperand:
         if self.address is not None:
             address = replace(self.address)
             address.remap_operands(mapping)
-            return replace(self, address=address)
+            return replace(
+                self, address=address, index=remapped_operand_index(mapping, self.index)
+            )
         if self.kind in (AsmOperandKind.OPERAND, AsmOperandKind.ADDRESS):
             return replace(self, index=remapped_operand_index(mapping, self.index))
         return self
@@ -126,6 +135,8 @@ class AsmOperand:
 
     def text(self) -> str:
         key = f"{self.kind.value}{self.index}"
+        if self.memory_allowed:
+            return f"{key}:{self.bits}:m"
         if self.kind in _DIRECT_REGISTER_KINDS:
             if self.spelling is None:
                 return key
@@ -177,6 +188,31 @@ def uses_gpr(constraint: AsmRegisterConstraint) -> bool:
     return constraint.register_class in GPR_CLASSES
 
 
+def _valid_slot_read(entry: AsmOperand, operation: MIOperation) -> bool:
+    address = entry.address
+    return (
+        address is not None
+        and address.base == address.index == -1
+        and address.segment is None
+        and address.address is not None
+        and address.address.offset == 0
+        and isinstance(slot := address.address.symbol_or_stackaddress, StackObject)
+        and 0 < entry.bits <= 8 * slot.size_bytes
+        and entry.index < len(operation.operands)
+        and operation.operands[entry.index].value.type is type_state
+    )
+
+
+def _valid_memory_width(binding: RegisterClassOperand, bits: int) -> bool:
+    if uses_gpr(binding):
+        return bits == _GPR_PART_BITS.get(binding.subregister_index, 64)
+    if binding.register_class is CLS_VR128:
+        return bits in (32, 64, 128)
+    if binding.register_class is CLS_VR256:
+        return bits == 256
+    return binding.register_class is CLS_VR512 and bits == 512
+
+
 @dataclass(slots=True)
 class AsmOperands:
     """The template's operands in order, and the ties of inputs to outputs:
@@ -189,6 +225,8 @@ class AsmOperands:
         for entry in self.entries:
             if entry.address is not None:
                 yield from entry.address.operand_indices()
+                if entry.index >= 0:
+                    yield entry.index
             elif entry.kind in (AsmOperandKind.OPERAND, AsmOperandKind.ADDRESS):
                 yield entry.index
         for operand, _result in self.ties:
@@ -209,11 +247,26 @@ class AsmOperands:
     def verify_references(self, operation: MIOperation) -> Iterable[str]:
         """Check template entries reference the typed registers and edges."""
         for number, entry in enumerate(self.entries):
+            if entry.memory_allowed:
+                binding = entry.constraint(operation)
+                props = operation.props(InlineAsmProperties)
+                if (
+                    entry.kind is not AsmOperandKind.OPERAND
+                    or not isinstance(binding, RegisterClassOperand)
+                    or binding.tied_to is not None
+                    or binding.outer_class is not None
+                    or entry.spelling is not None
+                    or not permits_memory(props.template, number)
+                    or not _valid_memory_width(binding, entry.bits)
+                ):
+                    yield f"inline asm operand {number} cannot fold a reload"
             if entry.kind is AsmOperandKind.LABEL:
                 if not 0 < entry.index < len(operation.block.outs):
                     yield f"inline asm operand {number} has no label edge"
                 continue
             if entry.kind is AsmOperandKind.MEMORY:
+                if entry.index >= 0 and not _valid_slot_read(entry, operation):
+                    yield f"inline asm operand {number} needs slot and frame state"
                 if entry.address is None or not 0 <= entry.address.scale <= 3:
                     yield f"inline asm operand {number} needs a valid memory address"
                 else:
@@ -354,6 +407,7 @@ class Constraint:
     condition: CCODE | None = None
     # `!i`: an indirect destination of `callbr`, which takes no argument.
     label: bool = False
+    memory_alternative: bool = False
 
 
 @dataclass(slots=True)
@@ -474,7 +528,7 @@ def parse_constraints(
         for column, code in zip(columns, codes, strict=True):
             column.append(prefix + code)
 
-    best: tuple[int, Constraints] | None = None
+    best: tuple[int, Constraints, list[str]] | None = None
     errors: list[str] = []
     for column in columns:
         try:
@@ -488,13 +542,23 @@ def parse_constraints(
             errors.append(str(error))
             continue
         if best is None or cost < best[0]:
-            best = cost, candidate
+            best = cost, candidate, column
     if best is None:
         raise InlineAsmError(
             f"inline asm constraint '{text}' has no usable alternative: "
             + "; ".join(dict.fromkeys(errors))
         )
-    return best[1]
+    # A later spill may change this input alone only if the other
+    # bindings stay legal. Require identical rows everywhere else.
+    _, chosen, winner = best
+    for column in columns:
+        changes = [i for i, code in enumerate(column) if code != winner[i]]
+        if len(changes) == 1 and column[changes[0]].lstrip("%") == "m":
+            # Two independent switches might not exist together.
+            operand = sum(not row.startswith("~") for row in column[: changes[0]])
+            chosen.operands[operand].memory_alternative = True
+            break
+    return chosen
 
 
 def _parse_column(text: str) -> Constraints:
@@ -710,6 +774,8 @@ def parse_asm_operand(text: str) -> AsmOperand:
         raise ValueError(f"malformed inline asm operand '{text}'")
     kind = AsmOperandKind(match[1])
     detail = match[4]
+    if kind is AsmOperandKind.OPERAND and detail == "m":
+        return AsmOperand(kind, int(match[2]), int(match[3]), memory_allowed=True)
     if kind in _DIRECT_REGISTER_KINDS and detail is None:
         # The legacy spelling always included a width. The parser discards
         # it when the register constraint already implies the same view.

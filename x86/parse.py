@@ -598,11 +598,12 @@ def _parse_inline_asm(
         try:
             text = parse.expect_name("an asm operand")
             if text.startswith("m:"):
+                bits, _, frame = text[2:].partition(":")
                 entries.append(
                     AsmOperand(
                         AsmOperandKind.MEMORY,
-                        -1,
-                        int(text[2:]),
+                        int(frame) if frame else -1,
+                        int(bits),
                         address=_parse_address(parse),
                     )
                 )

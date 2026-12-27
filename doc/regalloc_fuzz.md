@@ -41,6 +41,8 @@ its code.
   Indexed loads feed memory-capable inputs. Volatility, another read
   or an intervening write can keep a load separate. Some templates
   overwrite the source through a pointer before reading the input.
+  A final pair of values can cross a clobber of all available general
+  registers into a tied input and an untied memory-capable input.
 - **joins**: a loop whose body is a DAG of blocks with branches and
   switches. Every edge exchanges values of the same type, so joins and the
   back edge need parallel copies, many of them cycles, over critical edges;

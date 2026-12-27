@@ -1,0 +1,64 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @probe(i64, i64)
+!llvm.dbg.cu = !{!2}
+!2 = distinct !DICompileUnit(language: DW_LANG_C11, file: !3, producer: "hand", isOptimized: true, runtimeVersion: 0, emissionKind: NoDebug)
+!3 = !DIFile(filename: "p.c", directory: "/")
+!4 = !DISubroutineType(types: !5)
+!5 = !{null}
+!10 = distinct !DISubprogram(name: "probe", scope: !3, file: !3, line: 1, type: !4, unit: !2, spFlags: DISPFlagDefinition)
+!llvm.module.flags = !{!0, !1}
+!llvm.pseudo_probe_desc = !{!20}
+!0 = !{i32 2, !"Debug Info Version", i32 3}
+!1 = !{i32 7, !"Dwarf Version", i32 5}
+!20 = !{i64 11, i64 4294967295, !"probe"}
+}
+x = import x86
+func @probe scheduled {
+  debug !10
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15) pseudo_probes=("11 1 0 0"):
+    %10:state = x.INLINEASM ["nop", (), 0x1ff0000fc0000000000000000000000000000067e000000000001ffff80000bf000000003c0000ff] %0:state
+    %11:state, %12:x.gr64 = x.INLINEASM ["add $2, $0", ("r1", "o1", "o2:64:m"), ties=(1: 1), 0x800000000000] %10:state, %2:x.gr64, %1:x.gr64
+    x.RET64
+    > ^exit %11, %12, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+// ```output
+// func @probe scheduled registers_assigned {
+//   debug !10
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15) pseudo_probes=("11 1 0 0"):
+//     %10:state = g.frame_setup %0:state
+//     %11:state = x.MOV64mr [stack] %10:state, %9:x.gr64
+//     %12:state = x.MOV64mr [stack.0] %10:state, %8:x.gr64
+//     %13:state = x.MOV64mr [stack.1] %10:state, %7:x.gr64
+//     %14:state = x.MOV64mr [stack.2] %10:state, %6:x.gr64
+//     %15:state = x.MOV64mr [stack.3] %10:state, %5:x.gr64
+//     %16:state = x.MOV64mr [stack.4] %10:state, %4:x.gr64
+//     %17:state = x.MOV64mr [stack.5] %10:state, %2:x.gr64
+//     %18:state = x.MOV64mr [stack.6] %10:state, %1:x.gr64
+//     %19:state = x.INLINEASM ["nop", (), 0x1ff0000fc0000000000000000000000000000067e000000000001ffff80000bf000000003c0000ff] %0:state
+//     %20:state, %21:x.gr64[x.rax] = x.MOV64rm [stack.5] %10:state
+//     %22:state, %23:x.gr64[x.rax] = x.INLINEASM ["add $2, $0", ("r1", "o1", "m:64:2" stack.6), ties=(1: 1), 0x800000000000] %19:state, %21:x.gr64, %10:state
+//     %24:state, %25:x.gr64[x.rbx] = x.MOV64rm [stack.4] %10:state
+//     %26:state, %27:x.gr64[x.rbp] = x.MOV64rm [stack.3] %10:state
+//     %28:state, %29:x.gr64[x.r12] = x.MOV64rm [stack.2] %10:state
+//     %30:state, %31:x.gr64[x.r13] = x.MOV64rm [stack.1] %10:state
+//     %32:state, %33:x.gr64[x.r14] = x.MOV64rm [stack.0] %10:state
+//     %34:state, %35:x.gr64[x.r15] = x.MOV64rm [stack] %10:state
+//     x.RET64
+//     > ^exit %22, %23, %3, %25, %27, %29, %31, %33, %35
+//   ^exit(%36:state, %37:x.rax, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=8, align=8, does_not_escape=true, model=direct
+//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

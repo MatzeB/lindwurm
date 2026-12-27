@@ -1,0 +1,755 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @spill(i64, i64)
+declare i64 @bar(i64, i64)
+declare i32 @small(i32, i32)
+declare double @vector(double, double)
+declare i64 @fp(i64, i64) "frame-pointer"="all"
+declare i64 @second(i64, i64)
+declare i64 @repeat(i64, i64)
+declare i64 @view(i64, i64)
+declare i64 @tied(i64, i64)
+declare i64 @column(i64, i64)
+declare i64 @both(i64, i64)
+declare i64 @dynamic(i64, i64) "frame-pointer"="all"
+}
+g = import generic
+func @spill {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r,0,rm,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	spill
+// .p2align	4, 0x90
+// .type	spill,@function
+// spill:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	16(%rsp), %rax
+// 	#APP
+// 	add 8(%rsp), %rax
+// 	#NO_APP
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	spill, .Lfunc_end0-spill
+// 	.cfi_endproc
+// ```
+func @bar {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r|r,0,r|m,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	bar
+// .p2align	4, 0x90
+// .type	bar,@function
+// bar:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	16(%rsp), %rax
+// 	#APP
+// 	add 8(%rsp), %rax
+// 	#NO_APP
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end1:
+// .size	bar, .Lfunc_end1-bar
+// 	.cfi_endproc
+// ```
+func @small {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i32>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r,0,g,~{flags}", function_type=llvm<"i32 (i32, i32)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	small
+// .p2align	4, 0x90
+// .type	small,@function
+// small:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 64
+// 	movl	%esi, (%rsp)
+// 	movl	%edi, 4(%rsp)
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movl	(%rsp), %eax
+// 	#APP
+// 	add 4(%rsp), %eax
+// 	#NO_APP
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end2:
+// .size	small, .Lfunc_end2-small
+// 	.cfi_endproc
+// ```
+func @vector {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{xmm0},~{xmm1},~{xmm2},~{xmm3},~{xmm4},~{xmm5},~{xmm6},~{xmm7},~{xmm8},~{xmm9},~{xmm10},~{xmm11},~{xmm12},~{xmm13},~{xmm14},~{xmm15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<double>, %2:state = g.inline_asm_call [asm_string=b"addsd $2, $0", constraints=b"=x,0,xm,~{flags}", function_type=llvm<"double (double, double)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// .text
+// .globl	vector
+// .p2align	4, 0x90
+// .type	vector,@function
+// vector:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movups	%xmm1, (%rsp)
+// 	movups	%xmm0, 16(%rsp)
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movups	(%rsp), %xmm0
+// 	#APP
+// 	addsd 16(%rsp), %xmm0
+// 	#NO_APP
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end3:
+// .size	vector, .Lfunc_end3-vector
+// 	.cfi_endproc
+// ```
+func @fp {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r,0,rm,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	fp
+// .p2align	4, 0x90
+// .type	fp,@function
+// fp:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%r15
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	pushq	%rdi
+// 	pushq	%rax
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	-48(%rbp), %rax
+// 	#APP
+// 	add -56(%rbp), %rax
+// 	#NO_APP
+// 	addq	$24, %rsp
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// .Lfunc_end4:
+// .size	fp, .Lfunc_end4-fp
+// 	.cfi_endproc
+// ```
+func @second {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r,0,rm,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    %n:llvm<i64> = g.sub %r, %a
+    g.return
+    > ^exit %2, %n
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	second
+// .p2align	4, 0x90
+// .type	second,@function
+// second:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	16(%rsp), %rax
+// 	movq	8(%rsp), %rcx
+// 	#APP
+// 	add %rcx, %rax
+// 	#NO_APP
+// 	subq	%rcx, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end5:
+// .size	second, .Lfunc_end5-second
+// 	.cfi_endproc
+// ```
+func @repeat {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r,0,rm,~{flags}", function_type=llvm<"i64 (i64, i64)">] %a, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	repeat
+// .p2align	4, 0x90
+// .type	repeat,@function
+// repeat:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 64
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	(%rsp), %rax
+// 	#APP
+// 	add %rax, %rax
+// 	#NO_APP
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end6:
+// .size	repeat, .Lfunc_end6-repeat
+// 	.cfi_endproc
+// ```
+func @view {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add ${2:q}, $0", constraints=b"=r,0,rm,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	view
+// .p2align	4, 0x90
+// .type	view,@function
+// view:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	16(%rsp), %rax
+// 	movq	8(%rsp), %rcx
+// 	#APP
+// 	add %rcx, %rax
+// 	#NO_APP
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end7:
+// .size	view, .Lfunc_end7-view
+// 	.cfi_endproc
+// ```
+func @tied {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=rm,0,r,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	tied
+// .p2align	4, 0x90
+// .type	tied,@function
+// tied:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	16(%rsp), %rax
+// 	movq	8(%rsp), %rcx
+// 	#APP
+// 	add %rcx, %rax
+// 	#NO_APP
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end8:
+// .size	tied, .Lfunc_end8-tied
+// 	.cfi_endproc
+// ```
+func @column {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r|{dx},0,r|m,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	column
+// .p2align	4, 0x90
+// .type	column,@function
+// column:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	16(%rsp), %rax
+// 	movq	8(%rsp), %rcx
+// 	#APP
+// 	add %rcx, %rax
+// 	#NO_APP
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end9:
+// .size	column, .Lfunc_end9-column
+// 	.cfi_endproc
+// ```
+func @both {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{rbp},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %0
+    %r:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"movq $1, $0; addq $2, $0", constraints=b"=&r,rm,rm,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	both
+// .p2align	4, 0x90
+// .type	both,@function
+// both:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 64
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 72
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 80
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	#APP
+// 	movq 16(%rsp), %rax; addq 8(%rsp), %rax
+// 	#NO_APP
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end10:
+// .size	both, .Lfunc_end10-both
+// 	.cfi_endproc
+// ```
+func @dynamic {
+  attributes "frame-pointer"="all"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %ptr:llvm<ptr>, %1:state = g.alloca [allocated_type=llvm<i8>] %a, %0
+    %2:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"r", function_type=llvm<"void (ptr)">, side_effects=true] %ptr, %1
+    %3:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{rax},~{rbx},~{rcx},~{rdx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15}", function_type=llvm<"void ()">, side_effects=true] %2
+    %r:llvm<i64>, %4:state = g.inline_asm_call [asm_string=b"add $2, $0", constraints=b"=r,0,rm,~{flags}", function_type=llvm<"i64 (i64, i64)">] %b, %a, %3
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	dynamic
+// .p2align	4, 0x90
+// .type	dynamic,@function
+// dynamic:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	movq	%rsp, %rbp
+// 	.cfi_def_cfa_register %rbp
+// 	pushq	%r15
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_offset %rbx, -56
+// 	subq	$24, %rsp
+// 	leaq	15(%rdi), %rax
+// 	andq	$-16, %rax
+// 	movq	%rsp, %rcx
+// 	subq	%rax, %rcx
+// 	movq	%rcx, %rsp
+// 	movq	%rsp, %rax
+// 	#APP
+// 	# %rax
+// 	#NO_APP
+// 	movq	%rsi, -64(%rbp)
+// 	movq	%rdi, -56(%rbp)
+// 	#APP
+// 	nop
+// 	#NO_APP
+// 	movq	-64(%rbp), %rax
+// 	movq	-56(%rbp), %rcx
+// 	#APP
+// 	add %rcx, %rax
+// 	#NO_APP
+// 	leaq	-40(%rbp), %rsp
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
+// 	.cfi_def_cfa %rsp, 8
+// 	retq
+// .Lfunc_end11:
+// .size	dynamic, .Lfunc_end11-dynamic
+// 	.cfi_endproc
+// ```
