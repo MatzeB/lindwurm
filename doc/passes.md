@@ -241,7 +241,7 @@ passes need not depend on their immediate neighbors.
 | `legalize_x86_vectors` | the above; within it: `half` and `bfloat` held as i16 bits first (isel/half_promotion.py, doc/x86_isel.md "Half precision"), then `lower_wide_integer_bitcasts()` (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | no `half` loads, stores, conversions or comparisons; i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | A, D. Choose legal pieces for connected operations. See below. |
 | `remove_unread_loads` | vector pieces and explicit memory state | no ordinary load kept solely by dead uses | D. Trace live effects through state after splitting creates unused pieces. |
 | `cse_constants` | — | shared constants and globals, which switch lowering compares by SSA identity | D. Intern equivalent constants across blocks before switch lowering compares edge values by identity. |
-| `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left; a loop that a switch on a constant leaves with no way out gets its never-taken exit | C. Replace multiway branches and repair exits of newly closed loops. |
+| `lower_x86_switches` | integer selectors of 1 to 128 bits | no `switch` left; a loop that a switch on a constant leaves with no way out gets its never-taken exit | C. Replace multiway branches and repair exits of newly closed loops. |
 | `lower_x86_mir` | vectors legalized | constant expressions exposed; i128 division and conversions as runtime calls; odd-sized accesses split; dynamic allocas rounded; thread-local addresses expanded; scalar GEPs as `PtrAdd` chains with indices truncated to the index width; byte combining and store merging done | A, D. Expose wide computations and combine memory accesses across instructions. See below. |
 | `lower_wide_integers` | GEPs lowered, wide bitcasts bridged, constant expressions exposed (doc/wide_integers.md) | no i65..i128 computation and no equality of wider loads; only `join_integers`/`extract_integer` pairs at calls, returns and edges | A. Keep wide integers only at supported boundaries. ABI planning checks this. |
 | `lower_x86_selects` | before ABI materialization and scalar legalization | profitable FP selects, selects a profile predicts and selects of a load only they read as branch diamonds | C. Form diamonds while arm computations are still generic. |
@@ -259,7 +259,8 @@ Several passes check their own preconditions.
 - The call registries in `x86_rewrite_libcalls` and
   `x86_rewrite_memory_calls` check eligibility and plan a rewrite before
   changing the call.
-- `lower_x86_switches` rejects selectors wider than 64 bits.
+- `lower_x86_switches` rejects selectors wider than 128 bits and restricts
+  wider-than-word cases to comparisons.
 - `lower_wide_integers` diagnoses a remaining GEP, wide bitcast or
   constant expression and names the pass responsible for lowering it.
 - `plan_x86_abi` calls `check_wide_integers_lowered()` on entry.

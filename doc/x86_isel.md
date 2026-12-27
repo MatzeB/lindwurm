@@ -731,7 +731,7 @@ early-clobber outputs, most tied to their inputs (`+&r`), and immediates.
 
 minisat's `_FPU_GETCW`/`_FPU_SETCW` change the x87 control word. Like llc,
 we do not order x87 arithmetic against them; only fp80 values use x87 here.
-Everything else raises `InlineAsmError` (TODO.md, item 8).
+Everything else raises `InlineAsmError` (see [inline assembly](../TODO.md#inline-assembly)).
 
 ### Asm goto
 
@@ -4431,3 +4431,18 @@ local register consumers, bases defined in the loop block and pointers passed
 through a backedge. A bounded local index walk must reach a genuinely updated
 loop argument; invariant sums retain their single materialized address. Those cases can require the old and updated pointers to
 remain live together, so the ordinary protected-address policy still applies.
+
+## Signed zeros in minnum and maxnum
+
+Without `nsz`, ordering negative zero below positive zero would require
+the extra compare, logical operation and blend of `maximum` on ordinary
+library calls. Defer that change while llc also leaves the zeros unordered
+(LLVM issue 174730). Our tie chooses the second operand, llc the first.
+On AVX-512DQ consider VRANGEPS and VRANGESD if this is reopened.
+
+## Scaled carry constants
+
+A general upper-dword CMOV for a scaled carry can keep a constant live
+and add a callee save. The tradeoff depends on reuse and loop placement.
+Avoid an unconditional rule or a test for a particular limb count.
+See the scaled carry trial in doc/benchmark_log.md.

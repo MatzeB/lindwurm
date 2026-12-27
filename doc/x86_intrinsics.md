@@ -20,9 +20,9 @@ Coverage is for **calls to the named intrinsic**. Selecting the same machine
 opcode from generic MIR, or having a generated opcode definition, does not
 implement that call. For example, generic `ptest` recognition did not
 accept `llvm.x86.sse41.ptestz` until it had its own selector. Likewise, `llvm.pdep`, `llvm.pext` and ordinary
-`llvm.fma` are outside this inventory. The numbering and work order in
-[TODO.md](../TODO.md) follow shared implementation needs. The first three
-groups address reported inputs. Before selection, the reader upgrades older
+`llvm.fma` are outside this inventory. The family tables below distinguish
+missing signatures from incomplete operand forms. See also the
+[remaining work](../TODO.md#remaining-atomics-bundles-and-intrinsics). Before selection, the reader upgrades older
 `llvm.x86.bmi.{pdep,pext}.{32,64}` declarations to the generic LLVM 23 names.
 
 ## Existing implementation

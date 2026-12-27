@@ -279,7 +279,8 @@ conversions to and from float/double to compiler runtime calls before this
 pass. Their logical i128 arguments and results use the ordinary pair ABI;
 see [x86 runtime lowering](x86_isel.md#wide-integers).
 
-Ranked by how likely code needs them; TODO.md item 3 tracks them:
+The remaining cases, ordered by expected use, are also tracked under
+[wide integers](../TODO.md#wide-integers).
 
 1. Large products currently use schoolbook expansion. A runtime routine
    could bound code size at the largest widths.

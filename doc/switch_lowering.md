@@ -584,9 +584,9 @@ reachable defaults containing calls, multiple tables/functions and PIC linking.
 Inspect all intermediate MIR with the existing verifier. Test disabled-table
 policies and huge sparse ranges for correct fallback and bounded planning work.
 
-Initial x86 execution support should match its current scalar integer range
-(1 through 64 bits); a generic plan can describe wider integers, but the target
-must reject unsupported widths explicitly until multiword comparisons exist.
+x86 materializes selectors through i128. Above 64 bits the planner
+uses comparison trees, which wide integer lowering turns into limb
+comparisons. Wider selectors still fail before planning.
 
 ## Current design
 

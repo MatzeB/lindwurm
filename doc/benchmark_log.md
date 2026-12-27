@@ -47,6 +47,15 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Earlier scalar and vector observations from the work list
+
+- Ordering the two zeros for ordinary minnum and maxnum was estimated
+  to cost three extra instructions for plain library calls, three to six
+  without flags and one to four with only `nnan`.
+- In the vector lane cut, alternatives within 10% by estimated cost
+  differed fivefold in generated code in `reading_cache_init`. Counter
+  lanes with variable initial values each need a register.
+
 ## 2026-12-26 — Earlier probe and register trials from the work list
 
 These figures predate the cleanup at `893b77e60`.

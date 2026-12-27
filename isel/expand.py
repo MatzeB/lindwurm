@@ -1495,7 +1495,7 @@ def float_minmax(
       `maximum` takes for it would cost a compare, a logical operation and
       a blend on every `fmax()` and `fmin()` of C without fast math;
       AVX-512DQ's VRANGEPS orders the zeros in one instruction, should it
-      ever be done (TODO.md, "Float sums and vector math").
+      ever be done (doc/x86_isel.md, "Signed zeros in minnum and maxnum").
     - `maximum`/`minimum`: NaN where either operand is, their sum quieting
       it; +0 is above -0, so equal operands give the AND (maximum) or the
       OR (minimum) of their bits, which is either one where they are equal
