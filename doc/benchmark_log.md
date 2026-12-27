@@ -73,8 +73,9 @@ Phase 1, DynamoRIO instructions and code bytes, geomean llpc/llc:
 | openssl | 1.005 | 1.119 | 0.987 | 1.142 |
 | cpython | 0.968 | 1.107 | 0.941 | 1.169 |
 
-- Stack accesses are 80-95% of the extra bytes in every suite, mostly in
-  code that does not run: fewer callee-saved homes, values stored before
+- Stack accesses are most of the extra bytes, mostly in code that does not
+  run: in plain mode 82% for default, 89% for SPEC, 95% for CPython and
+  about half for Folly. Fewer callee-saved homes, values stored before
   calls and reloaded after each ("Exchanging a caller's value at a call",
   regalloc.md). Plain mode adds longer stack displacements and padding.
 - Largest instruction losses with their causes: scalarized alias checks of
@@ -135,8 +136,8 @@ and 32, 3 runs each, cycles against llc of the same target:
 
 The CMOV forms halve the branch misses (41M against 81M) and still take
 9-12% more cycles. The hand-edited branches keep -INFTY in a register and
-one more stack reload than e2e404dd7, which explains the rest. The target
-is not the cause: 1.012-1.016 in the rounds of 2026-11-17/18 predate
+one more stack reload than e2e404dd7, which probably explains the rest. The
+target is not the cause: 1.012-1.016 in the rounds of 2026-11-17/18 predate
 b04ede843. Of the innermost loops without calls in all suites, only
 hmmer's `P7Viterbi` and `P7WeeViterbi`, nussinov's two and CPython's
 `random_seed` store a value read back one iteration later in a loop with
