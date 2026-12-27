@@ -117,9 +117,114 @@ fn clobber(name: &str) -> Result<RegisterUnits, String> {
     })
 }
 
-/// LLVM's constraint string, as `InlineAsm::ParseConstraints()` reads it, for the forms this
-/// backend handles.
-pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
+fn split_prefix(entry: &str) -> (&str, &str) {
+    let rest = entry.trim_start_matches(['=', '+', '&', '*', '%']);
+    entry.split_at(entry.len() - rest.len())
+}
+
+/// Only inline assembly diagnostics rule out a column. A malformed call or
+/// a representation error must still stop selection.
+pub(crate) enum ColumnError {
+    Reject(String),
+    Fatal(&'static str),
+}
+
+impl From<String> for ColumnError {
+    fn from(reason: String) -> Self {
+        Self::Reject(reason)
+    }
+}
+
+impl From<ColumnError> for String {
+    fn from(error: ColumnError) -> String {
+        match error {
+            ColumnError::Reject(reason) => reason,
+            ColumnError::Fatal(reason) => reason.into(),
+        }
+    }
+}
+
+type Score<'a> = dyn Fn(&mut Constraints) -> Result<usize, ColumnError> + 'a;
+
+/// Pick a single column before building operands. A naked body has no
+/// selector and takes the first column with only immediate inputs.
+pub(crate) fn parse_constraints(
+    text: &str,
+    score: Option<&Score<'_>>,
+) -> Result<Constraints, String> {
+    if !text.contains('|') {
+        return parse_column(text);
+    }
+    let count = text
+        .split(',')
+        .find(|s| s.contains('|'))
+        .unwrap()
+        .split('|')
+        .count();
+    let mut columns = vec![String::new(); count];
+    for (index, entry) in text.split(',').enumerate() {
+        let (prefix, rest) = split_prefix(entry);
+        let shared = rest.starts_with(['~', '!'])
+            || (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
+        let mut codes = rest.split('|');
+        if !shared {
+            let n = codes.clone().count();
+            if n != count {
+                return Err(format!(
+                    "inline asm constraint '{entry}' has {n} alternatives, expected {count} in '{text}'"
+                ));
+            }
+        }
+        for column in &mut columns {
+            if index != 0 {
+                column.push(',');
+            }
+            column.push_str(prefix);
+            column.push_str(if shared { rest } else { codes.next().unwrap() });
+        }
+    }
+
+    let mut best = None;
+    let mut errors = Vec::new();
+    for column in columns {
+        let trial = parse_column(&column)
+            .map_err(ColumnError::Reject)
+            .and_then(|mut candidate| {
+                let cost = if let Some(score) = score {
+                    score(&mut candidate)?
+                } else if candidate.operands.iter().all(Constraint::allows_immediate) {
+                    0
+                } else {
+                    return Err(ColumnError::Reject(
+                        "naked inline asm requires immediate inputs".into(),
+                    ));
+                };
+                Ok((cost, candidate))
+            });
+        match trial {
+            Ok((_, candidate)) if score.is_none() => return Ok(candidate),
+            Ok((cost, candidate)) => {
+                if best.as_ref().is_none_or(|(old, _)| cost < *old) {
+                    best = Some((cost, candidate));
+                }
+            }
+            Err(ColumnError::Reject(reason)) => {
+                if !errors.contains(&reason) {
+                    errors.push(reason);
+                }
+            }
+            Err(ColumnError::Fatal(reason)) => return Err(reason.into()),
+        }
+    }
+    best.map(|(_, candidate)| candidate).ok_or_else(|| {
+        format!(
+            "inline asm constraint '{text}' has no usable alternative: {}",
+            errors.join("; ")
+        )
+    })
+}
+
+fn parse_column(text: &str) -> Result<Constraints, String> {
     let mut result = Constraints::default();
     if text.is_empty() {
         return Ok(result);
@@ -132,20 +237,13 @@ pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
             result.clobbers = result.clobbers.union(&clobber(&entry[2..entry.len() - 1])?);
             continue;
         }
-        let mut constraint = Constraint::default();
-        let mut rest = entry;
-        if let Some(r) = rest.strip_prefix('=') {
-            constraint.output = true;
-            rest = r;
-        }
-        if let Some(r) = rest.strip_prefix('&') {
-            constraint.early_clobber = true;
-            rest = r;
-        }
-        if let Some(r) = rest.strip_prefix('*') {
-            constraint.indirect = true;
-            rest = r;
-        }
+        let (prefix, rest) = split_prefix(entry);
+        let mut constraint = Constraint {
+            output: prefix.contains(['=', '+']),
+            early_clobber: prefix.contains('&'),
+            indirect: prefix.contains('*'),
+            ..Constraint::default()
+        };
         if rest == "!i" && !(constraint.output || constraint.indirect || constraint.early_clobber) {
             constraint.label = true;
             result.operands.push(constraint);
@@ -404,5 +502,45 @@ pub fn format_immediate(
         Some(m) => Err(format!("inline asm modifier {m} of an immediate")),
         None if intel => Ok(format!("{value}")),
         None => Ok(format!("${value}")),
+    }
+}
+
+#[cfg(test)]
+mod column_tests {
+    use super::*;
+
+    #[test]
+    fn column_count() {
+        assert_eq!(
+            parse_constraints("=*r|m,rm", None).unwrap_err(),
+            "inline asm constraint 'rm' has 1 alternatives, expected 2 in '=*r|m,rm'"
+        );
+    }
+
+    #[test]
+    fn unsupported_columns() {
+        for text in ["u|t", "u|t|u"] {
+            assert_eq!(
+                parse_constraints(text, None).unwrap_err(),
+                format!(
+                    "inline asm constraint '{text}' has no usable alternative: inline asm constraint u; inline asm constraint t"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn shared_entries_and_first_minimum() {
+        let parsed = parse_constraints("%&+r|q,0,!i,~{cc}", Some(&|_| Ok(1))).unwrap();
+        let c = &parsed.operands[0];
+        assert!(c.output && c.early_clobber);
+        assert_eq!(c.codes, "r");
+        assert_eq!(parsed.operands[1].tied, Some(0));
+        assert!(parsed.operands[2].label);
+        assert_eq!(parsed.clobbers, R_EFLAGS.units());
+        assert_eq!(
+            parse_constraints("r|i|n", None).unwrap().operands[0].codes,
+            "i"
+        );
     }
 }

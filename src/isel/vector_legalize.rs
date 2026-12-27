@@ -599,7 +599,12 @@ impl<'p> Legalizer<'p> {
                     return Some(format!("Cannot scalarize vector call {target}"));
                 }
             }
-            other => return Some(format!("Cannot legalize vector operation {other:?}")),
+            other => {
+                return Some(format!(
+                    "Cannot legalize vector operation {}",
+                    other.spelling()
+                ));
+            }
         }
         None
     }

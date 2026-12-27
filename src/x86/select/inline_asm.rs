@@ -17,7 +17,8 @@ use crate::x86::available_registers::missing_register_units;
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureEGPR, Features};
 use crate::x86::inline_asm::{
-    Constraint, GPR_CLASSES, gpr_class, gpr_subregister, parse_constraints,
+    ColumnError, Constraint, Constraints, GPR_CLASSES, gpr_class, gpr_subregister,
+    parse_constraints,
 };
 use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, KMOVDkr, KMOVDrk, KMOVQkr, KMOVQrk, KMOVWkr, KMOVWrk, MOV64toPQIrr,
@@ -26,20 +27,87 @@ use crate::x86::instructions::{
 use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands, PropValue};
 use crate::x86::registers::{
     CLS_GR64, CLS_VK16WM, CLS_VK32WM, CLS_VK64, CLS_VK64WM, CLS_VR128, CLS_VR128X, CLS_VR256,
-    CLS_VR256X, CLS_VR512, Register, RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit,
-    sub_32bit,
+    CLS_VR256X, CLS_VR512, Register, RegisterClass, RegisterUnits, SubRegIndex, sub_8bit,
+    sub_8bit_hi, sub_16bit, sub_32bit,
 };
 
-fn bits_of(ty: &LlvmType) -> Result<u32> {
+impl Selector<'_> {
+    /// Python includes the dataclass representation of a value type in
+    /// binding failures, including the reasons collected across columns.
+    fn diagnostic_type(&self, ty: &LlvmType) -> String {
+        let structure = |fields: &[LlvmType], packed: bool| {
+            let mut elements = fields
+                .iter()
+                .map(|f| self.diagnostic_type(f))
+                .collect::<Vec<_>>()
+                .join(", ");
+            if fields.len() == 1 {
+                elements.push(',');
+            }
+            let packed = if packed { "True" } else { "False" };
+            format!("contained_types=({elements}), packed={packed}")
+        };
+        match ty {
+            LlvmType::Array { count, element } => format!(
+                "ArrayType(contained_types=({},), num_elements={count})",
+                self.diagnostic_type(element)
+            ),
+            LlvmType::Struct { fields, packed } => {
+                format!("StructType({})", structure(fields, *packed))
+            }
+            LlvmType::Named(text) => {
+                let name = match crate::llvm_parse::parse_type_name(&text[1..]) {
+                    Some(crate::llvm_ir::TypeName::Named(bytes)) => {
+                        crate::bytes::python_repr(bytes.as_ref(), false)
+                    }
+                    _ => "None".into(),
+                };
+                // Resolve one level at a time to retain the names of nested fields.
+                let mut body = ty.clone();
+                body.resolve_named_in_layout(&self.layout);
+                let (fields, has_body) = match &body {
+                    LlvmType::Struct { fields, packed } => (structure(fields, *packed), "True"),
+                    _ => (structure(&[], false), "False"),
+                };
+                format!("IdentifiedStructType({fields}, name={name}, _has_body={has_body})")
+            }
+            _ => register_type_repr(ty),
+        }
+    }
+
+    fn asm_bits(&self, ty: &LlvmType) -> Result<u32> {
+        match ty {
+            LlvmType::Integer(1) => Ok(8),
+            LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
+            LlvmType::Pointer { .. } | LlvmType::Double => Ok(64),
+            LlvmType::Float => Ok(32),
+            other => match vector_bits(other) {
+                0 => Err(format!(
+                    "inline asm operand of type {}",
+                    self.diagnostic_type(other)
+                )),
+                bits => Ok(bits),
+            },
+        }
+    }
+}
+
+fn register_type_repr(ty: &LlvmType) -> String {
     match ty {
-        LlvmType::Integer(1) => Ok(8),
-        LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
-        LlvmType::Pointer { .. } | LlvmType::Double => Ok(64),
-        LlvmType::Float => Ok(32),
-        other => match vector_bits(other) {
-            0 => Err(format!("inline asm operand of type {other}")),
-            bits => Ok(bits),
-        },
+        LlvmType::Integer(bits) => format!("IntegerType(contained_types=(), bits={bits})"),
+        LlvmType::Pointer { address_space } => {
+            format!("PointerType(contained_types=(), address_space_id={address_space})")
+        }
+        LlvmType::Vector {
+            count,
+            scalable,
+            element,
+        } => format!(
+            "VectorType(contained_types=({},), num_elements={count}, scalable={})",
+            register_type_repr(element),
+            if *scalable { "True" } else { "False" }
+        ),
+        _ => format!("{ty}(contained_types=())"),
     }
 }
 
@@ -76,7 +144,8 @@ fn is_vector(ty: &LlvmType) -> bool {
 fn gpr_float(ty: &LlvmType) -> Result<bool> {
     if matches!(ty, LlvmType::Vector { .. }) {
         return Err(format!(
-            "inline asm vector of type {ty} in a general register"
+            "inline asm vector of type {} in a general register",
+            register_type_repr(ty)
         ));
     }
     Ok(matches!(ty, LlvmType::Float | LlvmType::Double))
@@ -161,8 +230,9 @@ fn register_class(constraint: &Constraint, ty: &LlvmType, bits: u32) -> Result<R
         return Ok(gpr_class(&constraint.codes, bits));
     }
     Err(format!(
-        "inline asm constraint '{}' for a value of type {ty}",
-        constraint.codes
+        "inline asm constraint '{}' for a value of type {}",
+        constraint.codes,
+        register_type_repr(ty)
     ))
 }
 
@@ -241,11 +311,12 @@ impl RegisterBinding {
     }
 
     /// A scalar in a mask register, named or of their class (Python's `_mask_binding`).
-    fn mask(features: &Features, constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
+    fn mask(ctx: &Selector<'_>, constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
         if !matches!(ty, LlvmType::Integer(_)) {
             return Err("inline asm mask constraints need scalar integer operands".into());
         }
-        let bits = bits_of(ty)?;
+        let bits = ctx.asm_bits(ty)?;
+        let features = &ctx.policy.features;
         if !features.contains(FeatureAVX512) {
             return Err("inline asm mask constraints require AVX-512F".into());
         }
@@ -270,11 +341,11 @@ impl RegisterBinding {
         })
     }
 
-    fn resolve(features: &Features, constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
+    fn resolve(ctx: &Selector<'_>, constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
         if constraint.codes == "^Yk" || constraint.register.is_some_and(|r| CLS_VK64.contains(r)) {
-            return Self::mask(features, constraint, ty);
+            return Self::mask(ctx, constraint, ty);
         }
-        let bits = bits_of(ty)?;
+        let bits = ctx.asm_bits(ty)?;
         if let Some(register) = constraint.register {
             let (location, part) = fixed(register, ty, bits)?;
             return Self::new(Location::Register(location), part, ty, bits);
@@ -327,6 +398,52 @@ impl RegisterBinding {
     }
 }
 
+type ColumnResult<T> = std::result::Result<T, ColumnError>;
+
+fn check_tied_width(ctx: &Selector<'_>, binding: &RegisterBinding, ty: &LlvmType) -> Result<u32> {
+    let bits = ctx.asm_bits(ty)?;
+    if bits != binding.bits
+        && (!binding.is_gpr()
+            || !matches!(ty, LlvmType::Integer(_) | LlvmType::Pointer { .. })
+            || binding.part == Some(sub_8bit_hi)
+            || binding.bits > 64)
+    {
+        return Err("inline asm tied registers have different widths".into());
+    }
+    Ok(bits)
+}
+
+fn check_indirect(constraint: &Constraint) -> Result<()> {
+    if constraint.codes == "^Yk" {
+        return Err("inline asm indirect mask register constraint".into());
+    }
+    if constraint.register.is_some() {
+        return Err("inline asm indirect named register constraint".into());
+    }
+    if !constraint.codes.is_empty() && !constraint.allows_memory() {
+        return Err(format!("inline asm constraint *{}", constraint.codes));
+    }
+
+    Ok(())
+}
+
+/// Restricted integer constraints of X86TargetLowering. An integer too
+/// wide for i64 cannot fit any of these ranges.
+fn fits_immediate(code: char, number: Option<i64>) -> bool {
+    match code {
+        'I' => matches!(number, Some(0..=31)),
+        'J' => matches!(number, Some(0..=63)),
+        'K' => matches!(number, Some(-128..=127)),
+        'L' => matches!(number, Some(255 | 65535 | 4294967295)),
+        'M' => matches!(number, Some(0..=3)),
+        'N' => matches!(number, Some(0..=255)),
+        'O' => matches!(number, Some(0..=127)),
+        'e' => matches!(number, Some(-2147483648..=2147483647)),
+        'Z' => matches!(number, Some(0..=4294967295)),
+        _ => true,
+    }
+}
+
 impl Selector<'_> {
     /// A register input: a byte for a high-byte register is shifted there, an `i1` is zero-extended
     /// to the whole register, and a value of another register bank is moved bitwise, which the
@@ -362,24 +479,15 @@ impl Selector<'_> {
         result: &mut Type,
         deferred: &mut Vec<Deferred>,
     ) -> Result<(Type, Input, Option<SubRegIndex>)> {
-        let bits = bits_of(ty)?;
+        let bits = check_tied_width(self, binding, ty)?;
         let mut spelling = None;
-        if bits != binding.bits {
-            if !binding.is_gpr()
-                || !matches!(ty, LlvmType::Integer(_) | LlvmType::Pointer { .. })
-                || binding.part == Some(sub_8bit_hi)
-                || binding.bits > 64
-            {
-                return Err("inline asm tied registers have different widths".into());
-            }
-            if bits > binding.bits {
-                spelling = binding.part;
-                output.spelling = spelling;
-                match result {
-                    Type::Register(fixed) => fixed.subregister = gpr_subregister(bits),
-                    Type::Class(class) => class.subregister = gpr_subregister(bits),
-                    _ => {}
-                }
+        if bits > binding.bits {
+            spelling = binding.part;
+            output.spelling = spelling;
+            match result {
+                Type::Register(fixed) => fixed.subregister = gpr_subregister(bits),
+                Type::Class(class) => class.subregister = gpr_subregister(bits),
+                _ => {}
             }
         }
         let mut input_binding = if *ty == binding.ty {
@@ -505,10 +613,182 @@ impl Selector<'_> {
             if field("name") == Some(&DataValue::String("elementtype".into()))
                 && let Some(DataValue::Type(Type::Llvm(text))) = field("argument")
             {
-                return bits_of(&LlvmType::from_mir_text(text)).unwrap_or(64);
+                return self.asm_bits(&LlvmType::from_mir_text(text)).unwrap_or(64);
             }
         }
         64
+    }
+
+    fn output_types(
+        &self,
+        call: OperationId,
+        constraints: &Constraints,
+    ) -> ColumnResult<Vec<LlvmType>> {
+        let direct_outputs = constraints
+            .operands
+            .iter()
+            .filter(|c| c.output && !c.indirect)
+            .count();
+        let view = matchers::call_view(self.cx, call)
+            .ok_or(ColumnError::Fatal("an inline asm without its record"))?;
+        let Type::Llvm(text) = view.function_type else {
+            return Err(ColumnError::Fatal(
+                "an inline asm without its function type",
+            ));
+        };
+        let LlvmType::Function {
+            result: return_type,
+            ..
+        } = LlvmType::from_mir_text(text)
+        else {
+            return Err(ColumnError::Fatal(
+                "an inline asm without its function type",
+            ));
+        };
+        let output_types: Vec<LlvmType> = match direct_outputs {
+            0 => Vec::new(),
+            1 => vec![*return_type],
+            count => match return_type.resolved().as_ref() {
+                LlvmType::Struct { fields, .. } if fields.len() == count => fields.clone(),
+                _ => {
+                    return Err(ColumnError::Reject(
+                        "inline asm outputs do not match its result type".into(),
+                    ));
+                }
+            },
+        };
+        Ok(output_types)
+    }
+
+    fn asm_immediate(
+        &self,
+        c: &Constraint,
+        argument: ValueId,
+        ty: &LlvmType,
+    ) -> ColumnResult<Option<AsmOperand>> {
+        if c.symbolic {
+            let symbol = self
+                .symbolic_immediate(argument, self.asm_bits(ty)?, false)
+                .ok_or_else(|| {
+                    ColumnError::Reject(
+                        "inline asm constraint ^Ws requires a symbol or block label".into(),
+                    )
+                })?;
+            return Ok(Some(symbol));
+        }
+        if c.allows_immediate() {
+            if let Some(value) = matchers::int_constant(self.cx, argument) {
+                let bits = self.asm_bits(ty)?;
+                let index = i64::try_from(value)
+                    .map_err(|_| ColumnError::Fatal("an immediate that does not fit"))?;
+                return Ok(Some(AsmOperand::new(
+                    AsmOperandKind::Immediate,
+                    index,
+                    bits,
+                )));
+            }
+            if c.codes.contains('i') {
+                if matchers::is_null_pointer(self.cx, argument) {
+                    return Ok(Some(AsmOperand::new(
+                        AsmOperandKind::Immediate,
+                        0,
+                        self.asm_bits(ty)?,
+                    )));
+                }
+                return Ok(self.symbolic_immediate(argument, self.asm_bits(ty)?, true));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Count direct inputs needing registers. Only the candidate's codes
+    /// change here. No input is selected until the whole column wins.
+    fn alternative_cost(
+        &self,
+        call: OperationId,
+        branch: bool,
+        constraints: &mut Constraints,
+    ) -> ColumnResult<usize> {
+        use ColumnError::{Fatal, Reject};
+        let mut outputs = self.output_types(call, constraints)?.into_iter();
+        let mut arguments = matchers::call_arguments(self.cx, call).into_iter();
+        let mut bindings = vec![None; constraints.operands.len()];
+        let mut cost = 0;
+        let mut early = RegisterUnits::EMPTY;
+        for (index, c) in constraints.operands.iter_mut().enumerate() {
+            if c.label {
+                continue;
+            }
+            let ty = if c.indirect || !c.output {
+                let value = arguments
+                    .next()
+                    .ok_or(Fatal("fewer arguments than inputs"))?;
+                if c.indirect {
+                    check_indirect(c)?;
+                    continue;
+                }
+                let ty = matchers::value_type(self.cx, value);
+                if let Some(tied) = c.tied {
+                    if let Some(Some(binding)) = bindings.get(tied) {
+                        check_tied_width(self, binding, &ty)?;
+                    }
+                    continue;
+                }
+                if c.allows_immediate()
+                    && let Some(number) = matchers::int_constant(self.cx, value)
+                {
+                    let n = i64::try_from(number).ok();
+                    c.codes.retain(|code| fits_immediate(code, n));
+                    if c.codes.is_empty() {
+                        return Err(Reject(format!("immediate {number} out of range")));
+                    }
+                }
+                if self.asm_immediate(c, value, &ty)?.is_some() {
+                    continue;
+                }
+                cost += 1;
+                if c.codes.contains('p') {
+                    if !matches!(ty, LlvmType::Pointer { .. } | LlvmType::Integer(64)) {
+                        return Err(Reject(
+                            "inline asm address operand requires a pointer-sized value".into(),
+                        ));
+                    }
+                    continue;
+                }
+                ty
+            } else {
+                let ty = outputs
+                    .next()
+                    .ok_or(Fatal("fewer output types than outputs"))?;
+                if c.condition.is_some() {
+                    if branch || !matches!(ty, LlvmType::Integer(_)) {
+                        return Err(Reject(
+                            "inline asm flag output requires an integer and fallthrough".into(),
+                        ));
+                    }
+                    continue;
+                }
+                ty
+            };
+            if let Some(register) = c.register {
+                check_named_register(&self.policy.features, register)?;
+                if c.early_clobber {
+                    early = early.union(&register.units());
+                } else if !c.output && early.intersects(&register.units()) {
+                    return Err(Reject(
+                        "named early-clobber output overlaps an untied named input".into(),
+                    ));
+                }
+            }
+            let binding = RegisterBinding::resolve(self, c, &ty)?;
+            if c.output {
+                if branch && binding.write.is_some() {
+                    return Err(Reject("asm goto output that needs code behind it".into()));
+                }
+                bindings[index] = Some(binding);
+            }
+        }
+        Ok(cost)
     }
 
     /// The state after the assembly, and its result where it has one output; several are the
@@ -542,33 +822,10 @@ impl Selector<'_> {
                 "inline asm constraint string",
             )
             .map_err(|error| error.to_string())?,
+            Some(&|cs| self.alternative_cost(call, branch, cs)),
         )?;
-        let direct_outputs = constraints
-            .operands
-            .iter()
-            .filter(|c| c.output && !c.indirect)
-            .count();
+        let output_types = self.output_types(call, &constraints)?;
         let arguments = matchers::call_arguments(self.cx, call);
-        let view = matchers::call_view(self.cx, call).ok_or("an inline asm without its record")?;
-        let Type::Llvm(text) = view.function_type else {
-            return Err("an inline asm without its function type".into());
-        };
-        let LlvmType::Function {
-            result: return_type,
-            ..
-        } = LlvmType::from_mir_text(text)
-        else {
-            return Err("an inline asm without its function type".into());
-        };
-        let return_type = return_type.resolved().into_owned();
-        let output_types: Vec<LlvmType> = match direct_outputs {
-            0 => Vec::new(),
-            1 => vec![return_type],
-            count => match &return_type {
-                LlvmType::Struct { fields, .. } if fields.len() == count => fields.clone(),
-                _ => return Err("inline asm outputs do not match its result type".into()),
-            },
-        };
         let block = self.parent(call);
         let state_input = self.state_input(call);
 
@@ -615,7 +872,7 @@ impl Selector<'_> {
                 let ty = outputs.next().ok_or("fewer output types than outputs")?;
                 let index = result_types.len() as i64 + 1;
                 let binding = if constraint.condition.is_none() {
-                    let binding = RegisterBinding::resolve(&self.policy.features, constraint, ty)?;
+                    let binding = RegisterBinding::resolve(self, constraint, ty)?;
                     result_types.push(binding.result(constraint.early_clobber));
                     entries.push(AsmOperand::register(AsmOperandKind::Result, index, None));
                     Some(binding)
@@ -623,7 +880,7 @@ impl Selector<'_> {
                     if !matches!(ty, LlvmType::Integer(_)) {
                         return Err("inline asm flag output requires an integer".into());
                     }
-                    let bits = bits_of(ty)?;
+                    let bits = self.asm_bits(ty)?;
                     let mut result = ClassConstraint::new(CLS_GR64);
                     result.subregister = gpr_subregister(bits);
                     result_types.push(Type::Class(result));
@@ -645,15 +902,7 @@ impl Selector<'_> {
             let (position, argument) = inputs.next().ok_or("fewer arguments than inputs")?;
             let ty = matchers::value_type(self.cx, argument);
             if constraint.indirect {
-                if constraint.codes == "^Yk" {
-                    return Err("inline asm indirect mask register constraint".into());
-                }
-                if constraint.register.is_some() {
-                    return Err("inline asm indirect named register constraint".into());
-                }
-                if !constraint.codes.is_empty() && !constraint.allows_memory() {
-                    return Err(format!("inline asm constraint *{}", constraint.codes));
-                }
+                check_indirect(constraint)?;
                 operand_count += 1;
                 builder = builder.extra_operand(
                     Type::Class(ClassConstraint::new(CLS_GR64)),
@@ -712,34 +961,9 @@ impl Selector<'_> {
                 }
                 continue;
             }
-            if constraint.symbolic {
-                let symbol = self
-                    .symbolic_immediate(argument, bits_of(&ty)?, false)
-                    .ok_or("inline asm constraint ^Ws requires a symbol or block label")?;
-                entries.push(symbol);
+            if let Some(operand) = self.asm_immediate(constraint, argument, &ty)? {
+                entries.push(operand);
                 continue;
-            }
-            if constraint.allows_immediate() {
-                if let Some(value) = matchers::int_constant(self.cx, argument).cloned() {
-                    let index =
-                        i64::try_from(&value).map_err(|_| "an immediate that does not fit")?;
-                    entries.push(AsmOperand::new(
-                        AsmOperandKind::Immediate,
-                        index,
-                        bits_of(&ty)?,
-                    ));
-                    continue;
-                }
-                if constraint.codes.contains('i') {
-                    if matchers::is_null_pointer(self.cx, argument) {
-                        entries.push(AsmOperand::new(AsmOperandKind::Immediate, 0, bits_of(&ty)?));
-                        continue;
-                    }
-                    if let Some(symbol) = self.symbolic_immediate(argument, bits_of(&ty)?, true) {
-                        entries.push(symbol);
-                        continue;
-                    }
-                }
             }
             if constraint.codes.contains('p') {
                 if !matches!(ty, LlvmType::Pointer { .. } | LlvmType::Integer(64)) {
@@ -761,7 +985,7 @@ impl Selector<'_> {
                 // A memory operand of a value, which would need a slot to hold it.
                 return Err(format!("inline asm constraint '{}'", constraint.codes));
             }
-            let binding = RegisterBinding::resolve(&self.policy.features, constraint, &ty)?;
+            let binding = RegisterBinding::resolve(self, constraint, &ty)?;
             operand_count += 1;
             let input = self.register_input(&binding, argument, &mut deferred);
             if let Location::Register(register) = binding.location {

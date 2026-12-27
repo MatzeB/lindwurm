@@ -44,7 +44,11 @@ impl Selector<'_> {
         let result = self
             .select_value_operation(operation, op)
             .map_err(|message| {
-                if message.contains("(while selecting ") {
+                // Inline assembly reports its own diagnostic, including all
+                // reasons for rejecting the alternatives, in column order.
+                if matches!(op, GenericOp::InlineAsmCall | GenericOp::InlineAsmCallBr)
+                    || message.contains("(while selecting ")
+                {
                     message
                 } else {
                     format!("{message} (while selecting g.{})", op.spelling())

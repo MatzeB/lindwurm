@@ -1435,6 +1435,11 @@ impl<'a> Emitter<'a> {
             let Some(entry) = asm.entries.get(number) else {
                 return Err(format!("inline asm template refers to operand {number}"));
             };
+            if entry.kind == AsmOperandKind::FlagOutput {
+                return Err(format!(
+                    "inline asm template refers to flag output {number}"
+                ));
+            }
             if entry.kind == AsmOperandKind::Label {
                 // The block the edge leads to, as far as emission has it.
                 let label = labels
@@ -1976,12 +1981,6 @@ fn inline_asm_operand(
     intel: bool,
     (function, template): (&[u8], &[u8]),
 ) -> Res<ByteString> {
-    if entry.kind == AsmOperandKind::FlagOutput {
-        return Err(format!(
-            "inline asm template refers to flag output {}",
-            entry.index
-        ));
-    }
     if entry.kind == AsmOperandKind::Symbol {
         let symbol = entry
             .symbol

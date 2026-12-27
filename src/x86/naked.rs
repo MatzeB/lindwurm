@@ -199,6 +199,7 @@ pub fn naked_body(
                         "inline asm constraint string",
                     )
                     .map_err(|error| error.to_string())?,
+                    None,
                 )?;
                 let arguments = matchers::call_arguments(cx, operation);
                 let literal = || "naked inline asm requires literal or immediate operands";

@@ -308,3 +308,50 @@ fn inline_asm_qr_first_reject() {
     assert_eq!(run.stderr, b"error: @first_code_full: inline assembly requires more registers than available: '# $0'\n");
     assert!(run.stdout.is_empty());
 }
+
+#[test]
+fn inline_asm_reports_the_failed_columns_and_template_number() {
+    for (codes, message) in [
+        (
+            "=&{rax}|m,{eax}|r",
+            "inline asm constraint '=&{rax}|m,{eax}|r' has no usable alternative: named early-clobber output overlaps an untied named input; inline asm constraint 'm' for a value of type IntegerType(contained_types=(), bits=64)",
+        ),
+        (
+            "={@ccz}|r,r|r",
+            "inline asm template refers to flag output 0",
+        ),
+    ] {
+        let input = format!(
+            r##"target triple = "x86_64-unknown-linux-gnu"
+define i64 @f(i64 %v) {{
+  %out = call i64 asm sideeffect "# $0", "{codes}"(i64 %v)
+  ret i64 %out
+}}
+"##
+        );
+        let error = driver::compile_llvm(&input, &Options::default()).unwrap_err();
+        assert_eq!(error.to_string(), message);
+    }
+}
+
+#[test]
+fn inline_asm_reports_nested_aggregate_types() {
+    let input = r#"target triple = "x86_64-unknown-linux-gnu"
+%Pair = type <{i32, {}}>
+define void @f({[2 x %Pair]} %v) {
+  call void asm sideeffect "", "r|x"({[2 x %Pair]} %v)
+  ret void
+}
+"#;
+    let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        concat!(
+            "inline asm constraint 'r|x' has no usable alternative: inline asm operand of type ",
+            "StructType(contained_types=(ArrayType(contained_types=(IdentifiedStructType(",
+            "contained_types=(IntegerType(contained_types=(), bits=32), ",
+            "StructType(contained_types=(), packed=False)), packed=True, name='Pair', ",
+            "_has_body=True),), num_elements=2),), packed=False)"
+        )
+    );
+}
