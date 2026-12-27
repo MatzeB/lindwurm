@@ -251,6 +251,22 @@ assembly output and pass timers off. The changes ranged from −0.060%
 on sqlite3 to −0.006% on 1a09b112. These are counts for the compiler
 itself. Generated assembly changed on five of the nine inputs.
 
+The two allocator pins changed the following numbers of assemblies. Each pin column compares with its parent.
+The net column compares with `0890eb4bb`. Every net change includes instruction changes.
+
+| Mode | `ab3192bc7` | `ae3efabfc` | Net | Net with `!prof` | Random sample | Sample with `!prof` | Extra with `!prof` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 2,710 | 3,171 | 3,070 | 2,232 | 1,000 | 732 | 0 |
+| Default | 2,701 | 3,179 | 3,073 | 2,230 | 100 | 66 | 34 |
+| Static | 2,548 | 3,077 | 2,962 | 2,156 | 100 | 75 | 25 |
+
+For each mode we shuffled the sorted list of net changes with Python's `random.Random`
+(seeds 70001, 70002 and 70003 in table order), took the sample and added files with
+`!prof` in shuffle order to cover at least 100 such files. Every sampled and extra
+file passed Python's `--check-regalloc` value-flow check and matched the Rust release
+assembly byte for byte. None reached the 300-second Python timeout. On three sample
+files per mode Python's assembly also matched with the checker off.
+
 ## Register allocation and long use lists
 
 The reader, 29fc463b, sqlite3, ceval and c3c4c4e3 accounted for 97% of

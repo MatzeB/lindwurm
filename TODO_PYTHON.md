@@ -3,6 +3,16 @@
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
 is removed once Python's fix is ported.
 
+## Incoming stack slots as indirect call targets
+
+- [ ] Apply the call-target loading policy to `fold_constant()` in `x86/mutate.py`.
+  With the optional `--x86-stack-argument-homes`, a seventh integer or pointer argument
+  can supply an indirect call target from its incoming slot. After an asm clobbering
+  all allocatable GPRs, both compilers emit `callq *64(%rsp)` even on Haswell tuned
+  for znver4. With the option off (the default) they reload and emit `callq *%rax`.
+  The `CALL64r` entry in `RELOAD_FOLDS` reaches this path without the
+  `_call_target_folds()` check used in `fold_reload()` and `folds_reload()`.
+
 ## Implicit intrinsic signatures
 
 - [ ] Handle mismatched implicit intrinsic declarations before lowering.

@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,024 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,026 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,136 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,138 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 7601, 7602 and 7603 each match on all 100 files
-(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 7604
+With default debug verification, seeds 7701, 7702 and 7703 each match on all 100 files
+(300 distinct files from the local corpus of 14,476), as do all 50 files of seed 7704
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,26 +21,22 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-At `e57fbf887` the assembly, diagnostics and exit status match `31ab69085` in all
-43,428 comparisons. The two earlier allocator pins
-change the following numbers of assemblies. Each pin column compares with its parent.
-The net column compares with `0890eb4bb`. Every net change includes instruction changes.
+The first reload refactoring (`672cc21a7`) matched `2b3ba7280` on every file in default mode.
+The table compares `4eabc816d` with `2b3ba7280`. Diagnostics and exit status stayed the same.
+Instruction counts cover the changed functions. Each extra stack-relative indirect call
+replaces a register call. All 614 changed Haswell functions had the cold profile property.
 
-| Mode | `ab3192bc7` | `ae3efabfc` | Net | Net with `!prof` | Random sample | Sample with `!prof` | Extra with `!prof` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Haswell tuned for znver4 | 2,710 | 3,171 | 3,070 | 2,232 | 1,000 | 732 | 0 |
-| Default | 2,701 | 3,179 | 3,073 | 2,230 | 100 | 66 | 34 |
-| Static | 2,548 | 3,077 | 2,962 | 2,156 | 100 | 75 | 25 |
+| Mode | Changed files | Changed functions | Reloads folded | Instructions before | After | Exact with Python |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 346 | 614 | 1,291 | 68,582 | 67,279 | 346 |
+| Default | 594 | 1,122 | 2,605 | 284,451 | 281,834 | 309 |
+| Static | 597 | 1,124 | 2,601 | 300,907 | 298,292 | 314 |
 
-For each mode we shuffled the sorted list of net changes with Python's `random.Random`
-(seeds 70001, 70002 and 70003 in table order), took the sample and added files with
-`!prof` in shuffle order to cover at least 100 such files. Every sampled and extra
-file passed Python's `--check-regalloc` value-flow check and matched the Rust release
-assembly byte for byte. None reached the 300-second Python timeout. On three sample
-files per mode Python's assembly also matched with the checker off.
-
-With `--check-regalloc` ([value flow](doc/regalloc_check.md)) the release compiler reports
-nothing on the corpus in all three modes and writes the same assembly and diagnostics.
+All changed files passed the Rust release [value-flow check](doc/regalloc_check.md)
+with assembly identical to the unchecked run. We compared all Haswell changes with Python.
+For default and static we shuffled the sorted changed filenames with Python’s `random.Random`
+(seeds 77002 and 77003), took 300 each and added the 20 files with the most folded calls
+in each mode, excluding duplicates. Every comparison matched byte for byte.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
