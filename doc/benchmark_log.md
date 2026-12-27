@@ -47,6 +47,65 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Earlier spill and register reserve measurements
+
+jemalloc's `ecache_alloc` (kernels-ref, PGO+ThinLTO, znver5) makes 4.1
+  calls per invocation in our build and in llc's, but stores 34.7 values to
+  the stack per invocation against llc's 15.1: 75.0M stores against 32.7M,
+  while loads stay close (153M against 142M); over the whole binary stack
+  accesses are even, since `ecache_dalloc` makes fewer. Besides the six
+  arguments on entry, the stores are values spilled right after their
+  definition to survive a later call, slots reused one value after another:
+  words just loaded from memory (about 14M), the thread-local base
+  (`mov %fs:0, r; lea -0x7b0(r), r`), address arithmetic, and one value
+  stored after an `xor` (not checked whether that is a constant at
+  allocation or a join). llc keeps such values in six callee-saved
+  registers. Our hot path pushes four.
+
+The allocator's experiment `call-exchange`, which swaps an entry value
+  for a value read after several calls, is no substitute. On the rule
+  branch alone (kernels-ref, PGO+ThinLTO, counted with timed freeing off)
+  it costs +88M instructions (+0.84%): `ecache_alloc` makes 16.5M fewer
+  stack accesses but 67.2M more instructions, 38.3M of them a zero that it
+  rebuilds in the eset loop because `%r15` goes to that loop's `sete`, and
+  `ecache_dalloc` makes 13.0M more stack accesses. Plain it gains (-0.20%
+  instructions, -3.9% stack accesses). With the wide compare
+  as well, which removes that loop's `sete`, it is near neutral (bench
+  counts, PGO+ThinLTO): kernels-ref +0.18% instructions and -0.51% stack
+  accesses, kernels-train -0.02% and -0.45%; `ecache_alloc` makes 15.4M
+  fewer stack accesses for 14.4M more instructions, and `ecache_dalloc`
+  12.6M more stack accesses.
+
+Loop exits that reload from the stack: in zlib's `deflate_slow`, with
+`longest_match` inlined (imagecodecs `png-write`, PGO+ThinLTO), the exits
+of the match-compare loop back into the hash-chain loop reload the scan
+base (`sub 0x10(%rsp)`) and `best_len` (`mov (%rsp)`, on every exit
+whose match is no longer) instead of keeping them in registers. llc keeps
+both in registers, using rbp as a general register. `deflate_slow` makes
+102M stack accesses against llc's 63M; the chain exits account for about
+40M of its 3.6G instructions. Small (estimated at most 0.5% of the
+workload's cycles), and the allocator's exit-path choices are not cheap
+to change.
+
+Low vector register reserve (1fc8e455f, 2026-12-14). Under AVX-512 a value
+that may be in xmm16 to xmm31 takes xmm0 to xmm15 first until four are left,
+and VEX-only values of a loop can then evict a constant every round while
+registers above 15 are free. The branch leaves as many low registers free as
+the loop's VEX-only values need at once.
+
+- It gains where that eviction happens: a generic FP32 to FP16 kernel with
+  all-ones splats took 0.985 of main's cycles instead of 1.086. Current
+  main no longer has the eviction there.
+- sphereflake gains nothing: 0.9995, 1.0018, 1.0025 and 0.9995 of main's
+  cycles at four placements, with the same number of instructions.
+- Misc/perlin executes 8.4% fewer instructions but takes 0.75% more cycles at
+  every placement tried. Its FP scheduler is full, and only constant loads
+  and register copies went, which do not wait there. The longer encodings
+  are not the cause; what is, is unknown.
+- `llc -O3` needs 19 to 29% fewer cycles than main for perlin: it selects by
+  mask registers (VPTESTNMD and masked moves) where main widens a compare
+  (VPMOVSXDQ) for VBLENDVPD. That is for instruction selection.
+
 ## 2026-12-26 — Earlier scalar and vector observations from the work list
 
 - Ordering the two zeros for ordinary minnum and maxnum was estimated

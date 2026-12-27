@@ -13,7 +13,7 @@ from its definition to the copy. Otherwise the first of those that fails is
 the copy's reason. Weights are static block frequencies per function entry.
 
 This bounds what recolouring single values after allocation could remove
-(TODO.md, "Register allocation: direction and next steps", step 3); it does
+(TODO.md, "Register allocation: direction and next steps"); it does
 not say that all of them can go at once, and it does not look at copies whose
 source lives on, which another order of operations might still avoid. One
 line per function with a copy, tab separated: the file, the function, the

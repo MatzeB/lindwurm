@@ -324,7 +324,7 @@ whose best hit is no carried argument; that needs idea 7's slot validity.
 
 ### 5. Reserve the loop's own demand at its entry
 
-This is TODO.md item 24, which saw the same thing in flops-5/6/8 for XMM.
+The same issue showed up in flops-5/6/8 for XMM.
 
 **Evidence.** `P7Viterbi`'s inner loop starts with all fifteen general
 registers holding live-ins, so every temporary of the body evicts one. In
@@ -1891,3 +1891,17 @@ a join argument winning a register from a live-through value with a slot
 on every edge can merely move the copies to the next join. Price downstream
 reconciliation before changing a live-through home. See the earlier probe
 and register trials in doc/benchmark_log.md.
+
+## Scope of the residency experiments
+
+Keep the forward SSA walk and its callee-save decisions. The call-region
+trials lost even where the allocator already did well. Price by bytes
+only after isolating which sizes cost cycles in sqlite3. Scalar spill
+carriers and upper XMM argument registers belong with vector work.
+
+Changing who keeps a register across a call does not eliminate the cost
+of storing a value cheaply reconstructed afterwards. Conversely a reload
+can overlap work that a reconstructed address depends on. Count stores
+and time both paths. For loop reserves, freeing low registers for VEX
+users can remove a splat reload without relieving the busy FP scheduler.
+The loop-wide reserve trial therefore stayed off (benchmark log, 1fc8e455f).
