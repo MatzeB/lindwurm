@@ -2,7 +2,13 @@
 
 ## Excluded: what not to do
 
-Excluded: strictfp, constrained FP, returns-twice, bitcode and IR upgrades.
+Nobody works on these unless the user lifts the exclusion.
+
+- `strictfp` and constrained floating point (doc/x86_isel.md).
+- Extending the support for returns-twice calls beyond what
+  doc/returns_twice.md describes.
+- Bitcode input and upgrades of IR from older LLVM versions
+  (doc/llvm_parser.md).
 
 ## External-codegen options
 
