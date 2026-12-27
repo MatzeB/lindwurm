@@ -1184,9 +1184,24 @@ def _fold_operand(
         for spec in name.operands_results
         if isinstance(spec, WriteRegister)
     ]
+    old_states = [
+        operation.results[spec.result_index]
+        for spec in name.operands_results
+        if isinstance(spec, WriteState)
+    ]
+    # An operation that reads state, such as a call, keeps its place in
+    # the state chain; the memory form of any other reads frame setup.
+    own_state = next(
+        (
+            operation.operands[spec.operand_index].value
+            for spec in name.operands_results
+            if isinstance(spec, ReadState)
+        ),
+        state,
+    )
     for spec in memory.operands_results:
         if isinstance(spec, ReadState):
-            add_state_op(replacement, spec, state)
+            add_state_op(replacement, spec, own_state)
         elif isinstance(spec, ReadRegister):
             assert spec.name is not None
             source = registers[renames.get(spec.name, spec.name)]
@@ -1195,14 +1210,15 @@ def _fold_operand(
             moved[source] = spec.operand_index
         elif isinstance(spec, AddressOperand):
             add_address_op(replacement, spec, copy(address), None, None, 1)
+        elif isinstance(spec, WriteState) and old_states:
+            # The state result of such an operation, which others read.
+            _move_result(old_states.pop(0), replacement)
         elif isinstance(spec, (WriteState, AntiDependencyState)):
             add_state_res(replacement, spec)
         elif isinstance(spec, WriteRegister):
             # The register form's results, in the same order.
             result = old_results.pop(0)
-            result.owner = replacement
-            result.number = len(replacement.results)
-            replacement.results.append(result)
+            _move_result(result, replacement)
             if isinstance(result.type, RegisterClassResult):
                 result.type.tied_to = spec.tied_to
             if spec.tied_to is not None:
@@ -1211,10 +1227,45 @@ def _fold_operand(
                 assert isinstance(tied, RegisterClassOperand)
                 tied.tied_to = result.number
     assert not old_results
+    # Operands and results beyond those the opcode declares, such as a
+    # call's arguments, frame readiness and results, with their constraints.
+    declared = _declared_operands(name)
+    constraints = operand_constraints(operation)
+    for source in range(declared, len(operation.operands)):
+        constraint = constraints[source]
+        assert constraint is not None
+        moved[source] = len(replacement.operands)
+        add_mi_operand(replacement, copy(constraint), operation.operands[source].value)
+    for result in operation.results[len(replacement.results) :]:
+        _move_result(result, replacement)
+    # Whatever is not carried over would be lost: every operand but the
+    # folded value and the state is in the replacement, and every result.
+    assert all(
+        source in moved or operand.value is value or operand.value is own_state
+        for source, operand in enumerate(operation.operands)
+    ), f"{name.name}: an operand is lost in the fold into {memory.name}"
+    assert all(result.owner is replacement for result in operation.results), (
+        f"{name.name}: a result is lost in the fold into {memory.name}"
+    )
     insert_before(operation, replacement)
     operation.results.clear()
     invalidate_operation(operation)
     return replacement, moved
+
+
+def _declared_operands(name: MIOperationName) -> int:
+    """How many operands the opcode itself declares; a call has more."""
+    return sum(
+        getattr(spec, "operand_index", None) is not None
+        for spec in name.operands_results
+    )
+
+
+def _move_result(result: Value, replacement: Operation) -> None:
+    """Make `result` the next result of `replacement`, keeping its uses."""
+    result.owner = replacement
+    result.number = len(replacement.results)
+    replacement.results.append(result)
 
 
 # Loads of whole vectors from the constant pool.
@@ -1940,6 +1991,9 @@ def replacement_operands(
             if isinstance(spec, ReadRegister) and spec.name is None
         }
         mapping: list[OperandSource] = [None] * count
+        # Operands beyond the declared ones, in the same order.
+        extra = len(operation.operands) - _declared_operands(memory)
+        mapping += [_declared_operands(memory) + i for i in range(extra)]
         for spec in original.operands_results:
             if isinstance(spec, ReadRegister) and spec.name is None:
                 # Some generated FMA forms keep an explicit MXCSR input.
