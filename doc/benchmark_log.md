@@ -47,6 +47,15 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Frame size bounds from the earlier sqlite3 investigation
+
+EmbeddingSpMDMAutovec was 354,847 bytes larger than llc. In a sample
+of 60 kernels totaling 620,877 bytes, placing the busiest slots within
+short displacement reach saved 380 bytes against a 94,017 byte bound.
+Combining stores without executing them more often saved 200 against
+about 53,000. Replacing later saves with pushes had a 32,332 byte
+bound and was not tried. These bounds did not justify a rule.
+
 ## 2026-12-26 — Additional media measurements from the earlier surveys
 
 Masked pointer store trial (90474aa99 against 0793acc77). Only stores of

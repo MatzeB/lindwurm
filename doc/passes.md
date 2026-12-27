@@ -486,3 +486,12 @@ The surrounding passes and callee-save value model make allocation tractable:
   the profile enters very often (`hot_entry`) gets a preferred alignment of
   32 or 64 bytes where what its entries run fits that many; emission pads
   to it (doc/x86_emit.md, "Function alignment").
+
+### Verification and grouping
+
+Keep verification on by default in the driver and benchmark harness.
+The old pass grouping experiment saved full walks. The pipeline now
+checks the CFG after each MIR pass and runs full verification at
+boundaries (doc/mir_verify.md). Combining unrelated passes for that
+reason would make a failure harder to localize. Emission has its full
+check before writing assembly.
