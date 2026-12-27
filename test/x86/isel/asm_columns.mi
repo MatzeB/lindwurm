@@ -33,17 +33,16 @@ func @columns {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
 //     %11:state = x.MOV64mr [slot] %0:state, %1:x.gr64, %10:state
-//     %12:x.gr64 = x.LEA64r [slot] %10:state
-//     %13:state = x.INLINEASM ["", ("m1:64", "m1:64"), 0x800800002000000] %11:state, %12:x.gr64
-//     %14:state = x.INLINEASM ["incq $0", ("m1:64", "m1:64"), 0x800000000000] %13:state, %12:x.gr64
-//     %15:state, %16:x.gr64 = x.MOV64rm [slot] %14:state, %10:state
-//     %17:state = x.INLINEASM ["movq $1, $0", ("m1:64", "o2"), 0x0] %15:state, %12:x.gr64, %2:x.gr64
-//     %18:state, %19:x.gr64 = x.MOV64rm [slot] %17:state, %10:state
-//     %20:state, %21:x.gr64 = x.INLINEASM ["addq $2, $0", ("r1", "o1", "i7:64"), ties=(1: 1), 0x800000000000] %18:state, %16:x.gr64
-//     %22:state, %23:x.gr64 = x.INLINEASM ["addq $2, $0", ("r1", "o1", "o2"), ties=(1: 1), 0x800000000000] %20:state, %21:x.gr64, %19:x.gr64
+//     %12:state = x.INLINEASM ["", ("m:64" slot, "m:64" slot), 0x800800002000000] %11:state, %10:state
+//     %13:state = x.INLINEASM ["incq $0", ("m:64" slot, "m:64" slot), 0x800000000000] %12:state, %10:state
+//     %14:state, %15:x.gr64 = x.MOV64rm [slot] %13:state, %10:state
+//     %16:state = x.INLINEASM ["movq $1, $0", ("m:64" slot, "o2"), 0x0] %14:state, %10:state, %2:x.gr64
+//     %17:state, %18:x.gr64 = x.MOV64rm [slot] %16:state, %10:state
+//     %19:state, %20:x.gr64 = x.INLINEASM ["addq $2, $0", ("r1", "o1", "i7:64"), ties=(1: 1), 0x800000000000] %17:state, %15:x.gr64
+//     %21:state, %22:x.gr64 = x.INLINEASM ["addq $2, $0", ("r1", "o1", "o2"), ties=(1: 1), 0x800000000000] %19:state, %20:x.gr64, %18:x.gr64
 //     x.RET64
-//     > ^exit %22, %23, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//     > ^exit %21, %22, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 //   frame {
 //     slot: size=8, align=8
 //   }

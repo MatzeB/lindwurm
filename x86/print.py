@@ -22,7 +22,7 @@ from mir_print.print import (
 from mir_print.print import print_context as mir_print_context
 
 from .fp80_expression import ExpressionProgram
-from .inline_asm import InlineAsmProperties, asm_operands_text
+from .inline_asm import InlineAsmProperties
 from .operands import (
     CCODE,
     AddressProperties,
@@ -152,6 +152,34 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
             return repr(value)
 
 
+def _asm_operands_text(
+    properties: InlineAsmProperties, function: MIFunction | None
+) -> str:
+    """How MIR writes the template's operands: `("m1:16", "r1:32")`, then
+    the ties of operands to results, `ties=(2: 1)`."""
+    entries = []
+    for entry in properties.asm.entries:
+        address = entry.address
+        if address is None:
+            entries.append(quote_string(entry.text()))
+        elif (
+            address.base >= 0
+            and address.index < 0
+            and address.address is None
+            and address.segment is None
+        ):
+            entries.append(quote_string(f"m{address.base}:{entry.bits}"))
+        else:
+            entries.append(f'"m:{entry.bits}" {_address_str(address, function)}')
+    text = "(" + ", ".join(entries) + ")"
+    if properties.asm.ties:
+        ties = ", ".join(
+            f"{operand}: {result}" for operand, result in properties.asm.ties
+        )
+        text += f", ties=({ties})"
+    return text
+
+
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     """The `print_attributes` hook: x86 keeps immediates and addresses here.
 
@@ -172,7 +200,8 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         dialect = "intel, " if properties.intel_dialect else ""
         out.write(
             f" [{quote_string(properties.template)}, "
-            f"{asm_operands_text(properties)}, {dialect}"
+            f"{_asm_operands_text(properties, operation_function(operation))}, "
+            f"{dialect}"
             f"{hex(properties.clobbers)}{tail}]"
         )
         return

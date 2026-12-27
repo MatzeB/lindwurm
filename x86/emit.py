@@ -867,6 +867,16 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
     assert isinstance(operand_name, str)
     address_properties = getattr(operation.properties, operand_name)
     assert isinstance(address_properties, AddressProperties)
+    return _memory_text(ctx, operation, address_properties)
+
+
+def _memory_text(
+    ctx: _EmitContext,
+    operation: MIOperation,
+    address_properties: AddressProperties,
+    *,
+    intel: bool = False,
+) -> str:
     address = address_properties.address
 
     result = ""
@@ -896,6 +906,22 @@ def _address_op(ctx: _EmitContext, operation: MIOperation, spec: AddressOperand)
 
     base = address_properties.base
     index = address_properties.index
+    if intel:
+        terms = []
+        if base_reg is not None:
+            terms.append(base_reg.removeprefix("%"))
+        elif base >= 0:
+            terms.append(_operand_register(operation, base).removeprefix("%"))
+        if index >= 0:
+            term = _operand_register(operation, index).removeprefix("%")
+            if address_properties.scale:
+                term += f"*{1 << address_properties.scale}"
+            terms.append(term)
+        if result:
+            terms.append(result)
+        segment = address_properties.segment
+        prefix = f"{segment.value}:" if segment is not None else ""
+        return prefix + "[" + (" + ".join(terms) or "0") + "]"
     if base_reg is None and base < 0 and index < 0:
         # An absolute address, such as that of a load from null, or one
         # relative to a segment base: `%fs:0`.
@@ -1262,15 +1288,17 @@ def _inline_asm_operand(
         return f"offset {text}" if intel else f"${text}"
     if entry.kind is AsmOperandKind.IMMEDIATE:
         return format_immediate(entry.index, modifier, intel=intel)
-    register = _inline_asm_register(operation, entry)
-    if entry.kind in (AsmOperandKind.ADDRESS, AsmOperandKind.MEMORY):
-        if entry.kind is AsmOperandKind.ADDRESS:
-            if modifier != "a":
-                raise InlineAsmError("inline asm address operand requires modifier a")
-        elif modifier is not None and not (
+    if entry.kind is AsmOperandKind.MEMORY:
+        if modifier is not None and not (
             intel and modifier in ("b", "h", "w", "k", "q")
         ):
             raise InlineAsmError(f"inline asm modifier {modifier} of memory")
+        assert entry.address is not None
+        return _memory_text(ctx, operation, entry.address, intel=intel)
+    register = _inline_asm_register(operation, entry)
+    if entry.kind is AsmOperandKind.ADDRESS:
+        if modifier != "a":
+            raise InlineAsmError("inline asm address operand requires modifier a")
         return f"[{register.asmname}]" if intel else f"({_att_register(register)})"
     if intel and modifier == "V":
         modifier = "q"

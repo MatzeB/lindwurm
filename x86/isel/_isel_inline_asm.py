@@ -118,7 +118,13 @@ from ..inline_asm import (
     gpr_subregister,
     parse_constraints,
 )
-from ..operands import add_reg_op, add_reg_res, add_reg_res_direct, add_state_res
+from ..operands import (
+    AddressProperties,
+    add_reg_op,
+    add_reg_res,
+    add_reg_res_direct,
+    add_state_res,
+)
 from .isel_context import X86ISel
 from .vector import element_bits
 
@@ -624,13 +630,16 @@ def select_inline_asm(
         typ = g.value_type(argument)
         if constraint.indirect:
             _check_indirect(constraint)
-            operand = isel._isel_reg_op_direct(
-                ctx, operation, RegisterClassOperand(CLS_GR64), argument
+            address = AddressProperties()
+            match = isel.match_address(
+                argument,
+                ctx.data_layout,
+                fold_root=len(argument.uses) == 1,
+                protected=ctx.protected_addresses,
             )
+            isel._fill_address(ctx, operation, address, match)
             bits = _element_bits(call, position)
-            entries.append(
-                AsmOperand(AsmOperandKind.MEMORY, operand.number, bits, CLS_GR64)
-            )
+            entries.append(AsmOperand(AsmOperandKind.MEMORY, -1, bits, address=address))
             continue
         if constraint.tied is not None:
             entries.append(

@@ -7,7 +7,7 @@ say what each `$N` of the text stands for (`AsmOperands`):
 
 - a register result, for an output `=r` or `={ax}`;
 - a register operand, for an input `r`, `{cx}` or one tied to an output;
-- memory, whose address a register operand holds: `*m`, the operand of
+- memory at an x86 address: `*m`, the operand of
   `fnstcw $0`, prints as `(%rax)`;
 - an immediate, for a constant input of `i` or `n`, which prints as `$42`
   or a symbol expression;
@@ -51,9 +51,9 @@ from mir.mioperation import (
     operand_constraints,
     remapped_operand_index,
 )
+from mir.mistack import StackObject
 from mir.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 from mir.symbol import SymbolName
-from mir_parse.scan import quote_string
 
 from .gen import registers
 from .gen.registers import (
@@ -65,7 +65,7 @@ from .gen.registers import (
     R_FPSW,
     X86SubReg,
 )
-from .operands import CCODE
+from .operands import CCODE, AddressProperties
 
 
 class AsmOperandKind(Enum):
@@ -97,6 +97,18 @@ class AsmOperand:
     condition: CCODE | None = None
     symbol: SymbolName | None = None
     spelling: X86SubReg | None = None
+
+    # MEMORY uses the whole address instead of an operand index.
+    address: AddressProperties | None = None
+
+    def remapped(self, mapping: Sequence[int | None]) -> AsmOperand:
+        if self.address is not None:
+            address = replace(self.address)
+            address.remap_operands(mapping)
+            return replace(self, address=address)
+        if self.kind in (AsmOperandKind.OPERAND, AsmOperandKind.ADDRESS):
+            return replace(self, index=remapped_operand_index(mapping, self.index))
+        return self
 
     def constraint(self, operation: MIOperation) -> AsmRegisterConstraint | None:
         if self.kind in (AsmOperandKind.RESULT, AsmOperandKind.FLAG_OUTPUT):
@@ -134,7 +146,6 @@ type AsmRegisterConstraint = (
 )
 
 _DIRECT_REGISTER_KINDS = (AsmOperandKind.RESULT, AsmOperandKind.OPERAND)
-_ADDRESS_KINDS = (AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS)
 
 
 # The classes general-purpose constraints select, as llc does in 64-bit mode:
@@ -176,18 +187,23 @@ class AsmOperands:
 
     def operand_indices(self) -> Iterable[int]:
         for entry in self.entries:
-            if entry.kind in (
-                AsmOperandKind.OPERAND,
-                AsmOperandKind.MEMORY,
-                AsmOperandKind.ADDRESS,
-            ):
+            if entry.address is not None:
+                yield from entry.address.operand_indices()
+            elif entry.kind in (AsmOperandKind.OPERAND, AsmOperandKind.ADDRESS):
                 yield entry.index
         for operand, _result in self.ties:
             yield operand
 
+    def frame_objects(self) -> Iterable[StackObject | None]:
+        for entry in self.entries:
+            if entry.address is not None:
+                yield from entry.address.frame_objects()
+
     def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
         for entry in self.entries:
-            if entry.register_class is not None:
+            if entry.address is not None:
+                yield from entry.address.operand_classes()
+            elif entry.register_class is not None:
                 yield entry.index, entry.register_class
 
     def verify_references(self, operation: MIOperation) -> Iterable[str]:
@@ -197,9 +213,26 @@ class AsmOperands:
                 if not 0 < entry.index < len(operation.block.outs):
                     yield f"inline asm operand {number} has no label edge"
                 continue
+            if entry.kind is AsmOperandKind.MEMORY:
+                if entry.address is None or not 0 <= entry.address.scale <= 3:
+                    yield f"inline asm operand {number} needs a valid memory address"
+                else:
+                    constraints = operand_constraints(operation)
+                    for i in entry.address.operand_indices():
+                        if 0 <= i < len(constraints):
+                            binding = constraints[i]
+                            if (
+                                not isinstance(binding, RegisterClassOperand)
+                                or binding.subregister_index is not None
+                            ):
+                                yield (
+                                    f"inline asm operand {number} "
+                                    "needs a full address register"
+                                )
+                continue
             if entry.kind not in (
                 *_DIRECT_REGISTER_KINDS,
-                *_ADDRESS_KINDS,
+                AsmOperandKind.ADDRESS,
                 AsmOperandKind.FLAG_OUTPUT,
             ):
                 continue
@@ -207,7 +240,7 @@ class AsmOperands:
             if constraint is None:
                 yield f"inline asm operand {number} has no register binding"
                 continue
-            if entry.kind in _ADDRESS_KINDS and (
+            if entry.kind is AsmOperandKind.ADDRESS and (
                 not uses_gpr(constraint) or constraint.subregister_index is not None
             ):
                 yield f"inline asm operand {number} needs a full address register"
@@ -231,13 +264,7 @@ class AsmOperands:
                 yield "inline asm tie differs from its register binding"
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
-        self.entries = tuple(
-            replace(entry, index=remapped_operand_index(mapping, entry.index))
-            if entry.kind
-            in (AsmOperandKind.OPERAND, AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS)
-            else entry
-            for entry in self.entries
-        )
+        self.entries = tuple(entry.remapped(mapping) for entry in self.entries)
         self.ties = tuple(
             (remapped_operand_index(mapping, operand), result)
             for operand, result in self.ties
@@ -258,6 +285,8 @@ class InlineAsmProperties(MIOperationProperties):
 
     def symbol_references(self, _name: OperationName) -> Iterable[SymbolName]:
         for entry in self.asm.entries:
+            if entry.address is not None:
+                yield from entry.address.symbol_references()
             if entry.symbol is not None:
                 yield entry.symbol
 
@@ -662,19 +691,6 @@ def format_inline_asm(
         yield ".att_syntax prefix"
 
 
-def asm_operands_text(properties: InlineAsmProperties) -> str:
-    """How MIR writes the template's operands: `("m1:16", "r1:32")`, then
-    the ties of operands to results, `ties=(2: 1)`."""
-    entries = ", ".join(quote_string(entry.text()) for entry in properties.asm.entries)
-    text = f"({entries})"
-    if properties.asm.ties:
-        ties = ", ".join(
-            f"{operand}: {result}" for operand, result in properties.asm.ties
-        )
-        text += f", ties=({ties})"
-    return text
-
-
 def parse_asm_operand(text: str) -> AsmOperand:
     """Read a template entry, before its MIR constraints are available."""
     match = re.fullmatch(r"([romifasl])(-?\d+)(?::(\d+)(?::(.*))?)?", text, re.DOTALL)
@@ -702,11 +718,15 @@ def parse_asm_operand(text: str) -> AsmOperand:
         AsmOperandKind.SYMBOL,
     ):
         raise ValueError(f"malformed inline asm operand '{text}'")
+    if kind is AsmOperandKind.MEMORY:
+        return AsmOperand(
+            kind, -1, int(match[3]), address=AddressProperties(base=int(match[2]))
+        )
     return AsmOperand(
         kind,
         int(match[2]),
         int(match[3]),
-        CLS_GR64 if kind in (AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS) else None,
+        CLS_GR64 if kind is AsmOperandKind.ADDRESS else None,
         condition,
         symbol,
     )

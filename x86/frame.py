@@ -46,6 +46,7 @@ from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_v
 from .combine import result
 from .gen.instructions import I_LEA32r, I_LEA64_32r, I_LEA64r, I_MOV64mr, I_MOV64rm
 from .gen.registers import R_EFLAGS, R_RBP, R_RSP
+from .inline_asm import InlineAsmProperties
 from .lifetime import LIFETIME_END, LIFETIME_START
 from .operands import AddressProperties, RelocationType
 from .policy import X86Policy, function_policy, has_calls
@@ -81,6 +82,17 @@ def _operation_stack_addresses(
     assert isinstance(operation_name, MIOperationName)
     properties = operation.properties
     result: list[tuple[str, AddressProperties]] = []
+    if isinstance(properties, InlineAsmProperties):
+        for entry in properties.asm.entries:
+            value = entry.address
+            if (
+                value is not None
+                and value.address is not None
+                and value.address.relocation is RelocationType.STACK_ADDRESS
+                and not any(other is value for _, other in result)
+            ):
+                result.append(("asm", value))
+        return result
     for spec in operation_name.operands_results:
         name = spec.name
         if name is None:

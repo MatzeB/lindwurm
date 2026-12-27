@@ -675,7 +675,7 @@ the call's arguments in order:
 | `^Ws` | a global symbol with an optional addend, or a block label. Use `${N:p}` for a bare global symbol |
 | `p`, `ip` | an effective address with `${N:a}`. `ip` first tries the immediate form |
 | `={@ccc}` and other `={@cc…}` outputs | an integer 0 or 1 from the requested x86 condition |
-| `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
+| `*m` (`=*m`) | memory at the argument's address, e.g. `8(%rax,%rcx,4)` |
 | `r\|m`, `x\|m`, `=*r\|m,0` | alternatives chosen together for all operands |
 
 A comma between alternatives in a source constraint becomes a bar in
@@ -731,6 +731,12 @@ Outputs wider than a byte use MOVZX, so several outputs can read the same
 flags. Each flag output occupies its LLVM operand number and has no
 printable template operand. Keeping flag capture inside INLINEASM
 prevents the scheduler from inserting an intervening flag clobber.
+
+Memory entries carry the ordinary x86 address. The base and index are
+register operands subject to clobbers and early-clobber outputs. MIR
+keeps the short form `"m1:16"` for a base alone and prints a full address
+as `"m:16" 8(#1,#2,4)`. A symbolic stack address participates in frame
+layout like a load or store, including the frame readiness dependency.
 
 The properties map each `$N` to a result, an operand or an immediate, with
 the value's width; MIR prints them `x.INLINEASM ["fnstcw $0", ("m1:16"),

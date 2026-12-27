@@ -97,6 +97,7 @@ from .gen.instructions import (
     I_SUB64ri32,
 )
 from .gen.registers import CLS_GR64, R_EFLAGS, R_R11, R_RBP, R_RSP
+from .inline_asm import InlineAsmProperties
 from .lifetime import discard_lifetimes
 from .mutate import insert_before
 from .operands import (
@@ -131,15 +132,17 @@ def _resolve_frame_addresses(
         base = add_mi_operand(
             operation, RegisterClassOperand(CLS_GR64), base_value
         ).number
-        setattr(
-            operation.properties,
-            name,
-            replace(
-                properties,
-                address=ConstantAddress(offset),
-                base=base,
-            ),
-        )
+        resolved = replace(properties, address=ConstantAddress(offset), base=base)
+        if isinstance(operation.properties, InlineAsmProperties):
+            asm = operation.properties.asm
+            asm.entries = tuple(
+                replace(entry, address=resolved)
+                if entry.address is properties
+                else entry
+                for entry in asm.entries
+            )
+        else:
+            setattr(operation.properties, name, resolved)
 
 
 def _adjust_stack(

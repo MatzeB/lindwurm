@@ -668,13 +668,23 @@ def _isel_address_op(
     register_class: RegisterClass = CLS_GR64,
 ) -> None:
     assert isinstance(operand_spec, AddressOperand)
-    if ctx.policy.static_relocation:
-        address = _static_indexed_address(address)
     operation_properties = operation.properties
     spec_name = operand_spec.name
     assert spec_name is not None
     properties = getattr(operation_properties, spec_name)
     assert isinstance(properties, AddressProperties)
+    _fill_address(ctx, operation, properties, address, register_class)
+
+
+def _fill_address(
+    ctx: X86ISel,
+    operation: MIOperation,
+    properties: AddressProperties,
+    address: AddressMatch,
+    register_class: RegisterClass = CLS_GR64,
+) -> None:
+    if ctx.policy.static_relocation:
+        address = _static_indexed_address(address)
     properties.address = address.address
     properties.scale = address.scale
     # A LEA computes the offset only; its segment would be ignored.

@@ -37,15 +37,13 @@ func @control_word {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rsp, %rax
 // 	#APP
-// 	fnstcw (%rax)
+// 	fnstcw (%rsp)
 // 	#NO_APP
-// 	movzwl	(%rsp), %ecx
+// 	movzwl	(%rsp), %eax
 // 	#APP
-// 	fldcw (%rax)
+// 	fldcw (%rsp)
 // 	#NO_APP
-// 	movl	%ecx, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

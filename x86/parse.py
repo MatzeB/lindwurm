@@ -596,7 +596,18 @@ def _parse_inline_asm(
         if not isinstance(parse.token, QuotedName):
             raise parse.fail("expected an inline asm operand in quotes")
         try:
-            entries.append(parse_asm_operand(parse.expect_name("an asm operand")))
+            text = parse.expect_name("an asm operand")
+            if text.startswith("m:"):
+                entries.append(
+                    AsmOperand(
+                        AsmOperandKind.MEMORY,
+                        -1,
+                        int(text[2:]),
+                        address=_parse_address(parse),
+                    )
+                )
+            else:
+                entries.append(parse_asm_operand(text))
         except ValueError as error:
             raise parse.fail(str(error)) from error
         if not parse.maybe(COMMA):
