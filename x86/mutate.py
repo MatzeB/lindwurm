@@ -1005,7 +1005,7 @@ def fold_reload(
         # Keep a reload needed by another reader, including on an edge.
         # A post-allocation restore with a single use can always disappear.
         return None
-    if operation.name is I_CALL64r and not _call_target_folds(function):
+    if operation.name is I_CALL64r and not _call_target_folds(operation):
         return None
     address = ConstantAddress(
         offset=0,
@@ -1530,9 +1530,11 @@ def constant_read(operation: Operation) -> tuple[object, int, int] | None:
     return _constant_key(operation, spec)
 
 
-def _call_target_folds(function: MIFunction) -> bool:
+def _call_target_folds(operation: Operation) -> bool:
     """Whether a call may read its target from a stack slot: as for a load
     folded in selection (`fold_call_target_loads`)."""
+    function = operation.block.parent
+    assert isinstance(function, MIFunction)
     return function_policy(function).fold_call_target_loads
 
 
@@ -1558,11 +1560,8 @@ def folds_reload(operation: Operation, index: int) -> bool:
         ),
         None,
     )
-    if name is I_CALL64r:
-        function = operation.block.parent
-        assert isinstance(function, MIFunction)
-        if not _call_target_folds(function):
-            return False
+    if name is I_CALL64r and not _call_target_folds(operation):
+        return False
     if folded is None or (name, folded) not in RELOAD_FOLDS:
         if name not in COMPARISONS:
             return False
@@ -1626,7 +1625,11 @@ def fold_constant(
     form, as fold_reload() gives it, where it reads exactly the entry. The
     same for an argument that `definition` loads from its incoming stack
     slot (_argument_read()), where the form reads no more than the load: a
-    read of fewer bits reads the low part, as it does of a spill slot."""
+    read of fewer bits reads the low part, as it does of a spill slot.
+    A call through an incoming argument follows the same target policy
+    as one through a spilled pointer."""
+    if operation.name is I_CALL64r and not _call_target_folds(operation):
+        return None
     load = definition.owner
     if not isinstance(load, Operation):
         return None

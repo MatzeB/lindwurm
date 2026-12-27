@@ -1027,7 +1027,10 @@ value is then rematerializable: placement moves the load to where the
 argument is needed, the allocator recreates it from the incoming slot and
 stores it nowhere, and both folds above read it in place, x86's
 `fold_constant` also with fewer bits than the load, which reads the low
-part. LLVM gets the same from loads of immutable fixed stack objects
+part. A call through a stack argument follows the same policy as a call
+through a spill slot. Where the target disables memory calls, the allocator
+loads the pointer from the incoming slot into a register.
+LLVM gets the same from loads of immutable fixed stack objects
 (`test/x86/calls/stack_argument_homes_asm.mi`, `cg.stack_argument_homes.t`).
 
 ## Recomputing instead of copying
