@@ -230,7 +230,8 @@ Rejected alternatives:
 
 The fold is one case of an operand that needs its value to exist but is
 satisfied by a known stack slot as well as by a register. Statepoints and
-stack maps for garbage-collected languages want the same; TODO.md has it.
+stack maps for garbage-collected languages want the same. See
+"Global data and unwind information" in TODO.md.
 
 ## Reading the rows off the final code
 

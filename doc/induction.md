@@ -163,6 +163,6 @@ and restore it at the back edge (`TODO.md`, register allocation).
 - **Other exit tests for counting down.** Only `eq`/`ne` compares; an `ult`
   test against an invariant bound could count down as well where the counter
   cannot wrap.
-- **Edge blocks holding a move.** The leaf path of fib2 still jumps: its
-  return value `1` sits in the split edge to the return block. That needs the
-  post-allocation hoisting of edge moves (`TODO.md`).
+
+The old fib2 edge-copy case belongs to post-allocation move hoisting
+(scheduler/edge_moves.py). See "Layout and control-flow edges" in TODO.md.

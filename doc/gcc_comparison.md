@@ -338,7 +338,7 @@ they supply no new weighted budget for that older lead.
 
 ## Follow-up
 
-The remaining comparisons are in [the work list](../TODO.md#gcc-comparison-backend-leads).
+See the [remaining comparisons](../TODO.md#gcc-comparison-backend-leads).
 Keep allocation experiments off by default. This comparison isolates
 backend opportunities and does not justify changing inlining, IPA,
 vectorization, rotation or unrolling. For a broader rule, check mixed

@@ -399,13 +399,10 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
 
 ## Ideas and what is left
 
-- **Carrying a value into a loop** (`TODO.md`, deferred on purpose). Placement
-  puts a constant in front of a loop, but when a call in the loop evicts it,
-  the allocator restores it at every use inside the loop, since reloads and
-  rematerializations are block-local and a loop header's live-ins get what the
-  preheader had at its end. Restoring once in front of the loop needs a new
-  definition fed through a block argument and a heuristic over frequencies and
-  pressure.
+- **Carrying a value into a loop.** Allocation already splits chosen
+  invariants at the header (doc/regalloc.md). Carrying a rematerializable
+  clone through partial clobbers still needs a surviving register. See
+  "Code placement: what is left" in TODO.md.
 - **More demand-placement scopes.** Loop-variant computations need scopes per
   iteration; general invalidations and boundary repairs need further analysis.
   Spill placement and frame setup do not yet use the shared helper.
@@ -470,7 +467,7 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
 - `test/x86/loops/demand_placement{,_enabled}.mi`: placement in both
   modes across branch choices and loop trip counts.
 
-### Splitting constants and scheduling across calls
+## Splitting constants and scheduling across calls
 
 Leaving constants that are only passed on under the earlier split
 recovered the decoder case but lost the interpreter gain. Header
@@ -482,3 +479,13 @@ otherwise followed them as a dependency of the terminator. In fldry
 the reload moved inside the loop. In pi removing the clobber from the
 live range lost the preference for the loop register and added copies.
 Moving roots alone therefore does not solve the placement problem.
+
+## Pointer updates across a callback
+
+In `htab_traverse` the empty-slot path and callback path compute the
+same update. Merging it into their dominator leaves the old pointer
+live for the callback. Rejecting speculative CSE alone removed a copy
+but left both a LEA for the comparison and an ADD in the latch. Demand
+placement excludes definitions whose earliest block is inside the loop.
+A shared latch would need to factor the comparison with the update.
+Changing load width or address matching cannot fix that lifetime.

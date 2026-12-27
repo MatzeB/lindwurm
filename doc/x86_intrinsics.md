@@ -22,7 +22,8 @@ implement that call. For example, generic `ptest` recognition did not
 accept `llvm.x86.sse41.ptestz` until it had its own selector. Likewise, `llvm.pdep`, `llvm.pext` and ordinary
 `llvm.fma` are outside this inventory. The family tables below distinguish
 missing signatures from incomplete operand forms. See also the
-[remaining work](../TODO.md#remaining-atomics-bundles-and-intrinsics). Before selection, the reader upgrades older
+[remaining work](../TODO.md#remaining-atomics-bundles-and-intrinsics).
+Before selection, the reader upgrades older
 `llvm.x86.bmi.{pdep,pext}.{32,64}` declarations to the generic LLVM 23 names.
 
 ## Existing implementation
@@ -260,8 +261,8 @@ missing signatures from incomplete operand forms. See also the
   across it; LLVM defines YMM0 to YMM15 and spills it. The inserted
   `vzeroupper` (x86/vzeroupper.py) counts both as cleaning the upper
   halves. Two of them reading one value in the same fixed register copy
-  it there twice, as two shifts by one count do (TODO.md, "Register
-  allocation").
+  it there twice, as two shifts by one count do. See TODO.md,
+  "Register allocation: direction and next steps".
 
 - The other processor state is one instruction each in
   `x86/isel/_isel_system.py`, from one table of opcode, feature, operands

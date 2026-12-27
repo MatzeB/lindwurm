@@ -45,7 +45,9 @@ of the pinned core was busy. Unless an entry says otherwise:
   2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
   flake, lock and references.
 
-
+The cleanup entries below collect earlier measurements. For the
+original rankings, snippets and effort estimates of these surveys use
+`git show 893b77e60:TODO.md`.
 
 ## 2026-12-26 — Interpreting the 2026-10-24 compile time survey
 
@@ -71,7 +73,8 @@ round, +338M loads and +168M stores. Overall libquantum still saved
 In canon_rtx the fast path avoided two pushes and a pad on 307M
 calls. The same path-local saves explain the splay, recursive comparison
 and board helper wins in the original table. Additional examples are
-chainlinks2 (−315M) and common_vulnerability (−207M). Keeping a base across two searches of
+chainlinks2 (−315M) and common_vulnerability (−207M). Keeping a base across two
+searches of
 490M iterations each accounted for the compute_dominance_frontiers_1
 advantage. In P7Viterbi the inner loop ran 4.0G times with nine pointer
 reloads each, including one reload of the updated row, down from five.
@@ -90,7 +93,7 @@ bound and was not tried. These bounds did not justify a rule.
 Masked pointer store trial (90474aa99 against 0793acc77). Only stores of
 computed lanes under variable masks changed. PGO GCC and default hash
 assembly were unchanged. Four PGO JPEG cases saved 0.20–0.47% instructions
-but gained 0.89% cycles geometrically. Clean encode and transcode took
+but took 0.89% more cycles by geometric mean. Clean encode and transcode took
 1.44% and 1.19% longer across placements.
 
 Additional details from the 2026-10-22 media survey (16709397), in
@@ -150,8 +153,7 @@ broadcasts in the back-edge block in every iteration. More than 32 values
 are live, so some value is rebuilt whatever the assignment; llc keeps 23
 constants there and folds none of the broadcasts.
 
-Folding all readers instead of rebuilding a constant was only counted.
-Counted on znver5
+The estimate for folding all readers on znver5 was based on counts
 after allocation (default, folly, imagecodecs, zstd): of about 8800 such
 rebuilds only about one in ten has every reader foldable, three quarters of
 them in synthetic C++ tests; fp16_508 would lose 2 of 84
@@ -160,7 +162,7 @@ instructions per iteration (its zero sits where no memory form reads it).
 The low-register demand comes from selection: the rounding and overflow
 mask group of the conversion to half stays in vector registers (`_saves()`
 of `x86/isel/mask_groups.py`; in mask registers it was 10% slower), and
-its two blends were VEX `vpblendvb`. Branch with ternary blends
+its two blends were VEX `vpblendvb`. The ternary blend trial
 (option `--ternary-logic-blends`, not on main) selects such blends, XMM
 and YMM lanes under a vector mask with AVX-512VL, as `vpternlogd`, which
 takes any of the 32 registers and overwrites an operand only the blend
@@ -195,8 +197,8 @@ truncating dword lanes. Reversing the scalar multiply combine in
 
 ## 2026-12-26 — Earlier memory selection survey
 
-Memory and comparison call counts, constant sizes (calls in the IR, not
-executions): 403.gcc `bcmp` 16 (4: 7, 8: 4, 24: 5), 445.gobmk `bcmp` 17 (2
+Static IR call counts for constant sizes included 403.gcc `bcmp` 16 (4: 7, 8: 4,
+24: 5), 445.gobmk `bcmp` 17 (2
 to 6 and 16 bytes), 456.hmmer `bcmp` 29 (5 bytes: 21), most against string
 constants; `memset` above 256 bytes that 16 32-byte stores cover:
 445.gobmk 400 bytes 43 times, zstd 376 bytes 3 times; three-way `memcmp`
@@ -207,7 +209,8 @@ of a constant size: none.
   `vpermq` and a masked `vmovdqu64` for each half, the program executes 5%
   fewer instructions and takes 1.0% fewer cycles on Zen 5 than with single
   lane stores. A scan of 1202 units of the suites found the pattern in
-  little else: two 12-bit forward DCTs of libjpeg-turbo and gobmk's `buildSpiralOrder`.
+  little else: two 12-bit forward DCTs of libjpeg-turbo and gobmk's
+  `buildSpiralOrder`.
 
 Using 64-byte accesses wherever the CPU preferred 512 bits changed most
 programs but gave no timing gain on Zen 5. In curve448 `sc_montmul`,
@@ -234,7 +237,7 @@ jemalloc's `ecache_alloc` (kernels-ref, PGO+ThinLTO, znver5) makes 4.1
   registers. Our hot path pushes four.
 
 The allocator's experiment `call-exchange`, which swaps an entry value
-  for a value read after several calls, is no substitute. On the rule
+  for a value read after several calls, had different costs. On the exchange
   branch alone (kernels-ref, PGO+ThinLTO, counted with timed freeing off)
   it costs +88M instructions (+0.84%): `ecache_alloc` makes 16.5M fewer
   stack accesses but 67.2M more instructions, 38.3M of them a zero that it
@@ -367,8 +370,8 @@ rotated order; base alone moved by up to 1.15% between these positions):
 | gobmk train.arb, plain | +0.29 | -0.27 |
 | gobmk train.blunder, plain | 0.00 | -0.81 |
 
-What remains in arb without a profile fits the two costs TODO.md, "Loop-entry
-registers: what is left", names for `matchpat_loop` and
+What remains in arb without a profile fits the two loop-entry costs in
+TODO.md for `matchpat_loop` and
 `compute_connection_distances`.
 
 ## 2026-12-17 22:30 UTC — Products fused into sums, reductions by halving
@@ -404,7 +407,7 @@ Over 114 float programs the executed instructions fall by 4.8 percent with
 `-ffast-math` and 4.6 percent with `-ffp-contract=fast` (geometric mean,
 DynamoRIO, haswell/znver4), counted while products with several readers
 were still fused; without that they move by +0.002 and -0.04 percent. RealMM is a chain of 39 sums without a loop:
-TODO.md, "Float sums and vector math".
+TODO.md, "Float sums and vector math: what is left".
 
 Dot products of floats with four accumulators, reduced by halving, haswell
 tuned for znver4, where the carried sums are not fused: cycles per call for
@@ -3592,8 +3595,7 @@ DynamoRIO's per-instruction counts of llpc and llc, laptop, `--march
 native`; PGO is `--pgo train --lto thin` (`~/bench_reports_keep/
 claude2_frame/`). gobmk sums all ref inputs; the plain run lost llpc's
 `ref.nngs` to a timeout under load, so its plain totals undercount llpc.
-No code change: this rechecks the frame-layout lead (TODO.md, "Frame
-layout orders objects by density").
+No code change: this rechecks the frame-layout lead in doc/regalloc_ideas.md.
 
 | executed accesses | llpc disp32 | llc disp32 | llpc disp8 | llc disp8 |
 | --- | ---: | ---: | ---: | ---: |
@@ -7246,7 +7248,7 @@ Logs: `~/bench_reports_keep/claude3_aes_extract/`.
   `cbc128` decrypt sites the hand edit of the entry below left out. Each
   byte is one `vpextrb`, as in llc.
 - Left with PGO: four `vpmovzxbd` where llc has one `vpshufb`, and the
-  constant mask reloads (TODO.md, "Round leads").
+  constant mask reloads.
 
 
 ## 2026-11-18 05:58 UTC — per-unit object cache, OpenSSL validation
@@ -9948,7 +9950,7 @@ are 0.2% of the program's instructions.
 | 48 | 44,306,383,455 | 44,256,871,218 | 0.99888 |
 | mean | 44,311,934,604 | 44,534,685,145 | 1.00503 |
 
-8b10b was left as it is (TODO.md, "Round leads").
+8b10b was left as it is.
 
 ## 2026-11-15 15:49 UTC: Intel controls for five unproven cycle losses
 
@@ -10456,7 +10458,7 @@ leave it at 14 wherever the constants are built.
   register moves in front of the 244 jumps to the latch go from 459 to
   389 with main's placement and from 424 to 296 with the new one
   (static). nbody, scimark-fft and spectral_norm lose in the same
-  function. This is TODO.md's lead "Decode-to-dispatch copies", now with
+  function. This is the interpreter dispatch copy, now with
   its cause; it is the allocator's and has to go through the ledger.
 - **SPEC 2006 subset**, train, 11 runs, none higher: 543,794,811,000,
   -0.154%. 403.gcc -0.30%, the eight 445.gobmk runs -0.23% to -0.39%
@@ -10898,7 +10900,7 @@ value where the load stands.
   (`1_code` of MiBench gsm, -12, packed saturating adds).
 - One unit gains one: a comparison read by the branch, behind a store of
   other bytes, no longer takes its load as memory operand (TODO.md,
-  "Rewrite builders").
+  "Rewrite builders and guarded reads").
 - Two variants were worse or no better: every pure consumer standing at
   its first reader loses folds (44 units differ, +242 instructions), and
   comparisons and selects always standing at their reader gains nothing
@@ -11703,7 +11705,8 @@ profile-use compiles report no hash mismatches with `--lto off`, `thin` or
 `scripts/branch_probability_compare.py` on the PGO IR:
 - SciMark2: every branching block agrees with opt.
 - sqlite3: 16,436 of 16,478 blocks agree, and so do all with `!prof`. The
-  42 that do not are static blocks (TODO.md, "Branch probabilities").
+  42 that do not are static blocks (TODO.md, "Branch probabilities and
+  profiles").
 
 So llpc honours the branch weights. What it drops, the entry counts and
 llc's `.text.hot.`/`.text.unlikely.` sections, is the next stage.
@@ -14102,7 +14105,7 @@ butterflies, and three twiddle factors stay in registers against llc's
 five, so the lead is scheduling under pressure. `LU_factor`'s update loops
 are llc's instructions (`vfnmadd213pd` where llc negates the multiplier
 once). Its gap is the integer glue: row pointers and bounds are reloaded
-before each inner loop. TODO.md has both.
+before each inner loop.
 
 The three programs:
 
@@ -14586,8 +14589,8 @@ llpc went through a GPR (`vcvttss2si`/`vcvtsi2ss`).
 124 after, llc 121. Replacing only the five GPR round trips in llpc's loop
 by hand gives the same 124. Removing the back-edge `vmovaps` changes
 nothing: Zen 4 eliminates the move. What is left is pressure on FP1 from
-the grouped divisions (TODO.md, "Scheduling against a loop-carried
-register"). The hardware gap was larger than mca's model of it, which
+the grouped divisions (TODO.md, "Scheduling and pressure search"). The hardware
+gap was larger than mca's model of it, which
 underrates the GPR crossing.
 
 **Laptop** (i5-1340P, `-march=native`, no AVX-512, fresh state, `--offsets
@@ -15384,7 +15387,7 @@ commits are `f8a63f06` → `2a45a31a`, `819a1991` → `a52a2244`,
 `reports/guard-final.json` in `~/bench_reports_keep/codex2_tsvc/`,
 with identities, complete profiles and the earlier on/off/shared-state
 proof. The state is removed only after this archive is verified.
-Unrelated-store RMW folding is a separately assignable TODO: a surviving
+Unrelated-store RMW folding was separate. A surviving
 byte value alone does not authorize a cycle-free state contraction.
 
 ## 2026-11-03: prove and centralize the TSVC window's memory disambiguation
@@ -15431,8 +15434,8 @@ A contents proof remains distinct from dependency contraction. The new
 handwritten RMW example proves a load unchanged across `store p+8`, but
 existing contraction correctly rejects replacing its state output with the
 final RMW: the intervening write would depend on that RMW and form a cycle.
-The requested separate TODO records the matcher restriction, required
-bypass/contraction plan, observer/flags conditions and exact runtime gates.
+For the subsequent handling of unrelated writes see
+doc/memory_disambiguation.md.
 No new load-modify-store or other selector fold is enabled.
 
 **Audit and gates.** Eight other routines traverse ordering or dependency
@@ -15563,9 +15566,9 @@ Evidence under `~/bench_reports_keep/codex2_tsvc/`: full signed scan rows;
 `forward.{json,html,log}`; `forward-deltas.json`; shared per-program dynamic
 class/opcode reports; paired hot `s235`/`s322` assembly and instruction
 rows; `forward-residual-opcodes.json`; `guard-forward.json`; baseline and
-measured-code equivalence manifests; reference and test logs. The new
-TODO section retains independent LSR/counter/row-address and allocation
-leads in their original measured rank order.
+measured-code equivalence manifests; reference and test logs. The original
+ranking predates
+the subsequent LSR and allocation changes.
 
 ## 2026-11-03: the equivalent float TSVC loaded-window spelling
 
@@ -16381,7 +16384,7 @@ Only the intended computed-goto `interpret` assembly golden changes outside
 the new cases. The expanded hand-MIR runtime link and overflow/overwrite
 checks pass too.
 
-The ranked TODO dispatch lead is marked implemented, with the remaining
+This addressed the dispatch case, with the remaining
 constant-to-call and target-load opportunities kept separate. Reports,
 paired assembly, profiles and guard evidence are retained under
 `~/bench_reports_keep/codex2_evalloop/`; the summary is
@@ -16582,8 +16585,8 @@ in TODO rather than hidden by the overall reduction.
 padding; pure padding gaps are excluded from the lead list. Percentages
 use llc's instructions in that function. Read both loops before treating
 an instruction class as spill traffic: RBP sometimes holds a heap pointer.
-The TODO section "Leads 2026-11-02 llvm-test-suite round" contains the
-assembly diagnosis and estimated scope for each retained lead.
+For the original assembly diagnoses and effort estimates see the
+2026-11-02 survey in the original work list cited above.
 
 | Workload / function | llpc − llc | Gap |
 |---|---:|---:|
@@ -16714,7 +16717,7 @@ between 1 and 40,948 instructions.
   - lencod's `GetCtxModelNumber` (+984): two zeroings from false-dependency
     breaking.
 
-## 2026-11-02: vector lanes stored with extractps and pextr (TODO L3)
+## 2026-11-02: vector lanes stored with extractps and pextr
 
 `claude_2_tsuite_lane_stores` (`09638bcb`) against main `849fdf9e`, llpc
 both, and llc -O3 for the gap; this laptop (i5-1340P, raptorlake IR from
@@ -16754,7 +16757,7 @@ ClamAV's +1,418 lies outside its functions, which run the same.
 ## 2026-11-02: SQLite carried-index extension facts after allocation
 
 **Lead and frozen setup.** The open `patternCompare` zero-extension item
-from "Leads 2026-10-25 llvm-test-suite round", on
+from the 2026-10-25 llvm-test-suite round, on
 `codex_2_tsuite_zext_index`. Baseline `849fdf9e`, measured candidate
 `cc1b0669` before subsequent rebases. Compiler source hashes:
 `2bc20755fc704750c71c90359a2370aa776e5180a50bf0ef35725f8fc9aeca72`
@@ -20159,8 +20162,8 @@ jmpq   *(%r14,%rcx,8)
 ```
 
 These are weighted work at inspected instructions, not independently
-removable budgets. TODO.md records demand placement/per-handler input
-materialization and outgoing register affinities as separate leads; no
+removable budgets. The study separates demand placement, per-handler input
+materialization and outgoing register affinities; no
 allocator change or speculative LEA-to-ADD rewrite was made.
 
 **Other increased function counts:** all have byte-identical assembly.
@@ -20347,8 +20350,9 @@ short inputs regress, and the register/entry cost needs a profitability rule.
 No allocator changes or OpenSSL-specific size heuristic were attempted.
 
 The CMOV prototype is **reverted**, returning to compiler content
-`f96053db51bd2d84` before the separate memory-add change above. TODO.md keeps
-the scaled-mask profitability lead; the memory-add follow-up is independent. Reproducers, the rejected patch, frozen identities and all
+`f96053db51bd2d84` before the separate memory-add change above. See TODO.md on
+scaled bignum carry masks; the memory-add follow-up is independent. Reproducers,
+the rejected patch, frozen identities and all
 focused reports are in `~/bench_reports_keep/codex2_round_leads/lead2/`.
 
 ## 2026-11-01: round lead — signed dword indices for AES gathers
@@ -20389,8 +20393,8 @@ vpgatherdd   %xmm5, (%r11,%xmm0,4), %xmm2
 ```
 
 llc combines the byte selection, zero fill and lane permutation into
-`vpshufb` before `vpgatherdd`; that remaining extraction opportunity is in
-TODO.md. This change fixes index width without an AES-specific rule.
+`vpshufb` before `vpgatherdd`; see the byte shuffle rules in
+doc/x86_vectors.md. This change fixes index width without an AES-specific rule.
 The extracted function's static count is 212 to 203 instructions, versus
 llc's 190. It loses eight widenings and its `vzeroupper`; the gather forms
 change from qword to dword indices.
@@ -20717,7 +20721,7 @@ OpenSSL's `ossl_x25519` (3,126 to 2,783), curve448's `ossl_gf_mul` (-44),
 and ClamAV's `LAME_decrypt` (-4 each) by RORX from memory. curve448's `sc_montmul` is 4 longer
 with two more spill slots: each limb of one factor is copied into RDX for
 the products it shares with the other factor's limbs, as in llc's code
-(TODO.md, "BMI2: what is left").
+(TODO.md, "Integer and vector selection").
 
 ## 2026-10-31: VPMULLQ, VPROL/VPROR and constant funnel shifts
 
@@ -23122,10 +23126,9 @@ Benchmark drivers whose normal commands calibrate work to time. A separate
 opt-in correctness collection could use explicit fixed iteration commands
 and all file oracles; it should not silently expand the defaults.
 
-The 7zip, `disable-tail-calls` and `no-builtin-*` issues are handed to another
-agent; this branch does not fix them. Ranked compiler follow-ups, including
-the future alternative asm constraint and its relation to the existing
-inline-asm-output item, are in TODO.md. Bitcode remains excluded even if the
+The audit did not fix 7zip or call attributes. See "Inline assembly"
+in TODO.md for the remaining constraint issue. Bitcode remains excluded even if
+the
 Halide compiler blockers are separately removed. This audit changes catalog
 handling only, with no backend changes.
 
@@ -23905,7 +23908,7 @@ reassociation or volatile-access policy changes are part of this follow-up.
 
 ## 2026-10-28: call-exchange: caller's values turned out at calls, kept off
 
-The call-preservation task (TODO.md, Register allocation item 3; the
+The call-preservation task (see the
 investigation entry of the same day below): a value read after several
 calls that arrives in a caller-saved register is stored before the first
 call and reloaded after each, while the callee-saved registers still hold
@@ -25955,7 +25958,7 @@ which huffbench `compdecomp` −17,262,192,990 and `luaD_precall`
 −892,903,328. gobmk's `find_connection_moves` (+400M in `arend`) and
 `hashtable_partially_clear` (+140M) lose more than `do_trymove` gains:
 the frequencies rank a large local above the spill slots, which move
-beyond 8-bit reach. It was reverted (`cfbda572`; TODO.md).
+beyond 8-bit reach. It was reverted (`cfbda572`, see doc/regalloc_ideas.md).
 
 ## 2026-10-28: block placement against llc, the hottest pending chain next
 
@@ -26157,7 +26160,7 @@ comparison; no new C test or runtime checker was added.
   expensive resident for another based only on pointer identity.
 
 Concrete region-bounded entry-value exchange, consecutive-call residency and
-diagnostic proposals are in `doc/regalloc_ideas.md` and TODO item 3. Existing
+diagnostic proposals are in `doc/regalloc_ideas.md`. Existing
 removed-experiment failures remain mandatory controls. Any prototype must be
 default-off, checked with `--check-regalloc`, and evaluated on sqlite3, all
 zstd inputs, SPEC and the full LLVM suite before proposing a default change.
@@ -27438,7 +27441,7 @@ against llc's 124,682, with 23,969 `(%rsp)` accesses against 11,274.
 
 ## 2026-10-27: loop-carried copies in the pressure scheduler
 
-TODO.md "Checksum constant residency versus destructive memory folding",
+Checksum constant residency versus destructive memory folding,
 on branch `claude_2_checksum_constants`. DynamoRIO executed instructions of
 the benchmark's own image (`-e '' --profile-summary`), `-march=native`, no
 timing. Configurations, from main `a93dbbba`: **base** main; **excl**
@@ -27513,7 +27516,7 @@ nbench +7,269,715.
 
 ## 2026-10-26: switch dispatch without one-value masks, negations folded into subtractions
 
-Two zstd items of TODO.md, on branch `claude_3_zstd_dispatch` from main
+Two zstd experiments from main
 `a93dbbba`: the dispatch half of "Lazy matcher call-region residency and
 dispatch", and the Huffman "variable-shift masks" leftover. DynamoRIO
 executed instructions of the benchmark's own image (`-e '' --profile-summary
@@ -27554,7 +27557,7 @@ zstd, fold against base: decompress −390,456,765 (−0.73%), ref
 `ZSTD_compressBlock_lazy2_row` loses 24.8M in ref and 13.1M in train from
 the dispatch: `cmp $4; je; cmp $5; je` on the search method in place of
 `mov $1; bt; jb; mov $2; bt; jb`. The rest of its gap to llc is the
-call-region residency left in TODO.md. The counterexamples
+call-region residency studied in doc/regalloc_ideas.md. The counterexamples
 `ZSTD_btGetAllMatches_noDict_3` and `ZSTD_compressBlock_fast` execute the
 same instructions in all three configurations. Static zstd instructions:
 169,885 → 169,773 → 169,603 (llc 145,230).
@@ -27581,7 +27584,7 @@ dispatch, gcc −28,091 from the fold.
 
 ## 2026-10-26: qword vector abs and known-bits qword products
 
-TODO.md L13 and L12, on branch `claude_3_qword_abs` from main `9ff709b5`.
+Packed qword absolute values and products on main `9ff709b5`.
 DynamoRIO executed instructions of the benchmark's own image (`-e ''
 --profile-summary`), `-march=native` (Raptor Lake, AVX2), no timing.
 Configurations: **base** main; **abs** `2e19ff9b`, qword `llvm.abs`
@@ -27620,12 +27623,12 @@ Static instructions (main image): zstd 170,346 → 170,061 (abs) → 169,912
 and sqlite3 (−8) change, all in **mul**. In ZSTD_splitBlock the 48
 `neg`/`cmovs` of the scalarized `llvm.abs.v4i64` became 12 `vblendvpd`.
 What is left of `Gsm_RPE_Encoding`'s gap includes one product of a
-broadcast scalar that keeps the long sequence (TODO.md L12).
+broadcast scalar that keeps the long sequence.
 
 
 ## 2026-10-26: high-byte registers
 
-TODO.md "Huffman and histogram high-byte extraction", on branch
+Huffman and histogram high-byte extraction, on branch
 `claude_2_high_byte` from main `9ff709b5`: AH, BH, CH and DH read for a
 zero extension or byte store of a shift right by 8, with the NOREX classes
 LLVM uses (doc/x86_isel.md, "High-byte registers"). DynamoRIO executed
@@ -27688,8 +27691,8 @@ and alignment padding.
 
 ## 2026-10-26: pressure scheduler, tied inputs and values across calls
 
-The two scheduler leads of the 2026-10-25 round (TODO.md, claude_2 items 1
-and 2), on branch `claude_2_pressure_ties` from main `4a35fdec`, whose
+The two scheduler leads of the 2026-10-25 round,
+tested on main `4a35fdec`, whose
 compiler is that of the round's `bf0a608a`. DynamoRIO executed instructions
 of the benchmark's own image (`-e '' --profile-summary`), no timing.
 Configurations: **base** main; **tied** a copy charged for a tied input
@@ -27757,8 +27760,8 @@ worse, 196 the same.
 
 ## 2026-10-25: sqlite3 leads: frame density order, tail duplication after layout, unsigned switches
 
-The three fixable sqlite3 leads of R1 (TODO.md, "Leads 2026-10-25
-llvm-test-suite round"), one commit each on branch
+The three fixable sqlite3 leads of the 2026-10-25 round, one commit each on
+branch
 `claude_3_sqlite3_leads` from main `4a35fdec`: `aaef1054` frame objects by
 frequency-weighted density (l1), `2d90ba5e` tail duplication after layout
 and forwarding past lifetime ends (l2), `301c9914` unsigned planning of
@@ -27820,8 +27823,8 @@ sqlite3's L1i and DSB misses fell with its executed bytes.
 ## 2026-10-25: round leads, sqlite3, methcall and fib2
 
 Root causes for three timed programs of the round below, where llpc
-needs more cycles than llc (TODO.md, "Leads 2026-10-25 llvm-test-suite
-round", R1-R3). No compiler changes. Sources: the round's perf results
+needs more cycles than llc in the 2026-10-25 round. No compiler changes.
+Sources: the round's perf results
 per code position (`work/run-rhre_236/*/*.perf.json`), its DynamoRIO
 per-instruction rows (`*.instructions.csv`), and one window of front-end
 counters afterwards: `perf stat -x,` in three event groups, one run per
@@ -27899,8 +27902,8 @@ same window.
 Lead generation from the round below, no compiler changes and no new timing:
 DynamoRIO counts of that round's run `run-rhre_236`, read per instruction
 from `RUN/<config>/<bench>/*.instructions.csv`, and the allocator's trace
-(`cg_test.py -d regalloc.regalloc`) on the extracted functions. The leads
-are in TODO.md, "Leads 2026-10-25 llvm-test-suite round". Counts are
+(`cg_test.py -d regalloc.regalloc`) on the extracted functions. The follow-ups
+are in the sqlite3 and pressure scheduler entries above. Counts are
 executed instructions of the executable, llpc - llc.
 
 | Workload | Function | Per execution | Total | Cause | Bound by |
@@ -28087,8 +28090,8 @@ final run on CPU 2 measured those 20 workloads again.
 
 ## 2026-10-25: sign extension of a sum of two values, `zext nneg` merged
 
-Branch `claude_2_sext_sum`, TODO.md "Leads 2026-10-22 SPEC (claude_2)"
-lead 4. **base** 83dc78ab against **new** bc099e61: `sext(x + y)` of an
+SPEC sign extension, 2026-10-22 survey.
+**base** 83dc78ab against **new** bc099e61: `sext(x + y)` of an
 `add nsw` of two values becomes `sext(x) + sext(y)` where both extensions
 are at hand, fold into a load, or sit outside the sum's loop, and a `zext
 nneg` of a sign-extended load becomes that extension. Counts only:
@@ -28135,7 +28138,8 @@ all it had; oourafft -0.28% (`bitrv2`, `cdft`), bc -0.27%, pifft -0.18%.
 
 ## 2026-10-25: strided transposes, stage 4: transposes of YMM registers
 
-The last stage of TODO lead L1, on main `8b527e73`: `4ce591c3` builds the
+The last stage of the wide transpose series, on main `8b527e73`: `4ce591c3`
+builds the
 columns of a transpose of whole YMM registers as interleaves within their
 128-bit halves and `vperm2i128` across them, which lets graphs with
 transposes take YMM pieces. The setup of stage 1 below: the leads round's
@@ -28168,12 +28172,13 @@ instructions. Over the four stages lencod went from 21,282.0M to
 20,006.2M (llc 20,645.0M), mpeg2decode from 29.4M to 22.6M (llc 20.6M)
 and consumer-lame from 616.3M to 605.9M (llc 588.8M). `Reference_IDCT`
 keeps 16% over llc, nearly all of it reloads of spilled coefficients that
-llc folds into its `vfmadd231pd` (TODO L1). Statically the media set lost
+llc folds into its `vfmadd231pd`. Statically the media set lost
 548 instructions; TSVC is unchanged.
 
 ## 2026-10-25: strided transposes, stage 3: reductions without permutations
 
-Stage 3 of TODO lead L1, on main `04cf3f3f`: `0f08463f` reduces the vector
+Stage 3 of the wide transpose series, on main `04cf3f3f`: `0f08463f` reduces the
+vector
 that a sum of shuffles takes every lane of once, without the shuffles
 (isel/permuted_reductions.py). The setup of stage 1 below: the leads
 round's IR at `-march=native`, 19 media and proxy and 36 TSVC programs,
@@ -28198,7 +28203,8 @@ TSVC is unchanged.
 
 ## 2026-10-25: strided transposes, stage 2: conversions through dwords, wider sources
 
-Stage 2 of TODO lead L1, on main `cc6d7281`: `d59ce1b1` converts byte and
+Stage 2 of the wide transpose series, on main `cc6d7281`: `d59ce1b1` converts
+byte and
 word lanes to and from floating lanes through dwords, and `004cae62` builds
 transpose trees from sources with more lanes than the column (word columns
 of `<8 x i16>` pieces) and shuffles units of several lanes as wide integer
@@ -28236,7 +28242,7 @@ unchanged.
 
 ## 2026-10-25: strided transposes, stage 1: packed abs, transpose trees
 
-Stage 1 of TODO lead L1 ("Leads 2026-10-22 vector and media programs"), on
+Stage 1 of the wide transpose series, on
 main `83dc78ab`: `1d025946` selects `llvm.abs` of byte, word and dword
 lanes as SSSE3's `pabs*` instead of unrolling it, and `0b8ea507` builds a
 shuffle whose result piece takes the same lane of a different source per
@@ -28341,8 +28347,7 @@ On bb48ce85 over five units (31,332 samples): verification 31.0%, allocation
 26.6% (`compute_flow` 11.7%, register pressure, then still of every block of
 a function with loops, 5.9%), scheduling 12.6%, strength reduction 7.4%
 (gobmk not sampled), dataclass `__init__` 6.7% of self time, spread over
-flow summaries and others. TODO.md "Leads 2026-10-24 compile time" ranks
-what is left.
+flow summaries and others.
 
 
 ## 2026-10-24: merged passes verified once
@@ -28440,7 +28445,7 @@ the block, spilled. With it the function compiles as on main.
 
 ## 2026-10-24: andn from memory, and chain links from the rewritten head
 
-Branch `claude_2_andn_mem`, TODO.md's SPEC lead 6, gcc's
+SPEC memory ANDN case in gcc's
 `sbitmap_union_of_diff` (`dst = a | (b & ~c)` unrolled by four).
 461d7f62 selects ANDN's memory form for a load of its inverted operand.
 59288327 generates IV chains from the head's operand as rewriting left
@@ -28619,8 +28624,8 @@ looked into. By-value comparison stays out.
 
 ## 2026-10-24: a counter that both branches advance
 
-Branch `claude_2_htab_reuse`, SPEC lead 3 (TODO.md "Leads 2026-10-22
-SPEC"). gcc's `htab_traverse` advances its pointer by a GEP in either
+SPEC pointer reuse from the 2026-10-22 survey. gcc's `htab_traverse` advances
+its pointer by a GEP in either
 branch and joins the two in the latch. SCEV describes no phi of GEPs, so
 LLVM's LSR leaves the loop alone; our recurrences describe it, and the
 expander added a new `lsr.iv` incremented once more in the latch. Counts
@@ -28681,8 +28686,8 @@ of lanes whose upper half copies their sign pack without the `psll`/`psra`
 pair; a YMM of qword masks packs to dwords with `vextracti128` and one
 `vpackssdw`) and `9577f4ed` (variable blends by lane width, `blendvps` and
 `blendvpd`; two packed pieces joined by one pack of both sources; shuffles
-of masks are masks). The lead was L2 of TODO.md "Leads 2026-10-22 vector
-and media programs", the remaining Searching gap: TSVC `s331` executed
+of masks are masks). The 2026-10-22 vector survey found the
+remaining Searching gap: TSVC `s331` executed
 +640M dbl over llc. Its loop narrows eight `<4 x double>` compare masks to
 dwords per iteration, which main did with `vpshufd`, `vextracti128` and
 `vpunpcklqdq`, llc with `vextractf128` and `vpackssdw`; now it is llc's
@@ -28784,8 +28789,8 @@ LLVM test suite (12 programs smaller, 3 larger), -313 over SPEC and zstd
 
 ## 2026-10-23: short rows: extended bounds, shared sums, whole resume index
 
-Branch `claude_3_short_rows` on main `facf42cd`, the vector/media leads L9
-and L10 (TODO.md) and the SciMark sparse rows lead:
+Short rows on main `facf42cd`, including CSR row prologues, remainder
+loops and SciMark sparse rows:
 
 - `a15ab519`: a row's bounds, compared narrow and sign-extended once the
   row is entered, load with `movslq` and compare through their low halves,
@@ -28888,8 +28893,9 @@ agrep's `agrep()` (+61.5K, +51K stack loads) gets the intended changes,
 one load extended for three `sext`s, a merged block argument, masks and a
 `zext` of a byte load moved up, and pays for them in assignment.
 
-What stays over llc in the lead functions is allocation, recorded in L9
-and L10: `hypre_BoomerAMGSeqRelax` +500M, all stack accesses, two reloads
+What stays over llc in the lead functions is allocation, in the prologues
+and remainder loops: `hypre_BoomerAMGSeqRelax` +500M, all stack accesses, two
+reloads
 of a base and a `jmp` per row; `HPC_sparsemv` +94M (+3.5%), 37.5M of them
 stack accesses; `LU_factor` +396M, +204M stack accesses over base; Linpack
 keeps the resume index at `112(%rsp)` and the bounds at `120/128(%rsp)`.
@@ -29054,8 +29060,8 @@ unchanged-patch rebase.
 
 ## 2026-10-23: two comparisons with one constant as one
 
-Branch `claude_2_or_setcc` on ce602ef6, TODO.md "Leads 2026-10-22 SPEC
-(claude_2)" lead 2. Two checkouts: **base** ce602ef6; **new** 5e96a31d,
+SPEC combined zero tests from the 2026-10-22 survey.
+Two checkouts: **base** ce602ef6; **new** 5e96a31d,
 the generic rewrite that joins two comparisons with one constant
 (`x != 0 || y != 0` as `(x | y) != 0`, and its `and`, sign and -1 forms)
 and two masks of one operand before them. Counts only: DynamoRIO
@@ -29414,8 +29420,8 @@ in executed count (694,228,262), with only register/copy-width and padding
 encoding differences in the paired listings.
 
 This closes coverage of the 22-program batch, not every instruction of every
-function. Open leads and effort estimates are recorded qualitatively in
-TODO.md; reductions must rerun on current main before implementation. There
+function. Application leads are in TODO.md.
+Reductions must rerun on current main before implementation. There
 are no allocator edits or speculative fixes in this attribution change.
 
 ## 2026-10-23: floating memory broadcasts at the scalar read
@@ -29877,8 +29883,7 @@ reports **8481 passed, 329 skipped**. The final logs are
 
 ## 2026-10-23: extensions read their loads from memory, one for all
 
-Branch `claude_2_sext_load` on 16b4a69c, TODO.md "Leads 2026-10-22 SPEC
-(claude_2)" lead 4 and the NPB `rank` lead. Three checkouts:
+SPEC sign-extending loads and NPB `rank` on 16b4a69c. Three checkouts:
 **base** 16b4a69c; **ext** c98fc485, the x86 fold past a following store
 (f70d5437) and the generic rewrite that moves an extension from another
 block to its load, merges the extensions of one load and turns `ashr (shl
@@ -29915,13 +29920,13 @@ new. `do_play_move` -1.20G (extensions 1.26G to 0.30G; static register
 `movslq` 86 to 8), `fastlib` -1.00G (static `movslq` 31 to 3),
 `is_self_atari` -522M, `compute_primary_domains` -382M, `findlib` -152M.
 `accumulate_influence` is unchanged: its extensions are of sums of two
-registers (TODO.md lead 4). All 18 SPEC and zstd workloads improve.
+registers. All 18 SPEC and zstd workloads improve.
 
 function_bench: no change in any of 39 workloads. LLVM test suite (290
 workloads, `--code-size all`): -3.27G (-0.140%), 75 better, 9 worse. NPB
 `is` -4.33% (`movslq (%rcx,%r9,4),%r10` in `rank`), perlin -2.65%, gsm
 -3.14%, AMGmk -0.62% (`hypre_CSRMatrixMatvec` reads both row bounds with
-`movslq` and compares the low halves, TODO.md L9(a)), scimark2 -0.57%,
+`movslq` and compares the low halves), scimark2 -0.57%,
 paq8p -0.64%, aha -1.44%. The only worsening above 0.02%: smg2000
 +13.9M (+0.28%), from ext: `hypre_CyclicReduction` and `hypre_SMGResidual`
 execute fewer extensions but more moves and stack loads, the wide values
@@ -29940,7 +29945,7 @@ extensions removes all of these and keeps all but 0.14G of gobmk's gain.
 Branch `claude_3_s332` on main `16b4a69c`: `9bd76586` (first-match search
 loops keep one YMM compare, `cttz.elts` of the mask bits, `movmsk`/shift
 extension facts, post-increment joined exit tests) and `1ebd69ff` (joined
-exit tests only of the incremented counter). The lead was TODO item 14 and
+exit tests only of the incremented counter). This was
 the largest gap of the vector round: TSVC `s332` executed +5.12G dbl and
 +2.24G flt over llc. On main its inner loop was 17 instructions to llc's 9:
 two XMM `vcmpltpd`/`vmovmskpd` halves joined by `shl`/`or`, an `and $15`,
@@ -30025,8 +30030,8 @@ size: zstd 172,446 → 172,362 instructions, gcc 766,993 → 766,562, gobmk
 function_bench (`0cdf56f`), all 39 workloads: no function changed,
 1,159,522,213,413 instructions in base and new (llc 1,323,046,457,535).
 
-What remains of the Searching gap to llc is `s331` (+640M dbl, TODO.md
-"Leads 2026-10-22 vector and media programs"), not `s332`, which now
+What remains of the Searching gap to llc is `s331` (+640M dbl in the
+2026-10-22 vector survey), not `s332`, which now
 executes slightly fewer instructions than llc's in both precisions. The
 branch was rebased onto main `4b699663` (signed FMA addends) after these
 measurements.
@@ -30477,7 +30482,7 @@ vbroadcastsd %xmm0, %ymm0
 vbroadcastsd 0x68(%rsi), %ymm5
 ```
 
-This confirms TODO item 21. The load selector recognizes the splat but
+The load selector recognizes the splat but
 materializes its narrow MOVDDUP form; the later broadcast remains separate.
 Direct memory-broadcast selection already exists. Investigate why the
 scalar was selected first, then form the full broadcast at its original
@@ -30528,7 +30533,7 @@ This is 249,001,000 extra hot instructions, partly offset elsewhere. The
 IR store address is `base + 8000*i + 8*j`; the later load spells it as
 `(base + 8000 + 8*j) + 8000*(i-1)`. There is an intervening coefficient
 read, but no intervening store. Medium-effort address normalization plus
-state-aware store forwarding; a concrete non-TSVC case for TODO item 22.
+state-aware store forwarding outside TSVC.
 
 **Perlin: +236,342,212 (+3.0%), with fewer stack accesses.** Both dominant
 loops were read. Four hash-index loads per iteration remain `mov mem,r32;
@@ -30613,7 +30618,7 @@ The llpc loop repeatedly stores its unchanged step (`vmovups %xmm2,
 64(%rsp)`) and reloads it on the backedge. llc keeps selected constants in
 memory from entry and folds their reads into FMA operands. Read-access
 counts differ only in cold code; standalone reload instructions and hot
-stores distinguish the loops. Revisit TODO item 24 with tie pressure and
+stores distinguish the loops. Revisit invariant admission with tie pressure and
 folding together, medium/high effort. `flops-5` is a useful control:
 llpc has 104,166,678 fewer rsp stores but 52,083,306 more instructions.
 Stack-access totals alone do not rank these allocations.
@@ -30697,7 +30702,7 @@ Each loop executes 649,090,000 times. The old maximum wins 647,533,120;
 the new candidate wins 1,556,880. Thus llpc executes the copy/jump on the
 common edge and llc on the rare edge. Across both loops the difference is
 2,583,904,960 instructions, most of the gap. Medium-effort join/reduction
-coalescing and edge placement, confirming TODO item 13 rather than missing
+coalescing and edge placement, confirming edge copies rather than missing
 cmov conversion. The measured bias does not prove every maximum reduction
 will have the same behavior.
 
@@ -30989,7 +30994,7 @@ This function has cold exception-object allocas. A medium-effort tail-call
 extension needs both discarded-result ABI compatibility and a proof that
 no live local storage is passed to the callee; merely ignoring the alloca
 restriction would be unsafe. Separately keep exception-only constants on
-their demanded paths. This is a hot, non-TSVC case for TODO item 26.
+their demanded paths.
 
 #### Small high-percentage exception case
 
@@ -31217,7 +31222,7 @@ vfmadd213pd %ymm1,%ymm2,%ymm4
 
 The complete matrix routine is in `mccat-matrix-hot.txt`. This is a
 medium/high-effort shuffle legalization/width-preservation case, related to
-vector/media lead L1, plus the memory-broadcast opportunity seen in matmul.
+the wide transpose study, plus the memory-broadcast opportunity seen in matmul.
 The caller's byval argument addresses also remain behind a materialized LEA
 in llpc. Other functions (`InsertPoint`, `CalcObject`, `CalcObjectChildren`)
 contribute the rest of the program gap; this excerpt explains the largest
@@ -31291,7 +31296,8 @@ The row executes 1,048,512,000 times. Its count/index register setup also has
 one extra transfer; two instructions per row explain 2,097,024,000 of the
 net gap. Keep edge copies on the edge that needs them, and revisit the
 counter/header coalescing. This is a medium-effort short-row lead related
-to vector/media L9; hot rsp accesses are absent, and rbp is a column index,
+to the sparse row prologues; hot rsp accesses are absent, and rbp is a column
+index,
 not a frame pointer.
 
 `FFT_transform_internal` adds 945,233,568 (+2.6%; 36,885,865,776 versus
@@ -31452,7 +31458,7 @@ these operations on the skip path. Other register moves, llc's pointer
 reload and executed padding offset part of these differences. This is not
 an inner-FMA or vectorization failure. Prioritize extension-load folding
 (small/medium) and demand placement/coalescing around the unroll guard
-(medium), also seen in SciMark's sparse multiply and the vector review's L9.
+(medium), also seen in SciMark's sparse multiply and the sparse row survey.
 
 `hypre_BoomerAMGSeqRelax` is 24,092,026,000 versus 22,592,018,000
 (+1,500,008,000, +6.6%). The selected inner loop is eleven instructions
@@ -31689,8 +31695,7 @@ summed as independent applications:
 | ZSTD_XXH64 / ref | 824,613,716 | 946,775,804 | +122,162,088 | +14.81% |
 | HIST_count_parallel_wksp / ref | 688,230,371 | 797,539,002 | +109,308,631 | +15.88% |
 
-The strongest inspected causes, with actual paired loop snippets and effort
-estimates in TODO's matching lead section:
+The strongest inspected causes from the paired loops follow.
 
 - **Shift masking and extraction:** sequence decoding retains explicit
   `and $63` count masks before BMI2 shifts and forms masks with shifts and
@@ -31980,8 +31985,8 @@ Both sides' address/count/assembly rows are saved under
 The corresponding executables and `.s` files remain in the run directory.
 The common IR is under data key
 `e4893fa579b2da2e5ad71474953e1b68dcbcc334abd7c69bf31d538baa04c75a.ll_files/ir/`.
-The TODO section carries the abbreviated paired snippets, estimated effort
-and safety gates; no compiler hypothesis below was implemented.
+This survey analyzed the paired loops without implementing the
+hypotheses below.
 
 - **Huffbench `compdecomp`:** 73,593,078,360 llc instructions versus
   76,480,590,060 llpc, **+2,887,511,700 (+3.92%)**. Both table-search loops
@@ -32332,7 +32337,8 @@ And where it executes less:
 Repeated argument stores and back-edge permutations accounted for
 many losses. The scan_loop win came from scalar addressing of
 stride-24 loads in place of building and extracting vector pointers.
-See also the additional details of this integer survey above. Of the losses diagnosed in the entry below,
+See also the additional details of this integer survey above. Of the losses
+diagnosed in the entry below,
 gcc's `GET_CODE` load, its `<2 x i64>` zero test, fastlib's division in the
 entry and unfolded `board[pos + 20]`, P7Viterbi's five reloads of the
 stored-to row and libquantum's dead lane loads are gone; htab_traverse's
@@ -32417,27 +32423,27 @@ TSVC is 6.4% larger at native and 6.7% at x86-64-v3.
 
 The functions behind the largest gaps at native, llpc − llc:
 
-| Function | Δ | Cause (TODO lead) |
+| Function | Δ | Cause |
 |---|---:|---|
-| TSVC `s332` dbl / flt | +5,119M / +2,240M | YMM compare split into XMM halves, loop not rotated (item 14) |
-| AMGmk `hypre_BoomerAMGSeqRelax` | +1,500M | row prologue reloads, `jmp`, copies (L9) |
-| lencod `HadamardSAD8x8` | +876M | strided transposes scalarize `abs` and the sum (L1) |
-| Linpack `main` | +760M | `daxpy` remainder setup and spills (L10) |
-| AMGmk `hypre_CSRMatrixMatvec` | +750M | unfolded `movslq`, hoisted edge copies (L9) |
-| TSVC `s331` | +640M | qword-to-dword mask narrowing (L2) |
-| TSVC `s116` dbl | +457M | intervening store blocks load folding (item 8) |
-| miniFE `sum_in_symm_elem_matrix` | +426M | `lower_bound` edge work before the branch (L8) |
-| TSVC `s4114` | +400M | extra store pointer IV (L5) |
-| TSVC `s292` | +376M | loads repeated after stores to another global (L6) |
-| TSVC `s128` flt | +327M | lane-by-lane extract and store (L3) |
-| SMG2000 `hypre_CyclicReduction` | +309M | reloads stored back unchanged (L16) |
-| TSVC `s172` | +291M | exit test on an offset IV (L5) |
-| TSVC `s235` | +234M | one pointer per row, no forwarding (L4, L7) |
-| TSVC `s322` / `s211` | +213M each | store-to-load forwarding / count to zero (L7, L5) |
-| TSVC `s1232` | +169M (+80.7%) | 12 row pointers (L4) |
-| TSVC `s4117`, x86-64-v3 | +500M (+27.8%) | `i/2` recomputed, no recurrence (v3 lead) |
-| lencod `FastFullPelBlockMotionSearch`, x86-64-v3 | +260M | invariant stored and reloaded in the loop (item 24) |
-| mpeg2 `Reference_IDCT` | +7.7M (+134%) | strided `sitofp`, scalar FMAs (L1) |
+| TSVC `s332` dbl / flt | +5,119M / +2,240M | YMM compare split into XMM halves, loop not rotated |
+| AMGmk `hypre_BoomerAMGSeqRelax` | +1,500M | row prologue reloads, `jmp`, copies |
+| lencod `HadamardSAD8x8` | +876M | strided transposes scalarize `abs` and the sum |
+| Linpack `main` | +760M | `daxpy` remainder setup and spills |
+| AMGmk `hypre_CSRMatrixMatvec` | +750M | unfolded `movslq`, hoisted edge copies |
+| TSVC `s331` | +640M | qword-to-dword mask narrowing |
+| TSVC `s116` dbl | +457M | intervening store blocks load folding |
+| miniFE `sum_in_symm_elem_matrix` | +426M | `lower_bound` edge work before the branch |
+| TSVC `s4114` | +400M | extra store pointer IV |
+| TSVC `s292` | +376M | loads repeated after stores to another global |
+| TSVC `s128` flt | +327M | lane-by-lane extract and store |
+| SMG2000 `hypre_CyclicReduction` | +309M | reloads stored back unchanged |
+| TSVC `s172` | +291M | exit test on an offset IV |
+| TSVC `s235` | +234M | one pointer per row, no forwarding |
+| TSVC `s322` / `s211` | +213M each | store-to-load forwarding / count to zero |
+| TSVC `s1232` | +169M (+80.7%) | 12 row pointers |
+| TSVC `s4117`, x86-64-v3 | +500M (+27.8%) | `i/2` recomputed, no recurrence |
+| lencod `FastFullPelBlockMotionSearch`, x86-64-v3 | +260M | invariant stored and reloaded in the loop |
+| mpeg2 `Reference_IDCT` | +7.7M (+134%) | strided `sitofp`, scalar FMAs |
 
 Where llpc executes fewer: lencod `FastFullPelBlockMotionSearch` −683M,
 TSVC `s122` −291M, `s128` dbl −255M, `s212`/`s241` −160M each, XSBench
@@ -33044,7 +33050,7 @@ inner loop's hot path from about ten stack reloads per round to four.
 **rw** loses on its own: `ZSTD_decompressSequences` +335M (+14.8%), whose
 loop fields lose their registers to invariants weighted by all their reads,
 `ZSTD_compressBlock_opt2` +195M, gobmk `do_dfa_matchpat` +94M, and on the
-LLVM set flops-5/6/8 `main` +18% to +22% (TODO.md item 24's loops: every
+LLVM set flops-5/6/8 `main` +18% to +22% (every
 XMM invariant is priced at all of its reads, and the values the hot loop
 computes become the victims). Combined with ed (`both`) it saves 1.6% on
 the programs both profiled, less than ed alone.
@@ -33636,7 +33642,7 @@ and an ADD for the latch update: the empty-slot loop has six instructions
 versus llc's five. The removed per-iteration MOV is replaced by ADD, so the
 copy removal does not itself reduce hot-loop instruction counts. The measured
 saving is five instructions per function invocation: two pushes, two pops,
-and one setup move. A shared update/comparison latch remains open in `TODO.md`.
+and one setup move. See "Loop pointer lifetimes" in TODO.md.
 No placement or CSE change is included in the narrowing commits.
 
 | Workload, htab_traverse only | Before / narrowing | Scratch CSE | Change | llc |
@@ -34365,7 +34371,7 @@ on all 37 inputs, so every check is a `diff` without tolerances.
 llc and clang pass all 21. llpc compiles 445.gobmk (69 units) and
 462.libquantum (16 units) completely, and all 17 of their workloads meet
 the references. It does not compile three translation units, so 403.gcc
-and 456.hmmer report BUILD (TODO.md, "SPEC CPU2006 redist: what fails"):
+and 456.hmmer report BUILD:
 
 | Program | Unit | Failure |
 |---|---|---|
@@ -35068,12 +35074,13 @@ clamps, shuffles and reload retention cover them.
   llpc has 72 `vpshufb`, 40 `vorps` and 92 `vmovups`, mostly mask loads,
   where llc uses wider unpack/interleave sequences. Its inlined copy in
   `main` has the same pattern. Improving composition of shuffles of two
-  nonconstant inputs is more promising than allocator tuning here (item 8).
+  nonconstant inputs is more promising than allocator tuning here.
 - **mandel:** the core function is 89 versus 66 instructions. Both call
   `hypot` and `__muldc3`; llpc saves full XMM values and moves/reloads call
   arguments that llc keeps or assigns directly. The false-dependency fix
   is already present. Remaining stack traffic and argument placement fit
-  items 15 and 20; no separate numerical or vectorization issue was found.
+  call preservation and fixed-register placement; no separate numerical or
+  vectorization issue was found.
 - **lists1:** `main` is 603 versus 453 instructions, with 114 versus 54
   stack references and 56 versus 19 direct jumps. Inspecting the assembly
   shows repeated list-sentinel address preparation, copies around library
@@ -35096,13 +35103,13 @@ clamps, shuffles and reload retention cover them.
 - **HACC:** the driver is 643 versus 528 instructions and has 162 versus
   84 stack references around calls. Kernels 4/5/6 are 207/217/220 versus
   156/159/162. Besides the already tracked contraction/reciprocal-square-
-  root opportunities (item 10), each kernel's three `fast` floating
+  root opportunities, each kernel's three `fast` floating
   reductions become ordered scalar adds with lane extracts. llc combines
   vector halves and uses a packed reduction tree. `isel/vector_intrinsics.py`
   deliberately uses ordered lowering regardless of reassociation flags;
   a tree when allowed would remove these dependent scalar chains. The
   loops also spill accumulators while keeping constants in registers,
-  related to the loop-entry pressure issue in item 24.
+  related to the loop-entry pressure issue.
 - **Expansion/Searching:** the large Genoa size ratios largely disappear
   without AVX-512 and with square narrowing. Shared `init` is 8,398 versus
   8,361 instructions. Its 136 versus 4 stack references are still an
@@ -35113,7 +35120,7 @@ clamps, shuffles and reload retention cover them.
   and movemask calls rather than one YMM pair. The earlier movemask fixes
   are present, but this compare also feeds the first-matching-lane value,
   so the narrow mask still escapes beyond the joinable movemask users.
-  Item 14 remains relevant for this shape. Static near-parity is not a
+  Static near-parity is not a
   claim that the hot loops execute the same number of instructions.
 
 ### Retained fix: truncated vector squares
@@ -35289,7 +35296,7 @@ gsm gains in `Gsm_RPE_Encoding`, whose clamp of eight qwords to the i16
 range is now four compare/blend pairs in YMM registers instead of sixteen
 `cmp`/`cmov`. The clamp and truncation alone, as a function of their
 own, take 33 instructions where llc takes 22, which packs the clamped
-qwords with `vpackssdw` (TODO.md). Statically, analyzer falls from
+qwords with `vpackssdw`. Statically, analyzer falls from
 3210 to 2850 instructions (`specul_time_r` 1329 to 1071, `specul_time_o`
 585 to 483), but those functions run rarely. No cycles were measured.
 
@@ -35297,8 +35304,8 @@ qwords with `vpackssdw` (TODO.md). Statically, analyzer falls from
 
 Backends: `e945ed09` (base) and the change (new), which passes the header
 register a back edge wants on to the operands a tied operand commutes with.
-`scripts/bench.py --callgrind -e '' --core any` on the programs TODO item
-13 names, callgrind Ir:
+`scripts/bench.py --callgrind -e '' --core any` on the loop-edge copy
+examples, callgrind Ir:
 
 | Program | base | new |
 |---|---:|---:|
@@ -35326,12 +35333,12 @@ llc (+18%), and 42,559 `(%rsp)` accesses against 18,825. The 53k extra
 instructions of `GetCompressRating` at `3dc8709e`, its `<32 x i1>` search
 masks scalarized lane by lane, were gone by then (between `b12aac63` and
 `8ba145ba`); it is 7,642 instructions against llc's 3,686, the rest being
-256-bit mask bitcasts as two `vmovmskps` of the XMM halves (TODO item 14).
+256-bit mask bitcasts as two `vmovmskps` of the XMM halves.
 The remaining gap spreads over 2,090 functions:
 
 - Stack traffic around calls, about 8k stores and 10k loads more than llc
   counting pushes and pops: a value live across a call is spilled where llc
-  keeps it in a callee-saved register (TODO item 15).
+  keeps it in a callee-saved register.
 - `ud2` after every `unreachable`, 2,727 against 23, and duplicated return
   blocks, 6,931 `retq` against 2,854: code size only.
 
@@ -35454,7 +35461,7 @@ the Ir ratio still overstates the cycle cost of gathers and masked moves.
 | `DOE-ProxyApps-C++/HACCKernels` | 1.16 | 2.42 | +0.22 | `GravityForceKernel*`: `vpblendvb` selects and `vdivps`, no `rsqrt` or fast-math contraction |
 | `Misc/pi` | 1.16 | 1.16 | +0.12 | a `vxorps` per conversion; copies |
 | `McCat/08-main/main` | 1.15 | 1.15 | +0.01 | `MultMatrixHPoint` lane shuffles (`vpunpcklqdq`, `vshufpd`); x87 `InsertPoint` through memory |
-| `TSVC/LinearDependence-flt` | 1.15 | 1.25 | +0.79 | `s116`: `vpshufb`/`vorps` lane moves and a `vmulss` that cannot fold its load (TODO item 8) |
+| `TSVC/LinearDependence-flt` | 1.15 | 1.25 | +0.79 | `s116`: `vpshufb`/`vorps` lane moves and a `vmulss` that cannot fold its load |
 | `CoyoteBench/almabench` | 1.15 | 1.17 | +0.63 | `planetpv`: more XMM copies around the libm calls, multiplies not fused |
 | `TSVC/LinearDependence-dbl` | 1.14 | 1.50 | +0.89 | `s116` (since blended, the entry above), `s118` |
 | `MiBench/automotive-susan` | 1.14 | 1.23 | +0.03 | `susan_smoothing`: spills, `vpmovzx` widening chains |
@@ -35665,7 +35672,7 @@ as `a11e77f7` against `07b56296`, then rebased over the package renames and
 symbol-reference typing. This isolates the address change from later main.
 
 The new combined-main PAQ8p baseline is 93.52G executable-only Ir, rather
-than 120.46G: the latter entry below measured item 8 alone, without the
+than 120.46G: the latter entry below measured shuffles alone, without the
 multiply idioms and widening loads now also on main. LLVM/clang 21.1.8 and
 Valgrind 3.26.0 used the same native input and `-4 file1.in`; both fork
 phases are aggregated. All output checks passed. The state is
@@ -35721,11 +35728,11 @@ stack traffic, and scalar sign/boolean extension sequences.
 that add their shared operands first (`6e238ddc`). A rule that expanded
 gathers of scalar lanes under a constant mask into scalar loads was measured
 and then dropped. It is kept on branch `claude_3_1c` (`1434b47d`). Ir as
-in "AVX2 gathers and per-lane address arithmetic", against the gathers of
-item 1 (`cd7334e`), from builds of the same code before the rebase onto
+in "AVX2 gathers and per-lane address arithmetic", against `cd7334e`, from
+builds of the same code before the rebase onto
 `f73abf7`.
 
-| Program | item 1 | variable masks | + scalar lanes expanded (dropped) | llc |
+| Program | initial gathers | variable masks | + scalar lanes expanded (dropped) | llc |
 |---|---:|---:|---:|---:|
 | `Misc/ReedSolomon` | 33.96G | 19.98G | 19.98G | 20.16G |
 | `JM/lencod` | 28.11G | 28.11G | 28.12G | 20.87G (perf) |
@@ -35748,8 +35755,8 @@ window, `--offsets 1 -r 2` on P-core CPU 2, no run disturbed:
 | `Adobe-C++/loop_unroll` | 1.23G | 1.77G (1.44) | 1.18G (0.96) |
 | `TSVC/LoopRerolling-flt` | 10.0G | 12.1G (1.20) | 8.17G (0.81) |
 
-lu, one run each on CPU 4: 128.0G with the scalar loads before item 1
-(`8969cb8`), 135.0G with item 1's gathers, 133.0G with the rule, 134.4G for
+lu, one run each on CPU 4: 128.0G with the scalar loads before gather selection
+(`8969cb8`), 135.0G with gathers, 133.0G with the rule, 134.4G for
 llc. The rule loses on three of the four programs above and gains little
 on lu, so it was dropped.
 
@@ -35945,7 +35952,7 @@ checker is LLVM IR compiled by `cg_test.py` and linked from assembly.
 products as PMULDQ/PMULUDQ, and memory forms for dword multiplies and scalar
 lane inserts. The measured final snapshot is `e278af28`, based on
 `4366789b`; the implementation was subsequently rebased onto `14a44847`.
-The comparison isolates item 5 from the intervening main changes.
+The comparison isolates the multiply combines from the intervening main changes.
 
 LLVM/clang 21.1.8 and Valgrind 3.26.0 ran the same llvm-test-suite inputs
 before and after, at low priority on CPUs 4–15, without perf timing during
@@ -35974,7 +35981,7 @@ and raw annotations are in `before-all.json`, `after-final.json`,
 
 PAQ8p runs `-4 file1.in`, with the same input IR hash
 `3ba011d44ec7d5ae5dffe455e3464c164c0bbe49094b18e8b49c80a4573c5edd`
-as item 3. Aggregate `Mixer::p` Ir falls from 34,465,151,860 to
+as the min/max study. Aggregate `Mixer::p` Ir falls from 34,465,151,860 to
 11,245,115,858; llc uses 9,357,648,406. The hot dot-product loop falls
 from 59 instructions to 13, against llc's 11: even/odd shuffles, widening,
 products and pairwise sums become two memory `vpmaddwd` instructions.
@@ -35992,7 +35999,7 @@ with XMM pieces versus 199 with YMM, but direct `sext <32 x i16>` to
 `<32 x i64>` would require quarter extraction from a YMM source, which
 `_ymm_conversion()` rejects. Staged widening or folded PMOVSX loads could
 remove that restriction. Separate widening loads and other multiply-add
-shapes remain in TODO item 5.
+shapes were outside this change.
 
 The XMM memory multiply forms need explicit VEX mappings: AVX permits
 unaligned folded operands, while the legacy instructions require alignment.
@@ -36443,8 +36450,8 @@ The change retains join admission and the hottest-edge model
 for live-through values (see "Join admission" below). In `@best_pair` of
 `regalloc_loop_dormant_exchange.mi`, static MOV64rr count falls from 33 to
 30 with no XCHG, while the 56 stores and 72 loads are unchanged. The first
-branch-probability TODO bullet, summing agreeing live-through edge states,
-therefore remains open; it requires a separate bundle decision to avoid the
+proposal to sum agreeing live-through edge states therefore required
+a separate bundle decision to avoid the
 per-value rotations already measured below.
 
 ## 2026-10-18: multi-exit latch branch direction
@@ -36578,10 +36585,10 @@ iteration, six come from two wide loads, four half extractions and four
 register-source `vpmovsxwd` instructions versus llc's four memory-source
 `vpmovsxwd` instructions; the seventh reloads the loop limit. `Mixer::p`
 still takes 17,507,307,802 Ir versus llc's 4,678,824,203, leaving the
-multiply idiom and load folding to TODO item 5.
+multiply idiom and load folding for later work.
 
 mpeg2's `Reference_IDCT` falls from 22,432,144 to 19,908,940 Ir, against
-llc's 5,744,736. Its remaining scalar `floor` calls belong to TODO item 10.
+llc's 5,744,736. Scalar `floor` calls remained.
 The input IR SHA256 hashes are
 `3ba011d44ec7d5ae5dffe455e3464c164c0bbe49094b18e8b49c80a4573c5edd`
 (PAQ8p) and
@@ -36961,7 +36968,7 @@ in bytes, summed:
 Before step 6 our `.eh_frame` took 31152 bytes: rows naming the callee-saved
 registers' own registers again after each pop, which llc does not write,
 and which the red zone now spares. The exception tables are larger as they
-cover stretches whose calls are all `nounwind` (TODO.md).
+cover stretches whose calls are all `nounwind`.
 
 Keeping the caller's values on paths without a return (step 2, traps that
 keep them) cost 181 of 62584 static instructions (0.29%) on the same files,
@@ -40134,7 +40141,7 @@ from a separate run of `-c llpc -c llc` on the same IR.
   every round. The last 20,000,000 are a `vmovaps` on the back edge: with
   `sbb` taking the flags at once, the pressure scheduler computes the
   float the loop carries earlier, while XMM0 still holds a temporary, so
-  it lands in another register (TODO.md).
+  it lands in another register.
 - salsa20 (-369,819,586) and ecbdes (-64,000,014) gain from the tie rule;
   their code was not examined in detail. `f4f57e6` copied for any use
   running at least half as often, which kept pi's gain and lost these two.
@@ -40414,8 +40421,8 @@ an extra dependency of the much hotter innermost loop nested inside it;
 match LLVM's own. Every other benchmark is unchanged except the two
 `backprop`/`Shootout` entries above and the untouched enc-md5/sqlite3/
 Olden/flops/huffbench/stepanov moves of at most a few hundred instructions,
-noise from unrelated tie-breaking. See `TODO.md` for the nested-loop gap
-this exposes.
+noise from unrelated tie-breaking. See doc/strength_reduction.md on
+chains across a loop nest.
 
 ## 2026-10-02: exact-width narrow arithmetic memory folds (RC4)
 
@@ -40585,7 +40592,7 @@ All other differences are below a thousand instructions. nsieve-bits and
 n-body lost to `3b7b67c`'s room going to a constant after values kept
 anyway had filled it, lists to a constant kept for one store after a short
 loop, llu to a zero vector a call clobbered later anyway. ft's gain was of
-the lists kind, and goes with it (TODO.md).
+the lists kind, and goes with it.
 
 ## 2026-10-02: loop room for values a loop does not read (huffbench)
 
@@ -42305,7 +42312,7 @@ Implementation: `8030c30` (integer-to-double conversion), `2a785f3` (pointer
 vectors), and `27b5f80` (integer casts, shifts, multiplication, reductions, and
 constant division/remainder), based on `d929a6f`.
 
-The previous survey in `/tmp/vector_todo.md` reported 71 of 141 SingleSource
+The previous vector survey reported 71 of 141 SingleSource
 benchmark translation units compiling and passing lit at `d929a6f`. A fresh,
 separate build for this worktree now compiles 100 of 141; all 100 built programs
 pass the suite's reference-output checks. The other 41 fail compilation.
@@ -42476,7 +42483,7 @@ calls, was `sub; movq; movq; cmp; jb` to a block holding `movl $1, %eax;
 jmp` to `add; ret`; it is now `movl $1, %eax; cmp; jb` to the `ret`.
 heapsort's layout changed with one edge block fewer, within its spread
 across positions (±4%); the block of the other edge keeps a copy the
-hoisted one made redundant (TODO.md).
+hoisted one made redundant.
 
 ## 2026-09-26: the three benchmarks where llc is slower
 

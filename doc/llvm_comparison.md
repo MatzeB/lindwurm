@@ -1594,9 +1594,8 @@ scan:                                 scan:
 llpc has one instruction fewer per probe, but about as many micro-operations
 issued: the `lea` keeps the compare from fusing with its branch. The
 compare now reads the incremented index, with the displacement one entry
-lower, so the increment comes first and the pair fuses (fix lead 1 below,
-taken). The packing loop still
-has its extra zeroing. Over four positions llpc is slightly ahead at every
+lower, so the increment comes first and the pair fuses. The packing loop
+still has its extra zeroing. Over four positions llpc is slightly ahead at every
 one, by much less than the instruction difference: the program spends
 much of its time on mispredicted branches of the bit-by-bit decoding.
 

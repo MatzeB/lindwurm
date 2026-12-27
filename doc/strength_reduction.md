@@ -555,10 +555,10 @@ uses (doc/placement.md), in queens the split edge that enters the middle
 loop. An enclosing loop that several edges enter, or an `invoke` whose result
 the hoisted code may read, has no such block and gets a preheader
 (`enter_loop()`, test/x86/loops/lsr_outer_entry.ll); where its edges cannot be
-moved, as those of a `callbr`, the loops in it are not reduced. Giving every enclosing
-loop a dedicated preheader waits for broader reuse. A new block has
-no nearby expressions to reuse, so even an available extension can be
-rebuilt there.
+moved, as those of a `callbr`, the loops in it are not reduced.
+Giving every enclosing loop a dedicated preheader waits for broader reuse.
+A new block has no nearby expressions to reuse, so even an available
+extension can be rebuilt there.
 
 Only natural loops count, those whose header dominates all their blocks,
 which are the only loops LLVM's LoopInfo knows: `function_loops()` of

@@ -2,7 +2,7 @@
 
 ## Excluded: what not to do
 
-Excluded: strict FP, constrained FP, returns-twice, bitcode and IR upgrades.
+Excluded: strictfp, constrained FP, returns-twice, bitcode and IR upgrades.
 
 ## External-codegen options
 
@@ -16,9 +16,9 @@ Excluded: strict FP, constrained FP, returns-twice, bitcode and IR upgrades.
   apart in tail merging. Compare speed, size and counts after profiling
   and rebuilding the changed binary (doc/pseudo_probes.md).
 
-## Benchmark harness: stable external PGO training keys
+## Benchmark harness: frozen PGO campaigns
 
-- Pin original profiles for frozen campaigns and stop on an IR or profile
+- Check frozen campaigns against pinned profiles. Stop on an IR or profile
   hash mismatch before compiling with the backend (doc/bench_pgo.md).
 
 ## LLVM constant graphs
@@ -34,7 +34,8 @@ Excluded: strict FP, constrained FP, returns-twice, bitcode and IR upgrades.
   layout. In jump handlers, try storing the old instruction pointer
   before computing its successor so the update can reuse its register.
   Compare with exchanging registers at the definition
-  (doc/regalloc_ideas.md, "Dispatch latch").
+  (doc/regalloc_ideas.md, "Dispatch latch: header registers at the
+  handler tails, now the default").
 - Build and run the tail-call interpreter with separate reference outputs
   (doc/bench.md and doc/x86_isel.md, "Calls").
 
@@ -190,6 +191,8 @@ See doc/vector_legalization.md and doc/x86_vectors.md.
 
 ## Computed gotos: what is left
 
+- Check folding a target load into an indirect memory jump in evalloop.
+  Preserve address-taken blocks and incoming values.
 - Materialize constant opcodes directly in their call registers on the
   dispatch backedge. Reduce arguments at merged dispatches by grouping
   sources by reachable targets or passing only needed differences
@@ -394,7 +397,8 @@ See doc/bench.md.
   Settle flake variant names and share inputs and references across
   compiler variants while keeping workload sizes separate.
 - Attribute inlined code by source line across compilers. For GCC check
-  consumer-typeset against [the source repair](https://github.com/llvm/llvm-test-suite/pull/405)
+  consumer-typeset against
+  [the source repair](https://github.com/llvm/llvm-test-suite/pull/405)
   or per-program loop flags, check header and runtime compatibility,
   and filter additional compiler-specific flags as needed. Account for
   startup and unlikely sections in placement controls.

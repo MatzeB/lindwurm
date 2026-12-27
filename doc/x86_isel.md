@@ -731,7 +731,8 @@ early-clobber outputs, most tied to their inputs (`+&r`), and immediates.
 
 minisat's `_FPU_GETCW`/`_FPU_SETCW` change the x87 control word. Like llc,
 we do not order x87 arithmetic against them; only fp80 values use x87 here.
-Everything else raises `InlineAsmError` (see [inline assembly](../TODO.md#inline-assembly)).
+Other constraints raise `InlineAsmError`. See
+[inline assembly](../TODO.md#inline-assembly).
 
 ### Asm goto
 
