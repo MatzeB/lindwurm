@@ -4,9 +4,7 @@
 // clauses counted from the last, as LLVM's addLandingPadInfo() and
 // getTypeIDFor() number them (x86/isel/lower_generic.py). The catch-all's
 // null is 1, int 2, A 3 and B 4, as llc compares them; a type no clause names
-// takes the next number. No LSDA is emitted yet (TODO.md, "Unwind
-// information"), so the dispatch is never reached, but programs that throw no
-// exception through it compile and run.
+// takes the next number. See doc/x86_unwind.md for the LSDA.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

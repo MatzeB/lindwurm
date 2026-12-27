@@ -2,10 +2,10 @@
 # will keep expecting: `<end of the path> <reason>`. The reasons:
 #
 #   upgrade     Relies on LLVM rewriting the IR of older versions on the way in;
-#               see "Not to do: IR upgrade mechanisms" in TODO.md.
+#               see doc/llvm_parser.md.
 #   intrinsics  Calls an intrinsic without declaring it, under a name that only
-#               a table of the intrinsics could complete correctly; see "For
-#               later: a table of the intrinsics" in TODO.md.
+#               a table of the intrinsics could complete correctly; see
+#               doc/llvm_parser.md.
 #   version     Accepted by the LLVM release this was measured with (21.1.8) and
 #               rejected by newer ones, which this parser follows.
 #   attributes  Refers to an attribute group the file never defines; what LLVM

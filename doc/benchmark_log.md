@@ -42661,3 +42661,13 @@ gains. Allocation time rose from roughly 1–4 ms to 1–15 ms per input
 Placement with removal of unused rematerializable definitions: 1418 → 1380
 instructions over the 14 benchmarks. libfirm's block layout: `jmp` 61 → 41,
 jump-only blocks 14 → 0.
+
+## 2026-09-21 — LLVM text fidelity and inventory
+
+LLVM 21.1.8. All 423 SingleSource modules at -O3, -O0 and -O2 -g
+round-tripped. Of 7,549 accepted LLVM inputs (Assembler, Bitcode,
+Verifier, InstCombine, SimplifyCFG, GlobalOpt and CodeGen/X86), 7,495
+matched exactly after LLVM printing, 45 differed only in intrinsic
+declaration placement and nine differed otherwise, six in intrinsic
+names. The independent inventory went from 3,374 failures in 7,647
+files to 77, mostly invalid for LLVM as well.

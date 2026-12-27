@@ -2,9 +2,7 @@
 
 ## Excluded: what not to do
 
-Unless explicitly reopened, leave strict FP and constrained intrinsics
-(doc/x86_isel.md), further returns-twice work (doc/returns_twice.md) and
-IR upgrades (see the parser notes below) out of scope.
+Strict FP, constrained intrinsics, returns-twice and IR upgrades stay excluded.
 
 ## External-codegen options
 
@@ -467,394 +465,70 @@ doc/regalloc.md.
   rematerializations against the newer memory and placement rules.
 - Investigate tail calls in the shared `check` routine.
 
-## Smaller items
+## Other backend cases
 
-- A signed saturation (`llvm.sadd.sat`/`ssub.sat`, isel/expand.py) keeps
-  its value in the overflowing 16- or 32-bit `add`/`sub`, which ties its
-  first operand: where that operand lives on, allocation copies it first
-  (`movl %edi, %eax; addw %si, %ax`), where llc forms the value with a
-  32-bit `lea` and adds again only for the flags. A three-address `lea`
-  for a tied `add` whose flags are dead and whose operand needed a copy
-  (LLVM's convertToThreeAddress) would save that copy, one instruction per
-  saturation in gsm's filters; after allocation, late combine would have
-  to build it from the sub-registers' full registers and keep what
-  x86/extension_analysis.py knows of the upper bits.
-- The terms of `llvm_analysis/recurrence.py` are frozen dataclasses, so
-  their hash and equality walk the whole term, along every path through
-  shared subterms. Invariance and ranges are remembered by identity
-  (doc/strength_reduction.md), but `LoopRecurrences.linear()` still keys a
-  dict by terms and the rank table by terms and forms. Deeper carry chains
-  than curve25519's would make that the next walk that doubles per level.
-  Uniquing terms on creation, as SCEV's `UniqueSCEVs` folding set does,
-  would let identity stand for equality everywhere.
+- Try a full-register LEA for tied narrow adds with dead flags and a
+  copied operand. Preserve upper-bit facts (doc/x86_isel.md).
+- Try two-entry constant-pool loads for FP selects feeding arithmetic.
+  Test PTEST carry for all-set masks and inverted compares
+  (doc/x86_vectors.md).
+- Check BOLT instrumentation gaps with jump-table bases outside the
+  dispatch block. Consider clearing counters after fork and dumping
+  before exec (doc/bench.md).
+- Select MIR printers per target and represent subregister indices on
+  edge operands without target dependencies in IR (doc/mir_syntax.md).
 
-- A select of two floating-point constants whose result floating-point
-  arithmetic reads goes through an integer CMOV and a move to XMM, or stays
-  in XMM on an FCmp. LLVM's DAGCombiner
-  (`convertSelectOfFPConstantsToLoadOffset`) loads it from a two-entry pool
-  array instead, at `zext(c) * size`: SETcc and one load straight into XMM.
-  Worth it where the value feeds arithmetic; for a value only stored, the
-  integer select and store (isel/float_bits.py) are shorter.
+## Narrow copies, loop entry and frame layout
 
-- `bench.py --profiler bolt` (doc/bench.md) misses the functions BOLT
-  cannot rewrite, and which ones depends on the compiler: in zstd llpc's
-  `HUF_readDTableX1_wksp`, whose jump-table `lea` placement puts before the
-  range check's `ja`, so BOLT's pattern search within the jump's block does
-  not find it, and in both llpc's and llc's code
-  `ZSTD_compressBlock_fast_extDict_generic` (4.6% of `zstd/decompress`).
-  Keeping the table address in the jump's block would make llpc's code
-  instrumentable, if that costs nothing. Fork and exec are not supported;
-  a `pthread_atfork` child handler could clear BOLT's counters as the
-  callgrind helper does, and exec would need a dump before it. On 403.gcc
-  99-122 non-simple functions hold 21% of the instructions (jump-table
-  bases kept in a register across a loop, indirect tail calls through
-  hooks), and covered functions are 0.08% off DynamoRIO, from BOLT's
-  spanning-tree inference (doc/benchmark_log.md).
-- Whole-vector zero tests (doc/x86_vectors.md "Zero tests") do not use
-  the carry flag of `ptest`: whether all lanes of a mask are set, and the
-  `or` of inverted compares, which LLVM tests as the `and` of the
-  compares against all ones, keep a `movmsk` or the inversions.
-- zstd (`~/dev/compilerbench/zstd`, doc/benchmark_log.md "zstd on the Silesia
-  and Canterbury corpora") executes 4-10% more instructions than llc's code,
-  most in `ZSTD_decompressSequences` and
-  `HUF_decompress4X1_usingDTable_internal`. Under pressure llpc reloads the same
-  spilled table bases before each use where llc reloads them once per iteration;
-  find out why in the allocator before changing anything. Its cycles also want a
-  quiet machine: three of its four workloads ran disturbed.
+See doc/x86_isel.md, doc/regalloc_ideas.md and doc/x86_stack_coloring.md.
 
-- Rotating loop-carried copies now preserve the old value into its free
-  header home before defining its successor (`_move_carried_value()` in
-  regalloc). This removes the extra next-node copy in lists. Header-local
-  floating-point carries can share a spare register with their disjoint
-  next-round definitions, moving seidel-2d's copies to entry. Late combining
-  folds its shared LEA into local memory addresses once physical source
-  registers are proved unchanged (doc/regalloc.md, doc/x86_isel.md).
+- Represent narrow ABI operands and returns as subregisters. Decide
+  narrow reads across joins before late rewrites change upper-bit facts.
+  Weigh smaller slots against lost memory folds and partial writes.
+- Trace repeated table-base reloads in the zstd sequence and Huffman
+  decoders. Use entry class demand for freed homes in `compress_block`.
+  Price rare clobbers per path against per-read rebuilds or reloads in
+  `matchpat_loop`, `compute_connection_distances` and sqrt_errno.
+- Test freeing base registers held by outer-loop values in floyd-warshall
+  against spill regressions. Check static slot weights in
+  `sqlite3VdbeRecordCompare` and frame size in gobmk.
+- Investigate separate push points with adjusted stack offsets on
+  dominated paths. Avoid leaf frame padding where slot alignment permits.
+- Extend stack coloring to proved nonescaping indirect accesses, partial
+  lifetimes, boundary comparisons and regions open on return. Keep a
+  complete scoped use proof. Measure merge interference and subrange
+  packing before changing whole-object coloring (doc/stack_coloring.md).
 
-- Let targets register their MIR printers and have `mir_print/print.py`
-  select one through a target reference on each `MIFunction` or a future
-  `MIModule`. Functions for different targets should coexist and print
-  correctly without replacing the global hooks installed by
-  `setup_dunder_str()`.
-- ELF `-fno-plt` now covers `nonlazybind` declarations and, with
-  "RtLibUseGOT", library calls introduced by lowering, including tail jumps
-  and invokes. Local callees keep direct branches (doc/x86_isel.md).
-- Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
-  Decide where to store this metadata while keeping MIR layered on top of IR.
+## Global data and unwind information
 
-## Narrow copies and spills: what is left
-
-Steps 1 and 2 are done (doc/x86_isel.md, "Copies, spills and reloads keep
-the width" and "Values read narrow move narrow"): values of a subregister
-type, and whole register values whose readers all read 32 bits or fewer,
-are copied with `movl` and spilled to 4-byte slots. Left:
-
-- Call arguments and returned values of `i32` and narrower types are
-  whole registers to the allocator (`%1:x.rdi` as the operand of a call),
-  so a value passed or returned keeps `movq` and 8 bytes. The ABI leaves
-  the upper half undefined; selection could give these operands and the
-  exit block's return argument a subregister, and the value-flow check
-  would then accept the truncation there.
-- Late combining keeps an identity `movl` whose upper half is not known to
-  be zero and whose result reaches a block argument, even one read narrow:
-  removing it changes the facts of that argument, which other rewrites may
-  have read already. A post-allocation `narrow_reads()` that runs before
-  the rewrites could decide these.
-- Narrow values read as whole registers by an instruction with a memory
-  form keep 8-byte slots so the read still folds; a slot of 4 bytes and a
-  `movl` reload before such a reader would save the frame space and lose
-  the fold.
-- `i8` and `i16` values could take 1- and 2-byte slots; `movl` keeps
-  partial register writes out, and 4 bytes cost little.
-- Frame layout orders objects by density, so a 4-byte slot with half the
-  accesses of an 8-byte one ties with it and can take offset 0, the only
-  rsp-relative offset without a displacement byte (gobmk `do_trymove`,
-  lua `luaD_precall`). Putting the most accessed object first where the
-  displacement bytes estimated from block frequencies say so was tried
-  and reverted: the static frequencies count a large local of gobmk's
-  `find_connection_moves` above its spill slots, and the slots moved
-  beyond 8-bit reach. A fix needs frequencies that rank stack accesses
-  correctly, or a layout that keeps the 8-bit range for the small slots.
-  Rechecked on f3720e54 against executed accesses per offset (benchmark
-  log, 2026-12-02): with a profile, sqlite3 and gobmk execute fewer
-  disp32 stack accesses than llc, and density puts the right slots in
-  reach. What is left is not order: in plain sqlite3
-  `sqlite3VdbeRecordCompare` the static estimate weighs five slots at one
-  access per call that run as often as its hottest; in gobmk
-  (`order_moves`, `komaster_trymove`) the 8-bit window is full of hotter
-  slots and what lies beyond is callee-saved registers saved with `mov`
-  (their stores run less often than frame setup, `_pushes()`), spills
-  touched once per call and incoming arguments, all of it a question of
-  frame size against llc's.
-
-## Loop-entry registers: what is left
-
-A loop-live value that does not keep its home takes a free register at the
-loop entry (`_place_loop_live_in()`); a value with a filled slot and a
-recipe arriving elsewhere no longer take one the loop clobbers. Left:
-
-- zlib's `compress_block`: a recipe takes a register its resident owner
-  freed, which the loop does not clobber, and more of the loop's own values
-  spill around it. A rule that keeps freed homes for values that carry
-  their own register was neutral overall and lost elsewhere; a condition
-  from the loop's demand for the class at the entry is the next thing to
-  try.
-- A value with a filled slot that the outer loop's entry leaves in memory
-  loses its place at the entries of the loops inside: it no longer arrives
-  in a register, so it is placed after the values that do, and where those
-  take the registers the inner loop keeps, only clobbered ones are left
-  for it. gobmk's `matchpat_loop` reloads such a value on every round of
-  its inner pattern scan, where it had been loaded once into a
-  callee-saved register at the scan's entry; the clobber is a rare
-  callback.
-- A recipe that no longer takes a clobbered register is rebuilt at every
-  read, also on the rounds that never run the clobber: gobmk's
-  `compute_connection_distances` rebuilds ten of them (the board's address
-  among them), and `sqrt_errno_asm.mi` its zero, where before only the
-  path through the clobber rebuilt them.
-- Neither of the last two is told apart by a fact at the entry yet.
-  Applying the limits only to clobbers in blocks that dominate every back
-  edge never fires in these functions and amounts to dropping the limits;
-  weighing the clobbering blocks against the loop's reads by frequency
-  lost under PGO. What is left is the cost of a register restored after a
-  rare clobber against a load or rebuild at each read, priced per path.
-
-## Base registers and REX prefixes
-
-Investigated without a change (doc/regalloc_ideas.md, idea 8): r13 and rbp
-bases with a zero displacement, r12 bases with a SIB byte and avoidable REX
-prefixes are rarely the result of a tie the allocator could have broken
-differently, and rbx in front of r8 in the class order costs stack traffic.
-Left:
-
-- floyd-warshall's inner loop addresses through r13 because the outer
-  loops' values, which the inner loop does not read, hold every other
-  register at its entry. A loop entry that moves such values aside when the
-  loop's addresses want their registers would remove the disp8 bytes of
-  the suite's hottest instance; it is a spill decision and needs the
-  regression ledger.
-
-## Pushing callee-saved registers: what is left
-
-Spill slots that only hold the caller's value of a callee-saved register
-become pushes and pops (`doc/x86_isel.md`, "Pushing callee-saved
-registers"). Left:
-
-- The pushes share the frame's save point. When the frame is needed at the
-  entry but the callee-saved registers only on a rarer path, frame layout
-  keeps the spills rather than pushing on every path (`recSearch` in
-  McGill/exptree saves six registers after two early exits). Pushing at a
-  save point of their own, after the entry's SUB, moves RSP inside the
-  blocks it dominates, so every other stack address there differs by the
-  pushed size from its address outside them.
-- A leaf function aligns a nonempty frame to 16 bytes like any other, so
-  two pushes still come with a `sub $8`. Only calls and 16-byte-aligned
-  slots need that.
-
-## Sharing frame space between objects that are not live together
-
-Private spill-slot sharing is implemented and enabled by default. After
-allocation, `x86_reconstruct_stack_contents()` models stores, reloads, folded
-loads, and edge transfers as stack-contents SSA. `color_stack_objects()` uses
-SSA liveness to group slots whose contents never interfere, including dead
-writes and partial overwrites. Frame layout assigns each group one offset,
-reserving its maximum size and alignment; object identities stay distinct.
-`--no-stack-coloring` disables this offset sharing.
-
-Push selection happens **before** coloring. Incoming/outgoing argument areas
-and pushed callee-save slots cannot share colors; callee-save spills left as
-ordinary memory accesses can, subject to their contents liveness. See
-`doc/stack_coloring.md` and `doc/x86_stack_coloring.md`. The old SQLite frame
-comparison here predates spill coloring; dated measurements belong in
-`doc/benchmark_log.md` (including the 2026-09-29 spill-coloring entry).
-
-Directly accessed allocas can now use the same contents analysis when every
-reference is a supported constant-offset memory access. Address-taken allocas
-and objects with unsupported accesses remain opaque to contents SSA.
-Whole-object lifetime markers survive selection and scheduling and cut contents dependencies,
-including across CFG joins and repeated loop regions. Partial extents and
-unresolved pointers remain conservative. Opaque objects whose derived pointers
-have only memory uses and explicitly noncapturing calls can use separate
-lifetime-region colors, after state-SSA validation and a final CFG check. Left:
-
-- Extend complete access coverage beyond recognized direct memory operations.
-  A materialized address currently prevents promotion even if its uses do not
-  escape; indirect loads/stores need to participate in the contents model.
-- Extend lifetime reuse beyond pointer casts, byte offsets, direct memory
-  uses, calls and invokes. Inline assembly that may capture, partial extents
-  and comparisons in a block with a boundary of the object fall back. So do
-  regions left open on a returning path, which the conflict rule itself would
-  allow (`doc/stack_coloring.md`, "Why the conflict rule is sound"). Preserve
-  the complete scoped use proof when broadening coverage; freely moved LEAs are safe only because
-  every indirect memory user stays ordered inside a region. Missing or
-  inconsistent lifetime information must retain the conservative fallback.
-- Improve packing only where measurements justify it: contents merge operands
-  can conservatively extend interference, and whole-object colors do not pack
-  simultaneously live smaller objects into different subranges of a larger
-  slot. Existing spill liveness and frame-offset sharing need not be rebuilt.
-
-## Global data: what is left
-
-`x86/emit_data.py` writes every global variable the SingleSource benchmarks have
-(`doc/x86_emit.md`), along with aliases, thread-local aliases, ifuncs (ELF)
-and vectors of addresses; functions in comdats go into their section group
-with their jump and exception tables. Of the forms `test/llvm_parse/globals.ll`
-has, these remain:
-
-- Ifuncs on Mach-O, which need lazy-pointer stubs as llc makes them.
-- Thread-local variables (doc/x86_isel.md): the sequences of the large
-  code model and of x32, once the backend supports those at all.
-- Address spaces other than 0 and target extension types in data.
-
-The parser also carries GC names, prefix/prologue data, personality
-functions and metadata attachments; parsing and round-tripping them does not
-provide their backend lowering.
-
-## Unwind information
-
-Functions with unwind tables get complete frame descriptions: the CFA and
-where the caller's values of the callee-saved registers are, kept alive by
-the traps (`TRAP_KEEP`) and the never-taken ways out of infinite loops
-(`LOOP_INFINITE`). Functions with landing pads get exception tables, so
-exceptions are thrown, caught and cleaned up after in code we compile.
-doc/x86_unwind.md has the design; ELF and Mach-O are done, the size of the
-tables is measured in doc/benchmark_log.md. The call-site tables cover
-every stretch between invokes that holds a call, also where all its calls
-are `nounwind`, which llc leaves out: carrying `nounwind` on calls to
-emission would make the tables about a third smaller.
-
-`TRAP_KEEP` is worth revisiting:
-
-- Every trap of a function with tables keeps the values, though only those
-  after a call that may throw need them for correctness; the others serve
-  debuggers and profilers, as LLVM's prologue saves do. Narrow it if the
-  register pressure on cold paths shows up in measurements.
-- Its fold is one instance of a general operand kind: the value has to exist
-  at this point, but a known stack slot satisfies it as well as a register,
-  and nothing reloads it. Statepoints and stack maps for garbage-collected
-  languages want exactly this (LLVM's `gc-live` and `deopt` operands of
-  `gc.statepoint`, `llvm.experimental.stackmap`), and inline assembly's
-  `rm` operands, which take a register or memory, come close. Make it a
-  constraint the allocator knows,
-  rather than a special opcode with a target fold, once a second user
-  appears.
-
-`Shootout-C++/EH/except.cpp`, which throws on purpose, passes. Of the other
-programs with catch clauses, spirit, stepanov_container and reversefile
-need checking with programs that throw.
+- Cover Mach-O ifunc stubs, nonzero address spaces and target extension
+  data. Handle large-model and x32 TLS with those targets (doc/x86_emit.md).
+- Revisit which traps need TRAP_KEEP for unwinding versus debugging.
+  Generalize register-or-known-slot operands when a second user appears.
+  Exercise throwing paths in spirit, stepanov_container and reversefile
+  (doc/x86_unwind.md).
 
 ## `poison` and `undef`: what is left
 
-Instruction selection turns each register read of `undef` or `poison` into
-an `ARBITRARY` instance of its own, never live and without a register, and
-the readers of a `freeze` of one into readers of one instance, committed
-where they must agree (doc/arbitrary_and_undef.md). Left:
+See doc/arbitrary_and_undef.md and doc/false_dependencies.md.
 
-- A freeze whose readers would all take an immediate could give each a 0
-  and need no instance; selection takes the immediate only for a single
-  read in the freeze's block (`_frozen_undefined_once()`). The address
-  forms (`lea`) do not take it even there.
-- One generic read that selection turns into several x86 reads, where one
-  folds the undef as an immediate and another reads an instance, can see
-  two different values, as before the instances: such reads should all take
-  the immediate or all one committed instance.
-- The undefined limbs of an aggregate argument or result
-  (`from_abi_parts()` in x86/isel/_isel_eh.py) are shared by all readers of
-  the aggregate, so they are committed and live.
-- Passes before allocation other than placement and edge splitting that
-  move a read of an uncommitted instance to another block (cmov
-  conversion) leave it committed, costing a register.
-- Rematerialize an operation that reads an uncommitted instance where its
-  result does not depend on the instance's bits: every use of the instance
-  is in that operation, as in `xor %u, %u`. The allocator rematerializes
-  only operations without register operands so far
-  (`_is_rematerializable()` in regalloc/context.py).
+- Extend immediate freeze handling to all-immediate uses and addresses.
+  Keep one choice when selection splits one read into multiple uses.
+- Avoid committing unused aggregate limbs and preserve uncommitted
+  instances when moving reads across blocks in CMOV conversion.
+- Rematerialize operations independent of their arbitrary input bits.
+  Choose untied sources with better clearance or use a zeroing idiom.
 
-Scalar VEX conversion upper lanes now choose a
-source with good clearance after allocation, reusing true dependencies and
-zeroing only dead registers (`doc/false_dependencies.md`). For other untied
-reads, emission names the first register of the class, which can make the
-instruction wait for whatever last wrote
-that register. A register the instruction writes anyway, or one not written
-nearby, would avoid that, as would a zeroing idiom where the read matters to
-the pipeline.
+## LLVM IR parser and printer
 
-## LLVM IR parser and printer: state and what is left
+See doc/llvm_parser.md.
 
-Two scripts measure it; rerun them to see what moved, and on other inputs to
-find what these did not exercise.
-
-- `scripts/parser_fidelity.py` compares against LLVM itself: a file `llvm-as`
-  accepts is parsed and printed, the result goes to `llvm-as` too, and LLVM's
-  own printing of both modules has to be the same. On 2026-09-21 with LLVM
-  21.1.8: all 423 modules clang makes of the llvm-test-suite SingleSource
-  benchmarks (at -O3, -O0 and -O2 -g, C and C++) come back the same. Of 7,549
-  files of LLVM's tests that this LLVM accepts (Assembler, Bitcode, Verifier,
-  InstCombine, SimplifyCFG, GlobalOpt, CodeGen/X86), 7,495 come back the same,
-  45 the same but for the place of intrinsic declarations, and 9 do not. Those
-  9 are listed in `scripts/parser_fidelity_expected.txt`, each with a word
-  for why it stays that way; the script fails on any other difference and on
-  a listed file that no longer differs.
-- `scripts/parser_inventory.py` needs no LLVM: it only checks that our parser
-  reads what our printer wrote, and groups the files that fail by their first
-  error. It started at 3,374 failing files of 7,647 and is at 77, most of them
-  not valid for LLVM either.
-
-**Not to do: IR upgrade mechanisms.** LLVM reads IR of older versions and
-rewrites it on the way in: intrinsics by their former names or signatures,
-typed pointers, constant expressions, linkages and calling conventions that
-are gone. This parser reads the IR of a current LLVM and does not follow. It
-is what `Assembler/autoupgrade-lifetime-intrinsics.ll` on that list is about,
-and most of what the inventory script still reports.
-
-**For later: the signatures of the intrinsics.** `make generated` writes a
-table of the target-independent and x86 intrinsics, their names, whether
-they are overloaded and their function attributes (llvm_ir/intrinsics.py),
-which state planning reads for a declaration without attributes. It does
-not hold
-their types. A function called `llvm.*` without a declaration is declared by
-the parser, as the assembler does. Without knowing the intrinsics, the
-parser guesses: called with one signature the name stays as written, called
-with several each gets the name and the type it is most likely overloaded on
-(`llvm.umax.i32`), and nothing checks a signature. LLVM corrects such names
-where its own rules differ, as far as it can: six files on the list above
-end up with names it rejects. The type descriptors of `Intrinsics.td`
-(RetTypes, ParamTypes, the overloaded positions) in the same table would give
-the exact names, let the parser reject a wrong signature, and let the
-attributes apply only to a valid one, as `Intrinsic::isSignatureValid()`
-does before LLVM assigns them. Argument attributes (`immarg`, `nocapture`)
-are not in the table either; nothing reads them of an intrinsic yet.
-Instruction selection could match its builtins against the same list.
-
-**For later: pure intrinsics that are not speculatable.** Every x86
-intrinsic that is `memory(none)` lacks `speculatable` (`bzhi`, `bextr`,
-`pdep`, `crc32`), as do a few target-independent ones, so state planning
-keeps them on the chain, where they order against loads and stores and
-fold no load. SelectionDAG gives a `memory(none)` intrinsic no chain at all;
-only moving it to another path needs `speculatable`. A state class for calls
-that are free of memory but pinned to their block would match that. Until
-then a builtin of this kind that folds a load takes the load's place in the
-chain with `contract_load_state()`, as division does, rather than a check of
-its own.
-
-**Not to do, for now: use-list order.** `uselistorder` says in which order
-the uses of a value are kept, which a pass walking a use list can observe.
-Nothing here depends on that order, so the parser checks the directives as
-LLVM does and drops them, and the printer writes none. Should a pass ever
-need reproducible use lists this can be revisited; it has low priority.
-
-What else is left:
-
-- The printer normalizes rather than preserves: besides the use-list order,
-  the ThinLTO summary is read and dropped, numbered values and globals are
-  renumbered, a declaration made for an undeclared intrinsic is printed.
-- `module asm(target_features: "...", target_cpu: "...")`, a recent addition
-  this LLVM does not know either.
-- LLVM 21 reads a `0xH` literal of more than four digits, newer versions
-  reject it and so does this parser.
-
-Beyond parsing: nearly everything the parser accepts is more than instruction
-selection compiles; `scripts/backend_inventory.py` ranks what is missing
-there. Calling conventions other than C are recorded but not honoured.
+- Extend the intrinsic table with return, parameter and overload
+  descriptors. Validate signatures before applying attributes, infer
+  undeclared names exactly and share the table with selection. Include
+  argument attributes when needed.
+- Investigate keeping memory-free, nonspeculatable intrinsics pinned
+  to their block without ordering other memory accesses (doc/isel.md).
 
 ## Leads 2026-11-02 llvm-test-suite round
 

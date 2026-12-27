@@ -1,5 +1,5 @@
 ; Values that arrive in caller-saved registers and are read after several
-; calls (TODO.md, call preservation): under the call-exchange experiment the
+; calls (doc/regalloc_ideas.md): under the call-exchange experiment the
 ; allocator gives them callee-saved registers whose entry values wait only
 ; for the return, saved once, instead of storing them before the first call
 ; and reloading them after each.

@@ -30,7 +30,7 @@ is lowered earlier to `_Unwind_Resume` and unreachable by lower_x86_mir.
 The same mapping carries i128 values as low/high i64 words: explicit generic
 integer joins/extracts, arguments, call results, returns and CFG edge values.
 
-Nothing here emits unwind information yet; see TODO.md.
+For unwind tables and landing pad dispatch see doc/x86_unwind.md.
 """
 
 from __future__ import annotations

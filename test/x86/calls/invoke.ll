@@ -1,5 +1,4 @@
-; invoke, landingpad and resume. The landing pads are selected but never
-; reached yet: no unwind information is emitted (TODO.md).
+; Invoke, landingpad and resume. See doc/x86_unwind.md.
 
 declare i32 @may_throw(i32)
 declare void @destroy(ptr)

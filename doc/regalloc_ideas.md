@@ -1905,3 +1905,17 @@ can overlap work that a reconstructed address depends on. Count stores
 and time both paths. For loop reserves, freeing low registers for VEX
 users can remove a splat reload without relieving the busy FP scheduler.
 The loop-wide reserve trial therefore stayed off (benchmark log, 1fc8e455f).
+
+### Guards for loop entry and frame size
+
+Reserving freed homes only for values carrying their own register
+hurt other loops. Restricting the clobber test to blocks dominating
+every back edge missed the rare callbacks entirely. Comparing total
+clobber weight with read weight lost under profiles. The relevant
+distinction is which reads a path reaches after its clobber.
+
+Keep slot density as the frame order. Optimizing the first slot for
+estimated displacement savings pushed frequently accessed spills out
+of short reach behind a large local in find_connection_moves. A full
+short displacement window in order_moves or komaster_trymove calls for
+reducing the frame before reordering slots.
