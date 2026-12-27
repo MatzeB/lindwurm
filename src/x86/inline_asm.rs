@@ -447,8 +447,23 @@ impl AsmOperand {
     }
 }
 
-fn valid_memory_width(binding: &crate::mir::ClassConstraint, bits: u32) -> bool {
+/// Can this register input read its own spill slot at this width? Mask
+/// inputs pass through a conversion and have no such reload fold.
+/// Rust stores the tie in AsmOperands, separately from the binding.
+pub(crate) fn permits_reload(
+    binding: Option<&Type>,
+    tied: bool,
+    bits: u32,
+    template: &[u8],
+    number: usize,
+) -> bool {
     use super::registers::{CLS_VR128, CLS_VR256, CLS_VR512};
+    let Some(Type::Class(binding)) = binding else {
+        return false;
+    };
+    if tied || binding.outer.is_some() || !permits_memory(template, number) {
+        return false;
+    }
     match binding.class {
         class if GPR_CLASSES.contains(&class) => bits == gpr_part_bits(binding.subregister),
         CLS_VR128 => matches!(bits, 32 | 64 | 128),
@@ -499,10 +514,14 @@ impl AsmOperands {
         for (number, entry) in self.entries.iter().enumerate() {
             if entry.memory_allowed
                 && (entry.kind != AsmOperandKind::Operand
-                    || !matches!(entry.constraint(results,operands),Some(Type::Class(c)) if c.outer.is_none() && valid_memory_width(c,entry.bits))
-                    || self.ties.iter().any(|&(operand, _)| operand == entry.index)
                     || entry.spelling.is_some()
-                    || !permits_memory(template, number))
+                    || !permits_reload(
+                        entry.constraint(results, operands),
+                        self.ties.iter().any(|&(operand, _)| operand == entry.index),
+                        entry.bits,
+                        template,
+                        number,
+                    ))
             {
                 errors.push(format!("inline asm operand {number} cannot fold a reload"));
             }

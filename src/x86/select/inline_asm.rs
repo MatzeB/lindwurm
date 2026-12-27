@@ -19,7 +19,7 @@ use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureEGPR, Features};
 use crate::x86::inline_asm::{
     ColumnError, Constraint, Constraints, GPR_CLASSES, gpr_class, gpr_subregister,
-    parse_constraints, permits_memory,
+    parse_constraints, permits_memory, permits_reload,
 };
 use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, KMOVDkr, KMOVDrk, KMOVQkr, KMOVQrk, KMOVWkr, KMOVWrk, MOV64toPQIrr,
@@ -1163,11 +1163,17 @@ impl Selector<'_> {
             if let Location::Register(register) = binding.location {
                 fixed_inputs.push((operand_count, register));
             }
-            builder = builder.extra_operand(binding.operand(), input);
+            let operand = binding.operand();
             let mut entry = AsmOperand::new(AsmOperandKind::Operand, operand_count, binding.bits);
-            entry.memory_allowed = matches!(binding.location, Location::Class(_))
-                && (constraint.allows_memory() || constraint.memory_alternative)
-                && permits_memory(&record.asm_string, index);
+            entry.memory_allowed = (constraint.allows_memory() || constraint.memory_alternative)
+                && permits_reload(
+                    Some(&operand),
+                    false,
+                    binding.bits,
+                    &record.asm_string,
+                    index,
+                );
+            builder = builder.extra_operand(operand, input);
             entries.push(entry);
         }
         if labels.next().is_some() {
