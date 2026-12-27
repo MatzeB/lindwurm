@@ -294,8 +294,9 @@ See doc/placement.md, doc/demand_placement.md and doc/regalloc.md.
   recognize an earlier copy still in a register (`memset_fill_constants`).
 - Try moving SETCC or CMOV with its compare. Revisit scheduling loop
   constants after calls together with preheader restores and pool reads.
-- Price address folding per consumer after placement. Compare base and
-  index pressure with the computed address lifetime and load latency.
+- Price address folding per consumer after placement (doc/x86_isel.md,
+  "Addresses"). Compare base and index pressure with the computed
+  address lifetime and load latency.
   Extend memory disambiguation to calls before folding through them
   (doc/memory_disambiguation.md).
 

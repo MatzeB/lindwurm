@@ -73,11 +73,11 @@ round, +338M loads and +168M stores. Overall libquantum still saved
 In canon_rtx the fast path avoided two pushes and a pad on 307M
 calls. The same path-local saves explain the splay, recursive comparison
 and board helper wins in the original table. Additional examples are
-chainlinks2 (−315M) and common_vulnerability (−207M). Keeping a base across two
-searches of
-490M iterations each accounted for the compute_dominance_frontiers_1
-advantage. In P7Viterbi the inner loop ran 4.0G times with nine pointer
-reloads each, including one reload of the updated row, down from five.
+chainlinks2 (−315M) and common_vulnerability (−207M, −47%). Keeping a base
+across two searches of 490M iterations each accounted for the
+compute_dominance_frontiers_1 advantage. In P7Viterbi the inner loop
+ran 4.0G times with nine pointer reloads each, including one reload of
+the updated row, down from five.
 
 ## 2026-12-26 — Frame size bounds from the earlier sqlite3 investigation
 
@@ -99,6 +99,10 @@ but took 0.89% more cycles by geometric mean. Clean encode and transcode took
 Additional details from the 2026-10-22 media survey (16709397), in
 executed instructions relative to llc unless marked static.
 
+- The s332 gaps in the table were +89% double and +78% float.
+  s116 float was +228M. In s351 float the remaining mask reloads
+  and permutes cost +370M. In susan_smoothing, +35M overall, the
+  comparison found VPMULLD where llc used VPMADDWD.
 - Row IVs in s231 +109M (+39.8%), s235 +42.3%, s2233 +107M. In s343
   eight bases and repeated LEAs, +171M (+17%).
 - GSM filtering +82M (+37%), preprocessing +9M. In lame 20M pairs
@@ -197,12 +201,18 @@ truncating dword lanes. Reversing the scalar multiply combine in
 
 ## 2026-12-26 — Earlier memory selection survey
 
-Static IR call counts for constant sizes included 403.gcc `bcmp` 16 (4: 7, 8: 4,
-24: 5), 445.gobmk `bcmp` 17 (2
-to 6 and 16 bytes), 456.hmmer `bcmp` 29 (5 bytes: 21), most against string
-constants; `memset` above 256 bytes that 16 32-byte stores cover:
-445.gobmk 400 bytes 43 times, zstd 376 bytes 3 times; three-way `memcmp`
-of a constant size: none.
+Of 12,989 loads and stores after selection preparation, none used
+single-use address arithmetic in a different block. The selector
+folded 124 register PtrAdds across blocks and kept 288 shared ones
+as LEAs, including 36 outside the block of an access. The latter
+cases motivated the comparison with liveness-based folding.
+
+The IR contained 16 constant-size `bcmp` calls in 403.gcc (seven of
+four bytes, four of eight and five of 24), 17 in 445.gobmk (two through
+six bytes and 16 bytes) and 29 in 456.hmmer (21 of five bytes), mostly
+against string constants. For `memset` above 256 bytes within the budget
+of sixteen 32-byte stores, 445.gobmk had 43 calls of 400 bytes and zstd
+three of 376 bytes. No constant-size three-way `memcmp` appeared.
 
 - **Masked stores for lanes at a constant stride**: libquantum stores the
   eight qwords of a vector one by one, 16 bytes apart. Edited by hand to a
@@ -23127,9 +23137,8 @@ opt-in correctness collection could use explicit fixed iteration commands
 and all file oracles; it should not silently expand the defaults.
 
 The audit did not fix 7zip or call attributes. See "Inline assembly"
-in TODO.md for the remaining constraint issue. Bitcode remains excluded even if
-the
-Halide compiler blockers are separately removed. This audit changes catalog
+in TODO.md for the remaining constraint issue. Bitcode remains excluded
+even if the Halide compiler blockers are removed. This audit changes catalog
 handling only, with no backend changes.
 
 Validation: lint passes. `scripts/test.sh test/unit/test_bench.py` records
@@ -27760,8 +27769,8 @@ worse, 196 the same.
 
 ## 2026-10-25: sqlite3 leads: frame density order, tail duplication after layout, unsigned switches
 
-The three fixable sqlite3 leads of the 2026-10-25 round, one commit each on
-branch
+The three fixable sqlite3 leads of the 2026-10-25 round,
+one commit each on branch
 `claude_3_sqlite3_leads` from main `4a35fdec`: `aaef1054` frame objects by
 frequency-weighted density (l1), `2d90ba5e` tail duplication after layout
 and forwarding past lifetime ends (l2), `301c9914` unsigned planning of
@@ -28138,8 +28147,8 @@ all it had; oourafft -0.28% (`bitrv2`, `cdft`), bc -0.27%, pifft -0.18%.
 
 ## 2026-10-25: strided transposes, stage 4: transposes of YMM registers
 
-The last stage of the wide transpose series, on main `8b527e73`: `4ce591c3`
-builds the
+The last stage of the wide transpose series, on main `8b527e73`:
+`4ce591c3` builds the
 columns of a transpose of whole YMM registers as interleaves within their
 128-bit halves and `vperm2i128` across them, which lets graphs with
 transposes take YMM pieces. The setup of stage 1 below: the leads round's
@@ -28177,8 +28186,8 @@ llc folds into its `vfmadd231pd`. Statically the media set lost
 
 ## 2026-10-25: strided transposes, stage 3: reductions without permutations
 
-Stage 3 of the wide transpose series, on main `04cf3f3f`: `0f08463f` reduces the
-vector
+Stage 3 of the wide transpose series, on main `04cf3f3f`:
+`0f08463f` reduces the vector
 that a sum of shuffles takes every lane of once, without the shuffles
 (isel/permuted_reductions.py). The setup of stage 1 below: the leads
 round's IR at `-march=native`, 19 media and proxy and 36 TSVC programs,
@@ -28203,8 +28212,8 @@ TSVC is unchanged.
 
 ## 2026-10-25: strided transposes, stage 2: conversions through dwords, wider sources
 
-Stage 2 of the wide transpose series, on main `cc6d7281`: `d59ce1b1` converts
-byte and
+Stage 2 of the wide transpose series, on main `cc6d7281`:
+`d59ce1b1` converts byte and
 word lanes to and from floating lanes through dwords, and `004cae62` builds
 transpose trees from sources with more lanes than the column (word columns
 of `<8 x i16>` pieces) and shuffles units of several lanes as wide integer
@@ -28894,8 +28903,8 @@ one load extended for three `sext`s, a merged block argument, masks and a
 `zext` of a byte load moved up, and pays for them in assignment.
 
 What stays over llc in the lead functions is allocation, in the prologues
-and remainder loops: `hypre_BoomerAMGSeqRelax` +500M, all stack accesses, two
-reloads
+and remainder loops: `hypre_BoomerAMGSeqRelax` +500M, all stack accesses,
+two reloads
 of a base and a `jmp` per row; `HPC_sparsemv` +94M (+3.5%), 37.5M of them
 stack accesses; `LU_factor` +396M, +204M stack accesses over base; Linpack
 keeps the resume index at `112(%rsp)` and the bounds at `120/128(%rsp)`.
@@ -31296,9 +31305,8 @@ The row executes 1,048,512,000 times. Its count/index register setup also has
 one extra transfer; two instructions per row explain 2,097,024,000 of the
 net gap. Keep edge copies on the edge that needs them, and revisit the
 counter/header coalescing. This is a medium-effort short-row lead related
-to the sparse row prologues; hot rsp accesses are absent, and rbp is a column
-index,
-not a frame pointer.
+to the sparse row prologues; hot rsp accesses are absent, and rbp is
+a column index rather than a frame pointer.
 
 `FFT_transform_internal` adds 945,233,568 (+2.6%; 36,885,865,776 versus
 35,940,632,208). Its two principal butterflies each execute 469,995,504

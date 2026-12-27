@@ -839,6 +839,15 @@ register-allocation evidence, not replacing LEA with ADD by itself.
 
 ## Addresses
 
+A shared address can replace two live inputs with one register, or
+keep an extra register live when both inputs are needed anyway.
+The liveness alternative in libfirm's `mark_non_address_nodes()`
+keeps a shared sum or scale when neither input is immediate and
+both die in the defining block. For a loop the relevant lifetimes
+depend on where placement leaves each consumer. The survey in
+doc/benchmark_log.md found no single-use arithmetic across blocks
+that would justify opening those expressions alone.
+
 Selected incoming byval pointers and allocas keep symbolic stack-object
 addresses. `_isel_address_op()` recognizes an already selected stack LEA
 through the value mapping when forming another address, so a field pointer

@@ -1897,7 +1897,8 @@ and register trials in doc/benchmark_log.md.
 Keep the forward SSA walk and its callee-save decisions. The call-region
 trials lost even where the allocator already did well. Price by bytes
 only after isolating which sizes cost cycles in sqlite3. Scalar spill
-carriers and upper XMM argument registers belong with vector work.
+carriers belong with vector work. EVEX widening already includes
+block arguments (doc/x86_vectors.md).
 
 Changing who keeps a register across a call does not eliminate the cost
 of storing a value cheaply reconstructed afterwards. Conversely a reload
