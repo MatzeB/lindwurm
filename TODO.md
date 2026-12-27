@@ -135,8 +135,6 @@ See doc/x86_isel.md, "Calls".
 
 ### Inline assembly
 
-- Select alternatives such as `=*r|m` while preserving indirect storage,
-  ties, element types, clobbers and memory effects, even for empty asm.
 - Support direct memory values and folded indirect addresses, x87 outputs,
   other vector widths, stack alignment and unwinding, plus flag and
   register-move outputs on asm goto. Cover vector masks, EGPR operands

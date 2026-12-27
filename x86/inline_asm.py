@@ -415,11 +415,60 @@ def _clobber(name: str) -> RegisterUnits:
     return register_named(lowered).register_units
 
 
-def parse_constraints(raw: bytes) -> Constraints:
-    """LLVM's constraint string, as `InlineAsm::ParseConstraints()` reads it,
-    for the forms this backend handles."""
-    result = Constraints()
+def parse_constraints(
+    raw: bytes, score: Callable[[Constraints], int] | None = None
+) -> Constraints:
+    """Pick one column for the whole asm before building any operands.
+
+    Each column is an ordinary constraint string. A rejected code or
+    binding rules out just that column. A strict improvement keeps the
+    first on ties. Naked bodies can only use immediate inputs.
+    """
     text = decode_keyword(raw, "inline asm constraint string")
+    if "|" not in text:
+        return _parse_column(text)
+    entries = text.split(",")
+    count = next(entry.count("|") + 1 for entry in entries if "|" in entry)
+    columns: list[list[str]] = [[] for _ in range(count)]
+    for entry in entries:
+        rest = entry.lstrip("=+&*%")
+        prefix = entry[: len(entry) - len(rest)]
+        codes = rest.split("|")
+        if rest.isdigit() or rest.startswith(("~", "!")):
+            codes = [rest] * count
+        if len(codes) != count:
+            raise InlineAsmError(
+                f"inline asm constraint '{entry}' has {len(codes)} alternatives, "
+                f"expected {count} in '{text}'"
+            )
+        for column, code in zip(columns, codes, strict=True):
+            column.append(prefix + code)
+
+    best: tuple[int, Constraints] | None = None
+    errors: list[str] = []
+    for column in columns:
+        try:
+            candidate = _parse_column(",".join(column))
+            if score is None:
+                if not all(allows_immediate(c) for c in candidate.operands):
+                    raise InlineAsmError("naked inline asm requires immediate inputs")
+                return candidate
+            cost = score(candidate)
+        except InlineAsmError as error:
+            errors.append(str(error))
+            continue
+        if best is None or cost < best[0]:
+            best = cost, candidate
+    if best is None:
+        raise InlineAsmError(
+            f"inline asm constraint '{text}' has no usable alternative: "
+            + "; ".join(dict.fromkeys(errors))
+        )
+    return best[1]
+
+
+def _parse_column(text: str) -> Constraints:
+    result = Constraints()
     if not text:
         return result
     for entry in text.split(","):
@@ -428,17 +477,13 @@ def parse_constraints(raw: bytes) -> Constraints:
                 raise InlineAsmError(f"inline asm clobber {entry}")
             result.clobbers |= _clobber(entry[2:-1])
             continue
-        constraint = Constraint()
-        rest = entry
-        if rest.startswith("="):
-            constraint.output = True
-            rest = rest[1:]
-        if rest.startswith("&"):
-            constraint.early_clobber = True
-            rest = rest[1:]
-        if rest.startswith("*"):
-            constraint.indirect = True
-            rest = rest[1:]
+        rest = entry.lstrip("=+&*%")
+        prefix = entry[: len(entry) - len(rest)]
+        constraint = Constraint(
+            output="=" in prefix or "+" in prefix,
+            early_clobber="&" in prefix,
+            indirect="*" in prefix,
+        )
         if rest == "!i" and not (
             constraint.output or constraint.indirect or constraint.early_clobber
         ):

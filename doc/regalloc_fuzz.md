@@ -32,7 +32,8 @@ its code.
 ## The generators
 
 - **asm**: inline assembly with fixed, tied, early-clobber and plain
-  results and inputs and with clobbers. Each statement writes a pattern
+  results and inputs, including `r|m` alongside ties and clobbers.
+  Each statement writes a pattern
   into every clobber and early-clobber result, sums its inputs into R11 and
   writes each result as a constant plus that sum, so an input or a value
   live across it in a register the assembly overwrites gives a wrong sum.

@@ -8,7 +8,7 @@ and the value is a constant, or memory where the argument is its address.
 An input tied to an output shares the output's register. An early-clobber
 output (`=&r`) is written before the inputs are read: its result is
 `early_clobber`, and the allocator keeps it out of every input's register
-but its tied one's. One in a named register, as `=&{eax}`, is rejected.
+but its tied one's. Named outputs retain their fixed register.
 
 The operation takes the call's state and makes one, whether or not the
 assembly has side effects or touches memory: it stays where the program
@@ -28,6 +28,7 @@ output out of a general-purpose register, is refused there.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import partial
 
 from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.ssa_construction import (
@@ -106,6 +107,7 @@ from ..inline_asm import (
     AsmOperandKind,
     AsmOperands,
     Constraint,
+    Constraints,
     InlineAsmError,
     InlineAsmProperties,
     allows_immediate,
@@ -420,6 +422,127 @@ def _symbolic_immediate(
     return AsmOperand(AsmOperandKind.SYMBOL, offset, bits, symbol=symbol)
 
 
+def _immediate(constraint: Constraint, argument: Value, typ: Type) -> AsmOperand | None:
+    if constraint.symbolic:
+        symbol = _symbolic_immediate(argument, _bits(typ), allow_block_offset=False)
+        if symbol is None:
+            raise InlineAsmError(
+                "inline asm constraint ^Ws requires a symbol or block label"
+            )
+        return symbol
+    if allows_immediate(constraint):
+        value = g.int_constant(argument)
+        if value is not None:
+            return AsmOperand(AsmOperandKind.IMMEDIATE, value, _bits(typ))
+        if "i" in constraint.codes:
+            if isinstance(g.payload(argument), ConstantPointerNull):
+                return AsmOperand(AsmOperandKind.IMMEDIATE, 0, _bits(typ))
+            return _symbolic_immediate(argument, _bits(typ))
+    return None
+
+
+def _check_indirect(constraint: Constraint) -> None:
+    if constraint.codes == "^Yk":
+        raise InlineAsmError("inline asm indirect mask register constraint")
+    if constraint.register is not None:
+        raise InlineAsmError("inline asm indirect named register constraint")
+    if constraint.codes and not allows_memory(constraint):
+        raise InlineAsmError(f"inline asm constraint *{constraint.codes}")
+
+
+def _fits_immediate(code: str, value: int) -> bool:
+    """The restricted integer codes of X86TargetLowering."""
+    match code:
+        case "I":
+            return 0 <= value <= 31
+        case "J":
+            return 0 <= value <= 63
+        case "K":
+            return -128 <= value <= 127
+        case "L":
+            return value in (255, 65535, 4294967295)
+        case "M":
+            return 0 <= value <= 3
+        case "N":
+            return 0 <= value <= 255
+        case "O":
+            return 0 <= value <= 127
+        case "e":
+            return -(1 << 31) <= value < (1 << 31)
+        case "Z":
+            return 0 <= value < (1 << 32)
+        case _:
+            return True
+
+
+def _alternative_cost(
+    ctx: X86ISel, call: Operation, branch: bool, constraints: Constraints
+) -> int:
+    """Count direct inputs needing registers. Indirect operands must
+    name memory and direct outputs must fit registers in every usable
+    column. Test bindings without selecting or modifying any value.
+    """
+    outputs = iter(
+        _output_types(
+            call, sum(c.output and not c.indirect for c in constraints.operands)
+        )
+    )
+    arguments = iter(g.call_arguments(call))
+    bindings: dict[int, _RegisterBinding] = {}
+    cost = 0
+    early = 0
+    for index, c in enumerate(constraints.operands):
+        if c.label:
+            continue
+        if c.indirect or not c.output:
+            value = next(arguments)
+            if c.indirect:
+                _check_indirect(c)
+                continue
+            typ = g.value_type(value)
+            if c.tied is not None:
+                if c.tied in bindings:
+                    _check_tied_width(bindings[c.tied], typ)
+                continue
+            if allows_immediate(c) and (number := g.int_constant(value)) is not None:
+                c.codes = "".join(
+                    code for code in c.codes if _fits_immediate(code, number)
+                )
+                if not c.codes:
+                    raise InlineAsmError(f"immediate {number} out of range")
+            if _immediate(c, value, typ) is not None:
+                continue
+            cost += 1
+            if "p" in c.codes:
+                if not isinstance(typ, PointerType) and typ != IntegerType(64):
+                    raise InlineAsmError(
+                        "inline asm address operand requires a pointer-sized value"
+                    )
+                continue
+        else:
+            typ = next(outputs)
+            if c.condition is not None:
+                if branch or not isinstance(typ, IntegerType):
+                    raise InlineAsmError(
+                        "inline asm flag output requires an integer and fallthrough"
+                    )
+                continue
+        if c.register is not None:
+            _check_named_register(ctx, c.register)
+            if c.early_clobber:
+                early |= c.register.register_units
+            elif not c.output and early & c.register.register_units:
+                raise InlineAsmError(
+                    "named early-clobber output overlaps an untied named input"
+                )
+        binding = _resolve_register(ctx, c, typ)
+        if c.output:
+            bindings[index] = binding
+        if branch and c.output and binding.write is not None:
+            raise InlineAsmError("asm goto output that needs code behind it")
+    return cost
+
+
 def select_inline_asm(
     ctx: X86ISel, call: Operation, name: MIOperationName = I_INLINEASM
 ) -> tuple[Value, Value | None]:
@@ -429,7 +552,10 @@ def select_inline_asm(
     asm = call.props(InlineAsmCallProperties)
     if asm.can_unwind:
         raise InlineAsmError("inline asm that may unwind")
-    constraints = parse_constraints(asm.constraints)
+    branch = name is I_INLINEASM_BR
+    constraints = parse_constraints(
+        asm.constraints, partial(_alternative_cost, ctx, call, branch)
+    )
     direct_outputs = [
         constraint
         for constraint in constraints.operands
@@ -447,7 +573,6 @@ def select_inline_asm(
     operation = new_mi_operation(name, block, properties)
     isel._isel_state_op(ctx, operation, name.OP_state, isel._state_input(ctx, call))
     state = add_state_res(operation, name.RES_state)
-    branch = name is I_INLINEASM_BR
     # The indirect destinations' edges follow the default one.
     labels = iter(range(1, len(g.value_block(call).outs) if branch else 1))
 
@@ -498,12 +623,7 @@ def select_inline_asm(
         position, argument = next(arguments)
         typ = g.value_type(argument)
         if constraint.indirect:
-            if constraint.codes == "^Yk":
-                raise InlineAsmError("inline asm indirect mask register constraint")
-            if constraint.register is not None:
-                raise InlineAsmError("inline asm indirect named register constraint")
-            if constraint.codes and not allows_memory(constraint):
-                raise InlineAsmError(f"inline asm constraint *{constraint.codes}")
+            _check_indirect(constraint)
             operand = isel._isel_reg_op_direct(
                 ctx, operation, RegisterClassOperand(CLS_GR64), argument
             )
@@ -519,27 +639,10 @@ def select_inline_asm(
                 )
             )
             continue
-        if constraint.symbolic:
-            symbol = _symbolic_immediate(argument, _bits(typ), allow_block_offset=False)
-            if symbol is None:
-                raise InlineAsmError(
-                    "inline asm constraint ^Ws requires a symbol or block label"
-                )
-            entries.append(symbol)
+        immediate = _immediate(constraint, argument, typ)
+        if immediate is not None:
+            entries.append(immediate)
             continue
-        if allows_immediate(constraint):
-            value = g.int_constant(argument)
-            if value is not None:
-                entries.append(AsmOperand(AsmOperandKind.IMMEDIATE, value, _bits(typ)))
-                continue
-            if "i" in constraint.codes:
-                if isinstance(g.payload(argument), ConstantPointerNull):
-                    entries.append(AsmOperand(AsmOperandKind.IMMEDIATE, 0, _bits(typ)))
-                    continue
-                symbol = _symbolic_immediate(argument, _bits(typ))
-                if symbol is not None:
-                    entries.append(symbol)
-                    continue
         if "p" in constraint.codes:
             if not isinstance(typ, PointerType) and typ != IntegerType(64):
                 raise InlineAsmError(
@@ -611,6 +714,18 @@ def _element_bits(call: Operation, position: int) -> int:
     return 64
 
 
+def _check_tied_width(binding: _RegisterBinding, typ: Type) -> int:
+    input_bits = _bits(typ)
+    if input_bits != binding.bits and (
+        not binding.gpr
+        or not isinstance(typ, (IntegerType, PointerType))
+        or binding.part == X86SubReg.sub_8bit_hi
+        or binding.bits > 64
+    ):
+        raise InlineAsmError("inline asm tied registers have different widths")
+    return input_bits
+
+
 def _tied_input(
     ctx: X86ISel,
     operation: Operation,
@@ -635,16 +750,9 @@ def _tied_input(
     result_type = result.type
     assert isinstance(result_type, (FixedRegisterResult, RegisterClassResult))
     binding = bindings[result.number]
-    input_bits = _bits(typ)
+    input_bits = _check_tied_width(binding, typ)
     spelling = None
     if input_bits != binding.bits:
-        if (
-            not binding.gpr
-            or not isinstance(typ, (IntegerType, PointerType))
-            or binding.part == X86SubReg.sub_8bit_hi
-            or binding.bits > 64
-        ):
-            raise InlineAsmError("inline asm tied registers have different widths")
         if input_bits > binding.bits:
             spelling = binding.part
             entries[constraint.tied] = replace(output, spelling=spelling)

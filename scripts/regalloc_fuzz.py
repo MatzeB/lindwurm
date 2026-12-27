@@ -312,6 +312,12 @@ def generate_asm(body: Body) -> str:
             f"leaq {rng.randint(1, 999)}(%r11), ${j}" for j in range(len(results))
         ]
         constraints = [c for c, _ in results] + [c for c, _ in inputs]
+        if "r" in constraints and rng.random() < 0.5:
+            # All operands choose the same column. Ties follow their output.
+            constraints = [
+                c if c.isdigit() else "r|m" if c == "r" else c + "|" + c.lstrip("=&")
+                for c in constraints
+            ]
         constraints += [f"~{{{c}}}" for c in clobbers] + [
             "~{dirflag}",
             "~{fpsr}",

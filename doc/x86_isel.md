@@ -676,6 +676,25 @@ the call's arguments in order:
 | `p`, `ip` | an effective address with `${N:a}`. `ip` first tries the immediate form |
 | `={@ccc}` and other `={@cc…}` outputs | an integer 0 or 1 from the requested x86 condition |
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
+| `r\|m`, `x\|m`, `=*r\|m,0` | alternatives chosen together for all operands |
+
+A comma between alternatives in a source constraint becomes a bar in
+LLVM IR. Selection tries one column at a time, repeating each leading
+modifier across its row. All rows have the same length except ties,
+labels and clobbers, which do not choose. A read-write output (`+` in
+the source) comes with a matching input. The tie of `=*r|m,0` names
+the same memory, already initialized by the caller. Even an empty
+template keeps the operation, its state, operands and clobbers.
+
+A column has to work as a whole. Parse it as ordinary constraints and
+check the bindings against the types, target registers and constants
+before adding any operands. Indirect operands use their existing memory
+and direct outputs need registers. Among usable columns prefer the one
+needing the fewest register inputs, taking an immediate for a constant
+where permitted. The first wins ties. In particular, unlike llc, which
+can store a direct `rm` input to a temporary just to read it back in
+the template, we take the register. Selection never creates a slot to
+satisfy a memory constraint. Only the chosen bindings reach machine IR.
 
 These are llc's classes in 64-bit mode, where `q` and `l` mean any
 general register. With several of these codes the first of `r`, `q`, `l`,
