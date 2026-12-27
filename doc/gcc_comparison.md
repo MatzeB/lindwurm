@@ -336,14 +336,10 @@ they supply no new weighted budget for that older lead.
   from loop control, inlining and floating-point contraction differences.
   No backend change is justified by those rankings alone.
 
-## Next work
+## Follow-up
 
-TODO.md ranks the actionable leads by the measured local opportunity and the
-scope of the proof/implementation. Start with decoder comparison reuse and
-shared LEA folding, then shared extending loads and implicit-accumulator
-constant placement for bounded selection experiments. Character coalescing
-needs broader allocation work. Branch conjunctions, cold cleanup and save
-placement need CFG/liveness/cost work. None is enabled by this comparison. Reuse LLVM IR or
-standalone MIR for new regression fixtures, retain mixed compiler runtime
-checks, and measure both instruction count and code bytes before accepting a
-broader rule.
+The remaining comparisons are in [the work list](../TODO.md#gcc-comparison-backend-leads).
+Keep allocation experiments off by default. This comparison isolates
+backend opportunities and does not justify changing inlining, IPA,
+vectorization, rotation or unrolling. For a broader rule, check mixed
+compiler execution, instruction count and code size.

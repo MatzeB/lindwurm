@@ -47,6 +47,25 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Earlier probe and register trials from the work list
+
+These figures predate the cleanup at `893b77e60`.
+
+- Keeping blocks with different probes apart cost about 1.1% in size,
+  or 1.2% with calls included. Restricting the rule to copies each
+  running at least half as often as entry was estimated at 0.04% for
+  nearly all the lost hot counts. That variant was not built.
+- Local byte SETcc kept 640 of 692 removals. Pickle retired 0.205% more
+  instructions with 4.27% more stack accesses, json_dumps 0.366% more
+  instructions. Signed load differences changed none of 500 suite units.
+  Fixed-4 saved 80 bytes but 19 of 48 Autovec functions grew, up 123
+  bytes net. Neither trial was retained.
+- Giving a join argument R10 over a live-through value with a slot on
+  every edge at Autovec's `.loopexit39` saved 409,600 incoming copies.
+  It added 819,200 downstream copies and 409,600 branches. Displaced
+  padding hid the cost in weighted instructions, stack traffic stayed
+  flat and padding raised the simple path's instruction count by 0.196%.
+
 ## 2026-12-26 08:24 UTC — Loop-entry homes freed, clobbered registers kept from slots and moved recipes
 
 `803360c7a` frees a placed resident's home register at loop entries;

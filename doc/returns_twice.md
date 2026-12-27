@@ -200,6 +200,10 @@ allocator stores it there.
 
 ## Limits
 
+Further changes are out of scope, including coalescing the web of values
+through the dispatch into a shared stack slot in place of SSA repair
+stores and preserving values in restored registers.
+
 - A returns-twice call with stack arguments in a function with a dynamic
   stack is refused: its stack restore would have to come between it and
   its arrival, which both of its edges enter.

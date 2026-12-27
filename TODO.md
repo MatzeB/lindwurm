@@ -1,251 +1,77 @@
 # TODO
 
+## Excluded: what not to do
+
+Unless explicitly reopened, leave strict FP and constrained intrinsics
+(doc/x86_isel.md), further returns-twice work (doc/returns_twice.md) and
+IR upgrades (see the parser notes below) out of scope.
+
 ## External-codegen options
 
-- Support `-basic-block-sections=all` and the list-file form, along with
-  `-basic-block-address-map` and `-unique-basic-block-section-names`.
-- Support `-partition-static-data-sections` and `-function-splitting=all`.
-- Support `-call-graph-section`.
+- Support block sections (all and list), address maps and unique block
+  section names, static data partitioning, function splitting and call
+  graph sections (doc/external_backend.md).
 
 ## Pseudo probes
 
-doc/pseudo_probes.md describes what is done.
-
-### Tail merging and the profile's signal
-
-`merge_identical_blocks()` (`scheduler/block_merging.py`) makes one block out
-of several without looking at their probes, and those that not all had are
-dropped. llc loses the same kind of probes, about as many of them
-(doc/pseudo_probes.md, "Merged code"), so nothing has to change to match it.
-Two rules would keep more counts. Both concern whole blocks with different
-block probes, and blocks that are the tail of others; a tail with the probes
-in front of it loses none.
-
-- Keep them all apart: about 1.1% more code. Keeping calls with different
-  call probes apart too makes it 1.2%, for calls that hardly ever run.
-- Keep them apart only where both copies run often, at least every second
-  time the function is entered: nearly all the runs that merging takes the
-  counts of, for an estimated 0.04% more code. Not built.
-
-SimplifyCFG sinks and hoists equal calls with different probes before the
-backend sees them, so a rule here protects only what it left apart. Judge one
-by two generations: build with it, profile that binary, rebuild with the
-profile, and compare speed, size and block counts.
+- Test keeping frequently executed copies with distinct block probes
+  apart in tail merging. Compare speed, size and counts after profiling
+  and rebuilding the changed binary (doc/pseudo_probes.md).
 
 ## Benchmark harness: stable external PGO training keys
 
-- Keep frozen measurement campaigns on explicitly pinned original profiles;
-  a profile or IR hash mismatch must stop before backend compilation.
+- Pin original profiles for frozen campaigns and stop on an IR or profile
+  hash mismatch before compiling with the backend (doc/bench_pgo.md).
 
 ## LLVM constant graphs
 
-Module-local literal uniquing covers scalar encodings, immutable aggregates
-and pure constant expressions (doc/llvm_constants.md). Reference-bearing
-expressions and aggregates remain outside the pool: forward symbol resolution
-and block-address stripping mutate their operands. Full LLVMContext-style
-uniquing for those graphs needs rekeying, recursive user replacement and
-merging when a rewrite makes two constants equivalent. Preserve literal
-spellings and symbol use lists if that work is undertaken.
-Combined use lists still have linear removal costs in the LLVM mutators.
-If profiling exposes a large shared-literal list as a bottleneck, improve
-unlinking or batch removal while retaining accurate operand/use links.
+- Unique graphs with symbol and block references. Rekey after mutation,
+  merge equal results recursively and preserve spelling and use lists.
+  If long shared use lists prove expensive, batch removals or speed up
+  unlinking (doc/llvm_constants.md).
 
-## Round leads: CPython interpreter dispatch
+## Interpreter dispatch
 
-`_PyEval_EvalFrameDefault` in `cpython/unpack-list` has a shared computed-goto
-dispatch. Selection now folds eligible target reads into the memory jump;
-`test/x86/conditions/indirectbr_memory_asm.mi` and its runtime checker cover
-both targets, frozen addresses and the ordering/sharing boundaries. The
-dated round-leads entry in `doc/benchmark_log.md` records the instruction
-evidence and the separate `_sre` build blocker.
+- Check the remaining opcode copy through EAX into RSI under controlled
+  layout. In jump handlers, try storing the old instruction pointer
+  before computing its successor so the update can reuse its register.
+  Compare with exchanging registers at the definition
+  (doc/regalloc_ideas.md, "Dispatch latch").
+- Build and run the tail-call interpreter with separate reference outputs
+  (doc/bench.md and doc/x86_isel.md, "Calls").
 
-- **Dispatch copy `mov r32,eax; mov rax,rsi`, small effort.** The Genoa
-  round of the plain build (`codex11_cpython_leads`) found 69 sites in the
-  evaluator where the zero-extended opcode goes through EAX into RSI before
-  the memory-indirect jump. A patched executable with one `mov r32,esi`
-  retires 1% fewer instructions on scimark-sor and nbody, but its cycles
-  are within noise over the 26 workloads (0.9992). A compact combine
-  changes layout; check local placement before calling it a gain. Other
-  single-site controls (DEC for ADD -1, float spill width, digit-load
-  order, memo addressing) were neutral, so do not expect the evaluator's
-  extra instructions to be cycles. scimark-sor was 6% slower at every
-  offset there; the dispatch rules of 2026-11-14 (doc/regalloc_ideas.md,
-  "Dispatches under a profile") take that much off its cycles on the
-  laptop, and Genoa has to confirm.
-- **Decode-to-dispatch copies, medium effort.** After loading the next
-  opcode, llpc copies the shifted argument through one register and uses
-  another temporary to exchange the argument and Python-stack-pointer
-  assignments. llc decodes into its persistent argument register and reloads
-  the Python stack pointer directly into its persistent register. Done
-  2026-11-15: the handler tails pass their values to the latch all
-  handlers jump to, and the loop header's registers did not reach the
-  latch's arguments once one of its hundreds of edges brought another
-  argument in the wanted register. The join now withholds a register
-  only for the argument it is expected to hold there
-  (doc/regalloc_ideas.md, "Dispatch latch"; doc/benchmark_log.md,
-  2026-11-14 and 2026-11-15).
-- **Jump handlers exchange the instruction pointer and the argument,
-  small to medium effort.** With the header's registers at the tails,
-  the handlers that jump still end in three moves: the next instruction
-  pointer is an `lea` of the old one and the argument, and the old one
-  is stored into the frame after it, so the new one cannot take its
-  register and takes the argument's, which the next argument then wants.
-  Storing first frees the register. See whether the scheduler can order a
-  last use in a store before the definition that wants its register, or
-  whether the allocator should exchange at the definition.
+## Scaled bignum carry masks
 
-## Round leads: scaled bignum carry masks
-
-CF-aware memory additions are implemented in x86 selection, with
-`test/x86/memory/rmw_carry_asm.mi` covering flag-only sums and scheduler
-reconstruction across a flag clobber. The remaining scaled-mask lead is
-independent of memory folding; the dated round-leads entries of
-`doc/benchmark_log.md` preserve both investigations.
-
-- **Scaled-carry masks, medium effort.** The generic constant-select rule
-  exposes a shifted zero-extended comparison; llpc uses SETcc and a shift
-  where llc shares a mask constant and uses CMOV. A general upper-dword CMOV
-  prototype passes the value checks but adds a live constant and another
-  callee-save. Focused short inputs regress while longer loops improve, so
-  that unconditional rule was rejected. Price constant reuse, loop placement
-  and entry preservation before enabling it; do not special-case OpenSSL's
-  runtime limb count. `test/x86/arith/carry_idiom.ll:carry_select` is the
-  smallest existing input. Temporary fixtures also checked inverted CF,
-  a high sign bit, shared booleans and non-CF fallback cases.
-
-## CPython portable-interpreter compiler coverage
-
-The dated CPython suite entry in `doc/benchmark_log.md` preserves the frozen
-unit audit. Reduced LLVM inputs are in
-`~/dev/compilerbench/cpython/reproducers/`; LLVM accepts them, and llpc
-reproduces the reported failures. Fix these boundaries before claiming an
-interpreter instruction-count comparison:
-
-- **Small: recurrence sign-proof cycle.** `recurrence-cycle.ll`, reduced
-  from `Python/intrinsics.c:import_star`, has a wrapping phi/add counter
-  sign-extended for an external lookup. `_compute_extended` asks
-  `_known_non_negative`, which re-enters `describe`/`_warm_up` before the
-  pending analysis is protected. Break the query cycle conservatively;
-  do not raise Python's recursion limit or assume the counter cannot wrap.
-- **Small/medium: strict scalar FMA.** `fma.ll`, from `mathmodule.c`, needs
-  `llvm.fma.f64`, including a correctly rounded library fallback when FMA
-  instructions are unavailable. `llvm.fmuladd` may be unfused and is not
-  an interchangeable intrinsic. Add exceptional-value and rounding checks.
-- **Medium: vector overflow intrinsic results.**
-  `vector-umul-overflow.ll`, from `longobject.c`, needs lane-wise
-  `llvm.umul.with.overflow` legalization of the product and overflow vector
-  aggregate together. Reuse the scalar arithmetic/aggregate machinery;
-  disabling frontend vectorization would hide the coverage boundary.
-
-The experimental tail-call interpreter's ABI is implemented: `preserve_nonecc`
-takes LLVM 23's register assignment (`preserve-none.ll` reads R12) and every
-`musttail` call jumps or is refused with its reason (doc/x86_isel.md,
-"Calls"). clang 23's `ceval.c` with `Py_TAIL_CALL_INTERP` compiles and
-assembles, its 693 `musttail` calls jumps; the interpreter has not been
-built or run. The suite still selects the portable computed-goto loop; a
-tail-call configuration would need its own build and reference outputs.
+- Price CMOV against SETcc and a shift with constant reuse, loop placement
+  and callee saves included. Start with `carry_select` in
+  `test/x86/arith/carry_idiom.ll` (doc/x86_isel.md).
 
 ## GCC comparison: backend leads
 
-See `doc/gcc_comparison.md` for the assembly evidence and the dated task-4
-entry in `doc/benchmark_log.md` for local weighted budgets. The order weighs
-the observed removable work against implementation/proof scope; it does not
-rank whole-function compiler totals. Keep allocator experiments default-off.
+See doc/gcc_comparison.md for the comparisons and local budgets.
 
-| Priority | Lead | Local gain / effort | Required boundary |
-|---|---|---|---|
-| 1 | Decoder exit comparison reuse, huffbench `compdecomp` | Implemented; validation in task-5 log | Late reuse follows surviving exact register flags through unique predecessors; clobbers and joins stop the walk. The loop stays unchanged. |
-| 2 | Shared doubling into LEA users, huffbench decoder | Implemented; validation in task-5 log | Exactly two displacement-only 64-bit LEAs absorb a pure doubling after source-register stability and exclusive-use checks. Flag-producing ADDs stay intact. |
-| 3 | Shared extending byte loads, Shootout `hash` | Trial rejected; negative result in task-5 log | Closed load/argument promotion passes semantic checks and helps hash, but raises full-suite executed bytes through mafft/anagram regressions. Retain split lowering until representation/allocation costs can be bounded. |
-| 4 | Implicit multiply constant placement, hmmer `sre_random` | Implemented; validation in task-5 log | A bounded late rewrite retargets an existing exclusive local MOVABS to RAX, removes its variable copy and proves the original source survives. Shared/hoisted constants and allocator policies stay unchanged. |
-| 5 | Character coalescing, sqlite3 `patternCompare` | Done 2026-10-28 | Hammock homes now reach joins whose arms hold loops and win frequency ties; a dying header argument's register serves its next round (doc/regalloc.md, "Choosing locations"). Left: joins with side exits, below. |
-| 6 | Cold register demand in hot leaf prologues, `sre_random` | Done 2026-11-06 | The return join is priced where no call or loop follows, so the seeding loop's saves stay on its path (doc/regalloc.md, "Joins without a call or a loop ahead"). Left: the table's address is still computed in the entry, for the seeding path alone. |
-| 7 | Branch/SETCC flag reuse, sqlite3 `sqlite3MemCompare` | Medium / medium | Pre-zeroing destroys flags and causes a duplicate CMP; SETCC+MOVZX can retain them and unlock source-load folding. Price the dependent transformations together; GCC's lower call count is inlining, not this gain. |
-| 8 | Branch-only conjunction expansion, sqlite3 `likeFunc` | Smaller / medium | GCC's optimized GIMPLE retains boolean AND, then backend expansion branches directly on each pointer comparison. Preserve effects and poison semantics; compare extra branches against SETCC/AND cost. |
-| 9 | Cleanup at acyclic clean/dirty joins, `likeFunc` | Implemented | Uniformly dirty single-successor predecessors receive cleanup when their summed frequency is lower; allocated YMM liveness must allow every site. Mixed facts, cyclic joins and intervening YMM writes remain excluded. See doc/x86_vectors.md and the focused benchmark log. |
-| 10 | Integer constants retained in spare XMM registers, zstd `ZSTD_compressBlock_doubleFast` | Bytes only, smaller / large | GCC retains hash primes outside the probe loop and uses VMOVQ instead of our MOVABS. A default-off experiment must price setup, cross-bank latency, vector pressure and clobbers; do not credit the entire function gap. |
-
-Plain base-only 64-bit LEA to MOV is implemented in `x86/late_combine.py`;
-`test/x86/frame_layout/identity_lea.mi` covers its flags and address boundaries.
-This comparison does not justify changes to inlining, IPA, vectorization,
-loop counters, rotation or unrolling.
-
-- Parked byte-wide SETcc (`codex_2_setcc_local_width`): kept 640/692 removals.
-  CPython pickle gained +0.205% Ir and +4.27% stack accesses, json_dumps +0.366% Ir.
-  The extension splits the allocator's live interval and can avoid call spills.
-- Parked signed load differences (`codex_2_sext_sub_loads`): zero of 500 suite
-  units changed. Fixed-4 saved 80 B, but 19/48 Autovec functions grew (+123 B net).
-
-- Parked join alias majority (`join-alias-majority`): Autovec's
-  `.loopexit39` gave R10 to the argument when the live-through value
-  already had a slot on every edge. It removed 409,600 incoming copies
-  but added 819,200 downstream copies and 409,600 branches. Weighted
-  Ir and stack traffic stayed flat as padding disappeared. The simple
-  path gained 0.196% Ir from padding. Price downstream reconciliation
-  before changing a live-through home.
+- Extend character coalescing to joins with side exits and sink the
+  table address in `sre_random` to the seeding path.
+- In `sqlite3MemCompare`, price SETcc plus MOVZX against pre-zeroing
+  that loses flags. Include the duplicate comparison and load folding.
+- In `likeFunc`, weigh branching directly on each pointer comparison
+  against SETcc and AND. Preserve effects and poison semantics.
+- Price keeping hash primes in spare XMM registers in the double-fast
+  loop. Account for setup, transfer latency, pressure and clobbers.
 
 ## Loop pointer lifetimes
 
-- GCC's `hashtab.c:htab_traverse` retains both the old slot pointer and
-  `slot + 8` across the scan and callback. The input IR already computes the
-  update on each successor of the slot test. Strength reduction leaves one
-  pointer induction and separate pointer additions; address selection makes
-  the expected LEAs. Placement's hoist/CSE/sink merges those additions into
-  the header, the common dominator of the successor comparisons and the
-  backedge. The old slot is still needed for the load and callback argument,
-  so register allocation cannot coalesce the update with the induction
-  register: the backedge needs a copy.
-  LLVM instead shares a latch containing the increment and end comparison,
-  reached after either the empty-slot test or a successful callback.
-  In scratch builds, the proposed placement change rejecting speculative
-  CSE merges keeps the additions in their successor arms and removes the
-  old/new pointer copy.
-  It still computes the next pointer with LEA for the end comparison and
-  updates the induction register with ADD in the latch. Factoring the update
-  and comparison into a shared latch could remove that duplication while
-  preserving the callback's old-pointer argument. Existing
-  `--demand-placement` does not change it: definitions
-  whose earliest block lies inside a loop are outside its supported scope.
-  The speculative-CSE change belongs to the placement work; do not add a
-  special case for this function to load narrowing or address selection.
-  The GCC measurement entry in `doc/benchmark_log.md` identifies the retained
-  IR and profiles for reproduction.
+- In `htab_traverse`, try a common latch for the pointer update and end
+  comparison after the empty-slot test or callback. Keep the old pointer
+  for the callback and avoid computing the increment twice
+  (doc/placement.md and doc/strength_reduction.md).
 
 ## Preserved bits
 
-- A result with a subregister index has no model for "the other bits of the
-  register are preserved" (doc/mir_syntax.md). `SETCC32r` (`x86/setcc.py`)
-  works around it with a full-width result tied to a pre-zeroed input, and
-  `x86/emit.py` special-cases it to print the byte register. Other x86 partial
-  writes (byte and word `mov`, the `cvtsi2sd` merges that
-  `false_dependencies.py` breaks) have the same problem. Likely shape: the
-  instruction takes the old full register as an extra tied input and its
-  result is the full register, plus a property on the operation definition
-  (the destination written through a subregister) that emission reads instead
-  of naming opcodes. Needs a look at how `WriteRegister` combines a subregister
-  with `tied_to`, and at what the verifier and allocator do with a result
-  narrower than its tied input. Then `SETCC32r` could be generated `SETCCr`.
-
-## Excluded: what not to do
-
-Nobody works on these unless the user lifts the exclusion.
-
-- `strictfp` and constrained floating point: we do not want to continue
-  working on them for now. Few programs need them and the exception and
-  rounding-mode model would touch every FP operation in MIR. `strictfp`
-  functions stay refused for ordinary FP operations (doc/x86_isel.md,
-  "Floating-point environment"), and the constrained intrinsics are not
-  selected. What already landed (`llvm.get.rounding`/`set.rounding`, the
-  attribute check) stays, but nothing builds on it.
-
-- Returns-twice calls (`setjmp`, `vfork`, `__builtin_setjmp`) have their
-  abnormal edges (doc/returns_twice.md). Left: `__builtin_longjmp` in a function with
-  returns-twice calls; giving a web of values joined
-  through the dispatch block one stack slot in the allocator, as GCC
-  coalesces abnormal phis, in place of the slot SSA repair makes for a
-  value its definition no longer dominates; keeping values across the
-  setjmp in callee-saved registers, which the jump restores, instead of
-  clobbering every register on entry.
+- Model partial writes with an old full register tied to the full result
+  and a destination subregister on the instruction definition. Check
+  ties in the verifier and allocator, then replace the special emission
+  of `SETCC32r` (doc/mir_syntax.md, doc/false_dependencies.md).
 
 ## Backend coverage and next steps
 

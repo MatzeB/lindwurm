@@ -131,7 +131,12 @@ The differences are in what else is merged and in the details:
   inline stack and then writes the probe with a call index of 0 or without
   the stack; we drop such a probe. LLVM 24 ends the tail there.
 
-TODO.md has two rules that would keep more probes, at a cost in size.
+Keeping all copies apart costs code even for cold calls. A selective
+rule could protect blocks with different probes where both copies are
+hot. SimplifyCFG may already have merged the calls, so only counts
+surviving to the backend can benefit. Measure the rebuilt program after
+training with the rule (doc/benchmark_log.md, "Earlier probe and register
+trials").
 
 **Conditional tail calls.** `je callee` is the jump of one block and the tail
 call of another that held nothing else. Its address stands for both, and

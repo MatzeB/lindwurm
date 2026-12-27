@@ -1882,3 +1882,12 @@ combined, check:
 Pricing a new result's preservation across cold calls saved stack
 accesses and executed instructions, but the cycle losses outweighed
 the gains in the timing checks.
+
+## Costs beyond the immediate use
+
+A byte SETcc can remove a local extension but keep a value live across
+a call. The extension can split the interval and save a spill. Likewise
+a join argument winning a register from a live-through value with a slot
+on every edge can merely move the copies to the next join. Price downstream
+reconciliation before changing a live-through home. See the earlier probe
+and register trials in doc/benchmark_log.md.
