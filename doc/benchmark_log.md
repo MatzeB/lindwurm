@@ -47,6 +47,25 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-26 — Additional details of the 2026-10-22 integer survey
+
+Follow-up to the SPEC table on 16709397. The format-string loop ran
+197M times and set a constant on the back edge 147.5M times (the
+receiving argument was unconfirmed). The 5.5k instructions of cse_insn
+had no block running more than 5.2M times. In quantum_toffoli the
+16-lane body ran 41.9M times with roughly eight stack accesses per
+round, +338M loads and +168M stores. Overall libquantum still saved
+9% instructions and 35% cycles. Unconditional XMM saves contributed
+14M extra instructions in quantum_objcode_put.
+
+In canon_rtx the fast path avoided two pushes and a pad on 307M
+calls. The same path-local saves explain the splay, recursive comparison
+and board helper wins in the original table. Additional examples are
+chainlinks2 (−315M) and common_vulnerability (−207M). Keeping a base across two searches of
+490M iterations each accounted for the compute_dominance_frontiers_1
+advantage. In P7Viterbi the inner loop ran 4.0G times with nine pointer
+reloads each, including one reload of the updated row, down from five.
+
 ## 2026-12-26 — Frame size bounds from the earlier sqlite3 investigation
 
 EmbeddingSpMDMAutovec was 354,847 bytes larger than llc. In a sample
@@ -32300,8 +32319,10 @@ And where it executes less:
 | gobmk | `komaster_trymove` | -419M (-8.3%) |
 | gcc | `scan_loop` | -381M (-23.8%) |
 
-The causes, with the loops of both compilers, are in TODO.md, "Leads
-2026-10-22 SPEC (claude_2)". Of the losses diagnosed in the entry below,
+Repeated argument stores and back-edge permutations accounted for
+many losses. The scan_loop win came from scalar addressing of
+stride-24 loads in place of building and extracting vector pointers.
+See also the additional details of this integer survey above. Of the losses diagnosed in the entry below,
 gcc's `GET_CODE` load, its `<2 x i64>` zero test, fastlib's division in the
 entry and unfolded `board[pos + 20]`, P7Viterbi's five reloads of the
 stored-to row and libquantum's dead lane loads are gone; htab_traverse's
@@ -32309,8 +32330,7 @@ second pointer and the argument stores on gobmk's hot paths remain.
 
 ## 2026-10-22: leads round, vector and media programs
 
-A measurement-only round on main `16709397`; the leads it found are in
-TODO.md, "Leads 2026-10-22 vector and media programs". There are two sets.
+A measurement-only round on main `16709397`. There are two sets.
 The media/proxy set has 19 programs: JM lencod and ldecod, MiBench
 consumer-lame, consumer-jpeg, telecomm-gsm and automotive-susan, mediabench
 cjpeg, mpeg2decode, gsm toast and g721encode, SMG2000, AMGmk, miniGMG,
