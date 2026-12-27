@@ -49,6 +49,99 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-27 — llc comparison round, haswell + znver4 (e520888ce)
+
+main e520888ce against llc 23.1 -O3 from the same optimized IR, both
+`-march=haswell -mtune=znver4`, on the Ryzen 9950X. PGO+ThinLTO and plain,
+13 suites. No failures, wrong results, refusals or crashes.
+
+Phase 1, DynamoRIO instructions and code bytes, geomean llpc/llc:
+
+| suite | PGO instructions | PGO bytes | plain instructions | plain bytes |
+|---|---:|---:|---:|---:|
+| default | 0.981 | 1.066 | 0.981 | 1.053 |
+| folly | 1.010 | 1.119 | 0.999 | 1.122 |
+| zstd | 0.935 | 1.161 | 0.954 | 1.152 |
+| lz4_snappy | 0.950 | 1.120 | 0.997 | 1.129 |
+| zlib | 0.928 | 1.070 | 0.955 | 1.116 |
+| bzip2 | 0.914 | 1.099 | 0.968 | 1.041 |
+| xz | 0.946 | 1.128 | 0.946 | 1.121 |
+| jemalloc | 0.955 | 1.138 | 0.973 | 1.072 |
+| function | 0.922 | 1.034 | 0.902 | 1.103 |
+| imagecodecs | 0.976 | 1.067 | 0.936 | 1.097 |
+| spec2006-redist | 0.975 | 1.050 | 0.952 | 1.086 |
+| openssl | 1.005 | 1.119 | 0.987 | 1.142 |
+| cpython | 0.968 | 1.107 | 0.941 | 1.169 |
+
+- Stack accesses are 80-95% of the extra bytes in every suite, mostly in
+  code that does not run: fewer callee-saved homes, values stored before
+  calls and reloaded after each ("Exchanging a caller's value at a call",
+  regalloc.md). Plain mode adds longer stack displacements and padding.
+- Largest instruction losses with their causes: scalarized alias checks of
+  pointer vectors (Shootout-C++/matrix, a decision in x86_vectors.md);
+  `fcmp une && olt` as a setcc chain (smallpt); no `bextr` in AES-CTR/GCM
+  (the BEXTR rule of x86_isel.md); bit tests as xor+bt+setb (x25519); 6
+  `vpmuludq` for 2 of llc in FastDtoa; reloads after `memmove` (fannkuch
+  PGO) and at the head of hmmer's `P7Viterbi`.
+- Against 2026-11-01 every suite moved towards fewer instructions and a
+  smaller byte excess, but that round targeted raptorlake without PGO, so
+  the numbers are no gain of ours.
+
+Phase 2, cycles of 39 workloads with changed hot code: CPU 2, sibling 18
+idle, configs interleaved, 3 runs (5 under 2%, 7 under 0.3 s), offsets
+0/16/32/48 where a difference over 3% had no instruction difference
+behind it. Geomean 0.992 over the selection.
+
+| workload | cycles llpc/llc | instructions |
+|---|---:|---:|
+| spec hmmer train.leng100 (PGO) | 1.100 (all offsets) | 1.016 |
+| openssl x25519 (PGO) | 1.122 | 1.193 |
+| Shootout-C++/matrix (PGO) | 1.134 | 1.161 |
+| openssl blake2b-512 (PGO) | 1.070 | 1.079 |
+| openssl aes-256-ctr (PGO) | 1.059 | 1.115 |
+| CoyoteBench/huffbench (PGO) | 1.030 | 1.014 |
+| Shootout/matrix (PGO) | 1.025 | 0.839 |
+| folly conv-ref (PGO) | 1.012 | 0.969 |
+| zstd test (PGO) | 1.009 | 0.900 |
+| function fannkuch ref (PGO) | 0.956 (offsets) | 1.046 |
+| Shootout/methcall, Shootout-C++/methcall (plain) | 0.955, 0.951 (offsets) | 1.143, 1.097 |
+| cpython regex_dna (PGO) | 0.949 (offsets) | 1.007 |
+| bzip2 decode (PGO) | 0.966 | 0.916 |
+| Shootout/sieve, fib2 (PGO) | 0.862, 0.846 | 0.744, 0.693 |
+| spec libquantum train (PGO) | 0.823 | 0.751 |
+
+Shootout/matrix, zstd test and folly conv-ref execute fewer instructions
+and take more cycles (not offset-checked, under 3%). methcall's register
+call targets cost instructions but not cycles.
+
+hmmer: the three `smax(x, -INFTY)` clamps of the `P7Viterbi` inner loop
+are CMOVs in main and branches in llc (LLVM's cmov conversion). The
+`dc[k]` clamp lies on a chain carried through memory: `dc[k]` stored,
+read as `dc[k-1]` in the next iteration, which the conversion's depth
+model does not count. b04ede843 ("convert only where the critical path
+carries over") turned them into CMOVs. A window with 10 builds, offsets 0
+and 32, 3 runs each, cycles against llc of the same target:
+
+| build | offset 0 | offset 32 |
+|---|---:|---:|
+| main e520888ce | 1.098 | 1.095 |
+| b04ede843 | 1.092 | 1.116 |
+| e2e404dd7 (its parent) | 1.003 | 1.004 |
+| 049552da | 1.005 | 0.999 |
+| main, clamps hand-edited into branches | 1.030 | 1.042 |
+| main, only the `dc` clamp a branch | 1.062 | 1.063 |
+| llc, clamps hand-edited into CMOVs | 1.122 | 1.115 |
+| main at raptorlake (against llc at raptorlake) | 1.085 | 1.056 |
+
+The CMOV forms halve the branch misses (41M against 81M) and still take
+9-12% more cycles. The hand-edited branches keep -INFTY in a register and
+one more stack reload than e2e404dd7, which explains the rest. The target
+is not the cause: 1.012-1.016 in the rounds of 2026-11-17/18 predate
+b04ede843. Of the innermost loops without calls in all suites, only
+hmmer's `P7Viterbi` and `P7WeeViterbi`, nussinov's two and CPython's
+`random_seed` store a value read back one iteration later in a loop with
+CMOVs.
+
 ## 2026-12-26 — Interpreting the 2026-10-24 compile time survey
 
 The rounded working estimates on the large-module corpus after the
