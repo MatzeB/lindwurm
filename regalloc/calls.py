@@ -271,18 +271,13 @@ def _exchange_entry_value(
     the exchange, which is shorter. The first register in the class's order
     that pays goes, as free registers are taken in that order: on x86 that
     keeps RBP and R13, which need a displacement byte as address bases, for
-    last. call-exchange-bytes counts a store or
-    reload as five bytes, a copy as three and a push or pop as one and a
-    half.
+    last.
     """
     ctx = state.ctx
     copy_weight = _weight(ctx, state.block)
-    by_bytes = "call-exchange-bytes" in ctx.experiments
-    local = not ({"call-exchange", "call-exchange-bytes"} & ctx.experiments)
-    access, move, save = (5.0, 3.0, 1.5) if by_bytes else (1.0, 1.0, 1.0)
-    benefit = access * (
-        _spill_store_cost(state, original)
-        + _later_call_reloads(state, original, before, local=local)
+    local = "call-exchange" not in ctx.experiments
+    benefit = _spill_store_cost(state, original) + _later_call_reloads(
+        state, original, before, local=local
     )
     for register in register_class:
         if _clobbered(forbidden, register):
@@ -296,7 +291,7 @@ def _exchange_entry_value(
             continue
         save_weight = _weight(ctx, _save_block(state, victim))
         stored = victim in state.in_memory
-        cost = move * copy_weight + save * save_weight * (1.0 if stored else 2.0)
+        cost = copy_weight + save_weight * (1.0 if stored else 2.0)
         if DEBUG:
             print(f"  Call exchange {original} for {victim}: {cost} <= {benefit}")
         if cost <= benefit:
@@ -432,7 +427,7 @@ def _call_reloads(
                 calls_ahead.add(edge.source)
                 pending.append(edge.source)
     ctx.calls_ahead = calls_ahead
-    if {"call-exchange", "call-exchange-bytes"} & ctx.experiments:
+    if "call-exchange" in ctx.experiments:
         _reachable_blocks(ctx, blocks, order)
 
 
@@ -440,7 +435,7 @@ def _reachable_blocks(
     ctx: RegAllocContext, blocks: list[Block], order: list[Block]
 ) -> None:
     """Fill `ctx.reachable`, for `_later_call_reloads()` under the
-    call-exchange experiments: a set as large as the function for each
+    call-exchange experiment: a set as large as the function for each
     block, iterated to a fixed point in postorder `order`."""
     ctx.block_indices = {block: index for index, block in enumerate(blocks)}
     reachable = dict.fromkeys(blocks, 0)

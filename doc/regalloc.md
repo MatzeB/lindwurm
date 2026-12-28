@@ -1121,9 +1121,9 @@ which the exchange asserts: an operation that replaces a call during the
 walk, such as a call reading its target from a stack slot
 (`_fold_operand_reload()`), takes over the call's position. It also records the dominator tree for the pricing, and the
 blocks that a call follows, by one walk back from the blocks with calls, for
-the joins below. The experiments that count later blocks' calls also get, for
+the joins below. The experiment that counts later blocks' calls also gets, for
 each block, the set of blocks reachable from it: quadratic in time and memory,
-so only for them. The exchange costs the copy at this block's weight, and the
+so only for it. The exchange costs the copy at this block's weight, and the
 entry value's save and restore at the weight of the block the save lands in,
 its store only if the value has no valid slot yet.
 `_save_block()` takes that block as the nearest common dominator of this
@@ -1134,10 +1134,8 @@ frame setup out of loops. That loop comes from a table over the loop tree
 query would otherwise climb the whole nest. A tie goes to the exchange. Of the
 registers that pay, the first in the class's order goes, the order in which
 free registers are taken: on x86 that leaves RBP and R13, which need a
-displacement byte as address bases, for last. `call-exchange-bytes` prices a
-store or reload as five bytes, a copy as three and a push or pop as one and a
-half instead of one instruction each. Both experiments, and `call-exchange`,
-count the reloads after every later call reachable from this one, whatever
+displacement byte as address bases, for last. The experiment `call-exchange`
+counts the reloads after every later call reachable from this one, whatever
 reads the value, as the first version of the exchange did.
 
 **Joins.** After an exchange on one path, a join would otherwise restore the
@@ -2067,7 +2065,7 @@ bench.py compares such variants from one checkout as configurations like
 of the assembly key (doc/bench.md). An experiment becomes the default, or goes,
 once its measurements say which; the heuristic a default replaced goes with
 its experiment (doc/regalloc_ideas.md names the last commit that has those).
-`call-exchange` and `call-exchange-bytes` price the exchange of a caller's
+`call-exchange` prices the exchange of a caller's
 value at a call by every later call reachable from it ("Exchanging a
 caller's value at a call"); `join-drops-slot` leaves out the stack copy a
 join keeps to save the stores of a loop's back edges, and

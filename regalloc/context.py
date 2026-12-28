@@ -79,8 +79,7 @@ from .loop_invariants import CarriedValue
 # - call-exchange: the exchange of a caller's value for a value at a call
 #   (_exchange_entry_value()) counting as its benefit the reloads after the
 #   calls in the blocks reachable from the call, not only those in the
-#   call's own block that a register saves; call-exchange-bytes prices both
-#   sides by their bytes instead.
+#   call's own block that a register saves.
 # - join-drops-slot: a join argument keeps the stack copy its model edge
 #   brings only where every register would be clobbered before its next
 #   use, not also where that saves a store on the back edges of the loops
@@ -138,7 +137,6 @@ DISPATCH_SUCCESSORS = 8
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
     {
         "call-exchange",
-        "call-exchange-bytes",
         "join-drops-slot",
         "join-slot-whole-chain",
         "dispatch-keeps-rare-reads",
@@ -581,7 +579,7 @@ class RegAllocContext:
     call_positions: dict[Operation, int] = field(default_factory=dict, repr=False)
     # The blocks with a call, or with a call in a block reachable from them.
     calls_ahead: set[Block] = field(default_factory=set, repr=False)
-    # Under call-exchange and call-exchange-bytes only, which read them
+    # Under call-exchange only, which reads them
     # (_later_call_reloads()): the blocks reachable from each block, as bits
     # by `block_indices`. They take memory quadratic in the blocks.
     reachable: dict[Block, int] = field(default_factory=dict, repr=False)

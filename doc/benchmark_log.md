@@ -49,6 +49,50 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-28 — The exchange at a call priced by bytes in functions compiled for size, left out
+
+Experiment `size-call-exchange` (never on main): `call-exchange-bytes`, the
+exchange of a caller's value at a call counting the reloads after every
+later reachable call and pricing bytes, in functions compiled for size only.
+Measured on top of the pushes of functions compiled for size (`sh`, the
+change of 177e076fb) and with return copies off as well (`shr`, 5403c42c8),
+on a branch from 0897af51d. PGO+ThinLTO, `-march=haswell -mtune=znver4`,
+DynamoRIO counts; text bytes of the distinct programs against the base.
+
+| Suite | sh | sh + exchange | shr | shr + exchange |
+| --- | ---: | ---: | ---: | ---: |
+| OpenSSL | −0.68% | −1.65% | −1.29% | −2.54% |
+| zstd | −0.46% | −0.49% | −1.13% | −1.18% |
+| Folly | −0.23% | −0.16% | −0.40% | −0.33% |
+| CPython | −0.25% | −0.47% | −0.62% | −1.02% |
+
+Functions compiled for speed kept their assembly in all 70 programs. The
+exchange added executed instructions in CPython workloads whose functions
+training missed (against the base; sh alone in brackets): scimark-fft
++0.48% (0.00%), json_loads +0.32% (0.00%), scimark-montecarlo +0.24%
+(0.00%), json_dumps +0.18% (0.00%), coroutines +0.17% (0.00%), scimark-sor
++0.06% (0.00%); with return copies off, fft +0.65%, json_loads +0.43%,
+coroutines +0.35%, montecarlo +0.33%, json_dumps +0.33%. In
+`array_ass_subscr` it pushes three registers more on every call; the others
+are `_parse_object_unicode`, `scan_once_unicode`, `encoder_listencode_obj`
+and `_PyEval_GetAwaitable`. OpenSSL, zstd and Folly kept their counts.
+
+Functions that grew: `ossl_cipher_cbc_cts_block_update` +228 bytes,
+`asn1_item_print_ctx` +160, `OBJ_create` +154, `asn1_check_tlen` +123,
+`add_object` +113, the RSA-PSS parameter decoder 1004 → 1036. The
+exchange moves values into RBX, R14 and R15 on one path and back before a
+join, and the next path takes R12, R13 and RBP, so more callee-saved
+registers are saved; those saves sit below early exits, the half rule of
+the pushes refuses them, and they stay stores and reloads at several places
+where the pricing counted a push and a pop.
+
+Compile time of the exchange on the modules with the largest cold
+functions (cProfile, whole module, sh → sh + exchange): OpenSSL curve25519
+23.2 → 23.0 s, curve448 4.5 → 4.5 s, conf_def 3.9 → 3.9 s, rsa_gen 2.6 →
+2.5 s; CPython typeobject 68.5 → 68.9 s, Python-ast 84.5 → 83.4 s.
+Allocation time stayed the same; the reachable blocks took at most 0.01 s
+and the later calls' reloads 0.02 s per module, as bit sets.
+
 ## 2026-12-28 — AES-CTR input byte order
 
 Hand edits to b78886574, OpenSSL PGO+ThinLTO, LLVM 23.1,

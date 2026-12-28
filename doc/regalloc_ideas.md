@@ -681,6 +681,31 @@ leaving out a function whose fast path has no call. The bytes-priced variant
 (`call-exchange-bytes`) favours the exchange more and lost instructions in
 sqlite3 in both versions it was measured in.
 
+It was measured once more in functions compiled for size alone, where
+bytes are what counts, on top of the pushes of doc/x86_isel.md ("Pushing
+callee-saved registers"), and left out with the experiment
+(doc/benchmark_log.md, 2026-12-28; b78886574 is the last commit with
+`call-exchange-bytes`). It saved most in OpenSSL, whose functions keep
+values across several calls on separate paths, and little elsewhere, and
+it lost both ways:
+
+- **Homes diverge per path.** The exchange moves values into RBX, R14 and
+  R15 on one path and back before a join, and the next path takes R12, R13
+  and RBP: the function saves more callee-saved registers than with spills
+  (OpenSSL's `ossl_cipher_cbc_cts_block_update`, `OBJ_create`,
+  `asn1_item_print_ctx`, the RSA-PSS parameter decoder grow).
+- **Its saves do not become pushes.** They sit below early exits, so the
+  pushes' half rule refuses them and they stay stores and reloads at
+  several places, where the pricing counted a push and a pop.
+- **Training-gap functions run more instructions.** In CPython, functions
+  training missed but the timed input runs (`array_ass_subscr`, the JSON
+  scanner and encoder, `_PyEval_GetAwaitable`) push the exchanged
+  registers on every call.
+
+Counting the later calls costs no measurable compile time any more, since
+the reachable blocks are bit sets. A version for size would need the
+region plan above, one home per value across the paths.
+
 ### The exchange by the reloads it saves, now the default
 
 The default exchange, measured as the experiment `call-exchange-local`,
