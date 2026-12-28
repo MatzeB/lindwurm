@@ -147,6 +147,8 @@ pub struct Selector<'a> {
     /// The state each operation stands at, a barrier for local patterns
     /// (`fold::standing_states`); state wiring follows MIR operands.
     standing: HashMap<OperationId, Option<ValueId>>,
+    /// Local source DAG depths, populated only on exhausting a carry search.
+    carry_depths: HashMap<OperationId, i64>,
     /// Selecting 256-bit vectors (the operation in hand works on YMM registers).
     pub ymm: bool,
     /// Selecting 512-bit vectors: they take their EVEX forms of ZMM registers (`zmm_form()`);
@@ -507,6 +509,7 @@ impl<'a> Selector<'a> {
                 .map(ByteString::from)
                 .collect(),
             standing,
+            carry_depths: HashMap::default(),
             ymm: false,
             zmm: false,
             mask_registers: HashMap::default(),

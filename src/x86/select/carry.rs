@@ -6,11 +6,11 @@
 //! other carry is a value: read, `setb` gives it as 0 or 1, and `bt $0` puts it back into CF.
 use super::fold::Fold;
 use super::{Result, Selected, Selector};
-use crate::hash::HashSet;
-use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::hash::{HashMap, HashSet};
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::{GenericProps, Predicate};
-use crate::mir::{GenericOp, Type};
+use crate::mir::{Context, GenericOp, Type};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::CondCode;
@@ -63,54 +63,105 @@ fn needed_before(cx: &crate::mir::Context, producer: OperationId, call: Operatio
     false
 }
 
-impl Selector<'_> {
-    /// Check that computing operands or crossing an effect needn't clobber CF.
-    fn chain_can_schedule(&self, producer: OperationId, link: OperationId) -> bool {
-        let cx = &*self.cx;
-        let mut pending: Vec<ValueId> = matchers::data_inputs(cx, link)[..2]
-            .iter()
-            .copied()
-            .filter(|&value| cx.value(value).owner != ValueProducer::Operation(producer))
-            .collect();
-        let before = self.standing.get(&producer).copied().flatten();
-        let after = self.standing.get(&link).copied().flatten();
-        if let Some(after) = after {
-            pending.push(after);
-        }
-        let mut seen = HashSet::default();
-        while let Some(value) = pending.pop() {
-            if Some(value) == before || seen.contains(&value) {
-                continue;
+/// Longest local path, or -1 if a call may lie on it. Selection builds a separate
+/// function, so these depths stay valid for the rest of the source block.
+fn record_depths(cx: &Context, block: BlockId, depths: &mut HashMap<OperationId, i64>) {
+    let order = crate::mir::definition_order::definition_order(cx, &[block]);
+    for &op in &order[&block] {
+        let mut depth = 0;
+        if matches!(
+            GenericOp::from_id(cx.opcode(op)),
+            Some(GenericOp::Call | GenericOp::InlineAsmCall)
+        ) {
+            depth = -1;
+        } else {
+            for &operand in cx.operation(op).operands() {
+                let Some(owner) = cx.operand(operand).value.and_then(|v| owner_in(cx, v, op))
+                else {
+                    continue;
+                };
+                let parent = depths[&owner];
+                if parent < 0 {
+                    depth = -1;
+                    break;
+                }
+                depth = depth.max(parent + 1);
             }
-            let Some(owner) = owner_in(cx, value, link) else {
-                continue;
-            };
-            if owner == producer || seen.len() == 64 {
+        }
+        depths.insert(op, depth);
+    }
+}
+
+/// Check that computing operands or crossing an effect needn't clobber CF.
+fn chain_can_schedule(
+    cx: &Context,
+    standing: &HashMap<OperationId, Option<ValueId>>,
+    depths: &mut HashMap<OperationId, i64>,
+    producer: OperationId,
+    link: OperationId,
+) -> bool {
+    debug_assert_eq!(cx.operation(producer).block, cx.operation(link).block);
+    let limit = depths.get(&producer).copied().unwrap_or(0);
+    let mut pending: Vec<ValueId> = matchers::data_inputs(cx, link)[..2]
+        .iter()
+        .copied()
+        .filter(|&value| cx.value(value).owner != ValueProducer::Operation(producer))
+        .collect();
+    let before = standing.get(&producer).copied().flatten();
+    let after = standing.get(&link).copied().flatten();
+    if let Some(after) = after {
+        pending.push(after);
+    }
+    let mut seen = HashSet::default();
+    while let Some(value) = pending.pop() {
+        if Some(value) == before || seen.contains(&value) {
+            continue;
+        }
+        let Some(owner) = owner_in(cx, value, link) else {
+            continue;
+        };
+        if owner == producer {
+            return false;
+        }
+        // Never prune a path that needs the separate needed_before check.
+        if limit > 0 && (0..limit).contains(&depths[&owner]) {
+            continue;
+        }
+        if seen.len() == 64 {
+            if !depths.contains_key(&producer) {
+                record_depths(
+                    cx,
+                    cx.operation(link).block.expect("a placed carry link"),
+                    depths,
+                );
+                return chain_can_schedule(cx, standing, depths, producer, link);
+            }
+            return false;
+        }
+        seen.insert(value);
+        if matches!(
+            GenericOp::from_id(cx.opcode(owner)),
+            Some(GenericOp::Call | GenericOp::InlineAsmCall)
+        ) {
+            if !needed_before(cx, producer, owner) {
                 return false;
             }
-            seen.insert(value);
-            if matches!(
-                GenericOp::from_id(cx.opcode(owner)),
-                Some(GenericOp::Call | GenericOp::InlineAsmCall)
-            ) {
-                if !needed_before(cx, producer, owner) {
-                    return false;
-                }
-                // A call both links need runs before either of them.
-                continue;
-            }
-            let state = cx.value(value).ty == Type::State;
-            pending.extend(
-                operand_values(cx, owner)
-                    .into_iter()
-                    .filter(|&input| !state || cx.value(input).ty == Type::State),
-            );
+            // A call both links need runs before either of them.
+            continue;
         }
-        true
+        let state = cx.value(value).ty == Type::State;
+        pending.extend(
+            operand_values(cx, owner)
+                .into_iter()
+                .filter(|&input| !state || cx.value(input).ty == Type::State),
+        );
     }
+    true
+}
 
+impl Selector<'_> {
     /// The link whose carry out `link` takes in CF, if it can.
-    fn chained_carry(&self, carry: ValueId, link: OperationId) -> Option<OperationId> {
+    fn chained_carry(&mut self, carry: ValueId, link: OperationId) -> Option<OperationId> {
         let ValueProducer::Operation(producer) = self.cx.value(carry).owner else {
             return None;
         };
@@ -145,7 +196,14 @@ impl Selector<'_> {
                 return None;
             }
         }
-        self.chain_can_schedule(producer, link).then_some(producer)
+        chain_can_schedule(
+            self.cx,
+            &self.standing,
+            &mut self.carry_depths,
+            producer,
+            link,
+        )
+        .then_some(producer)
     }
 
     /// The EFLAGS whose CF holds the carry into `link`, or none for none.
@@ -345,5 +403,58 @@ impl Selector<'_> {
             flags,
             CondCode::BELOW,
         )?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir::{MIFunction, new_context};
+
+    #[test]
+    fn exhausted_carry_search_retries_once_and_never_prunes_calls() {
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "carry");
+        let block = cx.add_block(function.body, "start", Default::default());
+        let x = cx.add_argument(block, Type::int(64));
+        let mut add = |kind: GenericOp, a, b| {
+            let op = cx.add_operation(block, kind.id(), ());
+            for value in [a, b] {
+                cx.add_operand(OperandOwner::Operation(op), Some(value));
+            }
+            (op, cx.add_result(op, Type::int(64)))
+        };
+        let (shallow, _) = add(GenericOp::AddCarry, x, x);
+        let mut product = x;
+        for _ in 0..65 {
+            product = add(GenericOp::Mul, product, x).1;
+        }
+        let (deep, _) = add(GenericOp::AddCarry, product, x);
+        let (link, _) = add(GenericOp::AddCarry, x, product);
+        let call = add(GenericOp::Call, x, x).1;
+        let (path, result) = add(GenericOp::Add, call, x);
+        let (after_call, _) = add(GenericOp::AddCarry, result, product);
+
+        let standing = HashMap::default();
+        let mut depths = HashMap::default();
+        assert!(!chain_can_schedule(
+            &cx,
+            &standing,
+            &mut depths,
+            shallow,
+            link
+        ));
+        assert_eq!(depths[&shallow], 0);
+        assert_eq!(depths[&deep], 65);
+        assert!(chain_can_schedule(&cx, &standing, &mut depths, deep, link));
+        depths.clear();
+        assert!(!chain_can_schedule(
+            &cx,
+            &standing,
+            &mut depths,
+            deep,
+            after_call
+        ));
+        assert_eq!(depths[&path], -1);
     }
 }
