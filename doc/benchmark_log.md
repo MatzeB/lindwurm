@@ -76,6 +76,23 @@ another extraction. Neither change to register lifetime paid. The input
 conversion alone removed four shuffles, extensions, shifts and ORs in
 favor of one shuffle on the path into the first round.
 
+The compiler change in b57524da9 against base b78886574 and llc 23.1
+used the same PGO+ThinLTO settings. Cycles compare medians at link
+offset 0 over three interleaved rounds (seven for AES-128-CBC) with the
+sibling idle. DynamoRIO counted executed instructions on base and tip.
+
+| AES | Cycles vs base | Cycles vs llc | Base insts | Tip insts | Change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 256-CTR | -3.40% | +0.10% | 7,412,879,246 | 7,310,636,367 | -1.38% |
+| 128-CTR | -4.52% | +0.64% | 5,635,537,758 | 5,533,294,879 | -1.81% |
+| 256-GCM | -2.22% | -2.34% | 10,870,356,871 | 10,755,202,157 | -1.06% |
+| 128-GCM | -2.60% | -2.36% | 8,906,168,915 | 8,791,014,201 | -1.29% |
+| 256-CBC | -2.10% | -2.58% | 6,701,423,876 | 6,650,298,477 | -0.76% |
+| 128-CBC | -2.73% | -2.80% | 4,971,218,092 | 4,920,092,693 | -1.03% |
+
+At link offsets 0, 16, 32 and 48 bytes, AES-256-CTR took 3.40%, 3.37%,
+3.35% and 3.35% fewer cycles than base, respectively.
+
 ## 2026-12-28 — Values carried through memory in cmov conversion (2ed2e109b)
 
 2ed2e109b (its two follow-ups give the same code) against 0897af51d and
