@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 
+from analysis.block_frequency import BlockFrequencyInfo
 from graph.dominance import DominatorTree
+from graph.loops import Loop, LoopInfo
 from ir.ir import (
     TERMINATOR,
     Block,
@@ -403,7 +405,10 @@ def _pushes(
     Those whose slot only ever holds the caller's value, as long as the
     allocator's stores run at least as often as frame setup. A push costs
     about what the store it replaces costs: smaller encodings alone do not
-    justify executing saves on additional paths.
+    justify executing saves on additional paths. In a function compiled for
+    size they do, as long as at most `size_push_share` of frame setup's
+    weight returns without passing a store or entering a loop
+    (`_unsaved_returns()`).
     """
     slots = spill_slots(function)
     saves = [
@@ -416,8 +421,25 @@ def _pushes(
     setup_state = frame_setup(function)
     assert isinstance(setup_state.owner, Operation)
     at = setup_block(function, policy, setup_state.owner, saves, analysis)
+    share = policy.size_push_share
+    if share is not None and share >= 1.0:
+        return saves
     frequencies = analysis.get_analysis(analyses.frequencies)
     setup_weight = frequencies.bounded_weight(at)
+    if share is not None:
+        loops = analysis.get_analysis(analyses.loops)
+        return [
+            save
+            for save in saves
+            if _unsaved_returns(
+                function,
+                at,
+                {store.block for store in slots[save.slot].stores},
+                frequencies,
+                loops,
+            )
+            <= share * setup_weight
+        ]
     return [
         save
         for save in saves
@@ -426,6 +448,72 @@ def _pushes(
         )
         >= setup_weight
     ]
+
+
+def _unsaved_returns(
+    function: MIFunction,
+    setup: Block,
+    stored: Collection[Block],
+    frequencies: BlockFrequencyInfo[Block],
+    loops: LoopInfo[Block],
+) -> float:
+    """How often control returns from `setup` without passing a block of
+    `stored` and without entering a loop: the short exits on which a push
+    and a pop at `setup` run in addition to the work of the path. On a path
+    that runs a loop first they hardly count, so a block inside a loop that
+    does not contain `setup` stops the path as a store does; loops around
+    `setup` are not entered. The walk asks for each block's innermost loop,
+    which also holds for an irreducible loop entered by any of its blocks.
+
+    The weight of `setup` flows along the branch probabilities in reverse
+    postorder of the blocks reachable before such a stop. Without loops on
+    these paths only an edge back to a loop around `setup` leads to a block
+    already passed, and it carries nothing. A return that paths with and
+    without a store share counts only the flow that came around the stores,
+    not its whole weight.
+    """
+    exit_block = function.exit()
+    around: set[Loop[Block]] = set()
+    loop: Loop[Block] | None = loops.node2loop[setup]
+    while loop is not None:
+        around.add(loop)
+        loop = loop.parent
+    order: list[Block] = []
+    seen = {setup}
+    stack = [(setup, 0)]
+    stops = set(stored)
+    while stack:
+        block, index = stack.pop()
+        if index < len(block.outs) and block not in stops:
+            stack.append((block, index + 1))
+            successor = block.outs[index].dest
+            if successor is not exit_block and successor not in seen:
+                seen.add(successor)
+                if loops.node2loop[successor] not in around:
+                    stops.add(successor)
+                stack.append((successor, 0))
+        else:
+            order.append(block)
+    order.reverse()
+    probabilities = frequencies.branches.probabilities
+    flow = {setup: frequencies.bounded_weight(setup)}
+    total = 0.0
+    for block in order:
+        if block in stops:
+            continue
+        inflow = min(flow.get(block, 0.0), frequencies.bounded_weight(block))
+        if inflow <= 0.0:
+            continue
+        for index, edge in enumerate(block.outs):
+            probability = probabilities[block][index]
+            if not probability:
+                continue
+            share = inflow * probability
+            if edge.dest is exit_block:
+                total += share
+            else:
+                flow[edge.dest] = flow.get(edge.dest, 0.0) + share
+    return total
 
 
 def _align_up(value: int, alignment: int) -> int:

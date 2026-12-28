@@ -80,6 +80,14 @@ operands, a select of expensive arms does not become a branch, and an
 indirect call reads its target from memory where the CPU would rather have
 it in a register.
 
+**Callee-saved registers.** Frame layout pushes a callee-saved register
+that the allocator saves on some paths where at most half of the frame
+setup block's weight returns without the save and without running a loop
+first, rather than only where the saves run as often as that block
+(doc/x86_isel.md, "Pushing callee-saved registers"). Pushes and pops are
+shorter than the stores and reloads they replace, and run on the paths
+without a save too.
+
 ## What was left out
 
 Two further savings are LLVM's as well and gave about as much text again as

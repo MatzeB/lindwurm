@@ -4012,6 +4012,44 @@ A function that needs its frame at entry but borrows a callee-saved register
 only on a conditional path keeps that register's spills (`cold` and `half`
 in `test/x86/frame_layout/push_pop.ll`).
 
+In a function compiled for size, bytes count rather than executed
+instructions, and a push and a pop take one byte each where a store and a
+reload of the register take four or five, at every place the allocator put
+them. There frame layout pushes a register as long as at most a share of
+the setup block's weight returns without passing one of the allocator's
+stores of it or a loop (`X86Policy.size_push_share`):
+
+- every register in a function with `optsize` or `minsize` and no profile,
+  and in one with the `cold` attribute and no profile;
+- where at most half returns unsaved in a function compiled for size that
+  has a profile (`function_entry_count`): one cold as a whole by its profile
+  (doc/cold_code.md), and an `optsize` or `minsize` function with a profile
+  alike.
+
+The half keeps the pushes out of functions whose calls mostly return early.
+A profile is reliable about the paths training ran, but a function cold by
+its profile that does run, runs paths training missed, and those pay the
+pushes. With a profile the `cold` attribute alone changes nothing: the
+profile adds it to the functions it saw entered rarely or never, and those
+cold as a whole are compiled for size anyway.
+
+The unsaved weight (`_unsaved_returns()`) counts the returns that pass
+neither a store nor a loop. A push and a pop cost about two instructions:
+they matter on a short early exit, and hardly at all on a path that runs a
+loop first, so a block inside a loop that does not contain the setup block
+stops the walk as a store does (loops around the setup block are not
+entered). It asks for each block's innermost loop, which also holds for an
+irreducible loop entered by any of its blocks. On the paths left there are
+no cycles, and the setup block's weight flows along the branch
+probabilities to the returns. A return block that paths with and without a
+store share counts only the flow that came around the stores: its whole
+weight would refuse the push wherever returns are not copied
+(doc/tail_duplication.md). `test/x86/frame_layout/size_pushes_asm.mi` has
+both sides of the split, such a shared return, an unsaved early path that
+refuses the push straight and pushes through a loop or an irreducible loop,
+and the unwind rows of the pushes and pops with an early exit and a landing
+pad.
+
 The prologue pushes the value holding the caller's value in the register
 itself, at the entry the entry argument. Each epilogue pops in reverse order
 after its ADD, and the pop's result becomes what the exit edge, or a

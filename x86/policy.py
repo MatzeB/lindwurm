@@ -17,6 +17,7 @@ from enum import Enum
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION, DisambiguationPolicy
+from llvm_analysis.branch_probability import function_entry_count
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import FAST, C
 from llvm_ir.function import Function
@@ -35,7 +36,13 @@ from llvm_ir.types import (
     typ_half,
     typ_x86_fp80,
 )
-from mir.mifunction import COLD, DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
+from mir.mifunction import (
+    COLD,
+    DYNAMIC_STACK,
+    FRAME_ADDRESS_TAKEN,
+    PROFILED,
+    MIFunction,
+)
 from mir.mioperation import IS_CALL
 from scheduler.block_layout import LayoutTies
 from x86.gen.features import (
@@ -229,6 +236,14 @@ class X86Policy:
     # the block setting it up, moving the frame's SUB below them
     # (x86/frame.py, `setup_stores()`).
     prologue_spill_pushes: bool = True
+    # In a function compiled for size, frame layout pushes a callee-saved
+    # register the allocator saves wherever at most this share of the frame
+    # setup block's weight returns without passing one of its stores, rather
+    # than only where the stores run as often as that block (`_pushes()` of
+    # x86/frame.py): bytes count there, not executed instructions. 1.0
+    # pushes every one; None, for a function compiled for speed, keeps the
+    # frequency test. See doc/x86_isel.md, "Pushing callee-saved registers".
+    size_push_share: float | None = None
     # Push only those stores that keep the frame its size: none whose slot
     # shares its offset with other objects through stack coloring, and none
     # if alignment would grow the frame. Off: pushes are worth some stack.
@@ -329,6 +344,9 @@ _HANDLED = frozenset(
         "no-stack-arg-probe",
         "optsize",
         "minsize",
+        # Without a profile, frame layout pushes every callee-saved register
+        # the allocator saves (`size_push_share`).
+        "cold",
         "no-jump-tables",
         # Unwind tables (doc/x86_unwind.md), whichever kind it asks for.
         "uwtable",
@@ -372,7 +390,6 @@ _NO_EFFECT = frozenset(
         "noreturn",
         "nocallback",
         "speculatable",
-        "cold",
         "hot",
         "noinline",
         "alwaysinline",
@@ -843,6 +860,7 @@ POLICY_ATTRIBUTES = frozenset(
         "no-stack-arg-probe",
         "optsize",
         "minsize",
+        "cold",
         "uwtable",
         "naked",
         "nounwind",
@@ -885,7 +903,31 @@ def x86_policy(function: Function) -> X86Policy:
         name=function.name,
         personality=function.personality is not None,
         module=function._parent,
+        profiled=function_entry_count(function.metadata) is not None,
     )
+
+
+# `size_push_share` of a function compiled for size that has a profile.
+# A push runs on the paths that return without the store too; where those
+# carry at most half of frame setup's weight, the bytes saved outweigh
+# them. Not all of them: the paths training missed are exactly the ones a
+# function cold by its profile runs when it does run.
+_PROFILED_SIZE_PUSH_SHARE = 0.5
+
+
+def _size_push_share(
+    optimize_for_size: bool, cold_attribute: bool, profiled: bool
+) -> float | None:
+    """`size_push_share` of a function by its attributes: with a profile,
+    `optsize` or `minsize` take the half rule; without one, they and the
+    `cold` attribute push every save. A profile adds `cold` to the functions
+    it saw entered rarely or never, so with one the attribute alone says
+    nothing the blocks' frequencies do not."""
+    if optimize_for_size:
+        return _PROFILED_SIZE_PUSH_SHARE if profiled else 1.0
+    if cold_attribute and not profiled:
+        return 1.0
+    return None
 
 
 def cold_policy(policy: X86Policy) -> X86Policy:
@@ -904,6 +946,8 @@ def cold_policy(policy: X86Policy) -> X86Policy:
         select_diamonds=False,
         fold_call_target_loads=True,
         jump_table_density=0.4,
+        # Only a profile makes a function cold as a whole.
+        size_push_share=_PROFILED_SIZE_PUSH_SHARE,
     )
 
 
@@ -965,6 +1009,7 @@ def mir_policy(function: MIFunction) -> X86Policy:
         name=function.name,
         personality=function.personality is not None,
         module=data,
+        profiled=function.profile_counts is not None or function.has_property(PROFILED),
     )
     return cold_policy(policy) if function.has_property(COLD) else policy
 
@@ -975,6 +1020,7 @@ def policy_from_attributes(
     name: str,
     personality: bool,
     module: Module | None,
+    profiled: bool = False,
 ) -> X86Policy:
     """The policy of function `name` with `attributes`, a personality or not,
     in `module`, whose triple and module flags count.
@@ -997,6 +1043,7 @@ def policy_from_attributes(
     no_stack_arg_probe = False
     optimize_for_size = False
     minimum_size = False
+    cold_attribute = False
     jump_tables = True
     tail_calls = True
     uwtable = False
@@ -1031,6 +1078,8 @@ def policy_from_attributes(
         ):
             if attribute.argument.isascii() and attribute.argument.isdecimal():
                 prefer_vector_width = int(attribute.argument)
+        elif attribute.name == "cold" and not attribute.is_string:
+            cold_attribute = True
         elif attribute.name in ("optsize", "minsize"):
             optimize_for_size = True
             minimum_size = minimum_size or attribute.name == "minsize"
@@ -1099,10 +1148,12 @@ def policy_from_attributes(
     small_loop_alignment = 32 if loop_alignment > 1 else 1
     if optimize_for_size:
         function_alignment = loop_alignment = small_loop_alignment = 1
+    size_push_share = _size_push_share(optimize_for_size, cold_attribute, profiled)
     # A function made on its own, as by some unit tests, has no module.
     triple = module.target_triple if module is not None else b""
     return X86Policy(
         naked=naked,
+        size_push_share=size_push_share,
         object_format=recommended_object_format(triple),
         shared_library=module is not None
         and bool(module.module_flag("PIC Level"))
