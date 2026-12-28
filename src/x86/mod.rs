@@ -15,6 +15,7 @@ pub mod byte_shuffles;
 pub mod call_rewrites;
 pub mod callee_saves;
 pub mod cmov_conversion;
+mod cmov_memory_carry;
 pub mod combine;
 pub mod compress_expand;
 pub mod conditional_tails;

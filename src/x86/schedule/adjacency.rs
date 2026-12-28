@@ -233,7 +233,7 @@ fn set_address(
 }
 
 /// The one address operand of `operation`: its properties field and value.
-fn single_address(
+pub(crate) fn single_address(
     cx: &Context,
     operation: OperationId,
 ) -> Option<(usize, crate::x86::operands::AddressProps)> {
@@ -253,7 +253,7 @@ fn single_address(
 }
 
 /// The constant and the register of a 64-bit `lea` that only adds the two.
-fn lea_step(cx: &Context, operation: OperationId) -> Option<(i64, crate::ir::ValueId)> {
+pub(crate) fn lea_step(cx: &Context, operation: OperationId) -> Option<(i64, crate::ir::ValueId)> {
     use crate::x86::instructions::AddressKind;
     use crate::x86::operands::AddressTarget;
     if opcode_of(cx, operation) != Some(LEA64r) {

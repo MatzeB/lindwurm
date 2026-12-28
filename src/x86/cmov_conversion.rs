@@ -432,7 +432,8 @@ fn chases(cx: &Context, operation: OperationId, chosen: &HashSet<ValueId>) -> bo
 }
 
 /// Depths of every operation over `ITERATIONS` iterations: each iteration's header arguments
-/// arriving over a back edge see the previous iteration's values. Also returns the loop depth, as
+/// arriving over a back edge see the previous iteration's values. A paired load also waits
+/// for the previous iteration's store. Returns the loop depth, as
 /// is and optimized, after each iteration. A load whose address a candidate CMOV chose adds
 /// `chased_latency` to the depth as is.
 fn compute_depths(
@@ -441,6 +442,7 @@ fn compute_depths(
     groups: &[Group],
     p: &Positions,
     chased_latency: i32,
+    carries: &HashMap<OperationId, OperationId>,
 ) -> (Vec<Depths>, Vec<(i32, i32)>) {
     let header = order[0];
     let in_loop: HashSet<BlockId> = order.iter().copied().collect();
@@ -505,6 +507,23 @@ fn compute_depths(
                     depth = depth.max(source.0);
                     if !cmovs.contains_key(&operation) {
                         optimized = optimized.max(source.1);
+                    }
+                }
+                if let Some(&store) = carries.get(&operation)
+                    && let Some(previous) = per_iteration.last()
+                {
+                    let source = previous.operations.get(&store).copied().unwrap_or_default();
+                    depth = depth.max(source.0);
+                    optimized = optimized.max(source.1);
+                    if cx
+                        .operation(store)
+                        .results()
+                        .iter()
+                        .any(|v| previous.chosen.contains(v))
+                    {
+                        depths
+                            .chosen
+                            .extend(cx.operation(operation).results().iter().copied());
                     }
                 }
                 if let Some(&group) = cmovs.get(&operation) {
@@ -998,17 +1017,20 @@ pub fn x86_convert_cmovs(
     }
     // Decide everything before changing the CFG that loop info describes.
     for (id, groups) in candidates {
+        let dominators = am.get_analysis((cx, function), crate::mir::analyses::dominators);
         let Some(order) = loop_block_order(cx, &info, id) else {
             continue;
         };
-        let (_, loop_depths) = compute_depths(cx, &order, &groups, &p, CHASED_LOAD_LATENCY);
+        let carries = super::cmov_memory_carry::memory_carries(cx, &order, &dominators);
+        let (_, loop_depths) =
+            compute_depths(cx, &order, &groups, &p, CHASED_LOAD_LATENCY, &carries);
         if !worth_converting_loop(&loop_depths) {
             continue;
         }
         // Whether a group pays for its mispredictions is judged on L1 latencies: where the chase
         // decided, the loop test has said so already, and a comparison that goes either way at
         // random should keep its CMOV.
-        let (per_iteration, _) = compute_depths(cx, &order, &groups, &p, 0);
+        let (per_iteration, _) = compute_depths(cx, &order, &groups, &p, 0, &carries);
         let last = per_iteration.last().expect("an iteration");
         for group in groups {
             if worth_converting_group(cx, &group, last, &p) {
