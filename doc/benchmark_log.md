@@ -81,7 +81,9 @@ Phase 1, DynamoRIO instructions and code bytes, geomean llpc/llc:
 - Largest instruction losses with their causes: scalarized alias checks of
   pointer vectors (Shootout-C++/matrix, a decision in x86_vectors.md);
   `fcmp une && olt` as a setcc chain (smallpt); no `bextr` in AES-CTR/GCM
-  (the BEXTR rule of x86_isel.md); bit tests as xor+bt+setb (x25519); 6
+  (the BEXTR rule of x86_isel.md); carry materialization in x25519 (the
+  selection dependency budget breaks 333 of 667 chains, executing 135,573,504
+  pairs of `setb` and `bt` in PGO, while both use `shrx` for the ladder bit); 6
   `vpmuludq` for 2 of llc in FastDtoa; reloads after `memmove` (fannkuch
   PGO) and at the head of hmmer's `P7Viterbi`.
 - Against 2026-11-01 every suite moved towards fewer instructions and a

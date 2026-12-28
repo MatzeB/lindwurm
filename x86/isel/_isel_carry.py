@@ -22,6 +22,7 @@ from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_WideCompare
 from isel.generic_ops import CompareProperties, I_Call, I_ICmp, I_InlineAsmCall, I_ZExt
 from isel.isel import isel_block, isel_map_state, isel_map_value, isel_parent
 from llvm_ir.instructions import Predicate
+from mir.definition_order import definition_order
 from mir.mioperation import new_mi_operation
 from mir.mistate import type_state
 
@@ -61,6 +62,31 @@ def _needed_before(producer: Operation, call: Operation) -> bool:
     return False
 
 
+def _record_depths(ctx: X86ISel, block: Block) -> None:
+    """Longest local dependency path, or -1 if a call may be on it.
+
+    Selection builds a separate function, so the source DAG stays fixed.
+    A shallower input cannot depend on the producer. Never skip a path
+    to a call this way: it needs the separate _needed_before check.
+    """
+    depths = ctx.carry_depths
+    for op in definition_order([block])[block]:
+        depth = 0
+        if op.name in (I_Call, I_InlineAsmCall):
+            depth = -1
+        else:
+            for operand in op.operands:
+                owner = operand.value.owner
+                if not isinstance(owner, Operation) or owner.block is not block:
+                    continue
+                parent = depths[owner]
+                if parent < 0:
+                    depth = -1
+                    break
+                depth = max(depth, parent + 1)
+        depths[op] = depth
+
+
 def _chain_can_schedule(ctx: X86ISel, producer: Operation, link: Operation) -> bool:
     """Check that computing operands or crossing an effect needn't clobber CF."""
     pending = [
@@ -70,6 +96,8 @@ def _chain_can_schedule(ctx: X86ISel, producer: Operation, link: Operation) -> b
     after = ctx.standing.get(link)
     if after is not None:
         pending.append(after)
+    depths = ctx.carry_depths
+    limit = depths.get(producer, 0)
     seen: set[Value] = set()
     while pending:
         value = pending.pop()
@@ -78,7 +106,15 @@ def _chain_can_schedule(ctx: X86ISel, producer: Operation, link: Operation) -> b
         owner = value.owner
         if not isinstance(owner, Operation) or owner.block is not link.block:
             continue
-        if owner is producer or len(seen) == 64:
+        if owner is producer:
+            return False
+        if limit > 0 and 0 <= depths[owner] < limit:
+            continue
+        if len(seen) == 64:
+            # Pay for the block walk once, only on exhausting the budget.
+            if producer not in depths:
+                _record_depths(ctx, link.block)
+                return _chain_can_schedule(ctx, producer, link)
             return False
         seen.add(value)
         if owner.name in (I_Call, I_InlineAsmCall):

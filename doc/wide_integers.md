@@ -182,6 +182,16 @@ uses an eight-bit add of 255 to set CF for any nonzero value. Selection
 materializes the carry when an intervening call or a dependent operand
 computation could require clobbering CF.
 
+Selection walks back from the next link's other inputs and standing
+state, looking for a path to the producer or a call that might have to
+run between the links. It budgets 64 local values. On exhaustion it
+computes dependency depths once for the source block and retries.
+A shallower operation cannot depend on the producer, so the walk skips
+its whole input graph, unless it can reach a call. Depth comes from the
+operand DAG in definition order. Selection inserts instructions into a
+separate function, leaving those depths valid. If the bounded search
+still runs out, the carry travels in a register.
+
 A chain of flags that each link reads and defines again constrains the
 scheduler: nothing may clobber the flags between two links, and they cannot
 be recomputed without the flags they read. The scheduler reaches each chain

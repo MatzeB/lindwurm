@@ -45,6 +45,8 @@ class X86ISel(ISelContext):
     # (isel/mir_state.py, standing_states()); state wiring follows MIR
     # operands.
     standing: dict[Operation, Value | None] = field(default_factory=dict, repr=False)
+    # Local dependency depths for large carry searches (_isel_carry.py).
+    carry_depths: dict[Operation, int] = field(default_factory=dict, repr=False)
     divrem_pairs: dict[Operation, DivisionPair] = field(
         default_factory=dict, repr=False
     )

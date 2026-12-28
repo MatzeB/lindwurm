@@ -1,0 +1,176 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Both high limbs need a product deeper than the carry search budget.
+// The first low limb is independent and shallow. The search still runs
+// out, so save its carry. The second low limb needs the same product,
+// whose smaller depth rules out a dependency. Keep this carry in CF.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { i8, i64 } @llvm.x86.addcarry.64(i8, i64, i64)
+declare i64 @deep_operands(i64, i64, i64, i64)
+}
+g = import generic
+func @deep_operands {
+  ^entry(%0:state, %v0:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>):
+    %1:llvm<i8> = g.iconst [0]
+    %s0:llvm<{ i8, i64 }>, %2:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %1, %v0, %b, %0
+    %carry0:llvm<i8> = g.extract_value [indices=(0)] %s0
+    %v1:llvm<i64> = g.mul %v0, %c
+    %v2:llvm<i64> = g.mul %v1, %c
+    %v3:llvm<i64> = g.mul %v2, %c
+    %v4:llvm<i64> = g.mul %v3, %c
+    %v5:llvm<i64> = g.mul %v4, %c
+    %v6:llvm<i64> = g.mul %v5, %c
+    %v7:llvm<i64> = g.mul %v6, %c
+    %v8:llvm<i64> = g.mul %v7, %c
+    %v9:llvm<i64> = g.mul %v8, %c
+    %v10:llvm<i64> = g.mul %v9, %c
+    %v11:llvm<i64> = g.mul %v10, %c
+    %v12:llvm<i64> = g.mul %v11, %c
+    %v13:llvm<i64> = g.mul %v12, %c
+    %v14:llvm<i64> = g.mul %v13, %c
+    %v15:llvm<i64> = g.mul %v14, %c
+    %v16:llvm<i64> = g.mul %v15, %c
+    %v17:llvm<i64> = g.mul %v16, %c
+    %v18:llvm<i64> = g.mul %v17, %c
+    %v19:llvm<i64> = g.mul %v18, %c
+    %v20:llvm<i64> = g.mul %v19, %c
+    %v21:llvm<i64> = g.mul %v20, %c
+    %v22:llvm<i64> = g.mul %v21, %c
+    %v23:llvm<i64> = g.mul %v22, %c
+    %v24:llvm<i64> = g.mul %v23, %c
+    %v25:llvm<i64> = g.mul %v24, %c
+    %v26:llvm<i64> = g.mul %v25, %c
+    %v27:llvm<i64> = g.mul %v26, %c
+    %v28:llvm<i64> = g.mul %v27, %c
+    %v29:llvm<i64> = g.mul %v28, %c
+    %v30:llvm<i64> = g.mul %v29, %c
+    %v31:llvm<i64> = g.mul %v30, %c
+    %v32:llvm<i64> = g.mul %v31, %c
+    %v33:llvm<i64> = g.mul %v32, %c
+    %v34:llvm<i64> = g.mul %v33, %c
+    %v35:llvm<i64> = g.mul %v34, %c
+    %v36:llvm<i64> = g.mul %v35, %c
+    %v37:llvm<i64> = g.mul %v36, %c
+    %v38:llvm<i64> = g.mul %v37, %c
+    %v39:llvm<i64> = g.mul %v38, %c
+    %v40:llvm<i64> = g.mul %v39, %c
+    %v41:llvm<i64> = g.mul %v40, %c
+    %v42:llvm<i64> = g.mul %v41, %c
+    %v43:llvm<i64> = g.mul %v42, %c
+    %v44:llvm<i64> = g.mul %v43, %c
+    %v45:llvm<i64> = g.mul %v44, %c
+    %v46:llvm<i64> = g.mul %v45, %c
+    %v47:llvm<i64> = g.mul %v46, %c
+    %v48:llvm<i64> = g.mul %v47, %c
+    %v49:llvm<i64> = g.mul %v48, %c
+    %v50:llvm<i64> = g.mul %v49, %c
+    %v51:llvm<i64> = g.mul %v50, %c
+    %v52:llvm<i64> = g.mul %v51, %c
+    %v53:llvm<i64> = g.mul %v52, %c
+    %v54:llvm<i64> = g.mul %v53, %c
+    %v55:llvm<i64> = g.mul %v54, %c
+    %v56:llvm<i64> = g.mul %v55, %c
+    %v57:llvm<i64> = g.mul %v56, %c
+    %v58:llvm<i64> = g.mul %v57, %c
+    %v59:llvm<i64> = g.mul %v58, %c
+    %v60:llvm<i64> = g.mul %v59, %c
+    %v61:llvm<i64> = g.mul %v60, %c
+    %v62:llvm<i64> = g.mul %v61, %c
+    %v63:llvm<i64> = g.mul %v62, %c
+    %v64:llvm<i64> = g.mul %v63, %c
+    %v65:llvm<i64> = g.mul %v64, %c
+    %v66:llvm<i64> = g.mul %v65, %c
+    %t0:llvm<{ i8, i64 }>, %3:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %carry0, %v66, %d, %2
+    %s1:llvm<{ i8, i64 }>, %4:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %1, %v66, %b, %3
+    %carry1:llvm<i8> = g.extract_value [indices=(0)] %s1
+    %t1:llvm<{ i8, i64 }>, %5:state = g.builtin_call [callee_name="llvm.x86.addcarry.64", function_type=llvm<"{ i8, i64 } (i8, i64, i64)">] %carry1, %v66, %d, %4
+    %high0:llvm<i64> = g.extract_value [indices=(1)] %t0
+    %high1:llvm<i64> = g.extract_value [indices=(1)] %t1
+    %r:llvm<i64> = g.xor %high0, %high1
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// deep_operands:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	imulq	%rdx, %rax
+// 	xorl	%edx, %edx
+// 	addq	%rsi, %rdi
+// 	setb	%dl
+// 	addq	%rax, %rsi
+// 	movq	%rax, %rsi
+// 	adcq	%rcx, %rsi
+// 	btl	$0, %edx
+// 	adcq	%rcx, %rax
+// 	xorq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
