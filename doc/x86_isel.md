@@ -2150,7 +2150,7 @@ for one variable, which it does, where llc calls again.
 
   On a CPU with BMI and a fast BEXTR (`TuningFastBEXTR`: AMD's Jaguar,
   Piledriver to Excavator, every Zen, and Hygon's), `(x >> shift) & (2^n - 1)`
-  for scalar i32 and i64 inside a loop nest without calls is BEXTR, as in
+  for scalar i32 and i64 in a loop without calls is BEXTR, as in
   LLVM's `matchBEXTRFromAndImm()`: the control word `shift | n << 8` is a
   constant in a register, which placement hoists out of loops, and BEXTR does
   not overwrite `x`, so the copy and the AND of `shr; and` go. The shift may
@@ -2161,13 +2161,13 @@ for one variable, which it does, where llc calls again.
   shift with other users and CPUs whose BEXTR is slow; TBM's immediate form
   and BMI2's `bzhi`/`shr` for fields wider than 32 bits are not done. BEXTR's
   SF is undefined, so it is no flag producer. LLVM selects BEXTR everywhere;
-  we keep `shr; and` outside such loop nests: their control word is a constant
-  that placement puts in front of the outermost loop, and across a call it
-  holds a callee-saved register, pushed and popped on every entry, where
-  LLVM's allocator rematerializes it at each use. Selected wherever LLVM
-  selects it, BEXTR lengthened 403.gcc's short functions reading mode fields
-  by up to 12%; the allocation policy behind it is in TODO.md ("Spilling under
-  real pressure").
+  we keep `shr; and` outside loops and when the innermost containing loop
+  or one of its children makes a call. In short straight-line code the
+  control word needs its own instruction, and keeping it live across calls
+  can cost a callee-saved register and its save and restore. A call in an
+  enclosing loop alone is fine: the inner loop reuses the same control
+  without crossing that call. Under pressure the allocator can rematerialize
+  the immediate instead of keeping a spill slot for it.
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and

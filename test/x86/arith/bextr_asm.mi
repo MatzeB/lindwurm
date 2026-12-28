@@ -1,5 +1,5 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
-// Keep: bit fields in loop nests without calls as BMI's bextr on CPUs with a
+// Keep: bit fields in loops without calls as BMI's bextr on CPUs with a
 // fast one, as llc selects them; shr and and outside such loops and where
 // bextr does not fit; the llvm.x86.bmi.bextr intrinsic. bextr.ll is the input.
 target triple = "x86_64-unknown-linux-gnu"
@@ -569,16 +569,15 @@ func @fields_nested {
 // 	movq	%rdi, %rbx
 // 	.p2align	4
 // .LBB10_1:
-// 	xorl	%eax, %eax
+// 	movl	$1541, %eax
+// 	xorl	%ecx, %ecx
 // 	xorl	%edi, %edi
 // 	.p2align	4
 // .LBB10_2:
-// 	movl	(%rbx,%rax,4), %ecx
-// 	shrl	$5, %ecx
-// 	andl	$63, %ecx
-// 	addl	%ecx, %edi
-// 	incq	%rax
-// 	cmpq	%r15, %rax
+// 	bextrl	%eax, (%rbx,%rcx,4), %edx
+// 	addl	%edx, %edi
+// 	incq	%rcx
+// 	cmpq	%r15, %rcx
 // 	jb	.LBB10_2
 // 	addl	%edi, %ebp
 // 	callq	visit@PLT

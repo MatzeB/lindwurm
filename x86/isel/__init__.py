@@ -6429,13 +6429,9 @@ def _isel_bit_extract(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     stay live beside the `bextr`. TBM's immediate form and BMI2's
     `bzhi`/`shr` for wide fields on CPUs with a slow `bextr` are not done.
 
-    Unlike LLVM, only an AND inside a loop nest that calls no function is
-    BEXTR.
-    BMI's BEXTR takes its control word in a register, which pays where
-    placement hoists it out of a loop; CSE shares it further, and across a
-    call it needs a callee-saved register, pushed and popped on every entry
-    (403.gcc's mode fields), where LLVM's allocator rematerializes the
-    constant at each use instead.
+    Require a loop without calls to amortize the control register. An
+    enclosing loop may call: the control can be restored on entry to the
+    inner loop, outside the repeated extracts.
     """
     features = ctx.policy.features
     if (
@@ -6446,10 +6442,6 @@ def _isel_bit_extract(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     loop = _source_loops(ctx).node2loop.get(g.value_block(llvm_and))
     if loop is None or loop.depth == 0:
         return None
-    # Placement hoists the constant in front of the outermost loop: no call
-    # may come between it and the BEXTRs.
-    while loop.parent is not None and loop.parent.depth > 0:
-        loop = loop.parent
     if _loop_calls(ctx, loop):
         return None
     bits = _gpr_bits(llvm_and.results[0])

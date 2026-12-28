@@ -1,4 +1,4 @@
-; Bit fields (x >> shift) & (2^n - 1) in loop nests without calls as BMI's
+; Bit fields (x >> shift) & (2^n - 1) in loops without calls as BMI's
 ; bextr where the CPU has a fast one (fast-bextr), as llc selects them, and
 ; llvm.x86.bmi.bextr, which only code compiled for BMI calls. bextr_asm.mi
 ; holds the assembly.
@@ -213,8 +213,7 @@ done:
   ret i32 %sum.next
 }
 
-; So does an inner loop without calls in an outer loop with one: the
-; control word would be set in front of the outer loop.
+; A call after the inner loop still lets the loop reuse the control.
 define i32 @fields_nested(ptr %p, i64 %rows, i64 %n) #0 {
 entry:
   br label %outer
