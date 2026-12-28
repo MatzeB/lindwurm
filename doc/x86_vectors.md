@@ -580,7 +580,15 @@ Implemented operations:
   (x86/isel/byte_shuffles.py), as LLVM's shuffle combine reads such shifts
   and masks as shuffles with zeroing (`getFauxShuffleMask()`). SLP-vectorized
   AES T-table rounds pick byte k of each state word in a rotated lane order
-  for their gathers, `vpsrld`, `vpand` and `vpshufd` each. With SSSE3 any
+  for their gathers, `vpsrld`, `vpand` and `vpshufd` each.
+  The same rule takes the outer OR of byte columns assembled into wider
+  integer lanes. It traces each result byte back to one `<16 x i8>`
+  source with `byte_columns()` in isel/loaded_bytes.py. This works for
+  arguments too. PSHUFB can select one byte several times and set mask
+  bit 7 to clear a byte. An inner OR waits for its parent so that a
+  partial shuffle cannot hide the whole reconstruction. The rule leaves
+  shared intermediates alone and requires SSSE3.
+  With SSSE3 any
   other shuffle is a PSHUFB of each source with a constant that picks its
   bytes and zeroes the rest, or-ed together. Without it the fallback uses byte shifts, masks and ORs per lane,
   complete for the supported widths but expensive for byte/word

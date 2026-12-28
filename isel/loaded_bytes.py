@@ -8,7 +8,9 @@ No byte outside the original ordinary loads is read. All source bytes must
 be unchanged at the latest source load's input state; its outgoing observers
 also wait for the replacement read. Earlier observers must precede that
 frontier or wait for its outgoing state. Shared computations remain valid.
-The bounded, memoized query rejects unknown bytes, holes and permutations.
+The load combine rejects unknown bytes, holes and permutations. The same
+bounded query, stopped at a byte vector, gives byte_columns() the mask
+for a pure permutation with optional zero bytes. It never moves a load.
 """
 
 from __future__ import annotations
@@ -38,8 +40,8 @@ from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, join_states, state_result, type_state
 
 # None inside a byte sequence means known zero; None for the whole query
-# means unknown. A loaded byte names its original access and memory offset.
-type Byte = tuple[Operation, int] | None
+# means unknown. A nonzero source names a value and its byte offset.
+type Byte = tuple[Value, int] | None
 type Bytes = tuple[Byte, ...]
 
 
@@ -83,6 +85,7 @@ def _merge(first: Bytes | None, second: Bytes | None) -> Bytes | None:
 @dataclass(slots=True)
 class _Trace:
     block: Block = field(repr=False)
+    source_type: VectorType | None = None
     remaining: int = 512
     depth: int = 0
     cache: dict[tuple[Value, int], Bytes | None] = field(
@@ -112,11 +115,15 @@ class _Trace:
     def _lane(self, value: Value, lane: int, size: int) -> Bytes | None:
         if _constant(value, lane) == 0:
             return (None,) * size
+        if self.source_type is not None and g.value_type(value) == self.source_type:
+            if g.is_undef_or_poison(value):
+                return None
+            return ((value, lane),)
         operation = g.defining_op(value)
         if operation is None or operation.block is not self.block:
             return None
-        if unordered_load(operation):
-            return tuple((operation, lane * size + byte) for byte in range(size))
+        if self.source_type is None and unordered_load(operation):
+            return tuple((value, lane * size + byte) for byte in range(size))
         if operation.name is ops.I_Or:
             a, b = g.data_inputs(operation)
             return _merge(self.lane(a, lane), self.lane(b, lane))
@@ -159,6 +166,46 @@ class _Trace:
             if number is not None:
                 return self.lane(vector, number)
         return None
+
+
+def byte_columns(
+    root: Operation, source_type: VectorType
+) -> tuple[Value, list[Operation], list[int]] | None:
+    """Trace a vector OR to one byte vector, with -1 for known zero.
+
+    Each intermediate must die with the root. The cache records parents
+    before children, so a caller can retire the tree in that order.
+    """
+    assert source_type.element_type == IntegerType(8)
+    trace = _Trace(root.block, source_type)
+    result = root.results[0]
+    typ = g.value_type(result)
+    assert isinstance(typ, VectorType)
+    source = None
+    mask: list[int] = []
+    for lane in range(typ.num_elements):
+        part = trace.lane(result, lane)
+        if part is None:
+            return None
+        for byte in part:
+            if byte is None:
+                mask.append(-1)
+                continue
+            value, offset = byte
+            if source is not None and source is not value:
+                return None
+            source = value
+            mask.append(offset)
+    if source is None:
+        return None
+    chain = []
+    for value in dict.fromkeys(v for v, _ in trace.cache):
+        if value is source or g.matches(value, ops.I_Constant, ops.I_IConst):
+            continue
+        if value is not result and len(value.uses) != 1:
+            return None
+        chain.append(g.operation(value))
+    return source, chain, mask
 
 
 def _bytes(operation: Operation, max_bytes: int) -> Bytes | None:
@@ -207,7 +254,7 @@ def _combine(
     sources = _bytes(operation, max_bytes)
     if sources is None or not sources or any(byte is None for byte in sources):
         return False
-    loaded = [byte for byte in sources if byte is not None]
+    loaded = [(g.operation(b[0]), b[1]) for b in sources if b is not None]
     first, offset = loaded[0]
     start = memory_address(first.operands[0].value, layout, policy)
     if start is None:

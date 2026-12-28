@@ -49,6 +49,33 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-28 — AES-CTR input byte order
+
+Hand edits to b78886574, OpenSSL PGO+ThinLTO, LLVM 23.1,
+`-march=haswell -mtune=znver4`, Ryzen 9950X CPU 2. Cycle changes against
+the unedited code, averaged over the medians of three interleaved rounds
+at each of four link offsets. The first three placed the function at
+the same address and the last moved it by 64 bytes.
+
+| Edit | AES-256 | AES-128 |
+| --- | ---: | ---: |
+| Input byte reversal in one VPSHUFB | -3.37% | -4.43% |
+| BEXTR control kept through eight extracts | +0.43% | +0.32% |
+| Control kept across iterations | +0.36% | +0.30% |
+| Control read from a stack slot | -0.95% | -0.67% |
+| BEXTR for the last four extracts | -0.08% | -0.14% |
+| Delay index extracts to avoid spills | +4.36% | +3.42% |
+| Balance the vector XOR tree | +0.28% | +0.13% |
+| Reschedule scalar lookups | -0.97% | -0.74% |
+| llc -O3 | -3.81% | -5.15% |
+
+An extraction of a high byte needs a register encodable without REX,
+evicting the control even with a free extended register. A later eviction
+finds all registers occupied. Keeping the control live required delaying
+another extraction. Neither change to register lifetime paid. The input
+conversion alone removed four shuffles, extensions, shifts and ORs in
+favor of one shuffle on the path into the first round.
+
 ## 2026-12-28 — Values carried through memory in cmov conversion (2ed2e109b)
 
 2ed2e109b (its two follow-ups give the same code) against 0897af51d and
@@ -93,7 +120,8 @@ DynamoRIO counts 95 million fewer stack references there. In the CTR
 round loop the allocator rematerializes the BEXTR control for groups
 of two to four extracts. llc keeps it in one register for longer.
 The last four extracts in the calling loop still use shifts and byte extensions.
-How much these differences cost remains open.
+The follow-up above isolates both effects. Input byte order accounts for
+most of the remaining gap.
 
 Elsewhere, JPEG decode, encode, errors and transcode took 0.41%, 0.27%,
 0.75% and 0.33% fewer cycles. The two 403.gcc inputs ranged from -0.10%

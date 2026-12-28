@@ -1956,6 +1956,8 @@ for one variable, which it does, where llc calls again.
   than selecting each intermediate shuffle independently. The generic
   [byte reconstruction proof](isel.md#recovering-loaded-words-from-vector-byte-reconstruction)
   retains state observers and rejects holes and reordered bytes.
+  SSSE3 can still handle reordered bytes by shuffling the original
+  vector (see [vector selection](x86_vectors.md)).
   `llvm.bitreverse` uses GFNI or SSSE3 when available (doc/x86_vectors.md).
   Odd scalar widths from 1 through 63 are zero-extended to the next supported
   width (8, 16, 32 or 64) in `isel/expand.py`. Reversing that value places

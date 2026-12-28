@@ -2446,6 +2446,13 @@ SLP's byte columns and reductions before they expand into many independent
 vector shifts, shuffles and extensions. It introduces no hash-specific
 operation or arithmetic rule.
 
+A separate query, `byte_columns()`, stops at a byte vector of a given
+type instead of looking for loads. It returns byte indices for one SSA
+source, including repeats, and -1 for proven zero bytes. Each intermediate
+must have a single use. An unknown lane or a second source fails the
+query. This case has no memory transformation. The original vector
+remains in use even when it comes from a load.
+
 The target opts in with a maximum unaligned read size. The current form
 requires a little-endian layout. The replacement loads the result's own
 type, covering exactly its bytes; normal vector legalization may split that

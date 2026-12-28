@@ -1,0 +1,267 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i32> @reverse_words(<16 x i8>, <16 x i8>, ptr) #0
+declare <4 x i32> @zero_bytes(<16 x i8>, <16 x i8>, ptr) #0
+declare <4 x i32> @duplicate(<16 x i8>, <16 x i8>, ptr) #0
+declare <4 x i32> @shared(<16 x i8>, <16 x i8>, ptr) #0
+declare <4 x i32> @two_sources(<16 x i8>, <16 x i8>, ptr) #0
+declare <4 x i32> @without_ssse3(<16 x i8>, <16 x i8>, ptr) #1
+attributes #0 = { "target-features"="+ssse3,+sse4.1" }
+attributes #1 = { "target-cpu"="x86-64" "target-features"="-ssse3" }
+}
+g = import generic
+func @reverse_words {
+  attributes "target-features"="+ssse3,+sse4.1"
+  ^entry(%0:state, %x:llvm<<16 x i8>>, %y:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %1:llvm<<16 x i8>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 7, i32 11, i32 15>"]
+    %s0:llvm<<4 x i8>> = g.shuffle_vector %x, %1, %2
+    %z0:llvm<<4 x i32>> = g.zext %s0
+    %3:llvm<<16 x i8>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 6, i32 10, i32 14>"]
+    %s1:llvm<<4 x i8>> = g.shuffle_vector %x, %3, %4
+    %z1:llvm<<4 x i32>> = g.zext %s1
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 8, i32 8, i32 8>"]
+    %h1:llvm<<4 x i32>> = g.shl %z1, %5
+    %r1:llvm<<4 x i32>> = g.or %z0, %h1
+    %6:llvm<<16 x i8>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %s2:llvm<<4 x i8>> = g.shuffle_vector %x, %6, %7
+    %z2:llvm<<4 x i32>> = g.zext %s2
+    %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16, i32 16, i32 16, i32 16>"]
+    %h2:llvm<<4 x i32>> = g.shl %z2, %8
+    %r2:llvm<<4 x i32>> = g.or %r1, %h2
+    %9:llvm<<16 x i8>> = g.poison
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 8, i32 12>"]
+    %s3:llvm<<4 x i8>> = g.shuffle_vector %x, %9, %10
+    %z3:llvm<<4 x i32>> = g.zext %s3
+    %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 24, i32 24, i32 24>"]
+    %h3:llvm<<4 x i32>> = g.shl %z3, %11
+    %r3:llvm<<4 x i32>> = g.or %r2, %h3
+    g.return
+    > ^exit %0, %r3
+  ^exit(%12:state, %13:llvm<<4 x i32>>):
+}
+// ```output
+// reverse_words:
+// 	.cfi_startproc
+// 	pshufb	.Lconst.reverse_words.v128.0c0d0e0f08090a0b0405060700010203(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.reverse_words.v128.0c0d0e0f08090a0b0405060700010203:
+// 	.quad	289644378169868803
+// 	.quad	868365760874482187
+// ```
+func @zero_bytes {
+  attributes "target-features"="+ssse3,+sse4.1"
+  ^entry(%0:state, %x:llvm<<16 x i8>>, %y:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %1:llvm<<16 x i8>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 8, i32 12>"]
+    %s0:llvm<<4 x i8>> = g.shuffle_vector %x, %1, %2
+    %z0:llvm<<4 x i32>> = g.zext %s0
+    %3:llvm<<16 x i8>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 7, i32 11, i32 15>"]
+    %s2:llvm<<4 x i8>> = g.shuffle_vector %x, %3, %4
+    %z2:llvm<<4 x i32>> = g.zext %s2
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16, i32 16, i32 16, i32 16>"]
+    %h2:llvm<<4 x i32>> = g.shl %z2, %5
+    %r2:llvm<<4 x i32>> = g.or %z0, %h2
+    g.return
+    > ^exit %0, %r2
+  ^exit(%6:state, %7:llvm<<4 x i32>>):
+}
+// ```output
+// zero_bytes:
+// 	.cfi_startproc
+// 	pshufb	.Lconst.zero_bytes.v128.800f800c800b80088007800480038000(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.zero_bytes.v128.800f800c800b80088007800480038000:
+// 	.quad	9225483118507687936
+// 	.quad	9227734952681635848
+// ```
+func @duplicate {
+  attributes "target-features"="+ssse3,+sse4.1"
+  ^entry(%0:state, %x:llvm<<16 x i8>>, %y:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %1:llvm<<16 x i8>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %s0:llvm<<4 x i8>> = g.shuffle_vector %x, %1, %2
+    %z0:llvm<<4 x i32>> = g.zext %s0
+    %3:llvm<<16 x i8>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %s1:llvm<<4 x i8>> = g.shuffle_vector %x, %3, %4
+    %z1:llvm<<4 x i32>> = g.zext %s1
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 8, i32 8, i32 8>"]
+    %h1:llvm<<4 x i32>> = g.shl %z1, %5
+    %r1:llvm<<4 x i32>> = g.or %z0, %h1
+    g.return
+    > ^exit %0, %r1
+  ^exit(%6:state, %7:llvm<<4 x i32>>):
+}
+// ```output
+// duplicate:
+// 	.cfi_startproc
+// 	pshufb	.Lconst.duplicate.v128.80800d0d808009098080050580800101(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.duplicate.v128.80800d0d808009098080050580800101:
+// 	.quad	9259406355062587649
+// 	.quad	9259415185515350281
+// ```
+func @shared {
+  attributes "target-features"="+ssse3,+sse4.1"
+  ^entry(%0:state, %x:llvm<<16 x i8>>, %y:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %1:llvm<<16 x i8>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %s1:llvm<<4 x i8>> = g.shuffle_vector %x, %1, %2
+    %z1:llvm<<4 x i32>> = g.zext %s1
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 8, i32 8, i32 8>"]
+    %h1:llvm<<4 x i32>> = g.shl %z1, %3
+    %4:state = g.store [align=1] %h1, %p, %0
+    %5:llvm<<16 x i8>> = g.poison
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 8, i32 12>"]
+    %s0:llvm<<4 x i8>> = g.shuffle_vector %x, %5, %6
+    %z0:llvm<<4 x i32>> = g.zext %s0
+    %r1:llvm<<4 x i32>> = g.or %z0, %h1
+    g.return
+    > ^exit %4, %r1
+  ^exit(%7:state, %8:llvm<<4 x i32>>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm1
+// 	pshufb	.Lconst.shared.v128.8080808080808080808080800d090501(%rip), %xmm1
+// 	pmovzxbd	%xmm1, %xmm1
+// 	pslld	$8, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	pshufb	.Lconst.shared.v128.8080808080808080808080800c080400(%rip), %xmm0
+// 	pmovzxbd	%xmm0, %xmm0
+// 	orps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.shared.v128.8080808080808080808080800c080400:
+// 	.quad	9259542121319760896
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.shared.v128.8080808080808080808080800d090501:
+// 	.quad	9259542121336603905
+// 	.quad	9259542123273814144
+// ```
+func @two_sources {
+  attributes "target-features"="+ssse3,+sse4.1"
+  ^entry(%0:state, %x:llvm<<16 x i8>>, %y:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %1:llvm<<16 x i8>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 8, i32 12>"]
+    %s0:llvm<<4 x i8>> = g.shuffle_vector %x, %1, %2
+    %z0:llvm<<4 x i32>> = g.zext %s0
+    %3:llvm<<16 x i8>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %s1:llvm<<4 x i8>> = g.shuffle_vector %y, %3, %4
+    %z1:llvm<<4 x i32>> = g.zext %s1
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 8, i32 8, i32 8>"]
+    %h1:llvm<<4 x i32>> = g.shl %z1, %5
+    %r1:llvm<<4 x i32>> = g.or %z0, %h1
+    g.return
+    > ^exit %0, %r1
+  ^exit(%6:state, %7:llvm<<4 x i32>>):
+}
+// ```output
+// two_sources:
+// 	.cfi_startproc
+// 	pshufb	.Lconst.two_sources.v128.8080808080808080808080800c080400(%rip), %xmm0
+// 	pmovzxbd	%xmm0, %xmm0
+// 	pshufb	.Lconst.two_sources.v128.8080808080808080808080800d090501(%rip), %xmm1
+// 	pmovzxbd	%xmm1, %xmm1
+// 	pslld	$8, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.two_sources.v128.8080808080808080808080800c080400:
+// 	.quad	9259542121319760896
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.two_sources.v128.8080808080808080808080800d090501:
+// 	.quad	9259542121336603905
+// 	.quad	9259542123273814144
+// ```
+func @without_ssse3 {
+  attributes "target-cpu"="x86-64" "target-features"="-ssse3"
+  ^entry(%0:state, %x:llvm<<16 x i8>>, %y:llvm<<16 x i8>>, %p:llvm<ptr>):
+    %1:llvm<<16 x i8>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %s0:llvm<<4 x i8>> = g.shuffle_vector %x, %1, %2
+    %z0:llvm<<4 x i32>> = g.zext %s0
+    %3:llvm<<16 x i8>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 6, i32 10, i32 14>"]
+    %s1:llvm<<4 x i8>> = g.shuffle_vector %x, %3, %4
+    %z1:llvm<<4 x i32>> = g.zext %s1
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 8, i32 8, i32 8>"]
+    %h1:llvm<<4 x i32>> = g.shl %z1, %5
+    %r1:llvm<<4 x i32>> = g.or %z0, %h1
+    g.return
+    > ^exit %0, %r1
+  ^exit(%6:state, %7:llvm<<4 x i32>>):
+}
+// ```output
+// without_ssse3:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$5, %xmm1
+// 	movups	.Lconst.without_ssse3.v128.000000000000000000000000000000ff(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$1, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	psrldq	$1, %xmm3
+// 	andps	%xmm2, %xmm3
+// 	xorps	%xmm4, %xmm4
+// 	orps	%xmm4, %xmm3
+// 	orps	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$9, %xmm1
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$2, %xmm1
+// 	orps	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$13, %xmm1
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$3, %xmm1
+// 	orps	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$2, %xmm1
+// 	andps	%xmm2, %xmm1
+// 	orps	%xmm4, %xmm1
+// 	movaps	%xmm0, %xmm5
+// 	psrldq	$6, %xmm5
+// 	andps	%xmm2, %xmm5
+// 	pslldq	$1, %xmm5
+// 	orps	%xmm5, %xmm1
+// 	movaps	%xmm0, %xmm5
+// 	psrldq	$10, %xmm5
+// 	andps	%xmm2, %xmm5
+// 	pslldq	$2, %xmm5
+// 	orps	%xmm5, %xmm1
+// 	psrldq	$14, %xmm0
+// 	andps	%xmm2, %xmm0
+// 	pslldq	$3, %xmm0
+// 	orps	%xmm1, %xmm0
+// 	punpcklbw	%xmm4, %xmm3
+// 	punpcklwd	%xmm4, %xmm3
+// 	punpcklbw	%xmm4, %xmm0
+// 	punpcklwd	%xmm4, %xmm0
+// 	pslld	$8, %xmm0
+// 	orps	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.without_ssse3.v128.000000000000000000000000000000ff:
+// 	.quad	255
+// 	.zero	8
+// ```

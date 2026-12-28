@@ -14,6 +14,10 @@ operations are:
 - `shufflevector` of one vector of the same type with an undefined or
   zero second operand.
 
+The same rule takes an OR tree assembling whole bytes into wider lanes.
+The byte trace in isel/loaded_bytes.py stops at a single byte vector.
+It can duplicate bytes and supply zeroes via the high bit of the mask.
+
 Every operation but the last must be read once, by the next one, in the
 same block. A result byte is then a byte of the source or zero, and the
 mask names that byte or sets bit 7. Undefined bytes are zero too.
@@ -51,9 +55,11 @@ from isel.generic_ops import (
     I_Call,
     I_Constant,
     I_LShr,
+    I_Or,
     I_Shl,
     I_ShuffleVector,
 )
+from isel.loaded_bytes import byte_columns
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
 from isel.vector_legalize import constant_lane
@@ -77,10 +83,10 @@ _DEPTH = 8
 
 
 def byte_shuffle_rule(features: X86Feature) -> RewriteRule[RewriteContext]:
-    """PSHUFB for chains of byte moves and byte masks, with SSSE3."""
+    """PSHUFB for byte moves, byte masks and assembled columns with SSSE3."""
     return RewriteRule(
         partial(_combine, features=features),
-        operations=_CHAIN,
+        operations=(*_CHAIN, I_Or),
     )
 
 
@@ -95,7 +101,15 @@ def _combine(_ctx: RewriteContext, operation: Operation, features: X86Feature) -
         or _extends(result, operation.block, typ)
     ):
         return False
-    traced = _trace(operation, typ, _DEPTH)
+    if operation.name is I_Or:
+        # Let the outer OR see every column before taking a partial mask.
+        if typ == _BYTES or any(
+            isinstance(use, OpOperand) and use.owner.name is I_Or for use in result.uses
+        ):
+            return False
+        traced = byte_columns(operation, _BYTES)
+    else:
+        traced = _trace(operation, typ, _DEPTH)
     if traced is None:
         return False
     source, chain, selection = traced
