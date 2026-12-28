@@ -10,6 +10,9 @@
 //! be read once, by the next one, in the same block. A result byte is then a byte of the source or
 //! zero, and the mask names that byte or sets bit 7; undefined bytes are zero too.
 //!
+//! The rule also takes an outer OR assembling byte columns from one byte vector.
+//! Its mask can repeat bytes and supply zeroes.
+//!
 //! LLVM's DAG combine reads byte shifts and masks as shuffles with zeroing
 //! (`getFauxShuffleMask()`) and merges a chain of them into one PSHUFB. The rule emits the target
 //! intrinsic rather than a generic `shufflevector` with a zero vector, which the x86 shuffle
@@ -48,10 +51,12 @@ fn in_chain(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Gener
     GenericOp::from_id(cx.context.opcode(operation)).filter(|op| CHAIN.contains(op))
 }
 
-/// PSHUFB for chains of byte moves and byte masks, with SSSE3.
+/// PSHUFB for byte moves, masks and assembled columns, with SSSE3.
 pub fn byte_shuffle_rule(features: &Features) -> RewriteRule<()> {
     let ssse3 = features.contains(FeatureSSSE3);
-    RewriteRule::new("combine", move |cx, op| ssse3 && combine(cx, op)).on_operations(&CHAIN)
+    RewriteRule::new("combine", move |cx, op| ssse3 && combine(cx, op))
+        .on_operations(&CHAIN)
+        .on_operations(&[GenericOp::Or])
 }
 
 fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
@@ -61,7 +66,22 @@ fn combine(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
     if !bytes_vector(&ty) || extends(cx, result, block, &ty) {
         return false;
     }
-    let Some((source, chain, selection)) = trace(cx, operation, &ty) else {
+    let traced = if cx.context.opcode(operation) == GenericOp::Or.id() {
+        // Leave all columns visible to the outermost OR.
+        let bytes = bytes_type();
+        if ty == bytes
+            || cx.context.value(result).uses().iter().any(|&use_| {
+                matches!(cx.context.operand(use_).owner, OperandOwner::Operation(reader)
+                if cx.context.opcode(reader) == GenericOp::Or.id())
+            })
+        {
+            return false;
+        }
+        crate::isel::loaded_bytes::byte_columns(cx, operation, &bytes)
+    } else {
+        trace(cx, operation, &ty)
+    };
+    let Some((source, chain, selection)) = traced else {
         return false;
     };
     if chain.len() < 2 {

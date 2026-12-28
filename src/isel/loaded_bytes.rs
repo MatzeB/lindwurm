@@ -7,8 +7,9 @@
 //! target's unaligned size limit. No byte outside the original ordinary loads is read. All
 //! source bytes must be unchanged at the latest source load's input state; its outgoing
 //! observers also wait for the replacement read. Earlier observers must precede that frontier or
-//! wait for its outgoing state. Shared computations remain valid. The bounded, memoized query
-//! rejects unknown bytes, holes and permutations.
+//! wait for its outgoing state. Shared computations remain valid. The load combine rejects unknown
+//! bytes, holes and permutations. For [`byte_columns`] the same query stops at a byte vector,
+//! allowing permutations and zeroes without moving a load.
 use super::memory_disambiguate::{
     address_difference, load_unchanged_at, memory_address, unordered_load,
 };
@@ -24,8 +25,8 @@ use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 
-/// A known zero byte, or a loaded byte: its original access and memory offset.
-type Byte = Option<(OperationId, usize)>;
+/// A known zero byte, or a source value and its byte offset.
+type Byte = Option<(ValueId, usize)>;
 /// The bytes of a value from its least significant; none for an unknown value.
 type Bytes = Option<Vec<Byte>>;
 
@@ -83,14 +84,28 @@ fn merge(first: Bytes, second: Bytes) -> Bytes {
     Some(result)
 }
 
-struct Trace {
+struct Trace<'a> {
+    source_type: Option<&'a LlvmType>,
+    /// Cache insertion order for byte columns. Load combining never fills this.
+    order: Vec<ValueId>,
     block: Option<BlockId>,
     remaining: i64,
     depth: usize,
     cache: HashMap<(ValueId, i128), Bytes>,
 }
 
-impl Trace {
+impl<'a> Trace<'a> {
+    fn new(block: Option<BlockId>, source_type: Option<&'a LlvmType>) -> Self {
+        Self {
+            block,
+            source_type,
+            order: Vec::new(),
+            remaining: 512,
+            depth: 0,
+            cache: HashMap::default(),
+        }
+    }
+
     fn lane<X>(&mut self, cx: &RewriteContext<'_, X>, value: ValueId, lane: i128) -> Bytes {
         let key = (value, lane);
         if let Some(known) = self.cache.get(&key) {
@@ -102,6 +117,9 @@ impl Trace {
             return None;
         }
         self.cache.insert(key, None);
+        if self.source_type.is_some() {
+            self.order.push(value);
+        }
         self.depth += 1;
         let result = self.trace(cx, value, lane as usize, lanes, size);
         self.depth -= 1;
@@ -120,14 +138,21 @@ impl Trace {
         if constant(cx, value, lane) == Some(0) {
             return Some(vec![None; size]);
         }
+        if self
+            .source_type
+            .is_some_and(|ty| cx.value_type(value) == *ty)
+        {
+            return (!matchers::is_undef_or_poison(cx.context, value))
+                .then(|| vec![Some((value, lane))]);
+        }
         let operation = matchers::defining_op(cx.context, value)?;
         if cx.context.operation(operation).block != self.block {
             return None;
         }
-        if unordered_load(cx, operation) {
+        if self.source_type.is_none() && unordered_load(cx, operation) {
             return Some(
                 (0..size)
-                    .map(|byte| Some((operation, lane * size + byte)))
+                    .map(|byte| Some((value, lane * size + byte)))
                     .collect(),
             );
         }
@@ -186,16 +211,61 @@ impl Trace {
     }
 }
 
+/// Trace a vector OR to a single byte vector. A mask entry of -1 supplies zero.
+/// Retire intermediates in first-visit order, parents before children.
+pub(crate) fn byte_columns<X>(
+    cx: &RewriteContext<'_, X>,
+    root: OperationId,
+    source_type: &LlvmType,
+) -> Option<(ValueId, Vec<OperationId>, Vec<i32>)> {
+    debug_assert!(
+        matches!(source_type, LlvmType::Vector { element, .. } if **element == LlvmType::Integer(8))
+    );
+    let mut trace = Trace::new(cx.context.operation(root).block, Some(source_type));
+    let result = cx.result(root);
+    let LlvmType::Vector { count, .. } = cx.value_type(result) else {
+        unreachable!("a vector OR")
+    };
+    let mut source = None;
+    let mut mask = Vec::new();
+    for lane in 0..count {
+        for byte in trace.lane(cx, result, i128::from(lane))? {
+            let Some((value, offset)) = byte else {
+                mask.push(-1);
+                continue;
+            };
+            if source.is_some_and(|s| s != value) {
+                return None;
+            }
+            source = Some(value);
+            mask.push(offset as i32);
+        }
+    }
+    let source = source?;
+    let mut seen = HashSet::default();
+    let mut chain = Vec::new();
+    for value in trace.order {
+        // Shifts and truncations may discard every byte of a second input.
+        // Every value where tracing stopped is outside the tree.
+        if !seen.insert(value)
+            || cx.value_type(value) == *source_type
+            || matchers::matches(cx.context, value, &[GenericOp::Constant, GenericOp::Iconst])
+        {
+            continue;
+        }
+        if value != result && cx.context.value(value).uses().len() != 1 {
+            return None;
+        }
+        chain.push(matchers::defining_op(cx.context, value).expect("a traced intermediate"));
+    }
+    Some((source, chain, mask))
+}
+
 /// The bytes of the operation's result, where it is a vector OR or an OR reduction.
 fn bytes<X>(cx: &RewriteContext<'_, X>, operation: OperationId, max_bytes: usize) -> Bytes {
     let &result = cx.context.operation(operation).results().first()?;
     let (lanes, size) = shape(cx, result)?;
-    let mut trace = Trace {
-        block: cx.context.operation(operation).block,
-        remaining: 512,
-        depth: 0,
-        cache: HashMap::default(),
-    };
+    let mut trace = Trace::new(cx.context.operation(operation).block, None);
     let ty = cx.value_type(result);
     let vector = matches!(ty, LlvmType::Vector { .. });
     if cx.context.opcode(operation) == GenericOp::Or.id() && vector {
@@ -251,7 +321,17 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
     let Some(sources) = bytes(cx, operation, max_bytes) else {
         return false;
     };
-    let Some(loaded) = sources.into_iter().collect::<Option<Vec<_>>>() else {
+    let Some(loaded) = sources
+        .into_iter()
+        .map(|byte| {
+            let (value, offset) = byte?;
+            Some((
+                matchers::defining_op(cx.context, value).expect("a loaded byte"),
+                offset,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()
+    else {
         return false;
     };
     let Some(&(first, offset)) = loaded.first() else {
@@ -505,4 +585,85 @@ pub fn combine_loaded_bytes<X>(cx: &mut RewriteContext<'_, X>, max_bytes: usize)
         super::unread_loads::remove_unread_loads(cx.context, cx.function);
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::isel::generic_build::build_splat;
+    use crate::mir::{MIFunction, OperationProperties, new_context};
+
+    #[test]
+    fn cache_hits_keep_their_place_and_refused_queries_spend_budget_without_an_entry() {
+        let mut context = new_context();
+        let function = MIFunction::new(&mut context, "order");
+        let block = context.add_block(function.body, "entry", Default::default());
+        let input = context.add_argument(block, Type::Llvm("<2 x i8>".into()));
+        let op = context.add_operation(block, GenericOp::Zext.id(), OperationProperties::default());
+        context.add_operand(OperandOwner::Operation(op), Some(input));
+        let result = context.add_result(op, Type::Llvm("<2 x i16>".into()));
+        let mut data = None;
+        let cx = RewriteContext::new(&mut context, &function, &mut data, ());
+        let bytes = cx.value_type(input);
+        let mut trace = Trace::new(Some(block), Some(&bytes));
+        trace.remaining = 4;
+        assert_eq!(
+            trace.lane(&cx, result, 0),
+            Some(vec![Some((input, 0)), None])
+        );
+        assert_eq!(trace.order, [result, input]);
+        assert!(trace.lane(&cx, input, 2).is_none());
+        trace.depth = 64;
+        assert!(trace.lane(&cx, input, 1).is_none());
+        trace.depth = 0;
+        assert_eq!(trace.remaining, 0);
+        assert!(trace.lane(&cx, result, 1).is_none());
+        assert!(trace.lane(&cx, result, 0).is_some());
+        assert_eq!(trace.remaining, -1);
+        assert_eq!(trace.order, [result, input]);
+    }
+
+    #[test]
+    fn discarded_byte_sources_are_never_retired_with_the_or_tree() {
+        for computed in [false, true] {
+            let mut context = new_context();
+            let function = MIFunction::new(&mut context, "columns");
+            let block = context.add_block(function.body, "entry", Default::default());
+            let bytes = Type::Llvm("<2 x i8>".into());
+            let words = Type::Llvm("<2 x i16>".into());
+            let a = context.add_argument(block, bytes.clone());
+            let b = context.add_argument(block, bytes.clone());
+            let shift = build_splat(
+                &mut context,
+                &function,
+                &LlvmType::from_mir_text("<2 x i16>"),
+                8,
+            );
+            let mut build = |kind: GenericOp, ty: &Type, inputs: &[ValueId]| {
+                let op = context.add_operation(block, kind.id(), OperationProperties::default());
+                for &v in inputs {
+                    context.add_operand(OperandOwner::Operation(op), Some(v));
+                }
+                (op, context.add_result(op, ty.clone()))
+            };
+            let b = if computed {
+                build(GenericOp::Mul, &bytes, &[b, b]).1
+            } else {
+                b
+            };
+            let (lo, x) = build(GenericOp::Zext, &words, &[a]);
+            let (hi, y) = build(GenericOp::Zext, &words, &[b]);
+            let (left, z) = build(GenericOp::Shl, &words, &[y, shift]);
+            let (inner, w) = build(GenericOp::Or, &words, &[x, z]);
+            let (outer, u) = build(GenericOp::Shl, &words, &[w, shift]);
+            let (other, v) = build(GenericOp::Zext, &words, &[a]);
+            let (root, _) = build(GenericOp::Or, &words, &[u, v]);
+            let mut data = None;
+            let cx = RewriteContext::new(&mut context, &function, &mut data, ());
+            let (source, chain, mask) = byte_columns(&cx, root, &cx.value_type(a)).unwrap();
+            assert_eq!(source, a);
+            assert_eq!(chain, [root, outer, inner, lo, left, hi, other]);
+            assert_eq!(mask, [0, 0, 1, 1]);
+        }
+    }
 }
