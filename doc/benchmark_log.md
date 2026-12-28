@@ -49,6 +49,37 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-28 — Pushes and no return copies in functions compiled for size (3ef14dbf6)
+
+The pushes of callee-saved registers by bytes (177e076fb) and no return
+copies (5403c42c8) in functions compiled for size, with optsize or minsize,
+in functions COLD as a whole by their profile and in those with the `cold`
+attribute and no profile; against b78886574. `-march=haswell
+-mtune=znver4`, DynamoRIO counts; text bytes of the distinct programs.
+
+| Suite | PGO+ThinLTO | plain |
+| --- | ---: | ---: |
+| OpenSSL | −1.30% | 0.00% |
+| zstd | −1.13% | 0.00% |
+| Folly | −0.40% | −0.01% |
+| CPython | −0.62% | −0.001% |
+
+Plain builds have neither optsize functions nor a profile; only the few
+functions with the `cold` attribute change (CPython
+`_PyObject_DebugDumpAddress` −23 bytes, `_PyObject_AssertFailed` −6; Folly
+`safe_assert_terminate` −14). Functions compiled for speed kept their
+assembly in every program of both modes.
+
+Executed instructions, PGO+ThinLTO: zstd ref and train −0.023%, decompress
++56 instructions; OpenSSL and Folly unchanged. CPython rises in workloads
+whose functions training missed: coroutines +0.17%
+(`_PyEval_GetAwaitable`, `_PyCoro_GetAwaitableIter`, now jumping to one
+return), regex_dna +0.16% (`sre_ucs1_charset`), json_dumps +0.16%
+(`py_encode_basestring_ascii`), scimark-fft +0.12%, json_loads +0.11%,
+richards +0.10% (`_PyEvalFramePushAndInit` pushes six registers instead of
+three, `long_dealloc`), montecarlo +0.06%, deltablue +0.03%; the other 18
+workloads stay within ±0.02%. Plain builds stay within ±0.001%.
+
 ## 2026-12-28 — The exchange at a call priced by bytes in functions compiled for size, left out
 
 Experiment `size-call-exchange` (never on main): `call-exchange-bytes`, the
