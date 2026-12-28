@@ -71,5 +71,72 @@ define <4 x i32> @without_ssse3(<16 x i8> %x, <16 x i8> %y, ptr %p) #1 {
   ret <4 x i32> %r1
 }
 
+; The shift drops every byte of %b. It may be an argument, a pure
+; operation, or a call whose effect on memory must remain.
+declare <16 x i8> @record(ptr, <16 x i8>)
+define <8 x i16> @arg(<16 x i8> %a, <16 x i8> %b) #0 {
+  %a0 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %b0 = shufflevector <16 x i8> %b, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %a1 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>
+  %za = zext <8 x i8> %a0 to <8 x i16>
+  %zb = zext <8 x i8> %b0 to <8 x i16>
+  %z1 = zext <8 x i8> %a1 to <8 x i16>
+  %hb = shl <8 x i16> %zb, splat (i16 8)
+  %ab = or <8 x i16> %za, %hb
+  %up = shl <8 x i16> %ab, splat (i16 8)
+  %r = or <8 x i16> %up, %z1
+  ret <8 x i16> %r
+}
+
+define <8 x i16> @op(<16 x i8> %a, <16 x i8> %c, <16 x i8> %d) #0 {
+  %b = mul <16 x i8> %c, %d
+  %a0 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %b0 = shufflevector <16 x i8> %b, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %a1 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>
+  %za = zext <8 x i8> %a0 to <8 x i16>
+  %zb = zext <8 x i8> %b0 to <8 x i16>
+  %z1 = zext <8 x i8> %a1 to <8 x i16>
+  %hb = shl <8 x i16> %zb, splat (i16 8)
+  %ab = or <8 x i16> %za, %hb
+  %up = shl <8 x i16> %ab, splat (i16 8)
+  %r = or <8 x i16> %up, %z1
+  ret <8 x i16> %r
+}
+
+define <8 x i16> @drop_call(<16 x i8> %a, <16 x i8> %c, ptr %out) #0 {
+  %b = call <16 x i8> @record(ptr %out, <16 x i8> %c)
+  %a0 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %b0 = shufflevector <16 x i8> %b, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %a1 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>
+  %za = zext <8 x i8> %a0 to <8 x i16>
+  %zb = zext <8 x i8> %b0 to <8 x i16>
+  %z1 = zext <8 x i8> %a1 to <8 x i16>
+  %hb = shl <8 x i16> %zb, splat (i16 8)
+  %ab = or <8 x i16> %za, %hb
+  %up = shl <8 x i16> %ab, splat (i16 8)
+  %r = or <8 x i16> %up, %z1
+  ret <8 x i16> %r
+}
+
+; Discard the same bytes by truncation. The extra use of the input
+; must survive and must not prevent the shuffle.
+define <8 x i16> @drop_shared(<16 x i8> %a, <16 x i8> %c, ptr %out) #0 {
+  %b = xor <16 x i8> %a, %c
+  store <16 x i8> %b, ptr %out, align 1
+  %a0 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %b0 = shufflevector <16 x i8> %b, <16 x i8> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  %a1 = shufflevector <16 x i8> %a, <16 x i8> poison, <8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>
+  %za = zext <8 x i8> %a0 to <8 x i16>
+  %zb = zext <8 x i8> %b0 to <8 x i16>
+  %z1 = zext <8 x i8> %a1 to <8 x i16>
+  %hb = shl <8 x i16> %zb, splat (i16 8)
+  %ab = or <8 x i16> %za, %hb
+  %lo = trunc <8 x i16> %ab to <8 x i8>
+  %wide = zext <8 x i8> %lo to <8 x i16>
+  %up = shl <8 x i16> %wide, splat (i16 8)
+  %r = or <8 x i16> %up, %z1
+  ret <8 x i16> %r
+}
+
 attributes #0 = { "target-features"="+ssse3,+sse4.1" }
 attributes #1 = { "target-cpu"="x86-64" "target-features"="-ssse3" }

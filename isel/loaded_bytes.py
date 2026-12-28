@@ -200,7 +200,12 @@ def byte_columns(
         return None
     chain = []
     for value in dict.fromkeys(v for v, _ in trace.cache):
-        if value is source or g.matches(value, ops.I_Constant, ops.I_IConst):
+        # Shifts and truncations can discard every byte of a traced input.
+        # All trace leaves stay outside the chain, even those absent from
+        # the mask. Their definitions need not be pure or even operations.
+        if g.value_type(value) == source_type or g.matches(
+            value, ops.I_Constant, ops.I_IConst
+        ):
             continue
         if value is not result and len(value.uses) != 1:
             return None

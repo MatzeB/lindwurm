@@ -2449,9 +2449,11 @@ operation or arithmetic rule.
 A separate query, `byte_columns()`, stops at a byte vector of a given
 type instead of looking for loads. It returns byte indices for one SSA
 source, including repeats, and -1 for proven zero bytes. Each intermediate
-must have a single use. An unknown lane or a second source fails the
-query. This case has no memory transformation. The original vector
-remains in use even when it comes from a load.
+must have a single use. An unknown lane or bytes from two sources in
+the final mask fail the query. Shifts and truncations can discard all
+bytes of a traced input. Every input vector and constant stays outside
+the chain of operations to retire, including those discarded inputs.
+This case has no memory transformation.
 
 The target opts in with a maximum unaligned read size. The current form
 requires a little-endian layout. The replacement loads the result's own
