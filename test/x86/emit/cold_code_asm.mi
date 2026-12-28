@@ -333,20 +333,18 @@ func @joined cold {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	testl	%esi, %esi
-// 	je	.LBB4_2
-// 	movl	$20, %edi
-// 	callq	report@PLT
-// 	movl	$2, %eax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB4_2:
-// 	.cfi_def_cfa_offset 16
+// 	jne	.LBB4_2
 // 	movq	%rdi, (%rsp)
 // 	movl	$1, %edi
 // 	movq	(%rsp), %rcx
 // 	callq	*(%rcx)
 // 	movl	$1, %eax
+// 	jmp	.LBB4_3
+// .LBB4_2:
+// 	movl	$20, %edi
+// 	callq	report@PLT
+// 	movl	$2, %eax
+// .LBB4_3:
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

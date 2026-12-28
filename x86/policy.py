@@ -210,7 +210,8 @@ class X86Policy:
     # Copy blocks that leave the function into the predecessors that jump
     # there (scheduler/tail_duplication.py), counting the terminator: before
     # register allocation one with several such predecessors, after it any,
-    # where the count includes the epilogue. 0 copies nothing.
+    # where the count includes the epilogue. 0 copies nothing, as in a
+    # function compiled for size.
     early_tail_duplication: int = 3
     tail_duplication: int = 2
     # After layout, copy a block in a loop that ends in a conditional
@@ -948,6 +949,8 @@ def cold_policy(policy: X86Policy) -> X86Policy:
         jump_table_density=0.4,
         # Only a profile makes a function cold as a whole.
         size_push_share=_PROFILED_SIZE_PUSH_SHARE,
+        early_tail_duplication=0,
+        tail_duplication=0,
     )
 
 
@@ -1151,7 +1154,7 @@ def policy_from_attributes(
     size_push_share = _size_push_share(optimize_for_size, cold_attribute, profiled)
     # A function made on its own, as by some unit tests, has no module.
     triple = module.target_triple if module is not None else b""
-    return X86Policy(
+    policy = X86Policy(
         naked=naked,
         size_push_share=size_push_share,
         object_format=recommended_object_format(triple),
@@ -1208,6 +1211,12 @@ def policy_from_attributes(
         zero_call_used_regs=zero_call_used_regs,
         jump_table_density=0.4 if optimize_for_size else 0.1,
     )
+    if optimize_for_size:
+        # No copies of returns: each repeats the epilogue and its unwind
+        # rows, where a jump to the one return is two bytes
+        # (doc/tail_duplication.md, "Limits").
+        policy = replace(policy, early_tail_duplication=0, tail_duplication=0)
+    return policy
 
 
 def has_calls(function: MIFunction) -> bool:

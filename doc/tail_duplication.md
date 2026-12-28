@@ -235,6 +235,17 @@ Ours:
   Capping the number of copies instead measured worse than either: the hot
   joins are the ones with many predecessors.
 
+- **None in a function compiled for size**: `optsize`, `minsize`, or cold
+  as a whole by its profile (doc/cold_code.md). Both limits are 0 there, so
+  the copies of jump targets after layout, which take the late limit, go
+  too. Each copy of a return repeats the epilogue, up to six pops and an
+  `add`, and the unwind rows around it, where a jump to the one return is
+  two bytes. One return also lets frame layout push the callee-saved
+  registers of such a function (doc/x86_isel.md, "Pushing callee-saved
+  registers"), as fewer of its returns come around the saves. What it
+  costs is a jump per call where such a function runs after all, as one
+  that training missed does.
+
 `cg_test.py --early-tail-duplication N --tail-duplication N
 --early-tail-duplication-frame-frequency F` sets the limits, 0 turning
 either of the first two off.
