@@ -96,8 +96,9 @@ impl Selector<'_> {
         self.operation_bits(operation)
     }
 
-    /// `(x >> shift) & (2^n - 1)` as BMI's `bextr`, where the CPU has a fast one, inside a loop
-    /// nest that calls no function.
+    /// `(x >> shift) & (2^n - 1)` as BMI's `bextr` where the CPU has a fast one.
+    /// A call-free loop amortizes the control register. An enclosing loop may
+    /// call because the control can be restored on entry to the inner loop.
     pub(super) fn bit_extract(&mut self, operation: OperationId) -> Result<Option<Selected>> {
         use crate::x86::features::TuningFastBEXTR;
         let features = &self.policy.features;
@@ -107,20 +108,11 @@ impl Selector<'_> {
         let Some(block) = self.cx.operation(operation).block else {
             return Ok(None);
         };
-        let Some(mut loop_id) = self.source_loops().info.node_to_loop.get(&block).copied() else {
+        let Some(loop_id) = self.source_loops().info.node_to_loop.get(&block).copied() else {
             return Ok(None);
         };
         if self.source_loops().info.loops[loop_id.0].depth == 0 {
             return Ok(None);
-        }
-        // Placement hoists the constant in front of the outermost loop: no call may come between
-        // it and the BEXTRs.
-        loop {
-            let info = &self.source_loops().info;
-            match info.loops[loop_id.0].parent {
-                Some(parent) if info.loops[parent.0].depth > 0 => loop_id = parent,
-                _ => break,
-            }
         }
         if self.loop_calls(loop_id) {
             return Ok(None);
