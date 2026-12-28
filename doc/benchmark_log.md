@@ -5,7 +5,45 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Byte columns from a single vector
+
+At `d0bc72629`, the nine static Haswell builds tuned for znver4 took
+283,789,348,594 user instructions against 283,502,019,895 at `6210adf40`
+(+0.101%, one count each on CPU 7). Their assembly stayed identical.
+
+Across 480 generated functions with 16-, 32- and 64-bit lanes, assembly
+and MIR after vector legalization matched Python with `--check-rewrites`.
+317 functions selected a single PSHUFB, including 316 that had not done
+so before. Of 30 trees near the shared trace budget, 17 selected it.
+All 480 functions matched llc 23.1.5 on 128 inputs each, comparing the
+defined result bytes and the separate store of a shared value.
+
+In OpenSSL, `AES_encrypt` and `AES_decrypt` each went from four byte
+shuffles to one. In each of three copies of `sha512_block_data_order`,
+one PSHUFB with mask `07 06 05 04 03 02 01 00 0f 0e 0d 0c 0b 0a 09 08`
+replaced eight shuffles plus shifts and ORs that reversed the bytes in two
+64-bit words. This saved 29 instructions per copy. Together the five
+functions lost 113 instructions in each of the three corpus sweeps.
+
 ## Values carried through memory in cmov conversion
+
+Release builds at `0f0b2a760` and `dbe821641` differed only in `P7Viterbi`
+in the same seven hmmer modules in each mode. Instruction counts cover those
+functions. Diagnostics and exit status stayed the same.
+
+| Mode | Changed files | Changed functions | Instructions before | After | CMOVs before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 7 | 7 | 2,798 | 2,832 | 121 | 100 |
+| Default | 7 | 7 | 2,695 | 2,729 | 121 | 100 |
+| Static | 7 | 7 | 2,695 | 2,729 | 121 | 100 |
+
+All 21 changes matched Python byte for byte and passed the release
+[value-flow check](regalloc_check.md) with identical assembly.
+For Haswell tuned for znver4, all 7 unchanged corpus files where the cmov
+pass paired a load with a previous iteration’s store also matched Python,
+as did 9 unchanged files with pairs from a separate scan of 14,601 additional
+benchmark inputs. The nine additional files with pairs that changed also
+matched Python and passed the value-flow check. Only `P7Viterbi` changed.
 
 Compared with `dbe821641`, the nine static Haswell builds tuned for znver4
 at `0f0b2a760` took 283,495,665,086 user instructions against 283,100,720,713
