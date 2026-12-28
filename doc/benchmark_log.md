@@ -49,6 +49,33 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-28 — Carry chains and bit fields in inner loops
+
+97ae24ea5 (carry search 2f8db5ae8 and fast BEXTR 97ae24ea5) against
+0897af51d and llc 23.1 -O3. PGO+ThinLTO, `-march=haswell -mtune=znver4`,
+Ryzen 9950X, CPU 2. Median of three interleaved rounds, seven for runs
+under 0.3 s. Single placement throughout. No unexplained cycle change
+exceeded 3% to trigger the other offsets.
+
+| OpenSSL | Instructions vs base | Cycles vs base | Cycles vs llc |
+| --- | ---: | ---: | ---: |
+| X25519 | -21.94% | -16.13% | -5.94% |
+| AES-128-CTR | -6.15% | -1.47% | +5.82% |
+| AES-256-CTR | -6.63% | -1.85% | +4.04% |
+| AES-128-GCM | -5.38% | -1.02% | +0.24% |
+| AES-256-GCM | -6.14% | -1.06% | -0.01% |
+
+All 667 `adc` instructions in `ossl_x25519` read carry directly from `add`.
+DynamoRIO counts 95 million fewer stack references there. In the CTR
+round loop the allocator rematerializes the BEXTR control for groups
+of two to four extracts. llc keeps it in one register for longer.
+The last four extracts in the calling loop still use shifts and byte extensions.
+How much these differences cost remains open.
+
+Elsewhere, JPEG decode, encode, errors and transcode took 0.41%, 0.27%,
+0.75% and 0.33% fewer cycles. The two 403.gcc inputs ranged from -0.10%
+to +0.07%, the five XZ workloads from -0.35% to +0.16%.
+
 ## 2026-12-27 — llc comparison round, haswell + znver4 (e520888ce)
 
 main e520888ce against llc 23.1 -O3 from the same optimized IR, both
