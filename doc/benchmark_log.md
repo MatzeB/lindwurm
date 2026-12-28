@@ -5,6 +5,18 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Values carried through memory in cmov conversion
+
+Compared with `dbe821641`, the nine static Haswell builds tuned for znver4
+at `0f0b2a760` took 283,495,665,086 user instructions against 283,100,720,713
+(+0.140%, one count each on CPU 7). Their assembly stayed identical.
+
+A scratch counter found memory pairs in 121 of 408 generated loops, and
+only those 121 changed conversion. Of the 216 MIR cases, 22 each stepping
+by LEA, ADD and SUB had a pair. The other 55 pairs came from 192 LLVM IR
+loops. Another 144 MIR loops kept both CMOVs, including 132 with pairs.
+All 552 assembly results matched Python.
+
 ## Carry propagation and bit field extraction
 
 At `509cbc5f6`, the nine static Haswell builds tuned for znver4 took
@@ -22,6 +34,25 @@ A generated test used 32-bit and 64-bit add-with-carry and subtract-with-borrow
 with input products 63 to 256 multiplies deep. Of 32 functions, 24 used
 `bt` before `74b70b4b7` and none after. The base and both pins matched
 llc 23.1.5 on all 131,072 results. The final assembly matched Python.
+
+Each row compares a release build with its parent. Carry compares `74b70b4b7` with
+`e40cdf2b8`, and BEXTR compares `509cbc5f6` with `74b70b4b7`. Diagnostics and exit
+status stayed the same. Instruction counts cover the changed functions.
+
+| Mode | Change | Changed files | Changed functions | Instructions before | After |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | Carry | 36 | 73 | 54,540 | 46,222 |
+| Haswell tuned for znver4 | BEXTR | 87 | 110 | 253,999 | 253,875 |
+| Default | Carry | 36 | 73 | 54,220 | 45,911 |
+| Default | BEXTR | 64 | 81 | 185,454 | 185,354 |
+| Static | Carry | 36 | 73 | 54,220 | 45,911 |
+| Static | BEXTR | 64 | 81 | 181,575 | 181,500 |
+
+Every changed file matched Python byte for byte and passed the release
+[value-flow check](regalloc_check.md) with identical assembly. The two
+changes affected disjoint files within each mode. Another 200 unchanged
+Haswell files tuned for znver4 matched Python, selected for carry arithmetic
+or shifts and masks in functions with back edges.
 
 ## Inline assembly memory operands
 

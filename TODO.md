@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,034 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,035 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,138 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,139 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 7901, 7902 and 7903 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 7904
+With default debug verification, seeds 8001, 8002 and 8003 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8004
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,24 +21,23 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Each row compares a release build with its parent. Carry compares `74b70b4b7` with
-`e40cdf2b8`, and BEXTR compares `509cbc5f6` with `74b70b4b7`. Diagnostics and exit
-status stayed the same. Instruction counts cover the changed functions.
+Release builds at `0f0b2a760` and `dbe821641` differed only in `P7Viterbi`
+in the same seven hmmer modules in each mode. Instruction counts cover those
+functions. Diagnostics and exit status stayed the same.
 
-| Mode | Change | Changed files | Changed functions | Instructions before | After |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Haswell tuned for znver4 | Carry | 36 | 73 | 54,540 | 46,222 |
-| Haswell tuned for znver4 | BEXTR | 87 | 110 | 253,999 | 253,875 |
-| Default | Carry | 36 | 73 | 54,220 | 45,911 |
-| Default | BEXTR | 64 | 81 | 185,454 | 185,354 |
-| Static | Carry | 36 | 73 | 54,220 | 45,911 |
-| Static | BEXTR | 64 | 81 | 181,575 | 181,500 |
+| Mode | Changed files | Changed functions | Instructions before | After | CMOVs before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 7 | 7 | 2,798 | 2,832 | 121 | 100 |
+| Default | 7 | 7 | 2,695 | 2,729 | 121 | 100 |
+| Static | 7 | 7 | 2,695 | 2,729 | 121 | 100 |
 
-Every changed file matched Python byte for byte and passed the release
-[value-flow check](doc/regalloc_check.md) with identical assembly. The two
-changes affected disjoint files within each mode. Another 200 unchanged
-Haswell files tuned for znver4 matched Python, selected for carry arithmetic
-or shifts and masks in functions with back edges.
+All 21 changes matched Python byte for byte and passed the release
+[value-flow check](doc/regalloc_check.md) with identical assembly.
+For Haswell tuned for znver4, all 7 unchanged corpus files where the cmov
+pass paired a load with a previous iteration’s store also matched Python,
+as did 9 unchanged files with pairs from a separate scan of 14,601 additional
+benchmark inputs. The nine additional files with pairs that changed also
+matched Python and passed the value-flow check. Only `P7Viterbi` changed.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
