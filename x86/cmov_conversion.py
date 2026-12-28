@@ -28,6 +28,7 @@ import math
 from dataclasses import dataclass, field, fields
 from typing import cast
 
+from graph.dominance import DominatorTree
 from graph.loops import Loop
 from ir.ir import (
     TERMINATOR,
@@ -356,17 +357,19 @@ def _chases(operation: Operation, chosen: set[Value]) -> bool:
 
 
 def _compute_depths(
-    order: list[Block], groups: list[_Group], chased_latency: int
+    order: list[Block],
+    groups: list[_Group],
+    chased_latency: int,
+    carries: dict[Operation, Operation],
 ) -> tuple[list[_Depths], list[tuple[int, int]]]:
     """Depths of every operation over `_ITERATIONS` iterations: each
     iteration's header arguments arriving over a back edge see the previous
-    iteration's values, and so do loads of what a store of the previous
-    iteration wrote (`memory_carries()`). Also returns the loop depth, as
+    iteration's values, and so do the loads of `carries` the store of the
+    previous iteration they read (`memory_carries()`). Also returns the loop depth, as
     is and optimized, after each iteration. A load whose address a
     candidate CMOV chose adds `chased_latency` to the depth as is."""
     header = order[0]
     loop_blocks = set(order)
-    carries = memory_carries(order)
     cmovs = {cmov: group for group in groups for cmov in group.cmovs}
     per_iteration: list[_Depths] = []
     loop_depths: list[tuple[int, int]] = []
@@ -481,17 +484,20 @@ def _worth_converting_group(group: _Group, depths: _Depths) -> bool:
     return True
 
 
-def _profitable_groups(loop: Loop[Block], groups: list[_Group]) -> list[_Group]:
+def _profitable_groups(
+    loop: Loop[Block], groups: list[_Group], dominators: DominatorTree[Block]
+) -> list[_Group]:
     order = _loop_block_order(loop)
     if order is None:
         return []
-    _, loop_depths = _compute_depths(order, groups, CHASED_LOAD_LATENCY)
+    carries = memory_carries(order, dominators)
+    _, loop_depths = _compute_depths(order, groups, CHASED_LOAD_LATENCY, carries)
     if not _worth_converting_loop(loop_depths):
         return []
     # Whether a group pays for its mispredictions is judged on L1 latencies:
     # where the chase decided, the loop test has said so already, and a
     # comparison that goes either way at random should keep its CMOV.
-    per_iteration, _ = _compute_depths(order, groups, 0)
+    per_iteration, _ = _compute_depths(order, groups, 0, carries)
     return [
         group for group in groups if _worth_converting_group(group, per_iteration[-1])
     ]
@@ -796,7 +802,9 @@ def x86_convert_cmovs(
     chosen = [
         group
         for loop, groups in candidates
-        for group in _profitable_groups(loop, groups)
+        for group in _profitable_groups(
+            loop, groups, am.get_analysis(analyses.dominators)
+        )
     ]
     split: set[Block] = set()
     for group in _dependence_order(chosen):

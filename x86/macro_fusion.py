@@ -111,11 +111,11 @@ class X86MacroFusion:
         a modeled constant-offset one, so its offset may become negative),
         never a value `first` also reads otherwise, and the displacement
         must stay a signed 32-bit one."""
-        step_register = _lea_step(mover)
+        step_register = lea_step(mover)
         if step_register is None:
             return None
         step, register = step_register
-        found = _address(first)
+        found = single_address(first)
         if found is None:
             return None
         name, properties = found
@@ -174,7 +174,7 @@ class _Undo:
         setattr(self.operation.properties, self.name, self.properties)
 
 
-def _address(operation: Operation) -> tuple[str, AddressProperties] | None:
+def single_address(operation: Operation) -> tuple[str, AddressProperties] | None:
     """The one address operand of `operation`, by property name."""
     opcode = operation.name
     if not isinstance(opcode, MIOperationName):
@@ -191,12 +191,12 @@ def _address(operation: Operation) -> tuple[str, AddressProperties] | None:
     return found
 
 
-def _lea_step(operation: Operation) -> tuple[int, Value] | None:
+def lea_step(operation: Operation) -> tuple[int, Value] | None:
     """The constant and the register of a 64-bit `lea` that only adds the
     two."""
     if operation.name is not I_LEA64r:
         return None
-    found = _address(operation)
+    found = single_address(operation)
     if found is None:
         return None
     properties = found[1]
