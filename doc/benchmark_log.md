@@ -5,6 +5,24 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Carry propagation and bit field extraction
+
+At `509cbc5f6`, the nine static Haswell builds tuned for znver4 took
+283,114,956,745 user instructions against 283,241,197,980 at `e40cdf2b8`
+(−0.045%, one count each on CPU 7). Only SQLite changed assembly, with one
+new BEXTR in `sqlite3VdbeExec`. This function matched Python.
+
+For Haswell tuned for znver4, four copies of `ossl_x25519` kept all 667
+`adcq` instructions and lost 333 `setb` and `btl` pairs each. Another five
+kept 276 and lost 45 pairs each. All 73 changed functions in the carry
+comparison got shorter. BEXTR shortened 77 functions, lengthened 18 and
+changed 15 without changing their instruction count.
+
+A generated test used 32-bit and 64-bit add-with-carry and subtract-with-borrow
+with input products 63 to 256 multiplies deep. Of 32 functions, 24 used
+`bt` before `74b70b4b7` and none after. The base and both pins matched
+llc 23.1.5 on all 131,072 results. The final assembly matched Python.
+
 ## Inline assembly memory operands
 
 Release builds at `c382a9f36` and `987964add` emitted identical static assembly
@@ -22,6 +40,20 @@ in each configuration. The lifetime marker counts agreed at every stage.
 With seed 78, all 300 inline assembly cases from `regalloc_fuzz.py` passed
 `--check-regalloc` and matched llc 23.1.5 at execution. The Haswell runs tuned
 for znver4 folded 57 loads in 52 cases and 158 reloads in 143 cases.
+
+The table compares `987964add` with `c382a9f36`. Diagnostics and exit status stayed the same.
+Instruction counts cover the functions whose instructions changed.
+
+| Mode | Changed files | Changed functions | Instructions before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 15 | 30 | 8,066 | 7,992 |
+| Default | 15 | 30 | 8,079 | 8,005 |
+| Static | 15 | 30 | 7,957 | 7,883 |
+
+Every changed file matched Python byte for byte and passed the release
+[value-flow check](regalloc_check.md) with identical assembly.
+For Haswell tuned for znver4, only the first pin (`a846b426a`, inline assembly
+addressing modes) changed output. The load and reload folds left it unchanged.
 
 ## Indirect calls through spill slots
 
