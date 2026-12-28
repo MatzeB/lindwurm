@@ -93,6 +93,16 @@ sibling idle. DynamoRIO counted executed instructions on base and tip.
 At link offsets 0, 16, 32 and 48 bytes, AES-256-CTR took 3.40%, 3.37%,
 3.35% and 3.35% fewer cycles than base, respectively.
 
+The same shuffle also changes `sha512_block_data_order` when Clang
+targets znver4 or znver5. It builds two byte-swapped words together
+from a 16-byte load. Haswell tuned for znver4 uses separate eight-byte
+OR reductions. All 44 Haswell assembly pairs for sha512.c matched
+across plain and PGO+ThinLTO builds. In plain builds with b57524da9
+against b78886574, the function shrank from 1470 to 1441 instructions
+on znver4 and from 1480 to 1451 on znver5. On both targets DynamoRIO
+counted 25,574,581 fewer instructions for hash-sha512 and 25,585,021
+fewer for hmac-sha512 (0.76% each).
+
 ## 2026-12-28 — Values carried through memory in cmov conversion (2ed2e109b)
 
 2ed2e109b (its two follow-ups give the same code) against 0897af51d and
