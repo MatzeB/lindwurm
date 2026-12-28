@@ -71,7 +71,8 @@ value. A group qualifies when:
 
 The critical path estimate follows LLVM step by step. Each operation's depth
 is its latency plus the deepest of its inputs; inputs from outside the loop
-and state count zero, since memory order is not a latency. Depths are
+and state count zero, since memory order is not a latency, except where a
+load reads what the previous iteration stored ("Carried through memory"). Depths are
 computed twice: once as the code is, once with the candidate groups
 converted, where a CMOV's input depth is `max(ceil((3t + f) / 4), ceil((3f +
 t) / 4))` of its true and false input depths, one side predicted 75% of the
@@ -155,6 +156,43 @@ expanded into opcode-keyed data by `x86/llvmtables/instruction_groups.py`;
 runtime queries use opcode identity. The hand-defined guarded DIV pseudo
 keeps the native DIV estimate.
 
+### Carried through memory
+
+A loop can carry its critical path through memory: a dynamic program
+stores each cell of a row where the next iteration loads it as the cell
+before, and the next cell waits for that load. State orders the store
+before the load but adds no latency, so without more the estimate sees
+iterations that do not wait for each other, and the loop test above
+rejects it. `x86/cmov_memory_carry.py` finds such pairs, and the depths
+treat them like a header argument: the load waits for the store of the
+previous iteration as well as for its address, the store's depth standing
+for the forwarded value.
+
+A pair is recognized on the selected addresses alone, as an affine
+equality one iteration apart. Both have the same base, index, scale and
+symbol or stack object, and access the same number of bytes. Base and
+index are each defined outside the loop or a 64-bit header argument that
+every back edge steps by one constant, so the address moves by a constant
+per iteration, and the store's offset is the load's plus that step. A step
+of a 32-bit value, which may wrap before the address extends it, does not
+count; neither does an address that does not move, which one iteration
+writes and reads.
+
+The rest of the loop must not get in between, as far as the addresses
+show: the store runs on every iteration (its block is on every path from
+the header to a latch), it is the last store to its bytes in its
+iteration, ordered after the others by state, and no other store of the
+same base and index overlaps the load's bytes. A call, inline assembly, an
+atomic or a store without a plain address anywhere in the loop removes all
+of its pairs. Stores through other bases are assumed to write elsewhere;
+loads reading a store from two or more iterations back are not paired.
+Either error only misleads the estimate, never the code.
+
+The Viterbi rows of hmmer are the case: the clamp of each cell to minus
+infinity waits for the cell before through memory, and as a branch it lets
+the next cell start on the prediction. Without the pairs those clamps
+stayed CMOVs once the flat-loop clause was gone.
+
 ## The rewrite
 
 For a group in block `B` with condition `c`:
@@ -209,6 +247,8 @@ first one with its flags live across it.
 
 - **Loops that do not carry their critical path** keep their CMOVs (see
   "Profitability").
+- **Values carried through memory** count as loop-carried (see "Carried
+  through memory"); LLVM's model follows registers only.
 - **Chased loads** count at L2 latency in the loop test (see
   "Profitability"); LLVM's model counts every load as an L1 hit.
 - **Memory operands.** LLVM's `x86-cmov-converter-force-mem-operand`

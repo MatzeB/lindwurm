@@ -61,6 +61,7 @@ from mir.mistate import StateType, join_states, type_state
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 
+from .cmov_memory_carry import memory_carries
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
@@ -359,11 +360,13 @@ def _compute_depths(
 ) -> tuple[list[_Depths], list[tuple[int, int]]]:
     """Depths of every operation over `_ITERATIONS` iterations: each
     iteration's header arguments arriving over a back edge see the previous
-    iteration's values. Also returns the loop depth, as is and optimized,
-    after each iteration. A load whose address a candidate CMOV chose adds
-    `chased_latency` to the depth as is."""
+    iteration's values, and so do loads of what a store of the previous
+    iteration wrote (`memory_carries()`). Also returns the loop depth, as
+    is and optimized, after each iteration. A load whose address a
+    candidate CMOV chose adds `chased_latency` to the depth as is."""
     header = order[0]
     loop_blocks = set(order)
+    carries = memory_carries(order)
     cmovs = {cmov: group for group in groups for cmov in group.cmovs}
     per_iteration: list[_Depths] = []
     loop_depths: list[tuple[int, int]] = []
@@ -398,6 +401,13 @@ def _compute_depths(
                     depth = max(depth, source[0])
                     if operation not in cmovs:
                         optimized = max(optimized, source[1])
+                store = carries.get(operation)
+                if store is not None and previous is not None:
+                    source = previous.operations.get(store, (0, 0))
+                    depth = max(depth, source[0])
+                    optimized = max(optimized, source[1])
+                    if any(result in previous.chosen for result in store.results):
+                        depths.chosen.update(operation.results)
                 if operation in cmovs:
                     optimized = _optimized_cmov_depth(
                         depths.value(operation.operands[_TRUE].value)[1],
