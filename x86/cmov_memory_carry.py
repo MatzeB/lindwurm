@@ -106,14 +106,14 @@ def _back_edge_step(value: Value, argument: Value) -> int | None:
         return None
     if (found := lea_step(owner)) is not None:
         return found[0] if found[1] is argument else None
-    if owner.operands[0].value is not argument:
+    # A constant, an undefined value or a symbol's address reaches the
+    # header without operands or with another opcode: no step.
+    if owner.name is not I_ADD64ri32 and owner.name is not I_SUB64ri32:
         return None
-    immediate = getattr(owner.properties, "src2", None)
-    if owner.name is I_ADD64ri32 and isinstance(immediate, int):
-        return immediate
-    if owner.name is I_SUB64ri32 and isinstance(immediate, int):
-        return -immediate
-    return None
+    immediate = owner.properties.src2  # ty: ignore[unresolved-attribute]
+    if owner.operands[0].value is not argument or not isinstance(immediate, int):
+        return None
+    return immediate if owner.name is I_ADD64ri32 else -immediate
 
 
 @dataclass(slots=True)

@@ -282,3 +282,157 @@ loop:
 done:
   ret void
 }
+
+; A second index is reset on the back edge, to zero here and to an
+; immediate, an undefined value or a global's address below: its back-edge
+; value has no step, nor operands to read one from. Its accesses pair with
+; nothing, and the carry of the row is counted as in @carry.
+define void @reset_zero(ptr %row, ptr %tr, ptr %in, i64 %n) {
+entry:
+  br label %loop
+
+loop:
+  %k = phi i64 [ 1, %entry ], [ %k.next, %loop ]
+  %z = phi i64 [ %n, %entry ], [ 0, %loop ]
+  %k.prev = add nsw i64 %k, -1
+  %prev.p = getelementptr inbounds i32, ptr %row, i64 %k.prev
+  %prev = load i32, ptr %prev.p
+  %t.p = getelementptr inbounds i32, ptr %tr, i64 %k.prev
+  %t = load i32, ptr %t.p
+  %sum = add nsw i32 %prev, %t
+  %in.p = getelementptr inbounds i32, ptr %in, i64 %k
+  %v = load i32, ptr %in.p
+  %more.v = icmp sgt i32 %v, %sum
+  %best = select i1 %more.v, i32 %v, i32 %sum
+  %u.p = getelementptr inbounds i32, ptr %tr, i64 %k
+  %u = load i32, ptr %u.p
+  %next = add nsw i32 %best, %u
+  %low = icmp slt i32 %next, -987654321
+  %clamped = select i1 %low, i32 -987654321, i32 %next
+  %z.p = getelementptr i32, ptr %in, i64 %z
+  %z.v = load i32, ptr %z.p
+  %z.w = add i32 %z.v, %clamped
+  %z.q = getelementptr i8, ptr %z.p, i64 4
+  store i32 %z.w, ptr %z.q
+  %row.p = getelementptr inbounds i32, ptr %row, i64 %k
+  store i32 %clamped, ptr %row.p
+  %k.next = add nuw nsw i64 %k, 1
+  %again = icmp slt i64 %k.next, %n
+  br i1 %again, label %loop, label %done
+
+done:
+  ret void
+}
+
+define void @reset_immediate(ptr %row, ptr %tr, ptr %in, i64 %n) {
+entry:
+  br label %loop
+
+loop:
+  %k = phi i64 [ 1, %entry ], [ %k.next, %loop ]
+  %z = phi i64 [ %n, %entry ], [ 9999999999, %loop ]
+  %k.prev = add nsw i64 %k, -1
+  %prev.p = getelementptr inbounds i32, ptr %row, i64 %k.prev
+  %prev = load i32, ptr %prev.p
+  %t.p = getelementptr inbounds i32, ptr %tr, i64 %k.prev
+  %t = load i32, ptr %t.p
+  %sum = add nsw i32 %prev, %t
+  %in.p = getelementptr inbounds i32, ptr %in, i64 %k
+  %v = load i32, ptr %in.p
+  %more.v = icmp sgt i32 %v, %sum
+  %best = select i1 %more.v, i32 %v, i32 %sum
+  %u.p = getelementptr inbounds i32, ptr %tr, i64 %k
+  %u = load i32, ptr %u.p
+  %next = add nsw i32 %best, %u
+  %low = icmp slt i32 %next, -987654321
+  %clamped = select i1 %low, i32 -987654321, i32 %next
+  %z.p = getelementptr i32, ptr %in, i64 %z
+  %z.v = load i32, ptr %z.p
+  %z.w = add i32 %z.v, %clamped
+  %z.q = getelementptr i8, ptr %z.p, i64 4
+  store i32 %z.w, ptr %z.q
+  %row.p = getelementptr inbounds i32, ptr %row, i64 %k
+  store i32 %clamped, ptr %row.p
+  %k.next = add nuw nsw i64 %k, 1
+  %again = icmp slt i64 %k.next, %n
+  br i1 %again, label %loop, label %done
+
+done:
+  ret void
+}
+
+define void @reset_undef(ptr %row, ptr %tr, ptr %in, i64 %n) {
+entry:
+  br label %loop
+
+loop:
+  %k = phi i64 [ 1, %entry ], [ %k.next, %loop ]
+  %z = phi i64 [ %n, %entry ], [ undef, %loop ]
+  %k.prev = add nsw i64 %k, -1
+  %prev.p = getelementptr inbounds i32, ptr %row, i64 %k.prev
+  %prev = load i32, ptr %prev.p
+  %t.p = getelementptr inbounds i32, ptr %tr, i64 %k.prev
+  %t = load i32, ptr %t.p
+  %sum = add nsw i32 %prev, %t
+  %in.p = getelementptr inbounds i32, ptr %in, i64 %k
+  %v = load i32, ptr %in.p
+  %more.v = icmp sgt i32 %v, %sum
+  %best = select i1 %more.v, i32 %v, i32 %sum
+  %u.p = getelementptr inbounds i32, ptr %tr, i64 %k
+  %u = load i32, ptr %u.p
+  %next = add nsw i32 %best, %u
+  %low = icmp slt i32 %next, -987654321
+  %clamped = select i1 %low, i32 -987654321, i32 %next
+  %z.p = getelementptr i32, ptr %in, i64 %z
+  %z.v = load i32, ptr %z.p
+  %z.w = add i32 %z.v, %clamped
+  %z.q = getelementptr i8, ptr %z.p, i64 4
+  store i32 %z.w, ptr %z.q
+  %row.p = getelementptr inbounds i32, ptr %row, i64 %k
+  store i32 %clamped, ptr %row.p
+  %k.next = add nuw nsw i64 %k, 1
+  %again = icmp slt i64 %k.next, %n
+  br i1 %again, label %loop, label %done
+
+done:
+  ret void
+}
+
+@cells = global [64 x i32] zeroinitializer
+
+define void @reset_symbol(ptr %row, ptr %tr, ptr %in, i64 %n) {
+entry:
+  br label %loop
+
+loop:
+  %k = phi i64 [ 1, %entry ], [ %k.next, %loop ]
+  %zb = phi ptr [ %in, %entry ], [ @cells, %loop ]
+  %k.prev = add nsw i64 %k, -1
+  %prev.p = getelementptr inbounds i32, ptr %row, i64 %k.prev
+  %prev = load i32, ptr %prev.p
+  %t.p = getelementptr inbounds i32, ptr %tr, i64 %k.prev
+  %t = load i32, ptr %t.p
+  %sum = add nsw i32 %prev, %t
+  %in.p = getelementptr inbounds i32, ptr %in, i64 %k
+  %v = load i32, ptr %in.p
+  %more.v = icmp sgt i32 %v, %sum
+  %best = select i1 %more.v, i32 %v, i32 %sum
+  %u.p = getelementptr inbounds i32, ptr %tr, i64 %k
+  %u = load i32, ptr %u.p
+  %next = add nsw i32 %best, %u
+  %low = icmp slt i32 %next, -987654321
+  %clamped = select i1 %low, i32 -987654321, i32 %next
+  %z.p = getelementptr i32, ptr %zb, i64 %k
+  %z.v = load i32, ptr %z.p
+  %z.w = add i32 %z.v, %clamped
+  %z.q = getelementptr i8, ptr %z.p, i64 4
+  store i32 %z.w, ptr %z.q
+  %row.p = getelementptr inbounds i32, ptr %row, i64 %k
+  store i32 %clamped, ptr %row.p
+  %k.next = add nuw nsw i64 %k, 1
+  %again = icmp slt i64 %k.next, %n
+  br i1 %again, label %loop, label %done
+
+done:
+  ret void
+}
