@@ -49,6 +49,29 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-28 — Values carried through memory in cmov conversion (2ed2e109b)
+
+2ed2e109b (its two follow-ups give the same code) against 0897af51d and
+llc 23.1 -O3, `-march=haswell -mtune=znver4`, Ryzen 9950X, CPU 2 with
+its sibling idle. Median of three interleaved rounds at link offsets 0
+and 32, averaged; spreads stayed under 1.4%.
+
+| 456.hmmer | Instructions vs base | Cycles vs base | Cycles vs llc |
+| --- | ---: | ---: | ---: |
+| train.leng100, PGO+ThinLTO | -3.22% | -8.50% | +0.75% |
+| train.leng100, plain | -3.24% | -10.40% | -2.65% |
+| test.bombesin, PGO+ThinLTO | -2.07% | -5.05% | -0.75% |
+| test.bombesin, plain | -1.50% | -6.05% | -2.55% |
+
+The base was 4-11% slower than llc on these inputs since b04ede843: the
+-INFTY clamps of `P7Viterbi`'s inner loop, which reach the next
+iteration through a store and a load, had become CMOVs. As branches they
+mispredict as often as llc's (train.leng100: 81.6 million branch misses
+against 40.9 million with the CMOVs, llc 81.2 million) and are still
+faster. Across all 13 suites, PGO+ThinLTO and plain, at haswell+znver4,
+generic x86-64 and skylake, `P7Viterbi` is the only function whose
+assembly changed.
+
 ## 2026-12-28 — Carry chains and bit fields in inner loops
 
 97ae24ea5 (carry search 2f8db5ae8 and fast BEXTR 97ae24ea5) against
