@@ -49,36 +49,45 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
-## 2026-12-28 — Pushes and no return copies in functions compiled for size (3ef14dbf6)
+## 2026-12-28 — Pushes and no return copies in functions compiled for size (5a6f723c5)
 
-The pushes of callee-saved registers by bytes (177e076fb) and no return
-copies (5403c42c8) in functions compiled for size, with optsize or minsize,
+The pushes of callee-saved registers by bytes (6b7076edf) and no return
+copies (b6c465ca3) in functions compiled for size, with optsize or minsize,
 in functions COLD as a whole by their profile and in those with the `cold`
-attribute and no profile; against b78886574. `-march=haswell
+attribute and no profile; against b6858a74d. `-march=haswell
 -mtune=znver4`, DynamoRIO counts; text bytes of the distinct programs.
 
 | Suite | PGO+ThinLTO | plain |
 | --- | ---: | ---: |
-| OpenSSL | −1.30% | 0.00% |
-| zstd | −1.13% | 0.00% |
+| OpenSSL | −1.31% | 0.00% |
+| zstd | −1.14% | 0.00% |
 | Folly | −0.40% | −0.01% |
-| CPython | −0.62% | −0.001% |
+| CPython | −0.64% | −0.001% |
 
 Plain builds have neither optsize functions nor a profile; only the few
 functions with the `cold` attribute change (CPython
 `_PyObject_DebugDumpAddress` −23 bytes, `_PyObject_AssertFailed` −6; Folly
-`safe_assert_terminate` −14). Functions compiled for speed kept their
-assembly in every program of both modes.
+`safe_assert_terminate` −14); they were counted at 3ef14dbf6 against
+b78886574, as the loop rule does not reach functions without a profile.
+Functions compiled for speed kept their assembly in every program of both
+modes.
 
 Executed instructions, PGO+ThinLTO: zstd ref and train −0.023%, decompress
 +56 instructions; OpenSSL and Folly unchanged. CPython rises in workloads
-whose functions training missed: coroutines +0.17%
-(`_PyEval_GetAwaitable`, `_PyCoro_GetAwaitableIter`, now jumping to one
-return), regex_dna +0.16% (`sre_ucs1_charset`), json_dumps +0.16%
-(`py_encode_basestring_ascii`), scimark-fft +0.12%, json_loads +0.11%,
-richards +0.10% (`_PyEvalFramePushAndInit` pushes six registers instead of
-three, `long_dealloc`), montecarlo +0.06%, deltablue +0.03%; the other 18
+whose functions training missed: regex_dna +0.32% (`sre_ucs1_charset`),
+coroutines +0.17% (`_PyEval_GetAwaitable`, `_PyCoro_GetAwaitableIter`, now
+jumping to one return), json_dumps +0.16% (`py_encode_basestring_ascii`),
+scimark-fft +0.12%, json_loads +0.11%, richards +0.10%
+(`_PyEvalFramePushAndInit` pushes six registers instead of three,
+`long_dealloc`), montecarlo +0.06%, deltablue +0.03%; the other 18
 workloads stay within ±0.02%. Plain builds stay within ±0.001%.
+
+Half of regex_dna's rise comes from the rule that paths entering a loop
+count as saved. `sre_ucs1_charset` is a loop right after frame setup, so
+every path enters it and r12 is pushed, where weighing only the stores
+kept it in a slot written on the two rare paths that use it: two more
+instructions per call, 24 million in regex_dna. The rule stays as it is;
+training reaching too little of a function is no reason to blur it.
 
 ## 2026-12-28 — The exchange at a call priced by bytes in functions compiled for size, left out
 
