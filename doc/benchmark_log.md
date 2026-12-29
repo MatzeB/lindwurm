@@ -5,6 +5,85 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Scheduling readers of shared inputs
+
+Compared with `38d94b8d1`, the release compiler at `b4cea0cd3` delays a reader
+of a shared input among equally demanding operands. All 5,619 changed
+file and mode pairs matched Python, including CFI, with and without the
+Rust allocation check. The 200 unchanged Haswell files selected for large
+blocks also matched. Of 400 generated LLVM functions and 300 MIR blocks,
+67 and 150 changed, respectively. Python's breadth-first walks reached
+the 32-position limit in 262 and 120 cases. All 700 matched Python.
+All 102,400 calls to the LLVM cases agreed with llc 23.1.5 on return
+values and stores.
+
+### Corpus
+
+The Haswell run tuned for znver4 compiled 14,464 files, with the same 12
+ISA refusals. Default and static each compiled 14,476. Text sums the
+executable ELF sections assembled by llvm-mc 23.1.5, including alignment.
+Instructions count emitted instructions in function bodies. Stack accesses
+count explicit RSP/ESP-based memory operands except LEA, NOP and prefetch,
+as a proxy for spills and reloads. They include stack arguments. RBP may
+hold an ordinary pointer, so its references are excluded.
+
+| Mode | Files changed | Functions changed | Text bytes | Instructions | Stack accesses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Haswell | 1,970 | 3,981 | 152,948,194 → 152,954,765 | 32,338,699 → 32,339,066 | 3,539,896 → 3,540,475 |
+| Default | 1,826 | 3,520 | 140,868,533 → 140,867,341 | 30,358,569 → 30,358,219 | 3,262,866 → 3,262,984 |
+| Static | 1,823 | 3,589 | 139,024,764 → 139,024,021 | 30,080,654 → 30,080,292 | 3,244,185 → 3,244,198 |
+
+Cold or size includes `optsize`, `minsize`, plain `cold` and functions
+marked cold by their profile. Deltas count instructions and stack accesses.
+
+| Mode | Policy | Changed functions | Δ instructions | Δ stack |
+| --- | --- | ---: | ---: | ---: |
+| Haswell | speed | 3,092 | +56 | +412 |
+| Haswell | cold or size | 889 | +311 | +167 |
+| Default | speed | 2,742 | −377 | +50 |
+| Default | cold or size | 778 | +27 | +68 |
+| Static | speed | 2,762 | −402 | 0 |
+| Static | cold or size | 827 | +40 | +13 |
+
+The ten largest decreases and increases in stack accesses in each mode
+follow, grouping copies of a function and breaking ties by name and input
+hash. Multipliers count files and the deltas are per file.
+
+| Mode | Fewer | More |
+| --- | --- | --- |
+| Haswell | 4 × `blake2b_compress` −37, `blake2s_compress` −33 and −20, 4 × `P7ParsingViterbi` −13 | `s2101` +64 and +38, `s2275` +32, 5 × `do_compute_influence` +24, 2 × `influence_get_moyo_segmentation` +21 |
+| Default | 4 × `blake2b_compress` −37, `blake2s_compress` −33, 4 × `P7ParsingViterbi` −13, `_PyCfg_OptimizeCodeUnit` −13 | 3 × `lzma_lzma_optimum_normal` +13, `jpeg_idct_15x15` and `jpeg12_idct_15x15` +12, `reload_as_needed` +10, 4 × `ix86_expand_builtin` +10 |
+| Static | 4 × `blake2b_compress` −37, `blake2s_compress` −33, 4 × `P7ParsingViterbi` −13, `_PyTokenizer_Get` −8 | `jpeg_idct_15x15` and `jpeg12_idct_15x15` +12, `BZ2_decompress` +11, 6 × `ix86_expand_builtin` +10, `derive_secret` +9 |
+
+Each `blake2b_compress` fell from 1,828 to 1,741 instructions and from
+499 to 462 stack accesses. On Haswell there were 89 fewer LEAs, 89 more
+adds and 87 fewer moves.
+
+The three largest Haswell increases were TSVC loops made for znver5.
+Haswell splits their 512-bit vectors. The two `s2101` copies added 32
+and 19 store/load pairs and `s2275` added 16. With the original CPU
+their stack counts were unchanged and file instruction counts fell by
+two, zero and one, respectively. Likewise, all five `do_compute_influence`
+bodies stayed identical on their original CPUs. The znver4 case had
+2,208 instructions and 184 stack accesses. Two znver5 cases had 2,216
+and 184 each, the other two 2,099 and 178 each.
+
+### Compiler cost
+
+User instructions over the nine static Haswell inputs tuned for znver4
+went from 283,638,389,973 to 283,726,088,983 (+0.031%). A scratch build
+computing the rule but keeping the old order reproduced all nine old
+outputs at +0.033%. The initial implementation with hashed dependencies
+cost +0.270%. The port uses block positions, inline short lists and
+reused walk buffers, and skips inputs with only one reader.
+
+The largest increase was the loop-unrolling input `c3c4c4e3` (+0.80%,
++0.79% with the old order). In a user-instruction profile the self share
+of `schedule_dependencies` rose from 0.13% to 0.35%. About 15% of its
+new self samples were in the sibling walk and 23% in the walk of the
+remaining inputs. These inlined loops explain part of the increase.
+The profile does not isolate their out-of-line costs.
+
 ## Callee saves and shared returns for size
 
 Compared with `926becc38`, the release compiler at `3f3d115d9` used
@@ -19,6 +98,24 @@ generated frames, including 48 with landing pads, with the same catches
 and cleanup counts as llc. Limits of 0 and 7 for both return-copy passes
 matched Python in 20 comparisons across LLVM input, MIR input and reparse.
 Removing the call-exchange-bytes experiment changed none of the 528 outputs.
+
+Release builds at `3f3d115d9` and `926becc38` differed only in functions
+with `optsize`, `minsize`, the plain `cold` attribute or a profile marking
+the whole function cold. In the changed files, all 29,190 functions
+outside those groups in each mode kept identical assembly. Diagnostics
+and exit status stayed the same.
+
+| Mode | Changed files | Changed functions | Eligible functions checked in unchanged files |
+| --- | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 3,692 | 30,101 | 3,497 |
+| Default | 3,692 | 30,120 | 3,497 |
+| Static | 3,696 | 30,128 | 3,493 |
+
+All 11,080 changed file and mode pairs matched Python byte for byte
+and passed the release [value-flow check](regalloc_check.md) with
+identical assembly. For unchanged files, Python compiled every eligible
+function with repeated `--function` options. All 10,487 function bodies
+matched the full Rust output, including CFI.
 
 ### Text size
 

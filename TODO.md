@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,038 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,039 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,143 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8201, 8202 and 8203 each match on all 100 files
-(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 8204
+With default debug verification, seeds 8301, 8302 and 8303 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8304
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,23 +21,19 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Release builds at `3f3d115d9` and `926becc38` differed only in functions
-with `optsize`, `minsize`, the plain `cold` attribute or a profile marking
-the whole function cold. In the changed files, all 29,190 functions
-outside those groups in each mode kept identical assembly. Diagnostics
-and exit status stayed the same.
+Compared with `38d94b8d1`, the scheduler at `b4cea0cd3` changed the following
+outputs. Exit status and diagnostics stayed the same.
 
-| Mode | Changed files | Changed functions | Eligible functions checked in unchanged files |
-| --- | ---: | ---: | ---: |
-| Haswell tuned for znver4 | 3,692 | 30,101 | 3,497 |
-| Default | 3,692 | 30,120 | 3,497 |
-| Static | 3,696 | 30,128 | 3,493 |
+| Mode | Changed files | Changed functions |
+| --- | ---: | ---: |
+| Haswell tuned for znver4 | 1,970 | 3,981 |
+| Default | 1,826 | 3,520 |
+| Static | 1,823 | 3,589 |
 
-All 11,080 changed file and mode pairs matched Python byte for byte
-and passed the release [value-flow check](doc/regalloc_check.md) with
-identical assembly. For unchanged files, Python compiled every eligible
-function with repeated `--function` options. All 10,487 function bodies
-matched the full Rust output, including CFI.
+All 5,619 changed file and mode pairs matched Python's whole-file assembly
+byte for byte and passed the release [value-flow check](doc/regalloc_check.md)
+with identical output. Python also matched 200 unchanged Haswell files
+selected for large blocks.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
