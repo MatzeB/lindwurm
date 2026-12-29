@@ -1270,6 +1270,72 @@ def _add_flag_chain_order(
                             before[reader].insert(0, end)
 
 
+# Bounds of _sharing_operands(): equally demanding operands compared, and
+# operations a walk visits, so that a wide or deep block stays linear.
+_SHARING_GROUP = 8
+_SHARING_WALK = 32
+
+
+def _sharing_operands(
+    local: list[Operation],
+    need: dict[Operation, int],
+    definitions: dict[Operation, list[Operation]],
+) -> set[Operation]:
+    """Of an operation's equally demanding operands, those that read a value
+    another of them still computes with, and share nothing deeper with it.
+    Computed last, such an operand is that value's last reader and may
+    overwrite its register; computed first, it keeps the value live beside
+    its own result. An operand whose other inputs lead to what the sibling
+    computes too keeps its place: delayed, it would hold those values live
+    across the sibling. So does one the sibling itself depends on: it comes
+    first anyway, and delaying it would only let a third operand's chain
+    run ahead of it. Each walk is bounded."""
+    groups: dict[int, list[Operation]] = {}
+    for definition in local:
+        groups.setdefault(need[definition], []).append(definition)
+    delayed: set[Operation] = set()
+    for group in groups.values():
+        if not 2 <= len(group) <= _SHARING_GROUP:
+            continue
+        reached = {
+            definition: _walk(definitions[definition], definitions)
+            for definition in group
+        }
+        for definition in group:
+            inputs = definitions[definition]
+            for other in group:
+                if other is definition or other in inputs:
+                    continue
+                walked = reached[other]
+                if definition in walked:
+                    continue
+                rest = [value for value in inputs if value not in walked]
+                if len(rest) == len(inputs):
+                    continue
+                if not any(value in walked for value in _walk(rest, definitions)):
+                    delayed.add(definition)
+                    break
+    return delayed
+
+
+def _walk(
+    start: list[Operation],
+    definitions: dict[Operation, list[Operation]],
+) -> set[Operation]:
+    """`start` and the operations it depends on, the _SHARING_WALK nearest
+    breadth first."""
+    seen: set[Operation] = set()
+    queue = list(start)
+    position = 0
+    while position < len(queue) and position < _SHARING_WALK:
+        current = queue[position]
+        position += 1
+        if current not in seen:
+            seen.add(current)
+            queue.extend(definitions[current])
+    return seen
+
+
 def _schedule_dependencies(
     block: Block,
     registers: frozenset[Register],
@@ -1288,14 +1354,17 @@ def _schedule_dependencies(
 
     need: dict[Operation, int] = {}
     for operation in postorder(operations, successors=lambda op: definitions[op]):
-        need[operation] = _register_need(
-            operation, definitions[operation], need, registers
-        )
+        local = definitions[operation]
+        need[operation] = _register_need(operation, local, need, registers)
 
     before: dict[Operation, list[Operation]] = {}
     for operation, local in definitions.items():
         tie_order = index
-        if operation.has_trait(IS_CALL):
+        # A call orders its argument registers by its operand order instead.
+        delayed: set[Operation] = set()
+        if not operation.has_trait(IS_CALL):
+            delayed = _sharing_operands(local, need, definitions)
+        else:
             tie_order = {
                 definition: len(operation.operands) + index[definition]
                 for definition in local
@@ -1310,8 +1379,10 @@ def _schedule_dependencies(
                     and definition in local
                 ):
                     tie_order[definition] = min(tie_order[definition], operand.number)
-        # The most demanding operand first, and a flag producer right in front
-        # of its reader, so that nothing clobbers the flags in between.
+        # The most demanding operand first, of two equally demanding ones the
+        # one that does not read what the other still computes with, and a
+        # flag producer right in front of its reader, so that nothing
+        # clobbers the flags in between.
         unspillable = {
             operand.value.owner
             for operand in operation.operands
@@ -1320,9 +1391,13 @@ def _schedule_dependencies(
         }
         before[operation] = sorted(
             local,
-            key=lambda definition, unspillable=unspillable, tie_order=tie_order: (
+            key=lambda definition,
+            unspillable=unspillable,
+            tie_order=tie_order,
+            delayed=delayed: (
                 definition in unspillable,
                 -need[definition],
+                definition in delayed,
                 tie_order[definition],
             ),
         )

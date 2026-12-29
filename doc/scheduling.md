@@ -44,7 +44,28 @@ back.
    count nothing. Operations share operands, so on a DAG this is an estimate.
 
 3. **Operand order.** Each operation lists what it depends on in the order to
-   compute it: descending need, then the definition order. A definition
+   compute it: descending need, then the definition order. Of equally
+   demanding operands, one that reads a value another of them still
+   computes with goes after it (`_sharing_operands()`). Computed last, it
+   is that value's last reader and a two-address target may overwrite the
+   value's register; computed first, it keeps the value live beside its
+   own result. In BLAKE2b's step `a + m` and the chain from `d ^ a` both
+   read `a`: with the sum first, x86 needs a LEA and a reload of `m`
+   instead of `add m(%rsp), a`, and a register more for every step. The
+   rule holds only where the two share nothing deeper: if the operand's
+   other inputs lead to a value the other one computes with too, delaying
+   it would keep that value live across the other's chain. A bit reader
+   is that case: the next field's position is the sum of this one's
+   position and width, and both extracts follow from that position. Nor
+   does it delay an operand the other one depends on: that operand comes
+   first anyway, and delaying it only lets a third operand's chain run
+   ahead. In a shuffle, the swap's load reads the next random index's
+   address, and the delay put the previous swap before that index, so the
+   unrolled steps ran one after another. Each
+   check walks dependencies breadth first over a bounded number of
+   operations and compares only small groups of equal
+   operands, so wide and deep blocks stay linear; a call keeps its
+   argument order (below) instead. A definition
    of an unspillable register the operation reads goes last, directly in
    front of it. Nothing can clobber the flags in between, and the flag repair
    rarely has anything to do.

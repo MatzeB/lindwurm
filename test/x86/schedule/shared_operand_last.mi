@@ -1,0 +1,128 @@
+// RUN: --run-pass=x86.passes.x86_schedule --scheduler=current
+// Of two equally demanding operands, the one that reads a value the other
+// still computes with comes last (_sharing_operands() of
+// scheduler/schedule.py). BLAKE2b's step: %15 = a + m (%22 in the output)
+// and the chain from %16 = d ^ a both read a = %14. Computed last, the sum
+// is a's last reader and may overwrite it, so the XOR and its chain come
+// first although the sum is defined before them. The base order only: both
+// orders keep one value live beside the chain, which the pressure scheduler
+// counts the same.
+// A bit reader's step keeps its order (zstd): the second extract %26 reads
+// the sum %17 = %15 + %16, which leads to the width %14 that the first
+// extract %21 reads too. But the first one's shift amount comes from %15,
+// which the second computes with as well: delayed, the first would hold %15
+// live across the second's chain.
+// A shuffle's swaps keep their index first (puzzle): the second swap's load
+// %20 reads the address %19 directly, so %19 must come before it anyway.
+// Delaying %19 only behind the load would put the first swap's chain,
+// which the load waits for, ahead of the next random index, and the steps
+// would run one after another.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @shared_operand_last(i64, i64, i64, i64, i64)
+declare i64 @shared_deeper_keeps_order(i64, i64, i64, i64, i64)
+declare void @swap_index_first(ptr, i64, i64, i64)
+}
+g = import generic
+x = import x86
+func @shared_operand_last {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    %13:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
+    %14:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %5:x.gr64
+    %15:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %4:x.gr64
+    %16:x.gr64, %17:x.eflags = x.XOR64rr %14:x.gr64, %3:x.gr64
+    %18:x.gr64 = x.RORX64ri [32] %16:x.gr64
+    %19:x.gr64 = x.LEA64r [(#0,#1)] %18:x.gr64, %2:x.gr64
+    %20:x.gr64, %21:x.eflags = x.XOR64rr %19:x.gr64, %1:x.gr64
+    %22:x.gr64 = x.RORX64ri [24] %20:x.gr64
+    %23:x.gr64 = x.LEA64r [(#0,#1)] %15:x.gr64, %22:x.gr64
+    x.RET64
+    > ^exit %0, %23, %6, %7, %8, %9, %10, %11, %12
+  ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+}
+// ```output
+// func @shared_operand_last scheduled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+//     %13:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
+//     %14:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %5:x.gr64
+//     %15:x.gr64, %16:x.eflags = x.XOR64rr %14:x.gr64, %3:x.gr64
+//     %17:x.gr64 = x.RORX64ri [32] %15:x.gr64
+//     %18:x.gr64 = x.LEA64r [(#0,#1)] %17:x.gr64, %2:x.gr64
+//     %19:x.gr64, %20:x.eflags = x.XOR64rr %18:x.gr64, %1:x.gr64
+//     %21:x.gr64 = x.RORX64ri [24] %19:x.gr64
+//     %22:x.gr64 = x.LEA64r [(#0,#1)] %14:x.gr64, %4:x.gr64
+//     %23:x.gr64 = x.LEA64r [(#0,#1)] %22:x.gr64, %21:x.gr64
+//     x.RET64
+//     > ^exit %0, %23, %6, %7, %8, %9, %10, %11, %12
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+// }
+// ```
+func @shared_deeper_keeps_order {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    %13:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
+    %14:x.gr64 = x.LEA64r [(#0,#1)] %3:x.gr64, %4:x.gr64
+    %15:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %14:x.gr64
+    %16:x.gr64 = x.LEA64r [(#0,#1)] %5:x.gr64, %1:x.gr64
+    %17:x.gr64 = x.LEA64r [(#0,#1)] %15:x.gr64, %16:x.gr64
+    %18:x.gr64, %19:x.eflags = x.NEG64r %15:x.gr64
+    %20:x.gr64 = x.SHRX64rr %2:x.gr64, %18:x.gr64
+    %21:x.gr64, %22:x.eflags = x.BZHI64rr %20:x.gr64, %14:x.gr64
+    %23:x.gr64, %24:x.eflags = x.NEG64r %17:x.gr64
+    %25:x.gr64 = x.SHRX64rr %2:x.gr64, %23:x.gr64
+    %26:x.gr64, %27:x.eflags = x.BZHI64rr %25:x.gr64, %16:x.gr64
+    %28:x.gr64 = x.LEA64r [(#0,#1)] %21:x.gr64, %26:x.gr64
+    x.RET64
+    > ^exit %0, %28, %6, %7, %8, %9, %10, %11, %12
+  ^exit(%29:state, %30:x.rax, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+}
+// ```output
+// func @shared_deeper_keeps_order scheduled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+//     %13:x.gr64 = x.LEA64r [(#0,#1)] %1:x.gr64, %2:x.gr64
+//     %14:x.gr64 = x.LEA64r [(#0,#1)] %3:x.gr64, %4:x.gr64
+//     %15:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %14:x.gr64
+//     %16:x.gr64, %17:x.eflags = x.NEG64r %15:x.gr64
+//     %18:x.gr64 = x.SHRX64rr %2:x.gr64, %16:x.gr64
+//     %19:x.gr64, %20:x.eflags = x.BZHI64rr %18:x.gr64, %14:x.gr64
+//     %21:x.gr64 = x.LEA64r [(#0,#1)] %5:x.gr64, %1:x.gr64
+//     %22:x.gr64 = x.LEA64r [(#0,#1)] %15:x.gr64, %21:x.gr64
+//     %23:x.gr64, %24:x.eflags = x.NEG64r %22:x.gr64
+//     %25:x.gr64 = x.SHRX64rr %2:x.gr64, %23:x.gr64
+//     %26:x.gr64, %27:x.eflags = x.BZHI64rr %25:x.gr64, %21:x.gr64
+//     %28:x.gr64 = x.LEA64r [(#0,#1)] %19:x.gr64, %26:x.gr64
+//     x.RET64
+//     > ^exit %0, %28, %6, %7, %8, %9, %10, %11, %12
+//   ^exit(%29:state, %30:x.rax, %31:x.rsp, %32:x.rbx, %33:x.rbp, %34:x.r12, %35:x.r13, %36:x.r14, %37:x.r15):
+// }
+// ```
+func @swap_index_first {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+    %13:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %2:x.gr64
+    %14:state, %15:x.gr64 = x.MOV64rm [(#1)] %0:state, %13:x.gr64
+    %16:state = x.MOV64mr [(#2)] %14:state, %15:x.gr64, %1:x.gr64
+    %17:x.gr64, %23:x.eflags = x.IMUL64rri32 [1103515245] %3:x.gr64
+    %18:x.gr64 = x.LEA64r [12345(#0)] %17:x.gr64
+    %19:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %18:x.gr64
+    %20:state, %21:x.gr64 = x.MOV64rm [(#1)] %16:state, %19:x.gr64
+    %22:state = x.MOV64mr [(#2)] %20:state, %21:x.gr64, %19:x.gr64
+    x.RET64
+    > ^exit %22, %6, %7, %8, %9, %10, %11, %12
+  ^exit(%27:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+}
+// ```output
+// func @swap_index_first scheduled {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:x.gr64, %13:x.eflags = x.IMUL64rri32 [1103515245] %3:x.gr64
+//     %14:x.gr64 = x.LEA64r [12345(#0)] %12:x.gr64
+//     %15:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %14:x.gr64
+//     %16:x.gr64 = x.LEA64r [(#0,#1,4)] %1:x.gr64, %2:x.gr64
+//     %17:state, %18:x.gr64 = x.MOV64rm [(#1)] %0:state, %16:x.gr64
+//     %19:state = x.MOV64mr [(#2)] %17:state, %18:x.gr64, %1:x.gr64
+//     %20:state, %21:x.gr64 = x.MOV64rm [(#1)] %19:state, %15:x.gr64
+//     %22:state = x.MOV64mr [(#2)] %20:state, %21:x.gr64, %15:x.gr64
+//     x.RET64
+//     > ^exit %22, %5, %6, %7, %8, %9, %10, %11
+//   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+// }
+// ```
