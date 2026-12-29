@@ -313,6 +313,15 @@ pub fn module_object_format(triple: &str) -> ObjectFormat {
 }
 
 impl PolicyOverrides {
+    pub(crate) fn apply_return_limits(&self, policy: &mut X86Policy) {
+        if let Some(limit) = self.tail_duplication {
+            policy.tail_duplication = limit;
+        }
+        if let Some(limit) = self.early_tail_duplication {
+            policy.early_tail_duplication = limit;
+        }
+    }
+
     pub fn apply(&self, policy: &mut X86Policy) {
         if self.tls_descriptors {
             policy.tls_descriptors = true;
@@ -382,14 +391,9 @@ impl PolicyOverrides {
         if !self.regalloc_experiments.is_empty() {
             policy.regalloc_experiments = self.regalloc_experiments.clone();
         }
-        if let Some(limit) = self.tail_duplication {
-            policy.tail_duplication = limit;
-        }
+        self.apply_return_limits(policy);
         if let Some(limit) = self.branch_tail_duplication {
             policy.branch_tail_duplication = limit;
-        }
-        if let Some(limit) = self.early_tail_duplication {
-            policy.early_tail_duplication = limit;
         }
         if let Some(frequency) = self.early_tail_duplication_frame_frequency {
             policy.early_tail_duplication_frame_frequency = frequency;
@@ -715,9 +719,10 @@ impl X86Policy {
             promote_imm16_compares: !minsize && !features_fast_imm16,
             rtlib_use_got: false,
             cmov_conversion: true,
-            early_tail_duplication: 3,
+            // For size, a jump to the shared return avoids repeating the epilogue and CFI.
+            early_tail_duplication: if optsize { 0 } else { 3 },
             early_tail_duplication_frame_frequency: 0.0,
-            tail_duplication: 2,
+            tail_duplication: if optsize { 0 } else { 2 },
             branch_tail_duplication: 6,
             branch_tail_share: 0.25,
             merge_blocks: true,
@@ -1346,6 +1351,8 @@ impl X86Policy {
             fold_call_target_loads: true,
             jump_table_density: 0.4,
             size_push_share: Some(PROFILED_SIZE_PUSH_SHARE),
+            early_tail_duplication: 0,
+            tail_duplication: 0,
             ..self
         }
     }
@@ -1574,6 +1581,11 @@ mod tests {
                 };
                 let policy = X86Policy::from_function_attributes(&f, profiled).unwrap();
                 assert_eq!(policy.size_push_share, expected);
+                let limits = if bits & 3 != 0 { (0, 0) } else { (3, 2) };
+                assert_eq!(
+                    (policy.early_tail_duplication, policy.tail_duplication),
+                    limits
+                );
                 f.profile_counts = count.map(|entry| ProfileCounts { entry, cold: 2 });
                 assert_eq!(
                     X86Policy::of_function(&f).unwrap().size_push_share,
@@ -1590,6 +1602,7 @@ mod tests {
                 f.properties.insert(FunctionProperty::Cold);
                 let cold = X86Policy::of_function(&f).unwrap();
                 assert_eq!(cold.size_push_share, Some(0.5));
+                assert_eq!((cold.early_tail_duplication, cold.tail_duplication), (0, 0));
             }
         }
         assert_eq!(policy(r#""cold""#).unwrap().size_push_share, None);

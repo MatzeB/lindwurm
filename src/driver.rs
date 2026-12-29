@@ -1203,6 +1203,11 @@ fn write_functions(
             )
             .ok();
         }
+        // For LLVM, cold_policy runs after command-line overrides. For
+        // parsed MIR the profile has already been applied before the options.
+        if from_mir && let Some(policy) = &mut module.functions[index].policy {
+            overrides.apply_return_limits(policy);
+        }
         if let Err(error) = run_stages(
             module,
             stages.clone(),
@@ -1671,6 +1676,9 @@ fn run_stages(
         if reparse {
             run.forget();
             maybe_reparse(module, index, stage)?;
+            if let Some(policy) = &mut module.functions[index].policy {
+                overrides.apply_return_limits(policy);
+            }
         }
     }
     Ok(())
@@ -1932,9 +1940,9 @@ fn run_stage(
                     ..
                 } = module;
                 let context = &mut contexts[function];
-                let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
+                let policy = crate::x86::policy::X86Policy::of_function(&functions[function])
                     .map_err(Message)?;
-                overrides.apply(&mut policy);
+
                 crate::x86::passes::duplicate_return_blocks(
                     context,
                     &functions[function],
@@ -2228,10 +2236,10 @@ fn run_stage(
         }
         "x86.passes.x86_duplicate_return_blocks@2" => {
             return run.managed_pass(|am| {
-                let mut policy =
+                let policy =
                     crate::x86::policy::X86Policy::of_function(&module.functions[function])
                         .map_err(Message)?;
-                overrides.apply(&mut policy);
+
                 let mir::Module {
                     contexts,
                     functions,
@@ -2334,10 +2342,9 @@ fn run_stage(
             .map_err(Message)?;
         }
         "x86.passes.x86_duplicate_jump_targets" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
+            let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                .map_err(Message)?;
+
             let mir::Module {
                 contexts,
                 functions,
