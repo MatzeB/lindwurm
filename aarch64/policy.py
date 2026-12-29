@@ -1,0 +1,137 @@
+"""CPU and function attributes for integer code on Linux and macOS.
+
+Feature names describe the input ISA. Knowing a feature such as SVE does
+not enable lowering any of its operations.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from llvm_ir.attributes import Attribute
+from llvm_ir.function import Function
+from llvm_ir.target import is_darwin
+
+from .gen import registers as r
+from .gen.features import CPU_FEATURES, IMPLIES
+
+# Reserving X also keeps the overlapping W out of allocation. X16 and X17
+# are linker scratch registers and X18 is the platform register on Darwin.
+# Keep FP and the incoming return address intact for now. LLVM allocates LR.
+RESERVED = (r.R_X16, r.R_X17, r.R_X18, r.R_FP, r.R_LR, r.R_SP, r.R_XZR)
+
+
+class UnsupportedAttributeError(ValueError):
+    """An unknown function attribute, processor or feature."""
+
+
+@dataclass(slots=True, frozen=True)
+class AArch64Policy:
+    darwin: bool
+    target_cpu: str
+    tune_cpu: str
+    features: frozenset[str]
+    frame_pointer: str
+
+
+# Optimization facts and permissions, and attributes with no effect on the
+# integer register instructions. Frame lowering will need the original
+# unwind, stack protection and probing attributes.
+_KNOWN = frozenset(
+    {
+        "mustprogress",
+        "nofree",
+        "norecurse",
+        "nosync",
+        "nounwind",
+        "willreturn",
+        "memory",
+        "vscale_range",
+        "no-trapping-math",
+        "uwtable",
+        "ssp",
+        "sspstrong",
+        "stack-protector-buffer-size",
+        "probe-stack",
+        "zero-call-used-regs",
+        "noinline",
+        "alwaysinline",
+        "optnone",
+        "optsize",
+        "minsize",
+        "noundef",
+    }
+)
+
+
+def _cpu(name: str) -> str:
+    # Clang canonicalizes -mcpu=apple-m1 to apple-a14 in the IR.
+    if name == "apple-m1":
+        return "apple-a14"
+    if name not in CPU_FEATURES:
+        raise UnsupportedAttributeError(f"unknown target CPU '{name}'")
+    return name
+
+
+def subtarget_features(cpu: str, flags: str) -> frozenset[str]:
+    """Apply feature changes in order, including reverse implications for '-'."""
+    features = set(CPU_FEATURES[_cpu(cpu)])
+    for flag in filter(None, flags.split(",")):
+        name = flag[1:]
+        if flag[0] not in "+-" or name not in IMPLIES:
+            raise UnsupportedAttributeError(f"unknown target feature '{flag}'")
+        if flag[0] == "+":
+            features.add(name)
+            features.update(IMPLIES[name])
+        else:
+            features.discard(name)
+            features.difference_update(k for k, v in IMPLIES.items() if name in v)
+    return frozenset(features)
+
+
+def policy_from_attributes(
+    attributes: Iterable[Attribute], *, name: str, triple: bytes
+) -> AArch64Policy:
+    darwin = is_darwin(triple)
+    cpu = "apple-a14" if darwin else "neoverse-v2"
+    tune = None
+    flags = ""
+    frame = "non-leaf-no-reserve"
+    for attr in attributes:
+        key, value = attr.name, attr.argument
+        if key in _KNOWN:
+            continue
+        if key == "target-cpu" and isinstance(value, str):
+            cpu = _cpu(value)
+        elif key == "tune-cpu" and isinstance(value, str):
+            tune = _cpu(value)
+        elif key == "target-features" and isinstance(value, str):
+            flags = value
+        elif (
+            key == "frame-pointer"
+            and isinstance(value, str)
+            and value in ("none", "non-leaf", "non-leaf-no-reserve", "all")
+        ):
+            frame = value
+        else:
+            spelling = f'"{key}"' if attr.is_string else key
+            raise UnsupportedAttributeError(
+                f"@{name}: unsupported function attribute {spelling}"
+            )
+    return AArch64Policy(
+        darwin, cpu, tune or cpu, subtarget_features(cpu, flags), frame
+    )
+
+
+def aarch64_policy(function: Function) -> AArch64Policy:
+    """Read group attributes before those on the definition itself."""
+    module = function._parent
+    return policy_from_attributes(
+        (
+            *(a for group in function.attribute_groups for a in group.attributes),
+            *function.attributes,
+        ),
+        name=function.name,
+        triple=module.target_triple if module else b"",
+    )

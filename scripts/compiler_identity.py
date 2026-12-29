@@ -42,6 +42,7 @@ def git_version(root: Path) -> str:
 COMPILER_DIRECTORIES = frozenset(
     (
         "x86",
+        "aarch64",
         "llvmtables",
         "isel",
         "ir",
@@ -87,7 +88,7 @@ def tracked_compiler_hashes(root: Path, _commit: str) -> tuple[tuple[str, str], 
 
 
 # The ignored generated tables the compiler imports.
-GENERATED_DIRECTORIES = ("x86/gen", "llvm_ir/gen")
+GENERATED_DIRECTORIES = ("x86/gen", "aarch64/gen", "llvm_ir/gen")
 
 
 def _generated_files(root: Path) -> list[str]:

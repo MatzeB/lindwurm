@@ -38,8 +38,8 @@ FORMAT_GENERATED = $(RUFF) format --no-force-exclude --stdin-filename $@ - < $@.
 GENERATED := x86/gen/registers.py x86/gen/instructions.py x86/gen/features.py \
 	asm2mir/gen/table.json llvm_ir/gen/intrinsics.py
 
-.PHONY: generated generated-x86 tables-aarch64
-generated: generated-x86
+.PHONY: generated generated-x86 generated-aarch64 tables-aarch64
+generated: generated-x86 generated-aarch64
 generated-x86: $(GENERATED)
 	@:
 
@@ -143,3 +143,16 @@ asm2mir/gen/table.json: build/instructions.json build/instruction_flags.json asm
 	mkdir -p $(@D)
 	$(PYTHON) -m asm2mir.generate build/instruction_flags.json < $< > $@.tmp
 	mv $@.tmp $@
+
+generated-aarch64: aarch64/gen/registers.py aarch64/gen/features.py aarch64/gen/instructions.py
+	@:
+
+aarch64/gen/registers.py: build/aarch64/registers.json llvmtables/registers.py
+aarch64/gen/features.py: build/aarch64/features.json llvmtables/features.py
+aarch64/gen/instructions.py: build/aarch64/instructions.json build/aarch64/instruction_flags.json \
+		llvmtables/instructions.py llvmtables/instruction_flags.py aarch64/llvmtables/make_register_defs.py
+aarch64/gen/registers.py aarch64/gen/features.py aarch64/gen/instructions.py: aarch64/gen/%s.py: \
+		aarch64/llvmtables/make_%_defs.py llvmtables/__init__.py Makefile
+	mkdir -p $(@D)
+	$(PYTHON) -m aarch64.llvmtables.make_$*_defs $(filter %instruction_flags.json,$^) < build/aarch64/$*s.json > $@.tmp
+	$(FORMAT_GENERATED)

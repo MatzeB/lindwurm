@@ -1,0 +1,102 @@
+"""The AArch64 integer subset and the two supported CPU spellings."""
+
+from __future__ import annotations
+
+from io import StringIO
+
+import pytest
+
+from aarch64.copies import copy_form
+from aarch64.gen import instructions as i
+from aarch64.gen import registers as r
+from aarch64.operands import ImmediateOperand, ShiftOperand
+from aarch64.policy import (
+    RESERVED,
+    UnsupportedAttributeError,
+    aarch64_policy,
+    subtarget_features,
+)
+from llvm_parse.parser import parse
+from mir.mioperation import ControlFlowShape, ReadRegister, WriteRegister
+
+
+def test_registers() -> None:
+    for wide, narrow in zip(
+        (*r.CLS_GPR64, r.R_SP), (*r.CLS_GPR32, r.R_WSP), strict=True
+    ):
+        assert wide.sub_registers[r.AArch64SubReg.sub_32] is narrow
+        assert wide.register_units & narrow.register_units == narrow.register_units
+    assert not r.R_SP.register_units & r.R_XZR.register_units
+    assert all(
+        reg in RESERVED for reg in (r.R_X16, r.R_X17, r.R_X18, r.R_LR, r.R_SP, r.R_XZR)
+    )
+
+
+def test_integer_operands() -> None:
+    assert WriteRegister(None, 1, r.R_NZCV) == i.I_SUBSXrs.RES_NZCV
+    assert i.I_MOVKWi.RES_Rd == WriteRegister("Rd", 0, r.CLS_GPR32, tied_to=0)
+    assert i.I_MOVKXi.RES_Rd == WriteRegister("Rd", 0, r.CLS_GPR64, tied_to=0)
+    assert i.I_RET.OP_Rn == ReadRegister("Rn", 0, r.CLS_GPR64)
+    assert i.I_RET.control_flow is ControlFlowShape.EXIT
+    mov = i.I_MOVKXi.OP_shift
+    assert isinstance(mov, ImmediateOperand)
+    assert mov.accepts(48) and not mov.accepts(8) and not mov.accepts(64)
+    add = i.I_ADDWrs.OP_shift
+    logical = i.I_ORRWrs.OP_shift
+    assert isinstance(add, ShiftOperand) and isinstance(logical, ShiftOperand)
+    assert add.accepts(31) and not add.accepts(32)
+    assert logical.accepts(3 << 6) and not add.accepts(3 << 6)
+
+
+def test_copy_encoding_31() -> None:
+    assert copy_form(r.R_X3, r.R_X4) == (i.I_ORRXrs, (r.R_XZR, r.R_X4))
+    assert copy_form(r.R_W0, r.R_WZR) == (i.I_ORRWrs, (r.R_WZR, r.R_WZR))
+    assert copy_form(r.R_SP, r.R_X4) == (i.I_ADDXri, (r.R_X4,))
+    assert copy_form(r.R_W0, r.R_WSP) == (i.I_ADDWri, (r.R_WSP,))
+    with pytest.raises(ValueError, match="XZR to SP"):
+        copy_form(r.R_SP, r.R_XZR)
+    with pytest.raises(ValueError, match="WSP to WZR"):
+        copy_form(r.R_WZR, r.R_WSP)
+
+
+@pytest.mark.parametrize(
+    ("cpu", "triple", "attrs"),
+    [
+        (
+            "neoverse-v2",
+            "aarch64-unknown-linux-gnu",
+            'vscale_range(1,16) "target-features"="+sve,+sve2,-fmv"',
+        ),
+        (
+            "apple-a14",
+            "arm64-apple-macosx14.0.0",
+            'ssp "target-features"="+pauth,+neon"',
+        ),
+    ],
+)
+def test_clang_attributes(cpu: str, triple: str, attrs: str) -> None:
+    module = parse(
+        StringIO(f'''target triple = "{triple}"
+define i32 @f(i32 %x) #0 {{ ret i32 %x }}
+attributes #0 = {{ nounwind uwtable "target-cpu"="{cpu}"
+  "frame-pointer"="non-leaf-no-reserve" {attrs} }}
+''')
+    )
+    assert module is not None
+    policy = aarch64_policy(module.functions[0])
+    assert policy.darwin == ("apple" in triple)
+    assert policy.target_cpu == cpu
+    assert "lse" in policy.features
+    assert ("sve" in policy.features) == (cpu == "neoverse-v2")
+
+
+def test_target_attributes() -> None:
+    assert subtarget_features("apple-m1", "") == subtarget_features("apple-a14", "")
+    assert "sve2" not in subtarget_features("neoverse-v2", "-sve")
+    for flag in ("+no-such-feature", "-no-such-feature"):
+        with pytest.raises(UnsupportedAttributeError, match="no-such-feature"):
+            subtarget_features("apple-m1", flag)
+    module = parse(StringIO('define void @f() "unknown-attribute" { ret void }'))
+    assert module is not None
+    with pytest.raises(UnsupportedAttributeError, match="unknown-attribute"):
+        aarch64_policy(module.functions[0])

@@ -8,6 +8,7 @@ x86.json
 
 # Generated files
 /x86/gen/
+/aarch64/gen/
 /asm2mir/gen/
 /llvm_ir/gen/
 

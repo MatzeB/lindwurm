@@ -84,7 +84,8 @@ LLVM source directory and with LC_ALL=C:
         lib/Target/X86/X86.td > x86.json
 
 The shared readers in llvmtables/ work on either target independently.
-`make generated` (also `make generated-x86`) builds just the x86 products.
+`make generated` builds both targets. Use `make generated-x86` or
+`make generated-aarch64` to build just one.
 `make tables-aarch64` builds the separate flake package tablegen-aarch64
 into build/aarch64/gen and filters register, instruction, feature,
 intrinsic and instruction flag inputs into build/aarch64/. To use an
@@ -121,7 +122,7 @@ Without Nix, set LLPARSE_X86_JSON to a dump made some other way, for example
 one shared with another worktree; X86GenInstrInfo.inc is expected beside it,
 or where LLPARSE_X86_INSTR_INFO says:
 
-    make generated LLPARSE_X86_JSON=/path/to/x86.json
+    make generated-x86 LLPARSE_X86_JSON=/path/to/x86.json
 
 A flake output built before the flake wrote the descriptions has none,
 which make reports; point LLPARSE_X86_JSON at a fresh `nix build

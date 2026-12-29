@@ -1,0 +1,157 @@
+"""Write the listed real AArch64 instructions, rejecting unknown layouts."""
+
+from __future__ import annotations
+
+import json
+import sys
+
+from llvmtables import Record
+from llvmtables.instruction_flags import apply_effects
+from llvmtables.instructions import (
+    constraints,
+    implicit_registers,
+    is_a,
+    operand_def,
+    operands,
+    register_class,
+)
+
+from .make_register_defs import CLASSES
+
+OPCODES = (
+    "ADDWrs",
+    "ADDXrs",
+    "ADDWri",
+    "ADDXri",
+    "SUBSWrs",
+    "SUBSXrs",
+    "ORRWrs",
+    "ORRXrs",
+    "MOVZWi",
+    "MOVZXi",
+    "MOVKWi",
+    "MOVKXi",
+    "RET",
+)
+
+# Split the two machine operands hidden in a shifted register or immediate.
+_SHIFTED = {
+    "arith_shifted_reg32": "ShiftOperand('shift', 32, False)",
+    "arith_shifted_reg64": "ShiftOperand('shift', 64, False)",
+    "logical_shifted_reg32": "ShiftOperand('shift', 32, True)",
+    "logical_shifted_reg64": "ShiftOperand('shift', 64, True)",
+}
+_IMMEDIATES = {
+    "movimm32_imm": (16, 1),
+    "movimm32_shift": (1, 16),
+    "movimm64_shift": (2, 16),
+}
+
+
+def write_instruction(
+    name: str, data: dict[str, Record], flags: dict[str, list[str]]
+) -> None:
+    record = data[name]
+    apply_effects(name, record, flags)
+    ties, early, unknown = constraints(record)
+    if early or unknown or record["isPseudo"] or not is_a(record, "AArch64Inst"):
+        raise ValueError(f"{name}: unsupported instruction or constraints")
+    # RET's exit edge carries state, including LLVM's unmodeled side effects.
+    if (
+        record["mayLoad"]
+        or record["mayStore"]
+        or (
+            name != "RET"
+            and (record["hasSideEffects"] or record["isTerminator"] or record["isCall"])
+        )
+    ):
+        raise ValueError(f"{name}: unsupported effects")
+    specs: list[str] = []
+    fields: list[str] = []
+    inputs: dict[str, int] = {}
+    for arg, key in operands(record, "ins"):
+        kind = operand_def(arg)
+        if key is None or (kind not in _SHIFTED and arg["kind"] != "def"):
+            raise ValueError(f"{name}: unsupported input {arg}")
+        if kind in _IMMEDIATES:
+            bits, step = _IMMEDIATES[kind]
+            specs.append(f"OP_{key}=ImmediateOperand({key!r}, {bits}, {step})")
+            fields.append(key)
+            continue
+        if kind in ("addsub_shifted_imm32", "addsub_shifted_imm64"):
+            specs.extend(
+                [
+                    f"OP_{key}=ImmediateOperand({key!r}, 12)",
+                    "OP_shift=ImmediateOperand('shift',1,12)",
+                ]
+            )
+            fields.extend((key, "shift"))
+            continue
+        cls = register_class(data, data[kind])["!name"]
+        if kind in _SHIFTED:
+            cls = data[kind]["MIOperandInfo"]["args"][0][0]["def"]
+            if arg.get("args") != [[None, "Rm"], [None, "shift"]]:
+                raise ValueError(f"{name}: unsupported shifted operand {arg}")
+            key = "Rm"
+        if cls not in CLASSES:
+            raise ValueError(f"{name}: unsupported input {kind}")
+        specs.append(f"OP_{key}=ReadRegister({key!r}, {len(inputs)}, r.CLS_{cls})")
+        inputs[key] = len(inputs)
+        if kind in _SHIFTED:
+            specs.append(f"OP_shift={_SHIFTED[kind]}")
+            fields.append("shift")
+    if implicit_registers(record, "Uses"):
+        raise ValueError(f"{name}: unsupported implicit use")
+    outputs = operands(record, "outs")
+    for i, (arg, key) in enumerate(outputs):
+        kind = operand_def(arg)
+        cls = register_class(data, data[kind])["!name"]
+        if cls not in CLASSES or key is None or arg["kind"] != "def":
+            raise ValueError(f"{name}: unsupported result {kind}")
+        tied = inputs[ties[key]] if key in ties else None
+        specs.append(
+            f"RES_{key}=WriteRegister({key!r}, {i}, r.CLS_{cls}, tied_to={tied})"
+        )
+    for i, reg in enumerate(implicit_registers(record, "Defs"), len(outputs)):
+        if reg != "NZCV":
+            raise ValueError(f"{name}: unsupported definition {reg}")
+        specs.append(f"RES_{reg}=WriteRegister(None, {i}, r.R_{reg})")
+    properties = "MIOperationProperties"
+    if fields:
+        properties = f"{name}Properties"
+        print(
+            f"@dataclass(slots=True, unsafe_hash=True)\n"
+            f"class {properties}(MIOperationProperties):"
+        )
+        for field in fields:
+            print(f"    {field}: int")
+    print(
+        f"I_{name}=mioperation_name(name={name!r}, asmstring={record['AsmString']!r}, "
+        f"namespace='aarch64', properties_type={properties},"
+    )
+    if name == "RET":
+        print("traits=(TERMINATOR,), control_flow=ControlFlowShape.EXIT,")
+    else:
+        print("traits=(),")
+    print(", ".join(specs), ")")
+
+
+def main() -> None:
+    data = json.load(sys.stdin)
+    with open(sys.argv[1], encoding="utf-8") as file:
+        flags = json.load(file)
+    print("""# Generated by aarch64.llvmtables.make_instruction_defs.
+from __future__ import annotations
+from dataclasses import dataclass
+from ir.ir import TERMINATOR
+from mir.mioperation import (ControlFlowShape, MIOperationProperties,
+    ReadRegister, WriteRegister, mioperation_name)
+from aarch64.operands import ImmediateOperand, ShiftOperand
+from aarch64.gen import registers as r
+""")
+    for name in OPCODES:
+        write_instruction(name, data, flags)
+
+
+if __name__ == "__main__":
+    main()

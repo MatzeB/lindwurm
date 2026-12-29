@@ -285,9 +285,9 @@ it names, next to the code that enforces it.
   content matters.
 - **Symbolic addresses**: wrap decoded global symbol names in `SymbolName`
   (`mir/symbol.py`) at parser and LLVM-to-MIR boundaries.
-- **Generated files**: `x86/gen/`, `asm2mir/gen/` and `llvm_ir/gen/` come
-  from `make generated` and are gitignored; don't edit them. An instruction
-  that should not take the state LLVM's side effects imply goes into
+- **Generated files**: `x86/gen/`, `aarch64/gen/`, `asm2mir/gen/` and `llvm_ir/gen/`
+  come from `make generated` and are gitignored. Do not edit them. An x86
+  instruction that should not take the state LLVM's side effects imply goes into
   `NO_STATE` in `x86/llvmtables/make_instruction_defs.py` with the reason
   (`LOAD_ONLY` for a pseudo that only loads); see `x86/llvmtables/README`.
 

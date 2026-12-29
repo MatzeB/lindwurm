@@ -9,8 +9,8 @@ must not change the output.
 NEW defaults to this checkout. Both need their generated files (`make
 generated`). The parts, each of which can be chosen with `--only`:
 
-- `generated`: the files below x86/gen, asm2mir/gen and llvm_ir/gen, byte
-  for byte, and which exist.
+- `generated`: the files below x86/gen, aarch64/gen, asm2mir/gen and llvm_ir/gen,
+  byte for byte, and which exist.
 - `passes`: `cg_test.py --list-passes`, the pass names in their order.
 - `asm`: the assembly of every `.ll` below NEW's test/ (but test/unit/),
   or of each `--input FILE` instead, and of the `.ll` files of each
@@ -59,7 +59,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-GENERATED = ("x86/gen", "asm2mir/gen", "llvm_ir/gen")
+GENERATED = ("x86/gen", "aarch64/gen", "asm2mir/gen", "llvm_ir/gen")
 PARTS = ("generated", "passes", "asm", "mir")
 TIME_LIMIT = 600
 # Exceptions that end a compile as a crash: the others, such as ValueError
