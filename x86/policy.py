@@ -214,6 +214,11 @@ class X86Policy:
     # function compiled for size.
     early_tail_duplication: int = 3
     tail_duplication: int = 2
+    # After layout, copy a block of a lone `ret` in place of each jump to
+    # it that layout left taken (`duplicate_return_targets()`): with the
+    # limits above at 0, a function compiled for size would otherwise
+    # trade one-byte returns for jumps of two or five.
+    bare_return_copies: bool = False
     # After layout, copy a block in a loop that ends in a conditional
     # branch, of at most this many instructions with the branch, into the
     # predecessors that jump to it and run at least `branch_tail_share`
@@ -951,6 +956,7 @@ def cold_policy(policy: X86Policy) -> X86Policy:
         size_push_share=_PROFILED_SIZE_PUSH_SHARE,
         early_tail_duplication=0,
         tail_duplication=0,
+        bare_return_copies=True,
     )
 
 
@@ -1212,10 +1218,16 @@ def policy_from_attributes(
         jump_table_density=0.4 if optimize_for_size else 0.1,
     )
     if optimize_for_size:
-        # No copies of returns: each repeats the epilogue and its unwind
-        # rows, where a jump to the one return is two bytes
+        # No copies of returns, as each repeats the epilogue and its
+        # unwind rows, where a jump to the one return is two bytes; only a
+        # lone `ret`, shorter than any jump, is copied after layout
         # (doc/tail_duplication.md, "Limits").
-        policy = replace(policy, early_tail_duplication=0, tail_duplication=0)
+        policy = replace(
+            policy,
+            early_tail_duplication=0,
+            tail_duplication=0,
+            bare_return_copies=True,
+        )
     return policy
 
 

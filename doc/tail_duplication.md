@@ -246,6 +246,22 @@ Ours:
   costs is a jump per call where such a function runs after all, as one
   that training missed does.
 
+  One return is copied all the same: a lone `ret`, in a function without
+  a frame or a path that has left it (`X86Policy.bare_return_copies`,
+  `duplicate_return_targets()`). It is one byte, and the jump to it two
+  or five, so every copy saves bytes; and as the copy changes neither the
+  stack nor a saved register, it needs no unwind rows. Without it, a
+  function that returns a different constant on each of many paths, as a
+  switch over names or table entries does, traded each `ret` for a jump
+  and grew. The copies are made after layout, where it is known which
+  predecessor comes right before the return and needs no jump at all;
+  only unconditional jumps take one, as a conditional branch to the return
+  would need a block of its own for the copy. A return with one more
+  instruction in front is not copied: `pop %rbx; ret` needs unwind rows
+  of its own, and the others, such as `xor %eax, %eax; ret`, take at
+  least three bytes, more than a short jump (doc/benchmark_log.md has what
+  copying those too would save).
+
 `cg_test.py --early-tail-duplication N --tail-duplication N
 --early-tail-duplication-frame-frequency F` sets the limits, 0 turning
 either of the first two off.

@@ -50,6 +50,7 @@ from mir import analyses
 from mir.arbitrary import localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_critical_edges, split_edges
+from mir.emitted_blocks import emits_nothing
 from mir.mifunction import COLD, REGISTERS_ASSIGNED, FunctionDebug, MIFunction
 from mir.mimodule import MIModule
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
@@ -77,6 +78,7 @@ from scheduler.tail_duplication import (
     duplicate_indirect_branches,
     duplicate_jump_targets,
     duplicate_return_blocks,
+    duplicate_return_targets,
 )
 from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
@@ -94,6 +96,7 @@ from x86.flags import (
 from x86.frame import x86_layout_frame
 from x86.gen.instructions import (
     I_JCC_1,
+    I_RET64,
     I_CALL64pcrel32,
     I_CALL64pcrel32_INVOKE,
     I_TEST8ri,
@@ -273,6 +276,22 @@ def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
     to it that layout left taken."""
     duplicate_jump_targets(function, clone_properties, limit)
     localize_unallocated_arbitrary(function)
+
+
+def _bare_return(block: Block) -> bool:
+    """Whether `block` emits nothing but a `ret`: one byte, where a jump
+    takes two or five, and nothing the unwinder needs a row for."""
+    emitted = [
+        operation for operation in block.operations if not emits_nothing(operation)
+    ]
+    return len(emitted) == 1 and emitted[0].name is I_RET64
+
+
+def x86_duplicate_bare_returns(function: MIFunction, enabled: bool) -> None:
+    """After layout, copy a block of a lone `ret` in place of each jump to
+    it that layout left taken, in code compiled for size."""
+    if enabled:
+        duplicate_return_targets(function, clone_properties, _bare_return)
 
 
 @managed_pass
@@ -805,6 +824,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(
             x86_duplicate_jump_targets,
             arguments=lambda state: (state.policy.tail_duplication,),
+        ),
+        _mir_stage(
+            x86_duplicate_bare_returns,
+            arguments=lambda state: (state.policy.bare_return_copies,),
         ),
         _mir_stage(x86_order_loop_bodies, arguments=lambda state: (state.policy,)),
         _mir_stage(x86_break_false_dependencies),

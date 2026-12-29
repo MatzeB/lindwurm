@@ -443,6 +443,8 @@ The surrounding passes and callee-save value model make allocation tractable:
   that jumps on, where layout left the jump taken, takes a copy of it, and
   so does one to a block in a loop of up to six instructions that ends in
   a conditional branch, from a predecessor at least a quarter as frequent.
+  In a function compiled for size, which copies none of these, a jump that
+  layout left taken to a block of a lone `ret` takes a copy of it.
 - **Block merging** (`scheduler/block_merging.py`, after LLVM's
   BranchFolder) keeps one copy of blocks that emit the same
   instructions and lead to the same blocks: the edge blocks of branches

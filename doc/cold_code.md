@@ -91,7 +91,8 @@ without a save too.
 **Return copies.** A cold function, like an `optsize` one, copies none of
 its returns, before or after allocation, nor jump targets after layout
 (doc/tail_duplication.md, "Limits"). Its paths share one epilogue and its
-unwind rows, and with them fewer returns come around the saves above.
+unwind rows, and with them fewer returns come around the saves above. Only
+a lone `ret`, shorter than the jump to it, is copied after layout.
 
 ## What was left out
 

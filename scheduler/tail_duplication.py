@@ -49,6 +49,15 @@ copy. A target whose predecessors all took copies goes. Targets that are
 entered by an indirect branch, landing pads, the entry, blocks that jump to
 themselves and blocks whose values are used beyond their outgoing edge stay.
 
+`duplicate_return_targets(function, clone_properties, short)` runs after
+`layout_blocks()` too, for code compiled for size, where the other passes
+copy nothing. It replaces the jump that ends a block with a copy of its
+target where `short(target)` holds, the target ends in an `EXIT`
+terminator, and it does not come next. `short` is the target's judgement
+that the copy takes no more bytes than the jump it replaces and needs no
+unwind rows of its own. A target whose predecessors all took copies goes;
+the entry, landing pads and addressed blocks stay.
+
 `duplicate_indirect_branches(function, clone_properties, limit)` runs after
 allocation. It copies computed-goto tails into unconditional predecessors,
 including calls whose register and frame requirements are already fixed.
@@ -73,7 +82,7 @@ Why, where it runs, and the limits: doc/tail_duplication.md.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from copy import copy
 from itertools import pairwise
 
@@ -589,5 +598,49 @@ def duplicate_jump_targets(
         _copy_into(target, source, values, clone_properties)
         targets.append(target)
     for target in targets:
+        if target.parent is not None and not target.ins:
+            remove_blocks(function, [target])
+
+
+def duplicate_return_targets(
+    function: MIFunction,
+    clone_properties: CloneProperties,
+    short: Callable[[Block], bool],
+) -> None:
+    """After layout, replace each jump to a block that leaves the function,
+    does not come next and is `short`, with a copy of that block (see the
+    module documentation)."""
+    assert function.has_property(BLOCKS_LAYOUTED)
+    # The order of the copies.
+    sort_incoming_edges(function.blocks)
+    entry = function.entry()
+    layout = emitted_blocks(function.blocks[:-1])
+    following = dict(pairwise(layout))
+    verdicts: dict[Block, bool] = {}
+    targets: list[Block] = []
+    for source in layout:
+        if not _jumps(source):
+            continue
+        target = source.outs[0].dest
+        if target is source or target is entry or following.get(source) is target:
+            continue
+        verdict = verdicts.get(target)
+        if verdict is None:
+            verdict = (
+                _shape(target) is ControlFlowShape.EXIT
+                and not is_landing_pad(target)
+                and not is_abnormal_entry(target)
+                and block_address(target) is None
+                and _self_contained(target)
+                and _clonable(target, clone_properties)
+                and short(target)
+            )
+            verdicts[target] = verdict
+        if not verdict:
+            continue
+        values = [operand.value for operand in source.outs[0].operands]
+        _copy_into(target, source, values, clone_properties)
+        targets.append(target)
+    for target in dict.fromkeys(targets):
         if target.parent is not None and not target.ins:
             remove_blocks(function, [target])

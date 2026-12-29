@@ -1,13 +1,15 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Captured from size_returns.ll: @speed copies its return and epilogue into
-// each path, @size, compiled for size, copies none (doc/tail_duplication.md,
-// "Limits").
+// each path, @size, compiled for size, copies none; @size_bare, compiled
+// for size without a frame, copies its lone ret where layout leaves a jump
+// to it (doc/tail_duplication.md, "Limits").
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare i64 @g(i64)
 declare i64 @speed(i64)
 declare i64 @size(i64) optsize
+declare i32 @size_bare(i32, i32, ptr) optsize
 }
 g = import generic
 func @speed {
@@ -127,5 +129,62 @@ func @size {
 // .LBB1_5:
 // 	movq	(%rsp), %rax
 // 	jmp	.LBB1_3
+// 	.cfi_endproc
+// ```
+func @size_bare {
+  attributes optsize
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [100]
+    %big:llvm<i1> = g.icmp [pred=$g.sgt] %x, %1
+    %2:llvm<i32> = g.iconst [9]
+    %3:llvm<i32> = g.iconst [5]
+    g.br [probabilities=(0x40000000, 0x40000000)] %big
+    > ^product %0
+    > ^small %0
+  ^product(%4:state):
+    %m:llvm<i32> = g.mul %y, %x
+    %5:state = g.store %m, %p, %4
+    g.br
+    > ^ret %5, %m
+  ^small(%6:state):
+    %over:llvm<i1> = g.icmp [pred=$g.sgt] %y, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %over
+    > ^flip %6
+    > ^quotient %6
+  ^flip(%7:state):
+    %8:state = g.store %x, %p, %7
+    %f:llvm<i32> = g.xor %y, %3
+    g.br
+    > ^ret %8, %f
+  ^quotient(%9:state):
+    %q:llvm<i32>, %10:state = g.sdiv %y, %x, %9
+    g.br
+    > ^ret %10, %q
+  ^ret(%11:state, %r:llvm<i32>):
+    g.return
+    > ^exit %11, %r
+  ^exit(%12:state, %13:llvm<i32>):
+}
+// ```output
+// size_bare:
+// 	.cfi_startproc
+// 	cmpl	$100, %edi
+// 	jg	.LBB2_3
+// 	cmpl	$9, %esi
+// 	jg	.LBB2_5
+// 	movl	%esi, %eax
+// 	cltd
+// 	idivl	%edi
+// 	retq
+// .LBB2_3:
+// 	movl	%esi, %eax
+// 	imull	%edi, %eax
+// 	movl	%eax, (%rdx)
+// 	retq
+// .LBB2_5:
+// 	movl	%edi, (%rdx)
+// 	movl	%esi, %eax
+// 	xorl	$5, %eax
+// 	retq
 // 	.cfi_endproc
 // ```
