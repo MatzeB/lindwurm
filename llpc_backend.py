@@ -10,7 +10,7 @@ from asm_emit.elf_sections import SectionOptions, add_section_arguments
 from cg_test import main as codegen
 from llvm_ir.keywords import InvalidKeywordError
 from passes.refusal import RefusedInputError
-from x86.codegen_options import (
+from x86.options import (
     add_codegen_arguments,
     codegen_argument_error,
     codegen_arguments,

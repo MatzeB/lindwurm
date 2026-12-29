@@ -32,6 +32,7 @@ from sys import stderr
 from typing import BinaryIO, TextIO
 
 import x86.isel as x86_isel
+import x86.options as x86_options
 from analysis.block_frequency import BlockFrequencyInfo
 from analysis.function_cost import (
     FunctionCost,
@@ -115,17 +116,10 @@ from regalloc.check import (
     check_value_flow,
     snapshot_value_flow,
 )
-from regalloc.context import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
 from x86.available_registers import missing_register_units
-from x86.codegen_options import (
-    add_codegen_arguments,
-    capture_codegen_argument,
-    codegen_argument_error,
-    codegen_arguments,
-)
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.debug_info import X86DebugTarget
@@ -146,10 +140,15 @@ from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
 from x86.isel.vector_legalize import widest_vector_policy
 from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.naked import check_naked_body
+from x86.options import (
+    add_codegen_arguments,
+    capture_codegen_argument,
+    codegen_argument_error,
+    codegen_arguments,
+)
 from x86.parse import parse_mir
 from x86.passes import (
     PHASE_STAGES,
-    PLACE_FOLDS,
     StageContext,
     X86PipelineOptions,
     configured_policy,
@@ -1444,114 +1443,7 @@ def main(argv: list[str] | None = None) -> None:
             default=[],
             help=f"print IR to stderr {when} this pass (repeatable)",
         )
-    parser.add_argument(
-        "--x86-isel-am-protect",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="protect pointer values from address-mode folding (default: on)",
-    )
-    parser.add_argument(
-        "--x86-isel-am-latency-folds",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="fold shared pointer sums into latency-critical loads of their "
-        "block in loops (default: on, off when optimizing for size)",
-    )
-    parser.add_argument(
-        "--loop-latency-order",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="order the bodies of innermost one-block loops by earliest start "
-        "after register allocation (default: on when tuning for Zen 5)",
-    )
-    parser.add_argument(
-        "--x86-stack-argument-homes",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="load stack arguments where they are needed, so that allocation "
-        "recreates them from their incoming slots (default: off)",
-    )
-    parser.add_argument(
-        "--scheduler",
-        choices=("current", "pressure"),
-        default="pressure",
-        help="block scheduler (default: pressure, which reorders the current "
-        "scheduler's result by register pressure; current stops there)",
-    )
-    parser.add_argument(
-        "--carry-loop-invariants",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="keep the invariants a loop has room for in registers of their "
-        "own through it (regalloc/loop_invariants.py; default: on)",
-    )
-    parser.add_argument(
-        "--regalloc-experiment",
-        action="append",
-        choices=sorted(REGALLOC_EXPERIMENTS),
-        default=[],
-        metavar="NAME",
-        help="enable a default-off allocator alternative; "
-        'repeatable (doc/regalloc.md, "Experiments"): '
-        + ", ".join(sorted(REGALLOC_EXPERIMENTS)),
-    )
-    parser.add_argument(
-        "--stack-coloring",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="share frame space between noninterfering private slots (default: on)",
-    )
-    parser.add_argument(
-        "--register-pressure",
-        action="store_true",
-        help="report block/function register pressure before allocation to "
-        "stderr, and what the pressure scheduler did",
-    )
-    parser.add_argument(
-        "--disambiguation",
-        choices=tuple(DISAMBIGUATION_CHOICES),
-        default="all",
-        help="the proofs memory queries may use to tell a store from a load's "
-        "bytes: all, same-base distances only, distinct objects only, or none "
-        "(doc/memory_disambiguation.md)",
-    )
-    parser.add_argument(
-        "--serial-state",
-        dest="parallel_loads",
-        action="store_false",
-        help="keep ordinary loads on a serial state chain for comparison",
-    )
-    parser.add_argument(
-        "--constant-load-state",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="detach safe loads of local constant globals from memory state",
-    )
-    parser.add_argument(
-        "--pure-call-state",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="detach speculatable memory-free calls from memory state",
-    )
-    parser.add_argument(
-        "--safe-div-state",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="detach integer divisions proved unable to trap",
-    )
-    parser.add_argument(
-        "--fixed-alloca-state",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="omit state dependencies from fixed-size entry allocas",
-    )
-    parser.add_argument(
-        "--transparent-intrinsics",
-        dest="no_code_intrinsic_state",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="omit state dependencies from selected no-code intrinsics",
-    )
+    x86_options.add_options(parser)
     parser.add_argument(
         "--llvm-intrinsic-attributes",
         action=argparse.BooleanOptionalAction,
@@ -1560,188 +1452,7 @@ def main(argv: list[str] | None = None) -> None:
         "with those LLVM gives them, as LLVM's reader does; by default only "
         "an intrinsic declared without attributes takes them",
     )
-    parser.add_argument(
-        "--parallel-read-calls",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="group eligible read-only and target intrinsic calls with ordinary loads",
-    )
-    parser.add_argument(
-        "--no-select-diamonds",
-        dest="select_diamonds",
-        action="store_false",
-        help="keep selects branchless for comparison",
-    )
-    parser.add_argument(
-        "--fp80-stack-regions",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="retain profitable shared extended values on the x87 stack",
-    )
-    parser.add_argument(
-        "--carried-readers-unreached",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="leave a reader of a loop-carried value that its next value "
-        "depends on to the register-need order where putting it first would "
-        "leave more values waiting than a register bank holds (default: on)",
-    )
-    parser.add_argument(
-        "--reassociate",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="reassociate scheduled integer sums for the critical path (default: on)",
-    )
-    parser.add_argument(
-        "--reassociate-lengthen",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="also reassociate where a register stays busy longer, if the "
-        "block's register pressure still fits (default: on)",
-    )
-    parser.add_argument(
-        "--no-cmov-conversion",
-        dest="cmov_conversion",
-        action="store_false",
-        help="keep every cmov instead of branching in hot loops",
-    )
-    parser.add_argument(
-        "--no-merge-blocks",
-        dest="merge_blocks",
-        action="store_false",
-        help="keep every copy of blocks that emit the same instructions",
-    )
-    parser.add_argument(
-        "--layout-ties",
-        choices=[ties.value for ties in LayoutTies],
-        default=LayoutTies.LADDERS.value,
-        help="which edge of a branch block layout lets fall through on a "
-        "frequency tie: the one not taken except for the next test of an "
-        "else-if ladder (ladders, the default), always the one not taken (the "
-        "rule before 2026-11-30), the taken one, or that in simple diamonds too",
-    )
-    parser.add_argument(
-        "--line-run-rounds",
-        type=int,
-        metavar="N",
-        help="keep a hot innermost loop within its fetch lines only where it "
-        "runs at least N rounds per fall-through into it (default 5)",
-    )
-    parser.add_argument(
-        "--line-run-entry-jump",
-        type=int,
-        metavar="MIN",
-        help="jump over a line run's padding on a fall-through only where "
-        "the fetch-line directive may add at least MIN bytes beyond the "
-        "block's own alignment, else fall through it; 0 jumps wherever "
-        "it pads; -1 (default) drops the fetch-line directive of a row "
-        "entered by falling through",
-    )
-    parser.add_argument(
-        "--no-prologue-spill-pushes",
-        dest="prologue_spill_pushes",
-        action="store_false",
-        help="store spills at the top of the frame's setup block instead of "
-        "pushing them",
-    )
-    parser.add_argument(
-        "--compact-frame",
-        action="store_true",
-        help="push spills at the frame setup only where the frame keeps its "
-        "size: not those whose slot stack coloring shares",
-    )
-    parser.add_argument(
-        "--relocation-model",
-        choices=("pic", "static"),
-        default="pic",
-        help="use small-model absolute addressing for ELF in static mode",
-    )
-    parser.add_argument(
-        "--enable-tlsdesc",
-        dest="tls_descriptors",
-        action="store_true",
-        help="reach thread-local variables through TLS descriptors where "
-        "__tls_get_addr would be called (-mtls-dialect=gnu2)",
-    )
-    parser.add_argument(
-        "--early-tail-duplication",
-        type=int,
-        metavar="N",
-        help="copy blocks that return, of at most N instructions, into their "
-        "predecessors before register allocation (0: none)",
-    )
-    parser.add_argument(
-        "--tail-duplication",
-        type=int,
-        metavar="N",
-        help="copy blocks that return, of at most N instructions with the "
-        "epilogue, into the predecessors jumping there (0: none)",
-    )
-    parser.add_argument(
-        "--branch-tail-duplication",
-        type=int,
-        metavar="N",
-        help="after layout, copy blocks in loops that end in a "
-        "conditional branch, of at most N instructions, into the frequent "
-        "predecessors jumping there (0: none)",
-    )
-    parser.add_argument(
-        "--common-tails",
-        type=int,
-        metavar="N",
-        help="share N or more instructions that blocks end in, the "
-        "terminator included (0: none, 1 is raised to 2)",
-    )
-    parser.add_argument(
-        "--common-tail-frequency",
-        type=float,
-        metavar="F",
-        help="only blocks that run at most F times per call jump to a shared tail",
-    )
-    parser.add_argument(
-        "--early-tail-duplication-frame-frequency",
-        type=float,
-        metavar="F",
-        help="in functions with calls, copy blocks that return only into "
-        "predecessors running at least F times per call (0: all)",
-    )
-    parser.add_argument(
-        "--regalloc-cost",
-        action="store_true",
-        help="report estimated instruction costs before/after regalloc to stderr",
-    )
-    parser.add_argument(
-        "--demand-placement",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="enable experimental code splitting with demand placement (default: off)",
-    )
-    parser.add_argument(
-        "--merge-equal-arguments",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="after placement's CSE, replace block arguments that hold what "
-        "another value holds on every edge (default: on)",
-    )
-    parser.add_argument(
-        "--no-place-fold",
-        dest="disabled_place_folds",
-        action="append",
-        choices=PLACE_FOLDS,
-        default=[],
-        help="leave out one of the load folds after placement; repeatable",
-    )
-    parser.add_argument(
-        "--no-flag-reuse",
-        action="store_true",
-        help="compare against zero with `test` even where the instruction "
-        "computing the value set the flags already",
-    )
-    parser.add_argument(
-        "--emit-cost",
-        action="store_true",
-        help="report costs after block layout, including stack adjustments, to stderr",
-    )
+    x86_options.add_more_options(parser)
     add_section_arguments(parser)
     add_codegen_arguments(parser)
     args = parser.parse_args(argv)
