@@ -49,6 +49,84 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-29 — Cycles of the pushes and no return copies in functions compiled for size (761ffa61a)
+
+The entry below measured bytes and instructions; these are the cycles of
+the same change, `-march=haswell -mtune=znver4`, PGO+ThinLTO, against
+b6858a74d. `perf stat` of user-space cycles and instructions on CPU 10 of
+the Ryzen 9 9950X, base and change back to back in alternating order,
+medians; the spread is (max−min)/median of an arm's rounds.
+
+Equal addresses: every function went into a section of its own,
+`.text.sorted.N`, which GNU ld's default script sorts by name. Functions
+compiled for speed, the same text in both builds, came first in base's
+order, so each had the same address in both (`nm`: 3065 in CPython, 102
+in zstd). The functions compiled for size followed in each build's own
+order. A pad at the end of the code and one in front of the writable
+segment kept `.rodata`, `.data` and `.bss` at the same addresses; every
+data object was checked equal. Natural links control nothing.
+
+First round, 15 rounds; instructions of the natural links:
+
+| Workload | equal addresses | natural links | instructions |
+| --- | ---: | ---: | ---: |
+| CPython richards | −1.59% | −0.45% | +0.10% |
+| CPython coroutines | +2.63% | +1.32% | +0.17% |
+| CPython regex_dna | −0.56% | −2.38% | +0.35% |
+| CPython scimark-montecarlo | +0.33% | +0.88% | +0.06% |
+| CPython json_dumps | | +0.32% | +0.18% |
+| CPython json_loads | | −1.20% | +0.11% |
+| CPython deltablue | | −0.72% | +0.06% |
+| CPython scimark-fft | | +0.02% | +0.11% |
+| zstd ref | +0.63% | +0.81% | −0.02% |
+| zstd train | +0.66% | +1.06% | −0.02% |
+| zstd decompress | +0.20% | +1.40% | 0.00% |
+| zstd test | −0.02% | −0.12% | 0.00% |
+
+zstd stayed up with equal addresses because two functions that training
+never ran are compiled for size and hot in its timed workloads:
+`ZSTD_RowFindBestMatch_noDict_5_4` (17% of ref's instructions, 25% of
+train's) and `ZSTD_compressBlock_doubleFast_extDict_generic` (8% of
+ref's). Their code changes, and equal addresses did not cover them.
+
+Second round: the executed functions compiled for size (at least 1% of a
+workload) also started at the same address in every build, each padded
+to the longest; a third arm, the variant, kept early tail duplication in
+functions compiled for size and set only the late limit to 0. 11 rounds,
+coroutines 45:
+
+| Workload | change | variant | spread |
+| --- | ---: | ---: | ---: |
+| zstd ref | +0.27% | −0.07% | 0.3–0.5% |
+| zstd train | +0.44% | +0.02% | 0.3–0.7% |
+| zstd decompress | −0.12% | 0.00% | 0.4–0.6% |
+| CPython coroutines | +2.08% | −0.33% | 6.5–7.6% |
+
+Pinning halved zstd's rise; the rest is the early tail duplication limit,
+which changes the allocation of `ZSTD_RowFindBestMatch_noDict_5_4` (it
+pushes RBP and takes other registers; 8 million fewer instructions in
+ref). CPython coroutines stays unresolved: its rounds spread by 7% in
+every arm.
+
+The variant, measured as the alternative and not taken, DynamoRIO counts
+of natural links against b6858a74d:
+
+| Suite | text bytes, change | text bytes, variant |
+| --- | ---: | ---: |
+| OpenSSL | −1.31% | −0.70% |
+| zstd | −1.14% | −0.49% |
+| Folly | −0.40% | −0.26% |
+| CPython | −0.64% | −0.27% |
+
+Its executed instructions: zstd ref +0.015% and train +0.024% (the change:
+−0.023% each); OpenSSL and Folly unchanged; in CPython coroutines,
+json_dumps, json_loads, scimark-fft and scimark-montecarlo flat (the
+change: +0.06 to +0.18%), regex_dna +0.16% (the loop rule's push in
+`sre_ucs1_charset`), richards +0.08%, deltablue +0.02%, and the untimed
+logging +0.13% (`ucs1lib_fastsearch`). The variant gives up about half the
+size for the cycles of functions that training missed; the change was
+taken.
+
 ## 2026-12-28 — Pushes and no return copies in functions compiled for size (5a6f723c5)
 
 The pushes of callee-saved registers by bytes (6b7076edf) and no return
