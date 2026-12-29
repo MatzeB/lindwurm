@@ -58,6 +58,7 @@ from mir.registers import (
     RegisterClass,
     RegisterUnits,
 )
+from mir.target_dialect import TargetDialect
 from mir.traits import DISTINCT, REMATERIALIZABLE, UNSCHEDULED
 
 from .check import Transfer as ValueTransfer
@@ -313,8 +314,10 @@ class NoRegisterError(Exception):
     for too much, as inline assembly's can; otherwise it is an internal
     error."""
 
-    def __init__(self, register_class: RegisterClass, operation: Operation) -> None:
-        super().__init__(f"No register in x.{register_class.name.lower()} can be freed")
+    def __init__(
+        self, register_class: RegisterClass, operation: Operation, spelling: str
+    ) -> None:
+        super().__init__(f"No register in {spelling} can be freed")
         self.register_class = register_class
         self.operation = operation
 
@@ -461,6 +464,8 @@ class RegAllocContext:
     cheaper_registers: dict[RegisterClass, tuple[RegisterClass, int]] = field(
         default_factory=dict
     )
+    # How the target spells its register classes, for diagnostics.
+    dialect: TargetDialect | None = None
     loop_rematerialization: dict[Value, dict[Loop[Block], float]] = field(
         default_factory=dict, repr=False
     )

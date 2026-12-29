@@ -3,7 +3,8 @@
 Core and extension operations register in the same generic dialect.
 SSA operands and edges use MIR's normal syntax. LLVM constants are quoted,
 self-contained typed literals; parsing them never evaluates Python code.
-Standalone function context is handled by x86/mir_context.py.
+Registers read in the dialect of the context's target
+(mir/target_dialect.py).
 """
 
 from __future__ import annotations
@@ -245,6 +246,19 @@ def _type_atom(parse: Parser) -> lt.Type:
     raise parse.fail(f"unknown LLVM type '{name}'")
 
 
+def _names_target_register(parse: Parser) -> bool:
+    """Whether the next name is in the target's dialect, as `x.rdi` is in
+    the ABI register of `llvm<i64>[x.rdi]`."""
+    token = parse.token
+    target = parse.context.dialect
+    if not isinstance(token, Name) or target is None:
+        return False
+    alias, dot, _ = token.text.partition(".")
+    return bool(dot) and (
+        alias == target.alias or parse.dialect_imports.get(alias) == target.name
+    )
+
+
 def parse_value_type(parse: Parser) -> Type | None:
     """A generic value type: `llvm<i32>` is the unlegalized LLVM type, `i32`
     the 32-bit carrier of an `i32`, and `i32<i8>` that of an `i8`. Types that
@@ -281,9 +295,7 @@ def parse_value_type(parse: Parser) -> Type | None:
     if parse.maybe(LBRACKET):
         seen: set[str] = set()
         while True:
-            if parse.token is DOLLAR or (
-                isinstance(parse.token, Name) and parse.token.text.startswith("x.")
-            ):
+            if parse.token is DOLLAR or _names_target_register(parse):
                 key = "register"
                 constraint = parse.context.parse_constraint(parse, True)
                 if not isinstance(constraint, FixedRegisterResult):

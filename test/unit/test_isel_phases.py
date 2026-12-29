@@ -36,6 +36,7 @@ from mir.mistate import StateType
 from mir.registers import Register
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
+from x86.dialect import X86_DIALECT
 from x86.gen.registers import R_RAX, R_RDI, R_RSI
 from x86.isel.abi_phases import ABIPlan, materialize_x86_abi, plan_x86_abi
 from x86.isel.legalize import (
@@ -294,7 +295,7 @@ def test_abi_constraints_preserve_types_extension_facts_and_ssa(
         assert known_extended(value, ExtensionKind.SIGN, 32)
         assert not known_extended(value, ExtensionKind.ZERO, 32)
     printed = StringIO()
-    print_type(print_context(printed), argument.type)
+    print_type(print_context(printed, X86_DIALECT), argument.type)
     assert printed.getvalue() == ":i32<i8>[x.rdi,signext=32]"
     _check(function)
 

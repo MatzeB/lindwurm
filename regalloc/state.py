@@ -470,5 +470,11 @@ def _take_register(
         # register instead.
         register = _evict_register(state, register_class, before, keep)
     if register is None:
-        raise NoRegisterError(register_class, before)
+        dialect = state.ctx.dialect
+        spelling = (
+            register_class.name.lower()
+            if dialect is None
+            else dialect.register_class(register_class)
+        )
+        raise NoRegisterError(register_class, before, spelling)
     return register

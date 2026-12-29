@@ -17,7 +17,7 @@ from ir.ir import (
     Value,
 )
 from isel import generic_ext_ops, generic_ops
-from isel.generic_symbols import UNQUALIFIED_SYMBOLS
+from isel.generic_symbols import GENERIC_UNQUALIFIED_SYMBOLS, SYMBOL_NAMESPACES
 from llvm_ir.metadata import MDNode
 from mir.exceptions import (
     ClauseKind,
@@ -56,6 +56,7 @@ from mir.mitarget import MITarget
 from mir.pseudo_probe import PseudoProbe, parse_probe, set_block_probes
 from mir.registers import Register
 from mir.stack_model import StackContentsType, StackModel
+from mir.target_dialect import TargetDialect, unqualified_symbols
 
 from .scan import (
     AT,
@@ -120,6 +121,20 @@ def _no_register(_name: str) -> Register | None:
     return None
 
 
+# The kinds of named constants of an older text form, `$P.SLT`, with the
+# dialect and kind of their replacement.
+_LEGACY_GENERIC_KINDS = {
+    "P": ("generic", "predicate"),
+    "AtomicOrdering": ("generic", "ordering"),
+    "TailCall": ("generic", "tail_call"),
+    "Linkage": ("generic", "linkage"),
+    "Visibility": ("generic", "visibility"),
+    "DLLStorage": ("generic", "dll_storage"),
+    "UnnamedAddr": ("generic", "unnamed_addr"),
+    "TLS": ("generic", "tls"),
+}
+
+
 @dataclass(slots=True)
 class ParseContext:
     """The dialect hooks, mirroring `PrintContext`'s.
@@ -139,12 +154,43 @@ class ParseContext:
     # Reads LLVM text of a kind of function entry: "attributes" for the
     # attributes of the function, "constant" for its personality.
     parse_llvm: Callable[[Parser, str, str], Any] = _no_llvm
-    symbol_namespaces: Mapping[tuple[str, str], tuple[type[Enum], bool]] = field(
-        default_factory=dict
-    )
     dialect_operations: Mapping[str, Mapping[str, OperationName]] = field(
         default_factory=dict
     )
+    # The target's dialect: its registers, classes and named constants. None
+    # reads generic MIR only.
+    dialect: TargetDialect | None = None
+    _target_unqualified: dict[str, Enum] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        dialect = self.dialect
+        self._target_unqualified = (
+            {}
+            if dialect is None
+            else unqualified_symbols(dialect.name, dialect.symbol_namespaces)
+        )
+
+    def symbol_namespace(
+        self, dialect: str, kind: str
+    ) -> tuple[type[Enum], bool] | None:
+        """The enum of a kind of named constant, and whether its members
+        also spell without the kind."""
+        if dialect == "generic":
+            return SYMBOL_NAMESPACES.get((dialect, kind))
+        if self.dialect is not None and dialect == self.dialect.name:
+            return self.dialect.symbol_namespaces.get(kind)
+        return None
+
+    def unqualified_symbol(self, dialect: str, name: str) -> Enum | None:
+        if dialect == "generic":
+            return GENERIC_UNQUALIFIED_SYMBOLS.get(name)
+        if self.dialect is not None and dialect == self.dialect.name:
+            return self._target_unqualified.get(name)
+        return None
+
+    def target_alias(self) -> str:
+        """The alias the target's dialect is written with."""
+        return "?" if self.dialect is None else self.dialect.alias
 
 
 @dataclass(slots=True)
@@ -190,22 +236,18 @@ class Parser:
         symbol = self.expect_name("a symbolic constant (namespace.name)")
         parts = symbol.split(".")
         if len(parts) not in (2, 3):
-            legacy_kinds = {
-                "P": ("g", "predicate"),
-                "CC": ("x", "cc"),
-                "AtomicOrdering": ("g", "ordering"),
-                "TailCall": ("g", "tail_call"),
-                "Linkage": ("g", "linkage"),
-                "Visibility": ("g", "visibility"),
-                "DLLStorage": ("g", "dll_storage"),
-                "UnnamedAddr": ("g", "unnamed_addr"),
-                "TLS": ("g", "tls"),
-            }
+            legacy_kinds = dict(_LEGACY_GENERIC_KINDS)
+            target = self.context.dialect
+            if target is not None:
+                legacy_kinds.update(
+                    (legacy, (target.name, kind))
+                    for legacy, kind in target.legacy_symbol_kinds.items()
+                )
             legacy, _, member = symbol.partition(".")
             if legacy in legacy_kinds:
-                alias, kind = legacy_kinds[legacy]
-                dialect = "generic" if alias == "g" else "x86"
-                namespace = self.context.symbol_namespaces.get((dialect, kind))
+                dialect, kind = legacy_kinds[legacy]
+                alias = "g" if dialect == "generic" else self.context.target_alias()
+                namespace = self.context.symbol_namespace(dialect, kind)
                 member_name = member.lower()
                 replacement = (
                     f"${alias}.{member_name}"
@@ -232,12 +274,12 @@ class Parser:
                     "symbolic constant names are lowercase: "
                     f"use '${dialect}.{name.lower()}'"
                 )
-            value = UNQUALIFIED_SYMBOLS.get((imported, name))
+            value = self.context.unqualified_symbol(imported, name)
             if value is None:
                 raise self.fail(f"unknown symbolic constant '${symbol}'")
             return value  # type: ignore[return-value]
         _, kind, name = parts
-        namespace = self.context.symbol_namespaces.get((imported, kind))
+        namespace = self.context.symbol_namespace(imported, kind)
         if namespace is None:
             raise self.fail(f"unknown symbolic constant namespace '${dialect}.{kind}'")
         enum, unqualified = namespace
@@ -258,26 +300,35 @@ class Parser:
     ) -> Register:
         if sigil:
             self.expect(DOLLAR)
-        spelling = self.expect_name("an x86 register ('x.rdi')")
+        target = self.context.dialect
+        if target is None:
+            raise self.fail("registers require a target dialect")
+        prefix = target.alias
+        example = f"{prefix}.{target.example_register}"
+        spelling = self.expect_name(f"an {target.name} register ('{example}')")
         alias, dot, register_name = spelling.partition(".")
-        if not dot or self.dialect_imports.get(alias) != "x86":
-            if spelling.isupper():
+        if not dot or self.dialect_imports.get(alias) != target.name:
+            if spelling.isupper() and target.legacy_registers:
                 hint = (
-                    f"x.{spelling.lower()}"
+                    f"{prefix}.{spelling.lower()}"
                     if type_position or not sigil
-                    else f"$x.{spelling.lower()}"
+                    else f"${prefix}.{spelling.lower()}"
                 )
                 old_spelling = f"${spelling}" if sigil else spelling
                 raise self.fail(f"old register '{old_spelling}'; use '{hint}'")
-            hint = "'$x.rdi' as an operand" if sigil else "'x.rdi' as a type"
-            raise self.fail(f"registers require an imported x86 dialect, e.g. {hint}")
+            hint = f"'${example}' as an operand" if sigil else f"'{example}' as a type"
+            raise self.fail(
+                f"registers require an imported {target.name} dialect, e.g. {hint}"
+            )
         if register_name != register_name.lower():
             raise self.fail(
                 f"register names are lowercase: use '${alias}.{register_name.lower()}'"
             )
         register = self.context.lookup_register(register_name)
         if register is None:
-            raise self.fail(f"unknown x86 register '${alias}.{register_name}'")
+            raise self.fail(
+                f"unknown {target.name} register '${alias}.{register_name}'"
+            )
         return register
 
     def fail(self, message: str) -> ParseError:
@@ -443,7 +494,8 @@ class Parser:
             self.expect(EQUAL)
             if not self.maybe_name("import"):
                 raise self.fail("expected 'import' after dialect alias and '='")
-            dialect = self.expect_name("a known dialect ('generic' or 'x86')")
+            known = " or ".join(f"'{name}'" for name in dialects)
+            dialect = self.expect_name(f"a known dialect ({known})")
             if dialect not in dialects:
                 raise self.fail(f"unknown dialect '{dialect}'")
             if alias in self.dialect_imports:
@@ -463,7 +515,11 @@ class Parser:
                 if isinstance(candidate, OperationName):
                     legacy = candidate
             if legacy is not None and legacy.namespace is not None:
-                alias = "g" if legacy.namespace == "generic" else "x"
+                alias = (
+                    "g"
+                    if legacy.namespace == "generic"
+                    else self.context.target_alias()
+                )
                 text_name = legacy.text_name or legacy.name
                 raise self.fail(
                     f"old operation spelling '{spelling}'; use '{alias}.{text_name}'"

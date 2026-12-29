@@ -28,6 +28,7 @@ from mir.mioperation import (
 from mir.registers import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import parse_mir_fragment
+from x86.dialect import X86_DIALECT
 
 
 class Part(IntEnum):
@@ -121,7 +122,7 @@ def _errors(function: MIFunction) -> str:
     for block in function.blocks[:-1]:
         if not block.operations or not block.operations[-1].has_trait(TERMINATOR):
             _jump(block, (function.exit(), ()))
-    ctx = MIVerifyContext()
+    ctx = MIVerifyContext(dialect=X86_DIALECT)
     check_function(ctx, function)
     return "\n".join(ctx.errors)
 
@@ -173,7 +174,7 @@ def test_rejects_operand_missing_from_use_list(uses: int) -> None:
     users = [_use(block, value) for _ in range(uses)]
     assert not _errors(function)
     value.uses.remove(users[-1].operands[0])
-    ctx = MIVerifyContext()
+    ctx = MIVerifyContext(dialect=X86_DIALECT)
     check_function(ctx, function)
     assert "operand missing in use list" in "\n".join(ctx.errors)
     assert ctx.use_sets is None

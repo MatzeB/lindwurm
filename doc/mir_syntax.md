@@ -21,9 +21,16 @@ func @abs {
 Target declarations are mandatory, nonempty, and file-scoped. Imports follow
 them and precede every function that uses them: `print_file()` puts them all
 first, while `cg_test.py`, which writes functions as it finishes them, imports
-a dialect right before the first function that needs it. `g` and `x` are canonical aliases for the
-generic and x86 dialects; files import only dialects they use, in `g`, then `x`
-order. Aliases are file-scoped, unique, and may bind only `generic` or `x86`.
+a dialect right before the first function that needs it. Besides the
+generic dialect, a file uses the dialect of its target; `g` is the canonical
+alias of the generic dialect, and the target's comes with it (`x` for x86).
+Files import only dialects they use, generic first. Aliases are file-scoped,
+unique, and may bind only `generic` or the target's dialect. The parse, print
+and verify contexts carry the target's `TargetDialect`
+(`mir/target_dialect.py`), which spells its registers, register classes and
+named constants; the generic layers name no target. Older spellings, such as
+uppercase registers or `$CC.SIGN`, are named with their replacement only by
+the target that had them, x86.
 A dialect operation, register, or symbolic constant requires its dialect to be
 imported. Unknown dialects, duplicate aliases, undeclared aliases, and old
 unqualified spellings are errors with source line numbers.

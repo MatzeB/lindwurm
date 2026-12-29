@@ -21,6 +21,7 @@ from mir_print.print import (
 )
 from mir_print.print import print_context as mir_print_context
 
+from .dialect import X86_DIALECT
 from .fp80_expression import ExpressionProgram
 from .inline_asm import InlineAsmProperties
 from .operands import (
@@ -133,7 +134,7 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
             return _constant_address_str(value, function)
         case "CCODE":
             assert isinstance(value, CCODE)
-            return f"$x.{value.name.lower()}"
+            return X86_DIALECT.symbol(value)
         case "RegisterClass | None":
             # ARBITRARY of the state type has no register class.
             if value is None:
@@ -261,7 +262,7 @@ def format_select_hints(properties: object) -> str | None:
 
 
 def print_context(out: TextIO) -> PrintContext:
-    context = mir_print_context(out)
+    context = mir_print_context(out, X86_DIALECT)
     context.print_type = print_generic_type
     context.print_attributes = print_attributes
     return context

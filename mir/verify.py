@@ -75,6 +75,7 @@ from mir.registers import (
     SubRegIndex,
     get_recursive_sub_register,
 )
+from mir.target_dialect import TargetDialect
 from passes.analysis import AnalysisManager
 
 from .analyses import dominators
@@ -168,6 +169,15 @@ class MIVerifyContext(VerifyContext):
     # tables may list more than its features give it. No value may be in one;
     # a clobber mask may name them.
     unavailable: RegisterUnits = 0
+    # How the target spells its register classes in messages; without one
+    # they go by their bare names.
+    dialect: TargetDialect | None = None
+
+    def class_name(self, register_class: RegisterClass) -> str:
+        dialect = self.dialect
+        if dialect is None:
+            return register_class.name.lower()
+        return dialect.register_class(register_class)
 
 
 def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None:
@@ -206,7 +216,7 @@ def _check_register_class(
     ctx: MIVerifyContext, register: Register, register_class: RegisterClass
 ) -> None:
     if register not in register_class.members:
-        class_name = f"x.{register_class.name.lower()}"
+        class_name = ctx.class_name(register_class)
         ctx.error(f"Register {register.name} not a member of {class_name}")
 
 
@@ -275,14 +285,14 @@ def _check_value_fits_class(
         if not fixed_register_feeds(register, register_class):
             ctx.error(
                 f"value in {value_type.register.name} read by an operand of "
-                f"x.{register_class.name.lower()}"
+                f"{ctx.class_name(register_class)}"
             )
     elif isinstance(value_type, RegisterClassResult):
         value_class = value_type.register_class
         if not share_members(value_class, register_class):
             ctx.error(
-                f"value of x.{value_class.name.lower()} read by an operand of "
-                f"x.{register_class.name.lower()}"
+                f"value of {ctx.class_name(value_class)} read by an operand of "
+                f"{ctx.class_name(register_class)}"
             )
 
 
@@ -329,7 +339,7 @@ def _check_operand_constraint(
                 for member in outer
             ):
                 ctx.error(
-                    f"No register of x.{outer.name.lower()} around {register.name}"
+                    f"No register of {ctx.class_name(outer)} around {register.name}"
                 )
         return
 
@@ -533,16 +543,16 @@ def _check_edge_bank(
     expected = _units(argument)
     if units is not None and expected is not None and not units & expected:
         ctx.error(
-            f"A value in {_register_name(value_type)} cannot be copied to a "
-            f"block argument in {_register_name(argument)}"
+            f"A value in {_register_name(ctx, value_type)} cannot be copied to a "
+            f"block argument in {_register_name(ctx, argument)}"
         )
 
 
-def _register_name(typ: Type) -> str:
+def _register_name(ctx: MIVerifyContext, typ: Type) -> str:
     if isinstance(typ, FixedRegisterResult):
         return typ.register.name
     assert isinstance(typ, RegisterClassResult)
-    return f"x.{typ.register_class.name.lower()}"
+    return ctx.class_name(typ.register_class)
 
 
 def _check_referenced_operands(

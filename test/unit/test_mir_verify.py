@@ -16,6 +16,7 @@ from mir.mistate import type_state
 from mir.registers import Register
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import parse_mir_fragment
+from x86.dialect import X86_DIALECT
 
 
 def _operation(block: Block, shape: ControlFlowShape) -> Operation:
@@ -50,7 +51,7 @@ def _function(shape: ControlFlowShape, edge_count: int) -> MIFunction:
 def _errors(function: MIFunction) -> list[str]:
     """The verifier's messages, but for blocks the entry does not reach: the
     shapes without edges leave `dest` so."""
-    ctx = MIVerifyContext()
+    ctx = MIVerifyContext(dialect=X86_DIALECT)
     check_function(ctx, function)
     return [
         error for error in ctx.errors if "Not reachable from the entry" not in error

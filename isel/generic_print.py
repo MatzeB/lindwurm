@@ -1,8 +1,8 @@
 """Print generic MIR types, constant payloads, and operation attributes.
 
 SSA operands and edges use MIR's normal syntax. LLVM constants print as quoted,
-self-contained typed literals. Standalone function context is handled by
-x86/mir_context.py.
+self-contained typed literals. Registers print in the dialect of the
+context's target (mir/target_dialect.py).
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
 from mir.pseudo_probe import PseudoProbe, probe_text
+from mir.target_dialect import TargetDialect
 from mir_parse.scan import (
     quote_bytes,
     quote_string,
@@ -89,8 +90,11 @@ def _format_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, Enum):
-        dialect, kind, unqualified = SYMBOL_PREFIXES[type(value)]
-        alias = "g" if dialect == "generic" else "x"
+        prefix = SYMBOL_PREFIXES.get(type(value))
+        if prefix is None:
+            raise ValueError(f"not a generic MIR constant: {value!r}")
+        _, kind, unqualified = prefix
+        alias = "g"
         if unqualified:
             return f"${alias}.{value.name.lower()}"
         return f"${alias}.{kind}.{value.name.lower()}"
@@ -307,7 +311,7 @@ def print_type(out: PrintContext, value_type: Type) -> None:
     if isinstance(value_type, (LLVMValueType, LegalizedScalarType)):
         details = []
         if (constraint := value_type.register_constraint) is not None:
-            register = format_register_type(constraint.register)
+            register = format_register_type(out, constraint.register)
             if constraint.subregister_index is not None:
                 register += f"<{constraint.subregister_index.name}>"
             details.append(register)
@@ -317,8 +321,8 @@ def print_type(out: PrintContext, value_type: Type) -> None:
             out.write(f"[{','.join(details)}]")
 
 
-def print_context(out: TextIO) -> PrintContext:
-    context = mir_print_context(out)
+def print_context(out: TextIO, dialect: TargetDialect | None = None) -> PrintContext:
+    context = mir_print_context(out, dialect)
     context.print_type = print_type
     context.print_attributes = print_attributes
     return context

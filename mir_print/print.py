@@ -5,6 +5,11 @@ calls out through `value_names`, `print_type` and `print_operand_type`; this
 module supplies register constraints and the function's own value names. The
 format lives entirely in the generic half.
 
+A target's registers, classes and dialect import are spelled the way its
+`TargetDialect` says, which the context carries; a context without one, as
+for debug printing, writes registers by their bare names, which do not read
+back.
+
 setup_dunder_str() enables occasional debug printing with a fresh context per
 conversion; pass a target's print_context factory to include its attributes.
 Performance-sensitive callers should reuse a context with the print_* functions.
@@ -66,25 +71,50 @@ from mir.module_data import data_block
 from mir.pseudo_probe import block_probes, probe_text
 from mir.registers import Register, RegisterClass
 from mir.stack_model import StackContentsType, StackModel
+from mir.target_dialect import TargetDialect
 from mir_parse.scan import quote_name, quote_string
 
 
-def format_register(register: Register) -> str:
-    """Canonical spelling for an x86 physical register."""
-    return f"$x.{register.name.lower()}"
+@dataclass(slots=True)
+class MIPrintContext(PrintContext):
+    """A print context that knows the target's dialect."""
+
+    dialect: TargetDialect | None = None
 
 
-def format_register_type(register: Register) -> str:
+def target_dialect(out: PrintContext) -> TargetDialect | None:
+    """The dialect registers and classes print in."""
+    return out.dialect if isinstance(out, MIPrintContext) else None
+
+
+def format_register(out: PrintContext, register: Register) -> str:
+    """Canonical spelling for a physical register operand. Without a target,
+    as in debug printing (setup_dunder_str()), by its bare name."""
+    dialect = target_dialect(out)
+    if dialect is None:
+        return f"${register.name.lower()}"
+    return dialect.register(register)
+
+
+def format_register_type(out: PrintContext, register: Register) -> str:
     """Canonical spelling for a physical register used as a type constraint."""
-    return f"x.{register.name.lower()}"
+    dialect = target_dialect(out)
+    if dialect is None:
+        return register.name.lower()
+    return dialect.register_type(register)
 
 
-def function_dialects(function: MIFunction) -> set[str]:
+def function_dialects(function: MIFunction, target: str | None) -> set[str]:
+    """The dialects `function` needs: generic, the target's named `target`,
+    or both. A register needs the target's."""
+    # A register marks the target's dialect as used.
+    target_name = "" if target is None else target
+    known = {"generic", target_name}
     used = {
         operation.name.namespace
         for block in function.blocks
         for operation in block.operations
-        if operation.name.namespace in ("generic", "x86")
+        if operation.name.namespace in known
     }
     for block in function.blocks:
         values = [*block.arguments]
@@ -94,18 +124,32 @@ def function_dialects(function: MIFunction) -> set[str]:
                 isinstance(constraint, FixedRegisterOperand)
                 for constraint in operand_constraints(operation)
             ):
-                used.add("x86")
+                used.add(target_name)
         for value in values:
             value_type = value.type
             if isinstance(value_type, FixedRegisterResult) or (
                 isinstance(value_type, RegisterClassResult)
                 and value_type._register is not None
             ):
-                used.add("x86")
+                used.add(target_name)
             constraint = getattr(value_type, "register_constraint", None)
             if constraint is not None:
-                used.add("x86")
+                used.add(target_name)
+    used.discard("")
     return used
+
+
+def dialect_imports(out: PrintContext, function: MIFunction | None) -> dict[str, str]:
+    """The dialects `function` needs, in the order they are imported, with
+    the alias each is written with; all the context knows with None."""
+    target = out.dialect if isinstance(out, MIPrintContext) else None
+    imports = {"generic": "g"}
+    if target is not None:
+        imports[target.name] = target.alias
+    if function is None:
+        return imports
+    used = function_dialects(function, None if target is None else target.name)
+    return {dialect: alias for dialect, alias in imports.items() if dialect in used}
 
 
 @dataclass(slots=True)
@@ -151,20 +195,23 @@ def print_subregister_index(
     out.write(f"<{subregister_index.name}>")
 
 
-def format_register_class(register_class: RegisterClass) -> str:
-    """Canonical x86 dialect spelling for a generated register class."""
-    return f"x.{register_class.name.lower()}"
+def format_register_class(out: PrintContext, register_class: RegisterClass) -> str:
+    """Canonical spelling for a register class in the target's dialect."""
+    dialect = target_dialect(out)
+    if dialect is None:
+        return register_class.name.lower()
+    return dialect.register_class(register_class)
 
 
 def print_operand_constraint(out: PrintContext, type: Type | None) -> None:
     if isinstance(type, FixedRegisterOperand):
-        out.write(f":{format_register_type(type.expected_register)}")
+        out.write(f":{format_register_type(out, type.expected_register)}")
         print_subregister_index(out, type.subregister_index)
     elif isinstance(type, RegisterClassOperand):
-        out.write(f":{format_register_class(type.register_class)}")
+        out.write(f":{format_register_class(out, type.register_class)}")
         print_subregister_index(out, type.subregister_index)
         if type.outer_class is not None:
-            out.write(f"<in {format_register_class(type.outer_class)}>")
+            out.write(f"<in {format_register_class(out, type.outer_class)}>")
     elif isinstance(type, StateType):
         out.write(":state")
     elif isinstance(type, StackContentsType):
@@ -185,18 +232,18 @@ def print_type(out: PrintContext, type: Type) -> None:
     the register it was given.
     """
     if isinstance(type, FixedRegisterResult):
-        out.write(f":{format_register_type(type.register)}")
+        out.write(f":{format_register_type(out, type.register)}")
         print_subregister_index(out, type.subregister_index)
         if type.early_clobber:
             out.write("<early_clobber>")
     elif isinstance(type, RegisterClassResult):
         register = type._register
-        out.write(f":{format_register_class(type.register_class)}")
+        out.write(f":{format_register_class(out, type.register_class)}")
         print_subregister_index(out, type.subregister_index)
         if type.early_clobber:
             out.write("<early_clobber>")
         if register is not None:
-            out.write(f"[{format_register_type(register)}]")
+            out.write(f"[{format_register_type(out, register)}]")
     elif isinstance(type, StateType):
         out.write(":state")
     elif isinstance(type, StackContentsType):
@@ -275,13 +322,14 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
         out.write(f" pseudo_probes=({texts})")
 
 
-def print_context(out: TextIO) -> PrintContext:
-    return PrintContext(
+def print_context(out: TextIO, dialect: TargetDialect | None = None) -> PrintContext:
+    return MIPrintContext(
         out=out,
         value_names=MIValueNames(),
         print_block_attributes=print_block_attributes,
         print_type=print_type,
         print_operand_type=print_operand_type,
+        dialect=dialect,
     )
 
 
@@ -319,7 +367,7 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
         if stack_object.offset is not None:
             out.write(f", offset={stack_object.offset}")
         if stack_object.pushed is not None:
-            out.write(f", pushed={format_register(stack_object.pushed)}")
+            out.write(f", pushed={format_register(out, stack_object.pushed)}")
         if stack_object.pushed_store:
             out.write(", pushed_store=true")
         if stack_object.protector:
@@ -348,8 +396,10 @@ def print_file(out: PrintContext, module: MIModule) -> None:
     print_target(out, module.target)
     print_addrsig(out, module.addrsig)
     out.write(data_block(module))
-    used = set().union(*(function_dialects(function) for function in module.functions))
-    for dialect, alias in (("generic", "g"), ("x86", "x")):
+    used: set[str] = set()
+    for function in module.functions:
+        used.update(dialect_imports(out, function))
+    for dialect, alias in dialect_imports(out, None).items():
         if dialect in used:
             out.write(f"{alias} = import {dialect}\n")
     for function in module.functions:

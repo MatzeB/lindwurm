@@ -80,7 +80,7 @@ from mir.output_blocks import (
 )
 from mir.verify import MIVerifyContext, check_function, check_generic_phase
 from mir_parse.parse import ParseError
-from mir_print.print import function_dialects, print_addrsig, print_target
+from mir_print.print import dialect_imports, print_addrsig, print_target
 from mir_print.print import print_file as print_mir_file
 from mir_print.print import print_function as print_mir_function
 from mir_print.print import setup_dunder_str as mir_setup_dunder_str
@@ -113,6 +113,7 @@ from x86.codegen_options import (
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.debug_info import X86DebugTarget
+from x86.dialect import X86_DIALECT
 from x86.elf_sections import (
     ELFSections,
     SectionOptions,
@@ -294,6 +295,7 @@ def check_mir(
         scalar_policy=X86_SCALAR_LEGALIZATION,
         unspillable=UNSPILLABLE_REGISTERS,
         final_register_classes=final_register_classes,
+        dialect=X86_DIALECT,
     )
     if function.policy is not None:
         if full and function.generic_phase is not None:
@@ -311,6 +313,7 @@ def check_selection_input(state: StageContext) -> None:
     ctx = MIVerifyContext(
         scalar_policy=X86_SCALAR_LEGALIZATION,
         vector_policy=widest_vector_policy(state.policy),
+        dialect=X86_DIALECT,
     )
     check_generic_phase(ctx, state.mir())
     if print_verify_errors(ctx, "Generic phase check failed before selection:"):
@@ -724,9 +727,8 @@ def write_mir(ctx: CGContext, state: StageContext, function: MIFunction) -> None
         out.write(data_block(state.module, [function], ctx.data_printer))
     # Functions are written as they are done, so a dialect is imported where
     # one first needs it.
-    used = function_dialects(function)
-    for dialect, alias in (("generic", "g"), ("x86", "x")):
-        if dialect in used and dialect not in ctx.output_dialects:
+    for dialect, alias in dialect_imports(out, function).items():
+        if dialect not in ctx.output_dialects:
             out.write(f"{alias} = import {dialect}\n")
             ctx.output_dialects.add(dialect)
     if ctx.print_analyses:

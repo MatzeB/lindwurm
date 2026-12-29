@@ -7,7 +7,6 @@ from typing import Any, TextIO, cast
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from ir.print import format_operation_name
 from isel import generic_parse
-from isel.generic_symbols import SYMBOL_NAMESPACES
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import set_successor_probabilities
@@ -49,10 +48,10 @@ from mir_parse.scan import (
     OperandIndex,
     QuotedName,
 )
-from mir_print.print import format_register_class
 from x86.lifetime import LIFETIME_CONTENTS, LIFETIME_MARKERS
 
 from . import fp80_call, fp80_expression, generic_ops
+from .dialect import X86_DIALECT
 from .division import GUARDED_DIVISIONS
 from .fp80 import OPCODES as FP80_OPCODES
 from .fp80_expression import OPCODES as FP80_EXPRESSION_OPCODES
@@ -168,7 +167,7 @@ def _registers_by_name() -> dict[str, Register]:
 
 def _register_classes_by_name() -> dict[str, RegisterClass]:
     result = {
-        format_register_class(value): value
+        X86_DIALECT.register_class(value): value
         for value in vars(registers).values()
         if isinstance(value, RegisterClass)
     }
@@ -199,6 +198,18 @@ def lookup_operation_name(name: str) -> OperationName | None:
 
 def lookup_register(name: str) -> Register | None:
     return _REGISTERS.get(name)
+
+
+def _names_register(parse: Parser, spelling: str) -> bool:
+    """Whether `spelling` names an x86 register, `x.rdi`, by the canonical
+    alias or the one the file imports x86 with; parse_register() says what
+    is wrong with the first if x86 is not imported."""
+    alias, separator, name = spelling.partition(".")
+    return (
+        bool(separator)
+        and (alias == X86_DIALECT.alias or parse.dialect_imports.get(alias) == "x86")
+        and lookup_register(name) is not None
+    )
 
 
 def lookup_register_class(parse: Parser, name: str) -> RegisterClass | None:
@@ -243,12 +254,7 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         raise parse.fail(
             f"register type constraints omit '$'; use 'x.{register.name.lower()}'"
         )
-    if (
-        isinstance(parse.token, Name)
-        and parse.token.text.startswith("x.")
-        and parse.context.lookup_register(parse.token.text.removeprefix("x."))
-        is not None
-    ):
+    if isinstance(parse.token, Name) and _names_register(parse, parse.token.text):
         register = parse.parse_register(sigil=False)
         if for_result and parse.maybe(LESS):
             if parse.maybe_name("early_clobber"):
@@ -811,7 +817,7 @@ def parse_context() -> ParseContext:
         parse_llvm=generic_parse.parse_llvm,
         finish_operation=finish_operation,
         lookup_register=lookup_register,
-        symbol_namespaces=SYMBOL_NAMESPACES,
+        dialect=X86_DIALECT,
         dialect_operations=_DIALECT_OPERATIONS,
     )
 

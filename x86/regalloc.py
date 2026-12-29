@@ -30,6 +30,7 @@ from regalloc.context import NoRegisterError, RegAllocContext
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import allocate_registers
 
+from .dialect import X86_DIALECT
 from .evex import (
     admit_extended_registers,
     evex_forms,
@@ -458,6 +459,7 @@ def x86_allocate_registers(
         cheaper_registers=_cheaper_registers(policy),
         carry_loop_invariants=carry_loop_invariants,
         experiments=experiments,
+        dialect=X86_DIALECT,
     )
     try:
         allocate_registers(ctx, function, am=am, check_liveness=check_liveness)
