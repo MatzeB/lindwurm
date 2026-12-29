@@ -41,25 +41,25 @@ func @column {
 // column:
 // 	.cfi_startproc
 // 	vpbroadcastq	.Lconst.column.f64.0000000000002580(%rip), %ymm2
-// 	vpmuludq	%ymm2, %ymm0, %ymm3
-// 	vpsrlq	$32, %ymm0, %ymm0
+// 	vpsrlq	$32, %ymm0, %ymm3
+// 	vpmuludq	%ymm2, %ymm3, %ymm3
 // 	vpmuludq	%ymm2, %ymm0, %ymm0
-// 	vpsllq	$32, %ymm0, %ymm0
-// 	vpaddq	%ymm0, %ymm3, %ymm3
-// 	vxorps	%ymm0, %ymm0, %ymm0
-// 	vpcmpeqd	%ymm2, %ymm2, %ymm2
-// 	vgatherqpd	%ymm2, (%rdi,%ymm3), %ymm0
-// 	vmulpd	%ymm1, %ymm0, %ymm0
-// 	vmovq	%xmm3, %rax
-// 	vmovsd	%xmm0, (%rdi,%rax)
-// 	vpextrq	$1, %xmm3, %rax
-// 	vmovhps	%xmm0, (%rdi,%rax)
+// 	vpsllq	$32, %ymm3, %ymm3
+// 	vpaddq	%ymm3, %ymm0, %ymm0
+// 	vxorps	%ymm2, %ymm2, %ymm2
+// 	vpcmpeqd	%ymm3, %ymm3, %ymm3
+// 	vgatherqpd	%ymm3, (%rdi,%ymm0), %ymm2
+// 	vmulpd	%ymm1, %ymm2, %ymm2
+// 	vmovq	%xmm0, %rax
+// 	vmovsd	%xmm2, (%rdi,%rax)
+// 	vpextrq	$1, %xmm0, %rax
+// 	vmovhps	%xmm2, (%rdi,%rax)
+// 	vextracti128	$1, %ymm2, %xmm1
 // 	vextracti128	$1, %ymm0, %xmm0
-// 	vextracti128	$1, %ymm3, %xmm1
-// 	vmovq	%xmm1, %rax
-// 	vmovsd	%xmm0, (%rdi,%rax)
-// 	vpextrq	$1, %xmm1, %rax
-// 	vmovhps	%xmm0, (%rdi,%rax)
+// 	vmovq	%xmm0, %rax
+// 	vmovsd	%xmm1, (%rdi,%rax)
+// 	vpextrq	$1, %xmm0, %rax
+// 	vmovhps	%xmm1, (%rdi,%rax)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

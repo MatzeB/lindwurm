@@ -264,8 +264,8 @@ func @quot_rem_gather {
 // 	vpbroadcastq	.Lconst.quot_rem_gather.f64.00000000ffffffff(%rip), %zmm3
 // 	vpandq	%zmm3, %zmm2, %zmm5
 // 	vpaddq	%zmm5, %zmm0, %zmm0
-// 	vpsrlq	$32, %zmm2, %zmm2
 // 	vpsrlq	$32, %zmm0, %zmm0
+// 	vpsrlq	$32, %zmm2, %zmm2
 // 	vpaddq	%zmm0, %zmm2, %zmm2
 // 	vpaddq	%zmm2, %zmm4, %zmm4
 // 	vpsrlq	$17, %zmm4, %zmm4
@@ -282,8 +282,8 @@ func @quot_rem_gather {
 // 	vpmuludq	%zmm4, %zmm5, %zmm5
 // 	vpandq	%zmm3, %zmm2, %zmm3
 // 	vpaddq	%zmm3, %zmm0, %zmm0
-// 	vpsrlq	$32, %zmm2, %zmm2
 // 	vpsrlq	$32, %zmm0, %zmm0
+// 	vpsrlq	$32, %zmm2, %zmm2
 // 	vpaddq	%zmm0, %zmm2, %zmm2
 // 	vpaddq	%zmm2, %zmm5, %zmm5
 // 	vpsrlq	$18, %zmm5, %zmm5

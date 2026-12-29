@@ -134,13 +134,13 @@ func @run {
 // 	movq	(%rdi), %rsi
 // 	addq	(%rdx), %rsi
 // 	movq	%rsi, (%rdi)
-// 	addq	%rsi, %r13
+// 	imulq	%rsi, %r13
+// 	addq	$3, %r13
 // 	imulq	%rsi, %r12
-// 	addq	$3, %r12
+// 	addq	$4, %r12
 // 	imulq	%rsi, %rbp
-// 	addq	$4, %rbp
-// 	imulq	%rsi, %rcx
-// 	addq	$5, %rcx
+// 	addq	$5, %rbp
+// 	addq	%rsi, %rcx
 // 	imulq	%rsi, %rax
 // 	addq	$6, %rax
 // .LBB0_2:
@@ -168,8 +168,8 @@ func @run {
 // 	cmpq	%rbx, %rbp
 // 	jb	.LBB0_6
 // 	movq	32(%rsp), %rdx
-// 	movq	16(%rsp), %rbp
 // 	movq	8(%rsp), %rcx
+// 	movq	16(%rsp), %rbp
 // 	movq	(%rsp), %rax
 // 	jmp	.LBB0_2
 // .LBB0_8:
@@ -182,11 +182,11 @@ func @run {
 // 	movq	(%rsp), %rax
 // 	jmp	.LBB0_2
 // .LBB0_9:
-// 	addq	%r12, %r13
-// 	addq	%rbp, %r13
-// 	addq	%rcx, %r13
-// 	addq	%rax, %r13
-// 	movq	%r13, (%rdx)
+// 	addq	%r13, %rcx
+// 	addq	%r12, %rcx
+// 	addq	%rbp, %rcx
+// 	addq	%rax, %rcx
+// 	movq	%rcx, (%rdx)
 // 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 56
 // 	popq	%rbx

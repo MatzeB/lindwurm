@@ -145,14 +145,14 @@ func @ne_count_4i32 {
 // 	notl	%ecx
 // 	andl	$15, %ecx
 // 	movl	%ecx, %edx
+// 	shrl	$1, %edx
 // 	andl	$85, %edx
-// 	shrl	$1, %ecx
 // 	andl	$85, %ecx
-// 	addl	%ecx, %edx
-// 	movl	%edx, %ecx
-// 	andl	$51, %ecx
+// 	addl	%edx, %ecx
+// 	movl	%ecx, %edx
 // 	shrl	$2, %edx
 // 	andl	$51, %edx
+// 	andl	$51, %ecx
 // 	addl	%edx, %ecx
 // 	movl	%ecx, %edx
 // 	andl	$15, %edx

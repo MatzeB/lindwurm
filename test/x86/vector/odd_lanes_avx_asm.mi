@@ -457,9 +457,9 @@ func @load_i2 {
 // 	.cfi_startproc
 // 	movzbl	(%rdi), %edi
 // 	movl	%edi, %eax
-// 	andl	$3, %eax
-// 	shrl	$6, %edi
-// 	shll	$4, %edi
+// 	shrl	$6, %eax
+// 	shll	$4, %eax
+// 	andl	$3, %edi
 // 	addl	%edi, %eax
 // 	retq
 // 	.cfi_endproc

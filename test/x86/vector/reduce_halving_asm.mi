@@ -205,15 +205,15 @@ func @add_v8f16 {
 // 	vcvtph2ps	%xmm0, %xmm0
 // 	vaddps	%xmm0, %xmm1, %xmm1
 // 	vcvtps2ph	$4, %xmm1, %xmm1
-// 	vcvtph2ps	%xmm1, %xmm0
-// 	vpsrldq	$4, %xmm1, %xmm1
+// 	vpsrldq	$4, %xmm1, %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
 // 	vcvtph2ps	%xmm1, %xmm1
-// 	vaddps	%xmm1, %xmm0, %xmm0
-// 	vcvtps2ph	$4, %xmm0, %xmm0
-// 	vcvtph2ps	%xmm0, %xmm1
-// 	vpextrw	$1, %xmm0, %eax
+// 	vaddps	%xmm0, %xmm1, %xmm1
+// 	vcvtps2ph	$4, %xmm1, %xmm1
+// 	vpextrw	$1, %xmm1, %eax
 // 	vmovd	%eax, %xmm0
 // 	vcvtph2ps	%xmm0, %xmm0
+// 	vcvtph2ps	%xmm1, %xmm1
 // 	vaddss	%xmm0, %xmm1, %xmm1
 // 	vcvtps2ph	$4, %xmm1, %xmm0
 // 	retq

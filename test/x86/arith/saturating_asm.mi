@@ -133,19 +133,19 @@ func @ctpop4 {
 // 	.cfi_startproc
 // 	andl	$15, %edi
 // 	movl	%edi, %eax
+// 	shrl	$1, %eax
 // 	andl	$85, %eax
-// 	shrl	$1, %edi
 // 	andl	$85, %edi
-// 	addl	%edi, %eax
-// 	movl	%eax, %ecx
-// 	andl	$51, %ecx
+// 	addl	%eax, %edi
+// 	movl	%edi, %eax
 // 	shrl	$2, %eax
 // 	andl	$51, %eax
-// 	addl	%eax, %ecx
-// 	movl	%ecx, %eax
+// 	andl	$51, %edi
+// 	addl	%eax, %edi
+// 	movl	%edi, %eax
 // 	andl	$15, %eax
-// 	shrl	$4, %ecx
-// 	addl	%ecx, %eax
+// 	shrl	$4, %edi
+// 	addl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

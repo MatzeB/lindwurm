@@ -266,9 +266,9 @@ func @extended {
 // 	#APP
 // 	#NO_APP
 // 	vmovhps	%xmm16, (%rsi)
-// 	vmovq	%xmm16, %rax
 // 	vextracti32x4	$3, %zmm16, %xmm0
-// 	vmovq	%xmm0, %rcx
+// 	vmovq	%xmm0, %rax
+// 	vmovq	%xmm16, %rcx
 // 	addq	%rcx, %rax
 // 	vzeroupper
 // 	retq

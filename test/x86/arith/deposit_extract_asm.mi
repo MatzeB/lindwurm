@@ -198,9 +198,9 @@ func @pdep8_soft {
 // 	xorl	%ecx, %r9d
 // 	orl	%r8d, %r9d
 // 	andl	%r9d, %edx
-// 	xorl	%edx, %r9d
 // 	movzbl	%dl, %r8d
 // 	shrl	$2, %r8d
+// 	xorl	%edx, %r9d
 // 	orl	%r8d, %r9d
 // 	andl	%r9d, %eax
 // 	movl	%eax, %r8d

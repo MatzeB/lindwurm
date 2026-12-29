@@ -543,12 +543,12 @@ func @tofp_double2_1 {
 // tofp_double2_1:
 // 	.cfi_startproc
 // 	vmovsd	(%rdi), %xmm0
-// 	vcvtdq2pd	%xmm0, %xmm1
-// 	vpsrld	$31, %xmm0, %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmulpd	.Lconst.tofp_double2_1.v128.41f000000000000041f0000000000000(%rip), %xmm1, %xmm1
 // 	vcvtdq2pd	%xmm0, %xmm0
-// 	vmulpd	.Lconst.tofp_double2_1.v128.41f000000000000041f0000000000000(%rip), %xmm0, %xmm0
-// 	vaddpd	%xmm0, %xmm1, %xmm1
-// 	vmovups	%xmm1, (%rsi)
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -1055,12 +1055,12 @@ func @tofp_double2_2 {
 // tofp_double2_2:
 // 	.cfi_startproc
 // 	vmovsd	(%rdi), %xmm0
-// 	vcvtdq2pd	%xmm0, %xmm1
-// 	vpsrld	$31, %xmm0, %xmm0
+// 	vpsrld	$31, %xmm0, %xmm1
+// 	vcvtdq2pd	%xmm1, %xmm1
+// 	vmulpd	.Lconst.tofp_double2_2.v128.41f000000000000041f0000000000000(%rip), %xmm1, %xmm1
 // 	vcvtdq2pd	%xmm0, %xmm0
-// 	vmulpd	.Lconst.tofp_double2_2.v128.41f000000000000041f0000000000000(%rip), %xmm0, %xmm0
-// 	vaddpd	%xmm0, %xmm1, %xmm1
-// 	vmovups	%xmm1, (%rsi)
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

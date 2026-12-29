@@ -107,8 +107,8 @@ func @saturating_sum {
 // 	movl	$4294967295, %ecx
 // 	cmpq	%rcx, %rsi
 // 	movq	$-1, %rcx
-// 	cmovaq	%rcx, %rax
 // 	cmovaq	%rcx, %rsi
+// 	cmovaq	%rcx, %rax
 // 	movl	%esi, %edx
 // 	retq
 // ```
@@ -131,12 +131,11 @@ func @signed_difference {
 // 	xorq	%rdx, %rsi
 // 	movq	%rdx, %rdi
 // 	sarq	$63, %rdi
-// 	testq	%rcx, %rsi
-// 	cmovsq	%rdi, %rax
 // 	movabsq	$9223372036854775808, %r8
-// 	xorq	%r8, %rdi
+// 	xorq	%rdi, %r8
 // 	testq	%rcx, %rsi
-// 	cmovsq	%rdi, %rdx
+// 	cmovsq	%r8, %rdx
+// 	cmovsq	%rdi, %rax
 // 	retq
 // ```
 func @count {

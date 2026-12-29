@@ -1391,18 +1391,18 @@ func @any_bytes_256_v3 {
 // ```output
 // any_bytes_256_v3:
 // 	vmovups	(%rsi), %ymm0
-// 	vpshufb	.Lconst.any_bytes_256_v3.v256.8080800c808008808080808080008080808000050a800d8080800d8080808009(%rip), %ymm0, %ymm1
-// 	vpermq	$78, %ymm0, %ymm0
-// 	vpshufb	.Lconst.any_bytes_256_v3.v256.8001008080808080090c0e80808080040d00808080808003030c800f80808080(%rip), %ymm0, %ymm0
-// 	vpor	%ymm0, %ymm1, %ymm1
-// 	vmovups	(%rdx), %ymm0
-// 	vpermq	$78, %ymm0, %ymm2
+// 	vpermq	$78, %ymm0, %ymm1
+// 	vpshufb	.Lconst.any_bytes_256_v3.v256.8001008080808080090c0e80808080040d00808080808003030c800f80808080(%rip), %ymm1, %ymm1
+// 	vpshufb	.Lconst.any_bytes_256_v3.v256.8080800c808008808080808080008080808000050a800d8080800d8080808009(%rip), %ymm0, %ymm0
+// 	vpor	%ymm1, %ymm0, %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	vpermq	$78, %ymm1, %ymm2
 // 	vpshufb	.Lconst.any_bytes_256_v3.v256.0680808001808006808080800080068080808080800a808080808080090b0280(%rip), %ymm2, %ymm2
-// 	vpshufb	.Lconst.any_bytes_256_v3.v256.8080808080018080808080078080808080808080808080808080808080808080(%rip), %ymm0, %ymm0
-// 	vpor	%ymm0, %ymm2, %ymm2
-// 	vmovups	.Lconst.any_bytes_256_v3.v256.ff000000ffff00ff000000ffff00ff000000000000ff000000000000ffffff00(%rip), %ymm0
-// 	vpblendvb	%ymm0, %ymm2, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdi)
+// 	vpshufb	.Lconst.any_bytes_256_v3.v256.8080808080018080808080078080808080808080808080808080808080808080(%rip), %ymm1, %ymm1
+// 	vpor	%ymm1, %ymm2, %ymm2
+// 	vmovups	.Lconst.any_bytes_256_v3.v256.ff000000ffff00ff000000ffff00ff000000000000ff000000000000ffffff00(%rip), %ymm1
+// 	vpblendvb	%ymm1, %ymm2, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
 // 	vzeroupper
 // 	retq
 // .section	.rodata
@@ -1507,11 +1507,11 @@ func @any_words_one_256_v3 {
 // ```output
 // any_words_one_256_v3:
 // 	vmovups	(%rsi), %ymm0
-// 	vpshufb	.Lconst.any_words_one_256_v3.v256.80808080808005040d0c09088080808003028080090801000d0c030280800908(%rip), %ymm0, %ymm1
-// 	vpermq	$78, %ymm0, %ymm0
-// 	vpshufb	.Lconst.any_words_one_256_v3.v256.0b0a050407068080808080800b0a030280800b0a808080808080808009088080(%rip), %ymm0, %ymm0
-// 	vpor	%ymm0, %ymm1, %ymm1
-// 	vmovups	%ymm1, (%rdi)
+// 	vpermq	$78, %ymm0, %ymm1
+// 	vpshufb	.Lconst.any_words_one_256_v3.v256.0b0a050407068080808080800b0a030280800b0a808080808080808009088080(%rip), %ymm1, %ymm1
+// 	vpshufb	.Lconst.any_words_one_256_v3.v256.80808080808005040d0c09088080808003028080090801000d0c030280800908(%rip), %ymm0, %ymm0
+// 	vpor	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
 // 	vzeroupper
 // 	retq
 // .section	.rodata

@@ -542,22 +542,23 @@ func @soft_trunc8 {
 // ```output
 // soft_trunc8:
 // 	.cfi_startproc
-// 	pushq	%rbx
+// 	pushq	%r14
 // 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %rbx, -16
-// 	movss	(%rsi), %xmm0
-// 	pushq	%rdi
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
 // 	.cfi_def_cfa_offset 24
-// 	subq	$24, %rsp
+// 	.cfi_offset %rbx, -24
+// 	movss	4(%rsi), %xmm0
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 32
+// 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 48
 // 	movq	%rsi, %rbx
 // 	callq	__truncsfhf2@PLT
-// 	movups	%xmm0, (%rsp)
-// 	movss	4(%rbx), %xmm0
+// 	movd	%xmm0, %r14d
+// 	movss	(%rbx), %xmm0
 // 	callq	__truncsfhf2@PLT
-// 	movd	%xmm0, %eax
-// 	movups	(%rsp), %xmm0
-// 	pinsrw	$1, %eax, %xmm0
+// 	pinsrw	$1, %r14d, %xmm0
 // 	movups	%xmm0, (%rsp)
 // 	movss	8(%rbx), %xmm0
 // 	callq	__truncsfhf2@PLT
@@ -594,11 +595,13 @@ func @soft_trunc8 {
 // 	movd	%xmm0, %eax
 // 	movups	(%rsp), %xmm0
 // 	pinsrw	$7, %eax, %xmm0
-// 	movq	24(%rsp), %rax
+// 	movq	16(%rsp), %rax
 // 	movups	%xmm0, (%rax)
-// 	addq	$32, %rsp
-// 	.cfi_def_cfa_offset 16
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 24
 // 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

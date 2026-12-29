@@ -60,28 +60,29 @@ func @series {
 // 	shlq	$4, %rbx
 // 	movups	%xmm0, (%rsp)
 // 	callq	cos@PLT
-// 	leaq	ca(%rip), %rax
-// 	mulsd	(%rax,%rbx), %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	movups	(%rsp), %xmm0
 // 	callq	sin@PLT
 // 	leaq	sa(%rip), %rax
 // 	mulsd	(%rax,%rbx), %xmm0
-// 	addsd	16(%rsp), %xmm0
-// 	movups	(%rsp), %xmm1
-// 	addsd	%xmm1, %xmm1
-// 	movups	%xmm0, (%rsp)
-// 	movaps	%xmm1, %xmm0
-// 	movups	%xmm1, 16(%rsp)
+// 	leaq	ca(%rip), %rcx
+// 	movups	16(%rsp), %xmm1
+// 	mulsd	(%rcx,%rbx), %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	movups	(%rsp), %xmm0
+// 	addsd	%xmm0, %xmm0
+// 	movups	%xmm1, (%rsp)
+// 	movups	%xmm0, 16(%rsp)
 // 	callq	cos@PLT
-// 	leaq	ca(%rip), %rax
-// 	mulsd	8(%rax,%rbx), %xmm0
 // 	movups	%xmm0, 32(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	callq	sin@PLT
 // 	leaq	sa(%rip), %rax
 // 	mulsd	8(%rax,%rbx), %xmm0
-// 	addsd	32(%rsp), %xmm0
+// 	movups	32(%rsp), %xmm1
+// 	leaq	ca(%rip), %rax
+// 	mulsd	8(%rax,%rbx), %xmm1
+// 	addsd	%xmm1, %xmm0
 // 	addsd	(%rsp), %xmm0
 // 	addq	$48, %rsp
 // 	.cfi_def_cfa_offset 16

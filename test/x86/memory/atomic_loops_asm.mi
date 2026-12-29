@@ -338,13 +338,13 @@ func @fmax_double {
 // 	movq	(%rdi), %rax
 // .LBB14_1:
 // 	movq	%rax, %xmm2
-// 	movaps	%xmm1, %xmm3
-// 	andps	%xmm2, %xmm3
-// 	maxsd	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	maxsd	%xmm0, %xmm3
 // 	movaps	%xmm1, %xmm4
-// 	andnps	%xmm2, %xmm4
-// 	orps	%xmm4, %xmm3
-// 	movq	%xmm3, %rcx
+// 	andnps	%xmm3, %xmm4
+// 	andps	%xmm1, %xmm2
+// 	orps	%xmm4, %xmm2
+// 	movq	%xmm2, %rcx
 // 	lock	cmpxchgq	%rcx, (%rdi)
 // 	jne	.LBB14_1
 // 	movq	%rax, %xmm0

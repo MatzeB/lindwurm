@@ -413,8 +413,8 @@ func @uadd_v4i32 {
 // 	paddd	%xmm0, %xmm1
 // 	movups	%xmm1, (%rdi)
 // 	movups	.Lconst.uadd_v4i32.v128.80000000800000008000000080000000(%rip), %xmm2
-// 	xorps	%xmm2, %xmm0
 // 	xorps	%xmm2, %xmm1
+// 	xorps	%xmm2, %xmm0
 // 	pcmpgtd	%xmm1, %xmm0
 // 	packssdw	%xmm0, %xmm0
 // 	packsswb	%xmm0, %xmm0
@@ -732,16 +732,16 @@ func @smul_v8i16 {
 // 	movups	(%rdx), %xmm0
 // 	movups	(%rcx), %xmm1
 // 	movaps	%xmm0, %xmm2
-// 	pmulhw	%xmm1, %xmm2
-// 	pmullw	%xmm1, %xmm0
-// 	movups	%xmm0, (%rdi)
-// 	psraw	$15, %xmm0
-// 	pcmpeqw	%xmm0, %xmm2
-// 	pcmpeqd	%xmm0, %xmm0
-// 	xorps	%xmm0, %xmm2
-// 	packsswb	%xmm2, %xmm2
-// 	andps	.Lconst.smul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm2
-// 	movsd	%xmm2, (%rsi)
+// 	pmullw	%xmm1, %xmm2
+// 	pmulhw	%xmm1, %xmm0
+// 	movups	%xmm2, (%rdi)
+// 	psraw	$15, %xmm2
+// 	pcmpeqw	%xmm2, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	packsswb	%xmm0, %xmm0
+// 	andps	.Lconst.smul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm0
+// 	movsd	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -934,17 +934,17 @@ func @smul_v16i16 {
 // 	.cfi_startproc
 // 	vmovups	(%rdx), %ymm0
 // 	vmovups	(%rcx), %ymm1
-// 	vpmulhw	%ymm1, %ymm0, %ymm2
-// 	vpmullw	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdi)
-// 	vpsraw	$15, %ymm0, %ymm0
-// 	vpcmpeqw	%ymm0, %ymm2, %ymm2
-// 	vpcmpeqd	%ymm0, %ymm0, %ymm0
-// 	vxorps	%ymm0, %ymm2, %ymm2
-// 	vextracti128	$1, %ymm2, %xmm0
-// 	vpacksswb	%xmm0, %xmm2, %xmm0
-// 	vandps	.Lconst.smul_v16i16.v128.01010101010101010101010101010101(%rip), %xmm0, %xmm0
-// 	vmovups	%xmm0, (%rsi)
+// 	vpmullw	%ymm1, %ymm0, %ymm2
+// 	vpmulhw	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm2, (%rdi)
+// 	vpsraw	$15, %ymm2, %ymm2
+// 	vpcmpeqw	%ymm2, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpacksswb	%xmm1, %xmm0, %xmm1
+// 	vandps	.Lconst.smul_v16i16.v128.01010101010101010101010101010101(%rip), %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

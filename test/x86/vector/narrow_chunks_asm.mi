@@ -140,11 +140,11 @@ func @sext_xor_5xi8 {
 // sext_xor_5xi8:
 // 	.cfi_startproc
 // 	movss	(%rsi), %xmm0
-// 	andps	.Lconst.sext_xor_5xi8.v128.ffffffffffffffffffffff00ffffffff(%rip), %xmm0
 // 	movzbl	4(%rsi), %esi
 // 	movd	%esi, %xmm1
 // 	andps	.Lconst.sext_xor_5xi8.v128.000000000000000000000000000000ff(%rip), %xmm1
 // 	pslldq	$4, %xmm1
+// 	andps	.Lconst.sext_xor_5xi8.v128.ffffffffffffffffffffff00ffffffff(%rip), %xmm0
 // 	orps	%xmm1, %xmm0
 // 	xorps	.Lconst.sext_xor_5xi8.v128.00000000000000001515151515151515(%rip), %xmm0
 // 	xorps	%xmm1, %xmm1
@@ -270,11 +270,11 @@ func @zext_xor_9xi8 {
 // zext_xor_9xi8:
 // 	.cfi_startproc
 // 	movsd	(%rsi), %xmm0
-// 	andps	.Lconst.zext_xor_9xi8.v128.ffffffffffffff00ffffffffffffffff(%rip), %xmm0
 // 	movzbl	8(%rsi), %esi
 // 	movd	%esi, %xmm1
 // 	andps	.Lconst.zext_xor_9xi8.v128.000000000000000000000000000000ff(%rip), %xmm1
 // 	pslldq	$8, %xmm1
+// 	andps	.Lconst.zext_xor_9xi8.v128.ffffffffffffff00ffffffffffffffff(%rip), %xmm0
 // 	orps	%xmm1, %xmm0
 // 	xorps	.Lconst.zext_xor_9xi8.v128.15151515151515151515151515151515(%rip), %xmm0
 // 	xorps	%xmm1, %xmm1

@@ -85,11 +85,11 @@ func @memset_136 {
 }
 // ```output
 // memset_136:
+// 	movzbl	%sil, %eax
 // 	vmovd	%esi, %xmm0
-// 	movzbl	%sil, %esi
-// 	movabsq	$72340172838076673, %rax
-// 	imulq	%rax, %rsi
-// 	movq	%rsi, 128(%rdi)
+// 	movabsq	$72340172838076673, %rcx
+// 	imulq	%rcx, %rax
+// 	movq	%rax, 128(%rdi)
 // 	vpbroadcastb	%xmm0, %ymm0
 // 	vmovups	%ymm0, (%rdi)
 // 	vmovups	%ymm0, 32(%rdi)
