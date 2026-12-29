@@ -27,3 +27,58 @@ class ShiftOperand(MIOperandSpec):
 
     def accepts(self, value: int) -> bool:
         return 0 <= value >> 6 <= (3 if self.logical else 2) and value & 63 < self.width
+
+
+def element_size(value: int, width: int) -> int:
+    """Smallest power-of-two period of the bits, down to two bits."""
+    while width > 2:
+        half = width // 2
+        if (value ^ (value >> half)) & ((1 << half) - 1):
+            break
+        width = half
+    return width
+
+
+def encode_logical(value: int, width: int) -> int | None:
+    """Encode an unsigned mask as N:immr:imms, or None if it cannot fit."""
+    assert width in (32, 64)
+    if not 0 < value < (1 << width) - 1:
+        return None
+    size = element_size(value, width)
+    element = value & ((1 << size) - 1)
+    # A rotated run of ones has a single 0-to-1 transition on the ring.
+    starts = element & ~((element << 1) | (element >> (size - 1)))
+    if starts.bit_count() != 1:
+        return None
+    rotation = (1 - starts.bit_length()) % size
+    imms = (-2 * size & 63) | (element.bit_count() - 1)
+    return (int(size == 64) << 12) | (rotation << 6) | imms
+
+
+def decode_logical(encoding: int, width: int) -> int | None:
+    """Decode LLVM's logical immediate, including redundant rotation bits."""
+    assert width in (32, 64)
+    if not 0 <= encoding < (4096 if width == 32 else 8192):
+        return None
+    length = ((encoding >> 12 << 6) | (~encoding & 63)).bit_length() - 1
+    if length < 1:
+        return None
+    size = 1 << length
+    ones = (encoding & (size - 1)) + 1
+    if ones == size:
+        return None
+    rotation = (encoding >> 6) & (size - 1)
+    run = (1 << ones) - 1
+    mask = (1 << size) - 1
+    element = (run | (run << size)) >> rotation & mask
+    return element * (((1 << width) - 1) // mask)
+
+
+@dataclass(slots=True, frozen=True)
+class LogicalImmediateOperand(MIOperandSpec):
+    """A repeated rotated bit mask, stored as an encoded immediate."""
+
+    width: int
+
+    def accepts(self, value: int) -> bool:
+        return decode_logical(value, self.width) is not None

@@ -23,10 +23,48 @@ OPCODES = (
     "ADDXrs",
     "ADDWri",
     "ADDXri",
+    "SUBWrs",
+    "SUBXrs",
+    "SUBWri",
+    "SUBXri",
     "SUBSWrs",
     "SUBSXrs",
+    "ANDWrs",
+    "ANDXrs",
+    "ANDWri",
+    "ANDXri",
     "ORRWrs",
     "ORRXrs",
+    "ORRWri",
+    "ORRXri",
+    "EORWrs",
+    "EORXrs",
+    "EORWri",
+    "EORXri",
+    "UBFMWri",
+    "UBFMXri",
+    "SBFMWri",
+    "SBFMXri",
+    "EXTRWrri",
+    "EXTRXrri",
+    "LSLVWr",
+    "LSLVXr",
+    "LSRVWr",
+    "LSRVXr",
+    "ASRVWr",
+    "ASRVXr",
+    "RORVWr",
+    "RORVXr",
+    "MADDWrrr",
+    "MADDXrrr",
+    "MSUBWrrr",
+    "MSUBXrrr",
+    "SDIVWr",
+    "SDIVXr",
+    "UDIVWr",
+    "UDIVXr",
+    "MOVNWi",
+    "MOVNXi",
     "MOVZWi",
     "MOVZXi",
     "MOVKWi",
@@ -42,6 +80,8 @@ _SHIFTED = {
     "logical_shifted_reg64": "ShiftOperand('shift', 64, True)",
 }
 _IMMEDIATES = {
+    "imm0_31": (5, 1),
+    "imm0_63": (6, 1),
     "movimm32_imm": (16, 1),
     "movimm32_shift": (1, 16),
     "movimm64_shift": (2, 16),
@@ -73,6 +113,11 @@ def write_instruction(
         kind = operand_def(arg)
         if key is None or (kind not in _SHIFTED and arg["kind"] != "def"):
             raise ValueError(f"{name}: unsupported input {arg}")
+        if kind in ("logical_imm32", "logical_imm64"):
+            width = 32 if kind == "logical_imm32" else 64
+            specs.append(f"OP_{key}=LogicalImmediateOperand({key!r}, {width})")
+            fields.append(key)
+            continue
         if kind in _IMMEDIATES:
             bits, step = _IMMEDIATES[kind]
             specs.append(f"OP_{key}=ImmediateOperand({key!r}, {bits}, {step})")
@@ -146,7 +191,7 @@ from dataclasses import dataclass
 from ir.ir import TERMINATOR
 from mir.mioperation import (ControlFlowShape, MIOperationProperties,
     ReadRegister, WriteRegister, mioperation_name)
-from aarch64.operands import ImmediateOperand, ShiftOperand
+from aarch64.operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
 from aarch64.gen import registers as r
 """)
     for name in OPCODES:

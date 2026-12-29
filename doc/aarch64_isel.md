@@ -57,3 +57,27 @@ can allocate LR. The return convention needs the caller's LR as a fixed
 entry argument, a fixed input to RET and a value preserved through the
 exit block like other callee saves. A call clobbers LR. Frame lowering
 must be able to save FP and LR together in the frame record.
+
+## Integer fields and constants
+
+The tables describe immediate shifts and extensions by their underlying
+UBFM and SBFM instructions. Both bit positions must fit the operand width.
+EXTR with equal inputs rotates right. Register shifts use LSLV, LSRV,
+ASRV and RORV. MADD and MSUB take the accumulator last.
+
+Logical immediates use LLVM's encoded N:immr:imms field. Each mask repeats
+a rotated run of ones in a power-of-two element. Neither zero nor all ones
+is encodable. Decoding ignores high rotation bits outside the element.
+Encoding uses the smallest period and clears those redundant bits.
+
+`constants.materialize` plans integer moves without building MIR. It tries
+one MOVZ or MOVN before a logical ORR, then a wide move and MOVK. Count
+zero and all-one halfwords to choose the initial fill, preferring MOVZ
+on ties. Fill the other halfwords from low to high.
+
+An ORR base can also take MOVK patches. For one patch try clearing or
+setting that halfword or copying its counterpart from the other 32 bits.
+For two patches try repeating a halfword, then joining the ends of a
+circular run of ones. Two different halfwords can each occur twice. To
+match LLVM 23 in that tie, compute which candidate its two-entry DenseMap
+visits first, independently of the host language's dictionary order.
