@@ -117,9 +117,6 @@ from .format import (
     symbol_directives,
 )
 
-# Directives for little-endian integers of each size.
-_DIRECTIVES = {1: ".byte", 2: ".short", 4: ".long", 8: ".quad"}
-
 # Constants that are all zero whatever their type.
 _ZEROS = (ConstantAggregateZero, ConstantPointerNull, UndefValue)
 
@@ -173,7 +170,7 @@ class _DataWriter:
         if value == 0:
             self.zeros(size)
             return
-        directive = _DIRECTIVES.get(size)
+        directive = self.format.syntax.data_directives.get(size)
         if directive is not None:
             self.directive(f"{directive}\t{value}", size)
             return
@@ -241,7 +238,7 @@ class _DataWriter:
             bits = type.bits if isinstance(type, IntegerType) else 8 * size
             self.integer(value.offset & ((1 << bits) - 1), size)
             return
-        directive = _DIRECTIVES.get(size)
+        directive = self.format.syntax.data_directives.get(size)
         if directive is None or size < 4:
             raise ValueError(f"No relocation for an address in {size} bytes")
         self.directive(f"{directive}\t{value}", size)
@@ -534,7 +531,9 @@ def _emit_structors(
         if section != current:
             out.write(f"{section}\n.p2align\t3\n")
             current = section
-        out.write(f"\t.quad\t{writer._evaluate(function)}\n")
+        out.write(
+            f"\t{format.syntax.data_directives[8]}\t{writer._evaluate(function)}\n"
+        )
 
 
 # The ELF sections of each kind of data: name, flags and type, for naming
@@ -881,9 +880,10 @@ def _emit_thread_local(
     out.write(".p2align\t3\n")
     out.write(directives)
     out.write(f"{symbol}:\n")
-    out.write(f"\t.quad\t{format.global_prefix}_tlv_bootstrap\n")
-    out.write("\t.quad\t0\n")
-    out.write(f"\t.quad\t{image}\n")
+    quad = format.syntax.data_directives[8]
+    out.write(f"\t{quad}\t{format.global_prefix}_tlv_bootstrap\n")
+    out.write(f"\t{quad}\t0\n")
+    out.write(f"\t{quad}\t{image}\n")
 
 
 def _emit_global(

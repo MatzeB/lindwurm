@@ -39,6 +39,27 @@ writes the start of a function's code from them: section, linkage,
 `.p2align` of `function_alignment()`, padded with the target's fill byte
 where it has one, the type and the label.
 
+## What a target supplies
+
+A target writes a format with its own `TargetSyntax`, a record of values
+(`AssemblyFormat.with_syntax()`); nothing in `asm_emit/` asks which target
+it writes for. llc's output for the same programs differs between x86-64
+and AArch64 in only these:
+
+- the directives of 2-, 4- and 8-byte integers: `.short`, `.long`, `.quad`
+  for x86 and on Mach-O, `.hword`, `.word`, `.xword` for AArch64 on ELF
+  (`GENERIC_SYNTAX` has the first, which every assembler reads);
+- the prefix of private globals on arm64 Mach-O, `l` (`l_.str`), which
+  ld64 needs to relocate references between atoms, while temporary labels
+  such as block labels keep `L`;
+- the fill of a function's alignment padding: x86 writes `nop`s (`0x90`),
+  AArch64 leaves it to the assembler.
+
+The comment character differs too, but nothing here writes comments. What
+else differs is the target's own: instructions and operands, jump table
+entries, the preamble (x86's `.att_syntax`), and Mach-O's `.build_version`,
+which llc writes for both targets and our x86 emission leaves out.
+
 ## Module footer
 
 `emit_module_footer()` ends a module. On ELF it declares a non-executable

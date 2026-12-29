@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TextIO, TypeVar, cast
 
 from asm_emit.elf_sections import ELFSections, SectionKind
 from asm_emit.format import (
     ASSEMBLY_FORMATS,
+    GENERIC_SYNTAX,
     AssemblyFormat,
     begin_function,
     block_address_assembly_label,
@@ -171,11 +172,18 @@ from .stack_probe import (
 from .traits import LOCK_PREFIX
 from .unwind import CFIDirective, CFIRows, cfi_rows
 
+# x86 fills the padding in front of a function with `nop`s, as llc does.
+_X86_SYNTAX = replace(GENERIC_SYNTAX, code_fill="0x90")
+_X86_FORMATS = {
+    object_format: format.with_syntax(_X86_SYNTAX)
+    for object_format, format in ASSEMBLY_FORMATS.items()
+}
+
 
 def x86_assembly_format(object_format: ObjectFormat) -> AssemblyFormat:
     """The spelling of `object_format`; x86 emits ELF and Mach-O."""
     try:
-        return ASSEMBLY_FORMATS[object_format]
+        return _X86_FORMATS[object_format]
     except KeyError:
         raise ValueError(
             f"x86 emission does not support {object_format.value}"
@@ -1584,7 +1592,6 @@ def x86_emit_function(
         format,
         visibility,
         text_section,
-        fill="0x90",
     )
     function_begin = format.private_label(f"func_begin{function_number}")
     if naked:

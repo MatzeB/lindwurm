@@ -2,9 +2,11 @@
 
 `AssemblyFormat` holds the spelling of ELF and Mach-O for sections, symbol
 types and sizes, linkage and visibility, constructors and the module
-footer (`ASSEMBLY_FORMATS`). The routines here write what every target
-writes alike for a format: symbol names, the header of a function's code,
-the directives of a definition's linkage, strings, the footer. See
+footer (`ASSEMBLY_FORMATS`), and with `TargetSyntax` the few spellings a
+target has of its own (data directives, the prefix of private globals,
+the code fill). The routines here write what every target writes alike
+for a format: symbol names, the header of a function's code, the
+directives of a definition's linkage, strings, the footer. See
 doc/asm_emit.md.
 """
 
@@ -12,7 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TextIO
 
 from llvm_ir.function import Function
@@ -61,6 +63,25 @@ class StructorSections:
 
 
 @dataclass(frozen=True, slots=True)
+class TargetSyntax:
+    """What a target spells its own way in an object format's assembly."""
+
+    # The directive of an integer of 1, 2, 4 and 8 bytes.
+    data_directives: Mapping[int, str]
+    # The prefix of private globals where it is not that of temporary
+    # labels: arm64 Mach-O names them `l...`, which ld64 needs for its
+    # relocations, and keeps `L...` for block labels.
+    private_global_prefix: str | None = None
+    # The byte a function's alignment padding is filled with, or None for
+    # the assembler's choice.
+    code_fill: str | None = None
+
+
+# What GNU as and LLVM's assembler read for every target.
+GENERIC_SYNTAX = TargetSyntax({1: ".byte", 2: ".short", 4: ".long", 8: ".quad"})
+
+
+@dataclass(frozen=True, slots=True)
 class AssemblyFormat:
     """How assembly for one object format spells what is not code."""
 
@@ -100,6 +121,12 @@ class AssemblyFormat:
     # Darwin's thread-local variables: each has a descriptor that code calls
     # through, and its image under another name. ELF has `.tdata`/`.tbss`.
     thread_local_descriptors: bool
+    # The target's own spelling; a target replaces it (`with_syntax()`).
+    syntax: TargetSyntax = GENERIC_SYNTAX
+
+    def with_syntax(self, syntax: TargetSyntax) -> AssemblyFormat:
+        """This format as a target with `syntax` writes it."""
+        return replace(self, syntax=syntax)
 
     def private_label(self, name: str) -> str:
         """Name a temporary label omitted from the object symbol table."""
@@ -111,7 +138,10 @@ class AssemblyFormat:
         if name.startswith("\x01"):
             return quoted(name[1:])
         if linkage is Linkage.PRIVATE:
-            return quoted(self.private_label(name))
+            prefix = self.syntax.private_global_prefix
+            if prefix is None:
+                prefix = self.private_label_prefix
+            return quoted(f"{prefix}{name}")
         return quoted(f"{self.global_prefix}{name}")
 
 
@@ -327,17 +357,16 @@ def begin_function(
     format: AssemblyFormat,
     visibility: Visibility = Visibility.DEFAULT,
     section: str = ".text",
-    *,
-    fill: str | None = None,
 ) -> None:
     """Start the code of a function: its section, how its symbol is
-    visible, its alignment, padded with `fill` where that is not None, its
-    type and its label."""
+    visible, its alignment, padded with the target's code fill, its type
+    and its label."""
     global_directive = symbol_directives(format, name, linkage, visibility)
     # Nothing executes the padding in front of a function, so its fill byte
     # does not matter.
     align_directive = ""
     if alignment > 1:
+        fill = format.syntax.code_fill
         padding = "" if fill is None else f", {fill}"
         align_directive = f".p2align\t{alignment.bit_length() - 1}{padding}\n"
     type_directive = format.function_type.format(name=name)
