@@ -63,7 +63,6 @@ from ir.verify import context_str, print_verify_errors
 from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
 from isel.metadata import MetadataValueIndex
-from isel.phases import PHASE_BY_PASS
 from isel.rewrite_debug import (
     RewriteDebug,
     print_rewrite_limits,
@@ -149,6 +148,7 @@ from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.naked import check_naked_body
 from x86.parse import parse_mir
 from x86.passes import (
+    PHASE_STAGES,
     PLACE_FOLDS,
     StageContext,
     X86PipelineOptions,
@@ -521,6 +521,7 @@ def _maybe_reparse(
         plan_x86_abi(function)
     old = state.mir()
     function.generic_phase = old.generic_phase
+    function.phase_stages = old.phase_stages
     assert old.module is not None
     ctx.pass_context.forget(old)
     old.module.remove(old)
@@ -816,14 +817,15 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
         i for i, stage in enumerate(pipeline) if stage.name == pass_name(plan_x86_abi)
     )
     first_stage_index = pipeline.index(stages[0]) if stages else -1
+    function.phase_stages = PHASE_STAGES
     if stages and (ctx.start_before or ctx.start_after):
         # A capture resumes with the last completed milestone. Selection
         # replaces generic MIR and ends the guarantees on it.
         for stage in reversed(pipeline[:first_stage_index]):
             if stage.function is x86_select_instructions:
                 break
-            if phase := PHASE_BY_PASS.get(stage.name.rsplit(".", 1)[-1]):
-                function.generic_phase = phase
+            if stage.phase is not None:
+                function.generic_phase = stage.phase
                 break
     check_mir(function, "after parsing")
     if (

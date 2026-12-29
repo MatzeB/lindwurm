@@ -23,7 +23,7 @@ guarantee through the function's known `GenericPhase`. See
 The driver supplies the target's scalar and vector policies in
 `MIVerifyContext`. Without a policy its target-specific check is omitted.
 A violation names the block, operation or argument, current phase and
-responsible pass. Light verification does no type walk.
+the stage responsible for it, as the function's pipeline names it. Light verification does no type walk.
 
 The driver also calls `check_generic_phase` immediately before selection
 if no full verification has just checked that IR. This one walk over
@@ -33,8 +33,8 @@ Selection still ends with full verification of the new function.
 
 The phase lives on the function and is absent from MIR text.
 `--reparse-after` carries it across the round trip. For `--start-before`
-and `--start-after`, the last completed milestone in the pipeline prefix
-determines the phase checked on input. Selection ends that history.
+and `--start-after`, the last stage of the pipeline prefix that establishes
+a phase (`Stage.phase`) determines the phase checked on input. Selection ends that history.
 A standalone `--run-pass` or hand-built function with unknown history
 keeps its ordinary checks without assuming that predecessors ran.
 

@@ -4,7 +4,8 @@ Stages bind an IR input and configuration to a pass, then delegate execution
 to passes.run. Custom adapters handle transforms and other bookkeeping through
 the same runners. number_stages() assigns stable occurrence selectors before
 selection, so slicing or reordering a pipeline preserves capture resume points.
-The caller owns verification. Stages identify full verification boundaries.
+The caller owns verification. Stages identify full verification boundaries
+and the phases of generic MIR they establish.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
+from isel.phases import GenericPhase
 from passes.run import PassRunContext, pass_name, run_pass
 
 
@@ -31,6 +33,8 @@ class Stage[TState]:
     full_before: bool = False
     full_after: bool = False
     occurrence: int = 1
+    # The phase of generic MIR the stage establishes (isel/phases.py).
+    phase: GenericPhase | None = None
 
     @property
     def name(self) -> str:
@@ -65,3 +69,16 @@ def number_stages[TState](
 def stage_specifiers[TState](stages: tuple[Stage[TState], ...]) -> tuple[str, ...]:
     """Return selectors that retain their occurrences in the complete pipeline."""
     return tuple(stage.specifier for stage in stages)
+
+
+def phase_stages[TState](
+    stages: tuple[Stage[TState], ...],
+) -> dict[GenericPhase, str]:
+    """The short name of the stage that establishes each phase."""
+    result: dict[GenericPhase, str] = {}
+    for stage in stages:
+        if stage.phase is not None:
+            if stage.phase in result:
+                raise ValueError(f"two stages establish {stage.phase.name}")
+            result[stage.phase] = stage.name.rsplit(".", 1)[-1]
+    return result

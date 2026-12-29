@@ -37,6 +37,7 @@ from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DisambiguationPolicy
 from isel.metadata import MetadataValueIndex
+from isel.phases import GenericPhase
 from isel.pseudo_probes import detach_pseudo_probes
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
@@ -57,7 +58,7 @@ from mir.mimodule import MIModule
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
 from mir.pseudo_probe import PseudoProbe
 from passes.analysis import AnalysisManager
-from passes.pipeline import Stage, number_stages
+from passes.pipeline import Stage, number_stages, phase_stages
 from passes.run import (
     PassRunContext,
     managed_pass,
@@ -588,6 +589,7 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
     if state.mir().has_property(COLD):
         state.policy = cold_policy(state.policy)
     state.mir().policy = state.policy
+    state.mir().phase_stages = PHASE_STAGES
     if state.detached_debug:
         state.mir().debug = state.debug
     if state.options.strip_definitions:
@@ -637,6 +639,7 @@ def _mir_stage(
     *,
     full_before: bool = False,
     full_after: bool = False,
+    phase: GenericPhase | None = None,
 ) -> Stage[StageContext]:
     return Stage(
         function,
@@ -645,6 +648,7 @@ def _mir_stage(
         keywords=keywords,
         full_before=full_before,
         full_after=full_after,
+        phase=phase,
     )
 
 
@@ -662,7 +666,13 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             StageContext.llvm,
             arguments=lambda state: (state.policy, state.metadata_index),
         ),
-        Stage(llvm2mir, StageContext.llvm, execute=_transfer, full_after=True),
+        Stage(
+            llvm2mir,
+            StageContext.llvm,
+            execute=_transfer,
+            full_after=True,
+            phase=GenericPhase.TRANSFERRED,
+        ),
         _mir_stage(
             x86_rewrite_libcalls,
             arguments=lambda state: (state.policy,),
@@ -673,6 +683,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(
             split_aggregates,
             keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
+            phase=GenericPhase.AGGREGATES_SPLIT,
         ),
         _mir_stage(
             x86_rewrite_memory_calls,
@@ -682,6 +693,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             legalize_x86_vectors,
             arguments=lambda state: (state.policy,),
             keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
+            phase=GenericPhase.VECTOR_PIECES,
         ),
         _mir_stage(
             remove_unread_loads,
@@ -694,6 +706,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             lower_wide_integers,
             arguments=lambda _state: (X86_WIDE_INTEGERS,),
             keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
+            phase=GenericPhase.WIDE_INTEGERS_LOWERED,
         ),
         _mir_stage(lower_x86_selects, arguments=lambda state: (state.policy,)),
         _mir_stage(split_x86_conditions),
@@ -701,6 +714,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(
             legalize_scalar_types,
             arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
+            phase=GenericPhase.SCALAR_CARRIERS,
         ),
         _mir_stage(materialize_x86_abi),
         _mir_stage(
@@ -841,6 +855,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         Stage(x86_emit_function, StageContext.mir, execute=_emit, full_before=True),
     )
 )
+
+# The stage that establishes each phase of generic MIR, by its short name,
+# for the messages of the phase checks.
+PHASE_STAGES = phase_stages(_PIPELINE)
 
 
 def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:

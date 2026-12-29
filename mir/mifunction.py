@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
@@ -360,6 +361,11 @@ class ProfileCounts:
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     generic_phase: GenericPhase | None = field(init=False, default=None)
+    # The stage of the pipeline that establishes each phase, by its short
+    # name, for the messages of the phase checks (isel/phases.py).
+    phase_stages: Mapping[GenericPhase, str] | None = field(
+        init=False, default=None, repr=False
+    )
     name: str = field(init=False, default="")
     # The compilation unit, which holds the target; MIModule.add() sets it.
     module: MIModule | None = field(init=False, default=None, repr=False)

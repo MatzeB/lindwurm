@@ -44,6 +44,7 @@ from x86.isel.legalize import (
     X86_SCALAR_RULES,
     X86ScalarLegalization,
 )
+from x86.passes import PHASE_STAGES
 
 
 def _check(function: MIFunction) -> None:
@@ -56,6 +57,7 @@ def _check_skipped_wide_lowering(function: MIFunction, opcode: str) -> None:
     """The same standalone input is invalid if resumed after wide lowering."""
     assert function.generic_phase is None
     function.generic_phase = GenericPhase.SCALAR_CARRIERS
+    function.phase_stages = PHASE_STAGES
     ctx = MIVerifyContext(scalar_policy=X86_SCALAR_LEGALIZATION)
     check_function(ctx, function)
     assert any(

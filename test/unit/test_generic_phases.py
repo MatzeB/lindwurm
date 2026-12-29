@@ -12,7 +12,7 @@ from isel.aggregates import split_aggregates
 from isel.generic_build import build_poison, build_value
 from isel.legalize import legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.phases import PHASE_BY_PASS, GenericPhase
+from isel.phases import GenericPhase
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.types import IntegerType, StructType, Type, VectorType
 from llvm_parse.parser import parse
@@ -26,7 +26,7 @@ from x86.isel import x86_select_instructions
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.vector_legalize import legalize_x86_vectors, widest_vector_policy
 from x86.parse import parse_mir
-from x86.passes import pipeline_stages
+from x86.passes import PHASE_STAGES, pipeline_stages
 from x86.policy import X86Policy
 
 
@@ -34,15 +34,34 @@ def _empty() -> MIFunction:
     module = parse(StringIO("define void @f() { ret void }"))
     assert module is not None
     target = MITarget("x86_64-unknown-linux-gnu", "e-p:64:64")
-    return llvm2mir(module.functions[0], module=MIModule(target))
+    function = llvm2mir(module.functions[0], module=MIModule(target))
+    function.phase_stages = PHASE_STAGES
+    return function
 
 
 def test_each_phase_names_one_stage_in_pipeline_order() -> None:
-    """Resume finds the last completed milestone by the stage's short name."""
-    names = [stage.name.rsplit(".", 1)[-1] for stage in pipeline_stages()]
-    assert [name for name in names if name in PHASE_BY_PASS] == [
-        phase.value for phase in GenericPhase
-    ]
+    """Resume finds the last completed milestone by the stage's phase, and
+    the phase checks name the stage."""
+    stages = [stage for stage in pipeline_stages() if stage.phase is not None]
+    assert [stage.phase for stage in stages] == list(GenericPhase)
+    assert PHASE_STAGES == {
+        GenericPhase.TRANSFERRED: "llvm2mir",
+        GenericPhase.AGGREGATES_SPLIT: "split_aggregates",
+        GenericPhase.VECTOR_PIECES: "legalize_x86_vectors",
+        GenericPhase.WIDE_INTEGERS_LOWERED: "lower_wide_integers",
+        GenericPhase.SCALAR_CARRIERS: "legalize_scalar_types",
+    }
+
+
+def test_phases_without_a_pipeline_go_by_their_description() -> None:
+    function = _empty()
+    function.phase_stages = None
+    with pytest.raises(
+        ValueError,
+        match=r"vector legalization in phase TRANSFERRED requires phase "
+        r"AGGREGATES_SPLIT established by aggregate splitting",
+    ):
+        legalize_x86_vectors(function, X86Policy())
 
 
 def test_milestones_even_without_rewrites() -> None:
@@ -107,7 +126,7 @@ def test_reintroduced_type(phase: GenericPhase, typ: Type) -> None:
     assert not ctx.errors
     check_function(ctx, function)
     assert any(
-        f"g.freeze in phase {phase.name}" in message and phase.value in message
+        f"g.freeze in phase {phase.name}" in message and PHASE_STAGES[phase] in message
         for message in ctx.errors
     ), ctx.errors
 

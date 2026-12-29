@@ -278,12 +278,20 @@ Full verification checks the accumulated guarantees. Immediately before
 selection the driver checks just these guarantees if a full check has
 not already done so. Selection replaces all the generic values.
 
+A phase belongs to the stage that establishes it, not to a pass name: a
+target's pipeline marks the stage with `Stage.phase` (`passes/pipeline.py`),
+and a function it compiles carries the stages' names
+(`MIFunction.phase_stages`), so the phase checks name the stage that should
+have run. Without a pipeline a phase goes by its description, such as
+"vector legalization". The stages below are x86's.
+
 - `llvm2mir` starts at `TRANSFERRED`. All transferred types are allowed.
 - `split_aggregates` establishes `AGGREGATES_SPLIT`. No aggregate load,
   store, select, freeze or splittable block argument remains. The same
   predicates as in the splitter leave ABI values, landing pads, abnormal
   entries, dispatch blocks and arguments fed by terminator results alone.
-- `legalize_x86_vectors` establishes `VECTOR_PIECES`. Lane-wise results
+- The target's vector legalization, x86's `legalize_x86_vectors`,
+  establishes `VECTOR_PIECES`. Lane-wise results
   must be legal pieces under `type_action` with the widest registers
   available to a component. Mask comparisons leave splitting to their
   users. Explicit bitcasts between a vector and a wide integer that
@@ -305,7 +313,8 @@ not already done so. Selection replaces all the generic values.
 
 `x86_select_instructions` requires `SCALAR_CARRIERS` and creates a new
 function without a generic phase. MIR text stays independent of the
-pipeline. A resume restores the phase from the pipeline position.
+pipeline. A resume restores the phase of the last stage before its start
+that establishes one.
 Standalone passes on hand-built or parsed MIR leave an unknown phase
 unknown and make no claims about earlier passes (doc/mir_verify.md).
 

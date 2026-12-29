@@ -1452,7 +1452,8 @@ def _check_carrier(
     )
     ctx.error(
         f"{ctx.block_name(block)} {where} in phase SCALAR_CARRIERS: "
-        f"expected {carrier.carrier_bits}-bit carrier after legalize_scalar_types"
+        f"expected {carrier.carrier_bits}-bit carrier after "
+        f"{GenericPhase.SCALAR_CARRIERS.stage(function)}"
     )
 
 
@@ -1465,6 +1466,9 @@ def check_generic_phase(ctx: MIVerifyContext, function: MIFunction) -> None:
     vectors = phase.includes(GenericPhase.VECTOR_PIECES)
     wide = phase.includes(GenericPhase.WIDE_INTEGERS_LOWERED)
     scalars = phase.includes(GenericPhase.SCALAR_CARRIERS)
+    split = GenericPhase.AGGREGATES_SPLIT.stage(function)
+    pieces = GenericPhase.VECTOR_PIECES.stage(function)
+    lowered = GenericPhase.WIDE_INTEGERS_LOWERED.stage(function)
     for block in function:
         for arg in block.arguments:
             if scalars:
@@ -1472,12 +1476,12 @@ def check_generic_phase(ctx: MIVerifyContext, function: MIFunction) -> None:
             if splits_argument(function, arg):
                 ctx.error(
                     f"{ctx.block_name(block)} argument {arg.number} in phase "
-                    f"{phase.name}: aggregate after split_aggregates"
+                    f"{phase.name}: aggregate after {split}"
                 )
         for op in block:
             problem = None
             if splits_operation(op):
-                problem = "aggregate after split_aggregates"
+                problem = f"aggregate after {split}"
             elif (
                 vectors
                 and op.name is ops.I_BitCast
@@ -1486,15 +1490,15 @@ def check_generic_phase(ctx: MIVerifyContext, function: MIFunction) -> None:
                 )
                 is not None
             ):
-                problem = "wide vector bitcast after legalize_x86_vectors"
+                problem = f"wide vector bitcast after {pieces}"
             elif (
                 vectors
                 and ctx.vector_policy is not None
                 and illegal_vector_result(op, ctx.vector_policy, layout)
             ):
-                problem = "illegal vector piece after legalize_x86_vectors"
+                problem = f"illegal vector piece after {pieces}"
             elif wide and wide_computation(op):
-                problem = "wide integer computation after lower_wide_integers"
+                problem = f"wide integer computation after {lowered}"
             if problem:
                 ctx.error(
                     f"{ctx.block_name(block)} {describe_operation(op)} "
