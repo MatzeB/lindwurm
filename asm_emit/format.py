@@ -93,7 +93,6 @@ class AssemblyFormat:
     object_type: str
     function_size: str
     object_size: str
-    plt_suffix: str
     module_footer: str
     # Read-only data holding addresses, which a position-independent
     # executable relocates at load time, so it cannot sit in `.rodata`.
@@ -166,7 +165,6 @@ ASSEMBLY_FORMATS = {
         object_type=".type\t{name},@object\n",
         function_size=".size\t{name}, {end_label}-{name}\n",
         object_size=".size\t{name}, {size}\n",
-        plt_suffix="@PLT",
         # `.ident` names this code generator in `.comment`, which the linker
         # concatenates, so a binary only partly compiled by it shows it too.
         module_footer=f'.ident\t"{IDENT}"\n.section\t.note.GNU-stack,"",@progbits\n',
@@ -200,7 +198,6 @@ ASSEMBLY_FORMATS = {
         object_type="",
         function_size="",
         object_size="",
-        plt_suffix="",
         # No `.ident`: Mach-O has no `.comment`, and LLVM's assembler drops it.
         module_footer=".subsections_via_symbols\n",
         relro_section=".section\t__DATA,__const",

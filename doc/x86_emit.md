@@ -21,9 +21,10 @@ implemented.
 What ELF and Mach-O assembly spell differently around the instructions
 (sections, symbols, data, the module footer) is the same for every target
 and lives in `asm_emit/` (doc/asm_emit.md). x86 adds the `0x90` fill of a
-function's alignment padding and its exception tables, whose section and
-encodings `LSDA_FORMATS` of x86/lsda.py holds per format. The emission walk
-itself is object-format-neutral. For example, Mach-O output assembles with
+function's alignment padding, the `@PLT` of calls on ELF, and its
+exception tables, whose section and encodings `LSDA_FORMATS` of
+x86/lsda.py holds per format. The emission walk itself is
+object-format-neutral. For example, Mach-O output assembles with
 
 ```bash
 cg_test.py input.ll -o output.s

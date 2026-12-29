@@ -180,6 +180,11 @@ _X86_FORMATS = {
 }
 
 
+# How a call names a function through the PLT: llc writes `@PLT` for x86
+# ELF, where AArch64's `bl` needs nothing; Mach-O has no PLT.
+_PLT_SUFFIXES = {ObjectFormat.ELF: "@PLT", ObjectFormat.MACHO: ""}
+
+
 def x86_assembly_format(object_format: ObjectFormat) -> AssemblyFormat:
     """The spelling of `object_format`; x86 emits ELF and Mach-O."""
     try:
@@ -530,7 +535,7 @@ def _call_target_op(
         # picks the relocation (or resolves the target locally).
         pass
     elif relocation is RelocationType.PLT:
-        result += ctx.format.plt_suffix
+        result += _PLT_SUFFIXES[ctx.format.object_format]
     else:
         raise Exception(f"Unsupported/invalid call relocation {relocation}")
     offset = value.offset

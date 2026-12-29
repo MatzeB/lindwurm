@@ -18,8 +18,8 @@ format, and `ASSEMBLY_FORMATS` the two there are. A target picks one and
 refuses the others in its own words (`x86_assembly_format()` rejects COFF).
 
 Mach-O adds the ABI's leading underscore to non-private symbols, uses `L`
-temporary labels, selects Mach-O sections, omits ELF's `.type`, `.size`,
-PLT suffixes and GNU-stack note, and finishes with
+temporary labels, selects Mach-O sections, omits ELF's `.type`, `.size`
+and GNU-stack note, and finishes with
 `.subsections_via_symbols`. It has no section groups, so a comdat's copies
 are weak definitions, and no destructor section. `.alt_entry` marks a symbol
 inside another one's atom, such as an alias of an offset into an object, so
@@ -54,6 +54,9 @@ and AArch64 in only these:
   such as block labels keep `L`;
 - the fill of a function's alignment padding: x86 writes `nop`s (`0x90`),
   AArch64 leaves it to the assembler.
+
+A call through the PLT is spelled by the target with its instruction (x86
+ELF `call f@PLT`, AArch64 `bl f`), so it is not here.
 
 The comment character differs too, but nothing here writes comments. What
 else differs is the target's own: instructions and operands, jump table
