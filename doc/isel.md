@@ -2590,7 +2590,11 @@ ordinary block predecessors for these functions too, including closed loops.
 
 A target keeps its own state in a subclass with a default for every field it
 adds, and passes the class to `isel_begin_function()`, which makes the
-context without knowing those fields; the target sets them afterwards. x86
+context without knowing those fields. It also transfers the source
+function's name, declaration, attributes, section prefix, personality,
+block addresses, debug information and profile, including its hot and cold
+flags. The target sets its own fields and handles the exception tables,
+constant pool and function policy. x86
 selects with `X86ISel` (`x86/isel/isel_context.py`), which adds the function's
 `X86Policy` and its variadic-argument areas, and its selection functions
 take that class.

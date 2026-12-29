@@ -26,6 +26,10 @@ from ir.ir import (
 from isel import matchers as g
 from llvm_ir.data_layout import DataLayout
 from mir.mifunction import (
+    COLD,
+    HOT_ENTRY,
+    NEVER_ENTERED,
+    PROFILED,
     MIFunction,
     block_address,
     get_value_name,
@@ -139,16 +143,33 @@ class ISelContext:
     state_joins: dict[Value, Value] = field(default_factory=dict, repr=False)
 
 
+def _copy_function_metadata(source: MIFunction, selected: MIFunction) -> None:
+    """Carry the declaration, source metadata and profile through selection."""
+    selected.name = source.name
+    selected.declaration = source.declaration
+    selected.attributes = source.attributes
+    selected.section_prefix = source.section_prefix
+    selected.personality = source.personality
+    selected.block_addresses = source.block_addresses
+    selected.debug = source.debug
+    selected.profile_counts = source.profile_counts
+    for profile_property in (PROFILED, NEVER_ENTERED, HOT_ENTRY, COLD):
+        if source.has_property(profile_property):
+            selected.add_property(profile_property)
+
+
 def isel_begin_function[Context: ISelContext](
     context_type: type[Context],
     calling_convention: CallingConvention,
     source: MIFunction,
 ) -> Context:
     """A `context_type` for selecting `source`, with the function's
-    entry and exit blocks and their arguments made. The fields a subclass
-    adds keep their defaults; the target sets them afterwards."""
+    metadata and profile preserved and the entry and exit blocks made.
+    The fields a subclass adds keep their defaults.
+    The target sets them afterwards."""
     data_layout = source.data_layout
     function = MIFunction(container=None)
+    _copy_function_metadata(source, function)
 
     entry = Block(parent=function)
     set_value_name(entry, "entry")

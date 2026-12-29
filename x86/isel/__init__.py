@@ -138,11 +138,7 @@ from mir.dead_arguments import remove_unused_block_arguments
 from mir.definition_order import definition_order, sort_incoming_edges
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
-    COLD,
     DYNAMIC_STACK,
-    HOT_ENTRY,
-    NEVER_ENTERED,
-    PROFILED,
     MIFunction,
     copy_successor_probabilities,
     is_abnormal_entry,
@@ -9694,17 +9690,6 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         ctx.latency_folds = latency_address_folds(
             graph, protected=ctx.protected_addresses
         )
-    ctx.function.name = ir_function.name
-    ctx.function.declaration = ir_function.declaration
-    ctx.function.attributes = ir_function.attributes
-    ctx.function.section_prefix = ir_function.section_prefix
-    ctx.function.personality = ir_function.personality
-    ctx.function.block_addresses = ir_function.block_addresses
-    ctx.function.debug = ir_function.debug
-    ctx.function.profile_counts = ir_function.profile_counts
-    for profile_property in (PROFILED, NEVER_ENTERED, HOT_ENTRY, COLD):
-        if ir_function.has_property(profile_property):
-            ctx.function.add_property(profile_property)
     ctx.standing = standing_states(graph)
     ctx.divrem_pairs = division_pairs(graph)
     function = _select_function(ctx)
