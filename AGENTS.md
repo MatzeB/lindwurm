@@ -69,6 +69,12 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
   pass that joins, copies or removes blocks (doc/pseudo_probes.md)
 - `scripts/determinism_check.py`: compiles inputs under several seeded hash
   orders and reports outputs that differ (doc/determinism.md)
+- `scripts/checkout_compare.py BASE [NEW]`: compares two checkouts'
+  generated files, pass list, assembly over test/ and `--corpus` inputs,
+  and MIR dumps, with refusals and crashes on either side; `--quick` takes
+  about a minute. For changes that must leave the output alone
+- `scripts/import_report.py`: which modules importing `cg_test`,
+  `llpc_backend` and `mir_parse.parse` loads, and how long each takes
 - `scripts/abi_fuzz.py`: links callers and callees of random signatures,
   compiled by us and by llc, in all four ways (doc/abi_fuzz.md); run it
   after a change to calling conventions, calls or argument legalization
