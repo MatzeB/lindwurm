@@ -20,9 +20,12 @@ generated`). The parts, each of which can be chosen with `--only`:
   every pass (`--print-after=*`).
 
 Both sides compile the same files, NEW's tests included, with the options
-after `--` added. The checkout's own path in a message is replaced by
-`<root>`, so that a traceback compares by its frames. An input differs when
-any of status, output or stderr does; the report also lists the inputs
+after `--` added. Both checkouts' paths are replaced by `<root>` in what
+either side writes, as a message may name NEW's input on both. Of a
+traceback only the exception and its message count, not the frames, whose
+lines move with any change of the code; what comes before it, warnings
+say, counts as written. An input differs when any of status, output or
+stderr so compared does; the report also lists the inputs
 either side refused (nonzero status) or crashed on (an internal error
 such as an AssertionError or KeyError, a signal or the time limit),
 differing or not, once with `[both]` where the two ended alike: a refusal
@@ -135,9 +138,38 @@ for line in sys.stdin:
 """
 
 
+TRACEBACK = b"Traceback (most recent call last):"
+
+
+def replace_roots(data: bytes, roots: Sequence[Path]) -> bytes:
+    """`data` with each of `roots` replaced by `<root>`, the longest first,
+    so that one root that begins another does not leave the rest behind."""
+    for root in sorted((str(root).encode() for root in roots), key=len, reverse=True):
+        data = data.replace(root, b"<root>")
+    return data
+
+
+def without_frames(error: bytes) -> bytes:
+    """`error` with the frames of each traceback left out: the header, then
+    the exception line and what follows it, a message of several lines or
+    a chained exception, stay."""
+    kept: list[bytes] = []
+    in_frames = False
+    for line in error.splitlines(keepends=True):
+        if line.rstrip() == TRACEBACK:
+            in_frames = True
+            kept.append(line)
+        elif in_frames and line[:1] in (b" ", b"\t"):
+            continue
+        else:
+            in_frames = False
+            kept.append(line)
+    return b"".join(kept)
+
+
 @dataclass(slots=True, frozen=True)
 class Outcome:
-    """How one compile ended and what it wrote, the checkout's path
+    """How one compile ended and what it wrote, the checkouts' paths
     replaced."""
 
     status: int
@@ -155,10 +187,10 @@ class Outcome:
         return last.split(b":", 1)[0].strip() in INTERNAL_ERRORS
 
     def same(self, other: Outcome) -> bool:
-        return (self.status, self.output, self.error) == (
+        return (self.status, self.output, without_frames(self.error)) == (
             other.status,
             other.output,
-            other.error,
+            without_frames(other.error),
         )
 
     def summary(self) -> str:
@@ -174,8 +206,11 @@ class Outcome:
 class Server:
     """A forking compile server in one checkout."""
 
-    def __init__(self, root: Path, scratch: Path, name: str) -> None:
+    def __init__(
+        self, root: Path, roots: Sequence[Path], scratch: Path, name: str
+    ) -> None:
         self.root = root
+        self.roots = roots
         self.scratch = scratch
         self.name = name
         self.lock = threading.Lock()
@@ -201,11 +236,10 @@ class Server:
         if not line:
             raise RuntimeError(f"the compile server in {self.root} ended")
         answer = json.loads(line)
-        root = str(self.root).encode()
         result = Outcome(
             answer["status"],
-            out.read_bytes().replace(root, b"<root>"),
-            err.read_bytes().replace(root, b"<root>"),
+            replace_roots(out.read_bytes(), self.roots),
+            replace_roots(err.read_bytes(), self.roots),
             answer["seconds"],
         )
         out.unlink()
@@ -221,8 +255,10 @@ class Server:
 class Pool:
     """`jobs` servers per checkout, handed out one compile at a time."""
 
-    def __init__(self, root: Path, scratch: Path, name: str, jobs: int) -> None:
-        self.free = [Server(root, scratch, f"{name}{i}") for i in range(jobs)]
+    def __init__(
+        self, root: Path, roots: Sequence[Path], scratch: Path, name: str, jobs: int
+    ) -> None:
+        self.free = [Server(root, roots, scratch, f"{name}{i}") for i in range(jobs)]
         self.all = list(self.free)
         self.condition = threading.Condition()
 
@@ -390,9 +426,10 @@ def main(argv: list[str] | None = None) -> int:
     needs_compiles = any(part in args.only for part in ("passes", "asm", "mir"))
     if needs_compiles:
         scratch = Path(tempfile.mkdtemp(prefix="checkout_compare."))
+        roots = (args.base, args.new)
         pools = (
-            Pool(args.base, scratch, "base", args.jobs),
-            Pool(args.new, scratch, "new", args.jobs),
+            Pool(args.base, roots, scratch, "base", args.jobs),
+            Pool(args.new, roots, scratch, "new", args.jobs),
         )
         lock = threading.Lock()
         try:

@@ -79,3 +79,35 @@ def test_mir_parser_loads_no_instruction_tables() -> None:
     loaded = import_report.loaded_modules("mir_parse.parse")
     assert "mir_parse.parse" in loaded
     assert "x86.gen.instructions" not in loaded
+
+
+def test_traceback_frames_do_not_count() -> None:
+    """A refusal compares by its exception and message, and by what came
+    before the traceback, not by the frames, which move with the code."""
+    base = _outcome(
+        1,
+        b"warning: odd\nTraceback (most recent call last):\n"
+        b'  File "<root>/x86/a.py", line 10, in f\n    g()\n    ^^^\n'
+        b"ValueError: no\nsecond line of the message\n",
+    )
+    new = _outcome(
+        1,
+        b"warning: odd\nTraceback (most recent call last):\n"
+        b'  File "<root>/x86/b.py", line 11, in h\n    g()\n'
+        b"ValueError: no\nsecond line of the message\n",
+    )
+    assert base.same(new)
+    other = _outcome(1, new.error.replace(b"second", b"other"))
+    assert not base.same(other)
+    warned = _outcome(1, new.error.replace(b"odd", b"even"))
+    assert not base.same(warned)
+
+
+def test_both_roots_replaced_on_both_sides() -> None:
+    """Each side names NEW's inputs; a root that begins the other root is
+    replaced after it."""
+    base, new = Path("/home/u/dev/lindwurm"), Path("/home/u/dev/lindwurm_claude_2")
+    text = b"/home/u/dev/lindwurm_claude_2/test/x.ll and /home/u/dev/lindwurm/x86/a.py"
+    expected = b"<root>/test/x.ll and <root>/x86/a.py"
+    assert checkout_compare.replace_roots(text, (base, new)) == expected
+    assert checkout_compare.replace_roots(text, (new, base)) == expected
