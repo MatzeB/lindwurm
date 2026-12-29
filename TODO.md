@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8301, 8302 and 8303 each match on all 100 files
-(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8304
+With default debug verification, seeds 8401, 8402 and 8403 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8404
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,19 +21,20 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Compared with `38d94b8d1`, the scheduler at `b4cea0cd3` changed the following
-outputs. Exit status and diagnostics stayed the same.
+Compared with `dc5d2eed1`, copying bare returns at `4c95775e3` shortened
+the functions below. Preserving zero entry counts at `3811f6c6f` made no
+further assembly changes. Exit status and diagnostics stayed the same.
 
-| Mode | Changed files | Changed functions |
-| --- | ---: | ---: |
-| Haswell tuned for znver4 | 1,970 | 3,981 |
-| Default | 1,826 | 3,520 |
-| Static | 1,823 | 3,589 |
+| Mode | Changed files | Shorter functions | Unchanged files checked by function | Functions checked there |
+| --- | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 1,616 | 3,942 | 3,168 | 20,978 |
+| Default | 1,617 | 3,951 | 3,167 | 20,975 |
+| Static | 1,597 | 3,903 | 3,187 | 21,159 |
 
-All 5,619 changed file and mode pairs matched Python's whole-file assembly
+All 4,830 changed file and mode pairs matched Python's whole-file assembly
 byte for byte and passed the release [value-flow check](doc/regalloc_check.md)
-with identical output. Python also matched 200 unchanged Haswell files
-selected for large blocks.
+with identical output. In unchanged files, all functions marked optsize,
+minsize or cold or classified as cold by profile matched Python including CFI.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 

@@ -5,6 +5,57 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Copying bare returns after layout
+
+At `4c95775e3` a size or cold function can replace a jump to a lone
+`retq` after layout. Against `dc5d2eed1`, no function grew and no speed
+function changed. At `3811f6c6f` preserving zero entry counts through
+MIR text left corpus assembly unchanged in all modes.
+
+Total text in bytes across successful builds of the 14,476 files.
+The Haswell run tuned for znver4 excludes the same 12 ISA refusals throughout.
+The two deltas compare the final column of sizes with the original compiler
+and with the scheduler change immediately before the return copies.
+
+| Mode | Original 926becc38 | Size policies 38d94b8d1 | Scheduler dc5d2eed1 | Final 3811f6c6f | vs original | vs scheduler |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 153,303,789 | 152,948,194 | 152,954,765 | 152,937,102 | −366,687 | −17,663 |
+| Default | 141,220,280 | 140,868,533 | 140,867,341 | 140,849,320 | −370,960 | −18,021 |
+| Static | 139,371,163 | 139,024,764 | 139,024,021 | 139,006,410 | −364,753 | −17,611 |
+
+Tracking just the 5,172 Haswell functions that grew under the size policies,
+each row compares with their original 2,562,060 bytes. The scheduler changed
+20 of their sizes, adding 32 bytes net. Copying returns saved 14,519 bytes
+in this group, leaving a net increase of 45,269 bytes.
+
+| Revision | Total bytes | Larger | Bytes gained in size | Equal | Smaller | Bytes saved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 38d94b8d1 | 2,621,816 | 5,172 | 59,756 | 0 | 0 | 0 |
+| dc5d2eed1 | 2,621,848 | 5,164 | 59,788 | 8 | 0 | 0 |
+| 3811f6c6f | 2,607,329 | 3,347 | 46,366 | 1,406 | 419 | 1,097 |
+
+All four copies of `_PyUnicode_ToNumeric` fell from 8,448 to 7,887 bytes,
+68 below their original size. The ten largest remaining increases include
+a tie across the cutoff. Each of `d4f7eed6`, `92fd1e81`, `69709780` and
+`1d42d61f` contains all three functions below. They share epilogues with
+CFI and stack adjustments, so none qualifies for a bare return copy.
+
+- Four copies of `pent_uv_unit_ready_cost` grew from 8,581 to 9,122 bytes
+  (+541 each). Each has 101 more immediate moves to EAX and six more jumps.
+  The epilogue pops RCX before returning.
+- Eight copies of `pent_np_unit_conflict_cost` and `pent_np_unit_blockage`
+  tie at 9,815 to 10,260 bytes (+445 each). Each has a net 91 more immediate
+  moves to EAX and 23 more jumps. The epilogue adds 24 to RSP before returning.
+
+Both revisions matched Python on 528 generated functions and 48 added
+switches, including CFI. Only 34 switches changed. Against llc 23.1.5,
+18,432 calls and 480 unwinds agreed per revision. For entry counts −1, 0
+and 120 the final compiler matched Python before and after reparsing at
+LLVM-to-MIR conversion and selection. On the nine Haswell inputs tuned
+for znver4 the release compiler retired 283,969,215,423 user instructions
+against 283,723,223,789 at `dc5d2eed1` (+0.087%, one count each on CPU 7).
+All nine outputs were unchanged.
+
 ## Scheduling readers of shared inputs
 
 Compared with `38d94b8d1`, the release compiler at `b4cea0cd3` delays a reader
