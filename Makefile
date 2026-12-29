@@ -73,12 +73,15 @@ build/aarch64-tables.stamp: flake.nix flake.lock
 $(AARCH64_INSTR_INFO): | build/aarch64-tables.stamp
 endif
 
-tables-aarch64: build/aarch64/registers.json build/aarch64/instructions.json build/aarch64/instruction_flags.json
+RECORDS := registers.json instructions.json features.json intrinsics.json
+X86_RECORDS := $(addprefix build/,$(RECORDS))
+AARCH64_RECORDS := $(addprefix build/aarch64/,$(RECORDS))
+tables-aarch64: $(AARCH64_RECORDS) build/aarch64/instruction_flags.json
 
-build/registers.json build/instructions.json: JSON := $(X86_JSON)
-build/registers.json build/instructions.json: $(X86_DUMP)
-build/aarch64/registers.json build/aarch64/instructions.json: JSON := $(AARCH64_JSON)
-build/aarch64/registers.json build/aarch64/instructions.json: $(AARCH64_DUMP)
+$(X86_RECORDS): JSON := $(X86_JSON)
+$(X86_RECORDS): $(X86_DUMP)
+$(AARCH64_RECORDS): JSON := $(AARCH64_JSON)
+$(AARCH64_RECORDS): $(AARCH64_DUMP)
 
 build/registers.json build/aarch64/registers.json: llvmtables/filter.py Makefile
 	mkdir -p $(@D)
@@ -101,22 +104,24 @@ build/instruction_flags.json build/aarch64/instruction_flags.json: llvmtables/in
 	$(PYTHON) -m llvmtables.instruction_flags < $(INFO) > $@.tmp
 	mv $@.tmp $@
 
-build/features.json: $(X86_DUMP) llvmtables/filter.py Makefile
-	mkdir -p build
-	$(PYTHON) -m llvmtables.filter SubtargetFeature Processor WriteRes ProcResourceKind < $(X86_JSON) > $@.tmp
+build/features.json build/aarch64/features.json: llvmtables/filter.py Makefile
+	mkdir -p $(@D)
+	$(PYTHON) -m llvmtables.filter SubtargetFeature Processor WriteRes ProcResourceKind < $(JSON) > $@.tmp
 	mv $@.tmp $@
 
-build/intrinsics.json: $(X86_DUMP) llvmtables/filter.py Makefile
-	mkdir -p build
-	$(PYTHON) -m llvmtables.filter Intrinsic IntrinsicProperty TypeInfoGen IntrinsicMemoryLocation < $(X86_JSON) > $@.tmp
+build/intrinsics.json build/aarch64/intrinsics.json: llvmtables/filter.py Makefile
+	mkdir -p $(@D)
+	$(PYTHON) -m llvmtables.filter Intrinsic IntrinsicProperty TypeInfoGen IntrinsicMemoryLocation < $(JSON) > $@.tmp
 	mv $@.tmp $@
 
-llvm_ir/gen/intrinsics.py: build/intrinsics.json x86/llvmtables/make_intrinsic_defs.py Makefile
+llvm_ir/gen/intrinsics.py: build/intrinsics.json x86/llvmtables/make_intrinsic_defs.py \
+		llvmtables/__init__.py llvmtables/intrinsics.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_intrinsic_defs < $< > $@.tmp
 	$(FORMAT_GENERATED)
 
-x86/gen/features.py: build/features.json x86/llvmtables/make_feature_defs.py Makefile
+x86/gen/features.py: build/features.json x86/llvmtables/make_feature_defs.py \
+		llvmtables/__init__.py llvmtables/features.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_feature_defs < $< > $@.tmp
 	$(FORMAT_GENERATED)

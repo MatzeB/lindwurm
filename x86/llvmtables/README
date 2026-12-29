@@ -23,7 +23,9 @@ after both opcodes have been defined. Only predicates the EVEX consumer
 supports (AVX-512F, VL, BW and DQ) are admitted; other predicates, including
 size and execution-mode conditions, conservatively exclude a form.
 
-make_feature_defs.py also takes the latencies of floating-point additions,
+llvmtables/features.py reads the processors and closes their ISA features
+under implication, keeping tuning features separate. make_feature_defs.py
+also takes the latencies of floating-point additions,
 multiplications and fused multiply-adds from the scheduling model of each
 CPU (FLOAT_LATENCIES), and the pipes they hold (FLOAT_PORTS): the units of
 the resources and resource groups of their WriteRes records, as bit masks
@@ -84,9 +86,10 @@ LLVM source directory and with LC_ALL=C:
 The shared readers in llvmtables/ work on either target independently.
 `make generated` (also `make generated-x86`) builds just the x86 products.
 `make tables-aarch64` builds the separate flake package tablegen-aarch64
-into build/aarch64/gen and filters registers, instructions and instruction
-flags into build/aarch64/. To use an existing dump, set LLPARSE_AARCH64_JSON
-and optionally LLPARSE_AARCH64_INSTR_INFO (default AArch64GenInstrInfo.inc
+into build/aarch64/gen and filters register, instruction, feature,
+intrinsic and instruction flag inputs into build/aarch64/. To use an
+existing dump, set LLPARSE_AARCH64_JSON and optionally
+LLPARSE_AARCH64_INSTR_INFO (default AArch64GenInstrInfo.inc
 beside the JSON). Neither target requires the other target's dump.
 
 For x86, Make filters the records each generator needs into build/registers.json,
@@ -94,7 +97,8 @@ build/instructions.json, build/features.json and build/intrinsics.json
 (llvmtables/filter.py), and reads the memory and side effects of every instruction
 from X86GenInstrInfo.inc into build/instruction_flags.json
 (llvmtables/instruction_flags.py). X86.td includes LLVM's Intrinsics.td, so the dump
-holds every intrinsic; make_intrinsic_defs.py computes their attributes as
+holds every intrinsic. The x86 writer selects the empty and x86 prefixes.
+llvmtables/intrinsics.py computes the chosen intrinsics' attributes as
 LLVM's TableGen backend does (CodeGenIntrinsic, IntrinsicEmitter). The dump leaves
 mayLoad, mayStore and hasSideEffects unset where LLVM infers them from an
 instruction's patterns, or guesses all three for one without patterns;
