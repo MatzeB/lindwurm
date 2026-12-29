@@ -39,6 +39,18 @@ from analysis.function_cost import (
     print_cost_comparison,
 )
 from analysis.register_pressure import RegisterPressure, print_register_pressure
+from asm_emit.addrsig import address_significant_symbols, emit_addrsig
+from asm_emit.elf_sections import (
+    ELFSections,
+    SectionOptions,
+    add_section_arguments,
+    retained_names,
+)
+from asm_emit.stack_metadata import (
+    StackSizeSections,
+    stack_usage_entry,
+    warn_stack_size,
+)
 from debuginfo.module import ModuleDebug, UnsupportedDebugInfoError
 from debuginfo.verify import dump_object
 from ir.ir import Block
@@ -102,7 +114,6 @@ from regalloc.context import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
-from x86.addrsig import address_significant_symbols, emit_addrsig
 from x86.available_registers import missing_register_units
 from x86.codegen_options import (
     add_codegen_arguments,
@@ -114,12 +125,6 @@ from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.debug_info import X86DebugTarget
 from x86.dialect import X86_DIALECT
-from x86.elf_sections import (
-    ELFSections,
-    SectionOptions,
-    add_section_arguments,
-    retained_names,
-)
 from x86.emit import (
     function_alignment,
     function_comdat_group,
@@ -159,7 +164,6 @@ from x86.regalloc import (
 )
 from x86.regalloc_analyses import x86_flow_notes, x86_pressure_notes
 from x86.register_pressure import x86_register_pressure
-from x86.stack_metadata import StackSizeSections, stack_usage_entry, warn_stack_size
 from x86.target_info import effective_target, resolve_module_target, resolve_target
 from x86.unwind import cfi_notes
 

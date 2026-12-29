@@ -16,6 +16,7 @@ from math import inf
 from typing import Literal, cast
 
 from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
+from asm_emit.elf_sections import SectionOptions, function_section_prefix
 from graph.loops import LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
@@ -83,7 +84,6 @@ from scheduler.tail_duplication import (
 from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cse import X86CSE
-from x86.elf_sections import SectionOptions, function_section_prefix
 from x86.emit import x86_emit_function
 from x86.entry_alignment import x86_align_hot_entry
 from x86.evex import x86_use_evex_forms

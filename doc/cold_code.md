@@ -38,7 +38,7 @@ probabilities of limited precision, comes out lower than that, so it would
 lose its alignment. What is not among the 99.9999% has run at most a
 millionth of all executions, so the limit takes away only such mistakes. A
 larger program has a cold count far below it. The section prefixes
-(x86/elf_sections.py) keep LLVM's count, to put a function where llc does.
+(asm_emit/elf_sections.py) keep LLVM's count, to put a function where llc does.
 
 A sampled profile can undercount a function's entries. Where the calls a
 sampled function makes were seen more often than cold code runs, the

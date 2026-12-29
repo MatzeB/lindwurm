@@ -62,6 +62,7 @@ from enum import IntEnum
 from operator import itemgetter
 from typing import TextIO, cast
 
+from asm_emit.elf_sections import ELFSections, SectionKind
 from isel.pseudo_probes import PROBE_DESCRIPTORS
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
@@ -105,7 +106,6 @@ from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 from mir.block_address import constant_block_address_symbol
 
-from .elf_sections import ELFSections, SectionKind
 from .emit import (
     _asm_string,
     _assembly_format,

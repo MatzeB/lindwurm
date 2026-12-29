@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TextIO, TypeVar, cast
 
+from asm_emit.elf_sections import ELFSections, SectionKind
+from asm_emit.stack_metadata import StackSizeSections
 from debuginfo.builder import DebugFunction
 from debuginfo.module import ModuleDebug
 from ir.ir import (
@@ -71,7 +73,6 @@ from passes.version import IDENT
 from . import fp80_expression, fp80_regions
 from .conditional_tails import conditional_tails, names_callee
 from .division import GUARDED_DIVISIONS
-from .elf_sections import ELFSections, SectionKind
 from .gen.instructions import (
     I_AVX2_SETALLONES,
     I_AVX512_128_SET0,
@@ -156,7 +157,6 @@ from .operands import (
 )
 from .policy import function_policy
 from .setcc import I_SETCC32r
-from .stack_metadata import StackSizeSections
 from .stack_probe import (
     I_STACK_PROBE_DYNAMIC,
     I_STACK_PROBE_FIXED,

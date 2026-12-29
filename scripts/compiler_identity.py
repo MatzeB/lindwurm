@@ -61,6 +61,7 @@ COMPILER_DIRECTORIES = frozenset(
         "graph",
         "ir_transform",
         "debuginfo",
+        "asm_emit",
     )
 )
 

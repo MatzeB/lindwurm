@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from typing import NoReturn
 
+from asm_emit.elf_sections import SectionOptions, add_section_arguments
 from cg_test import main as codegen
 from llvm_ir.keywords import InvalidKeywordError
 from x86.codegen_options import (
@@ -13,7 +14,6 @@ from x86.codegen_options import (
     codegen_argument_error,
     codegen_arguments,
 )
-from x86.elf_sections import SectionOptions, add_section_arguments
 from x86.inline_asm import InlineAsmRefusedError
 from x86.policy import UnsupportedAttributeError
 

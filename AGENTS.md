@@ -32,7 +32,8 @@ generic `ir/`, with its text form in `mir_parse/` and `mir_print/`;
 (CFG analyses) are target-independent; `x86/` is the target (selection,
 combine, allocation hooks, frame, emission); `debuginfo/` writes DWARF for
 emission behind a small target protocol and reads it back for tests;
-`passes/` runs the stages.
+`asm_emit/` writes what an object format (ELF, Mach-O) needs around a
+target's instructions: sections, symbols, data; `passes/` runs the stages.
 
 The pipeline is one list, `_PIPELINE` in `x86/passes.py`, which
 `cg_test.py --list-passes` prints: strength reduction on LLVM IR →
