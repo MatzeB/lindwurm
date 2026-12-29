@@ -45,6 +45,7 @@ from mir.mifunction import (
     MIFunction,
 )
 from mir.mioperation import IS_CALL
+from passes.refusal import RefusedInputError
 from scheduler.block_layout import LayoutTies
 from x86.gen.features import (
     CPUS,
@@ -332,7 +333,7 @@ ZERO_CALL_USED_REGS_KINDS = frozenset(
 )
 
 
-class UnsupportedAttributeError(Exception):
+class UnsupportedAttributeError(RefusedInputError):
     """A function attribute that asks for code we do not generate."""
 
 

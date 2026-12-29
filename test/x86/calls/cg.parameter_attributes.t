@@ -12,7 +12,7 @@ called declarations, even when the call itself has no parameter attribute.
   >       -o /dev/null > diagnostic 2>&1; then
   >     echo "unexpected success for $f"
   >   else
-  >     sed -n 's/^x86\.policy\.UnsupportedAttributeError: //p' diagnostic
+  >     sed -n 's/^error: //p' diagnostic
   >   fi
   > done
   @define_swiftself: unsupported parameter attribute swiftself

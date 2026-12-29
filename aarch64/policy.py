@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.target import is_darwin
+from passes.refusal import RefusedInputError
 
 from .gen import registers as r
 from .gen.features import CPU_FEATURES, IMPLIES
@@ -22,7 +23,7 @@ from .gen.features import CPU_FEATURES, IMPLIES
 RESERVED = (r.R_X16, r.R_X17, r.R_X18, r.R_FP, r.R_LR, r.R_SP, r.R_XZR)
 
 
-class UnsupportedAttributeError(ValueError):
+class UnsupportedAttributeError(RefusedInputError):
     """An unknown function attribute, processor or feature."""
 
 

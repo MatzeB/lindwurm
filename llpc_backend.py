@@ -15,7 +15,6 @@ from x86.codegen_options import (
     codegen_argument_error,
     codegen_arguments,
 )
-from x86.policy import UnsupportedAttributeError
 
 
 class BackendArgumentParser(argparse.ArgumentParser):
@@ -75,7 +74,6 @@ def main() -> None:
         OSError,
         UnicodeError,
         InvalidKeywordError,
-        UnsupportedAttributeError,
         RefusedInputError,
     ) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
