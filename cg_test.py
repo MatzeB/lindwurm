@@ -95,6 +95,7 @@ from mir.output_blocks import (
     split_output,
     update_text,
 )
+from mir.targets import read_mir, resolve_target
 from mir.verify import MIVerifyContext, check_function, check_generic_phase
 from mir_parse.parse import ParseError
 from mir_print.print import dialect_imports, print_addrsig, print_target
@@ -166,7 +167,7 @@ from x86.regalloc import (
 )
 from x86.regalloc_analyses import x86_flow_notes, x86_pressure_notes
 from x86.register_pressure import x86_register_pressure
-from x86.target_info import effective_target, resolve_module_target, resolve_target
+from x86.target_info import effective_target, resolve_module_target
 from x86.unwind import cfi_notes
 
 
@@ -1523,7 +1524,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     ):
         try:
-            mir_module = parse_mir(StringIO(text))
+            mir_module = read_mir(StringIO(text))
         except ParseError as error:
             sys.stderr.write(f"{llvm_ir}: {error}\n")
             sys.exit(1)

@@ -3,6 +3,10 @@ from __future__ import annotations
 from enum import Enum
 
 
+class UnsupportedTargetError(ValueError):
+    """A target triple whose architecture has no backend."""
+
+
 class ObjectFormat(Enum):
     ELF = "elf"
     MACHO = "macho"

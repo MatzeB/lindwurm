@@ -174,6 +174,7 @@ from llvm_ir.metadata import (
 )
 from llvm_ir.module import Module, default_address_spaces
 from llvm_ir.names import format_name
+from llvm_ir.target import UnsupportedTargetError
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.transform import replace_all_uses_with
 from llvm_ir.types import (
@@ -4275,7 +4276,7 @@ class Parser:
                 module.target_triple, layout = self._resolve_target(
                     module.target_triple, self._layout_specification
                 )
-        except (LayoutError, InvalidKeywordError) as error:
+        except (LayoutError, InvalidKeywordError, UnsupportedTargetError) as error:
             self._error(str(error), at_token=False)
             return
         module.data_layout = layout

@@ -19,6 +19,7 @@ from ir.ir import (
 from isel import generic_ext_ops, generic_ops
 from isel.generic_symbols import GENERIC_UNQUALIFIED_SYMBOLS, SYMBOL_NAMESPACES
 from llvm_ir.metadata import MDNode
+from llvm_ir.target import UnsupportedTargetError
 from mir.exceptions import (
     ClauseKind,
     FunctionExceptions,
@@ -203,6 +204,10 @@ class Parser:
 
     scanner: Scanner
     context: ParseContext
+    # Picks the context once the target declarations are read, as
+    # mir/targets.py does by the triple; `context` serves until then.
+    select_context: Callable[[MITarget], ParseContext] | None = None
+    triple_line: int = field(init=False, default=0)
     function: MIFunction = field(init=False, default_factory=lambda: MIFunction(None))
     values: dict[tuple[bool, str], Value] = field(init=False, default_factory=dict)
     blocks: dict[str, Block] = field(init=False, default_factory=dict)
@@ -448,6 +453,11 @@ class Parser:
         self.skip_newlines()
         module = MIModule(self._parse_target())
         self.module = module
+        if self.select_context is not None:
+            try:
+                self.context = self.select_context(module.target)
+            except UnsupportedTargetError as error:
+                raise ParseError(f"line {self.triple_line}: {error}") from None
         if self.maybe_name("addrsig"):
             self.expect(LBRACKET)
             names: list[str] = []
@@ -541,7 +551,10 @@ class Parser:
     def _parse_target(self) -> MITarget:
         values: dict[str, str] = {}
         while self.maybe_name("target"):
+            line = self.scanner.token_line
             key = self.expect_name("triple or datalayout")
+            if key == "triple":
+                self.triple_line = line
             if key not in ("triple", "datalayout"):
                 raise self.fail(f"unknown target declaration '{key}'")
             if key in values:
@@ -1098,11 +1111,19 @@ class Parser:
         self.end_of_line()
 
 
-def parse_file(context: ParseContext, fp: TextIO) -> MIModule:
+def parse_file(
+    context: ParseContext | Callable[[MITarget], ParseContext], fp: TextIO
+) -> MIModule:
+    """The module of a MIR file, read with `context`, or with the context a
+    function gives for the file's target declarations."""
     scanner = Scanner(fp)
     scanner.begin()
+    if isinstance(context, ParseContext):
+        parser = Parser(scanner, context)
+    else:
+        parser = Parser(scanner, ParseContext(), select_context=context)
     try:
-        module = Parser(scanner, context).parse()
+        module = parser.parse()
     except ParseError as error:
         # The parser only sees an `error` token; the scanner knows what was
         # actually wrong with it, and that is the message worth showing.
