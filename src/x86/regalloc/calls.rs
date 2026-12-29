@@ -210,21 +210,9 @@ fn exchange_entry_value(
     forbidden: &RegisterUnits,
 ) -> Option<Register> {
     let copy_weight = weight(&env.ctx, state.block);
-    let by_bytes = env
-        .ctx
-        .experiments
-        .iter()
-        .any(|e| e == "call-exchange-bytes");
-    let (access, mov, save) = if by_bytes {
-        (5.0, 3.0, 1.5)
-    } else {
-        (1.0, 1.0, 1.0)
-    };
-    let has = |name: &str| env.ctx.experiments.iter().any(|e| e == name);
-    let local = !has("call-exchange") && !by_bytes;
-    let benefit = access
-        * (spill_store_cost(env.cx, &env.ctx, state, original)
-            + later_call_reloads(&env.ctx, state, original, before, local));
+    let local = !env.ctx.experiments.iter().any(|e| e == "call-exchange");
+    let benefit = spill_store_cost(env.cx, &env.ctx, state, original)
+        + later_call_reloads(&env.ctx, state, original, before, local);
     for register in register_class.members() {
         if clobbered(forbidden, register) {
             continue;
@@ -245,7 +233,7 @@ fn exchange_entry_value(
         }
         let save_weight = weight(&env.ctx, save_block(env.cx, &env.ctx, state, victim));
         let stored = state.in_memory.contains(&victim);
-        let cost = mov * copy_weight + save * save_weight * if stored { 1.0 } else { 2.0 };
+        let cost = copy_weight + save_weight * if stored { 1.0 } else { 2.0 };
         if cost <= benefit {
             spill_value(env, state, victim, before);
             return Some(register);
@@ -437,8 +425,7 @@ pub(super) fn call_reloads(
     // Python's bit masks by block index: the blocks are numbered within the function. Only
     // `later_call_reloads` beyond the block at hand reads them (dev builds check `calls_ahead`
     // with them).
-    let has = |name: &str| env.ctx.experiments.iter().any(|e| e == name);
-    let wanted = has("call-exchange") || has("call-exchange-bytes") || cfg!(debug_assertions);
+    let wanted = env.ctx.experiments.iter().any(|e| e == "call-exchange") || cfg!(debug_assertions);
     let reachable = if wanted {
         reachable_blocks(cx, &blocks, &order)
     } else {
@@ -484,7 +471,7 @@ const CALL_RELOAD_ROUNDS: usize = 16;
 type Reads = Vec<(ValueId, Option<f64>)>;
 
 /// The blocks reachable from each block, for `later_call_reloads` under the call-exchange
-/// experiments (Python `_reachable_blocks`): a set as large as the function for each block,
+/// experiment (Python `_reachable_blocks`): a set as large as the function for each block,
 /// iterated to a fixed point in postorder `order`.
 fn reachable_blocks(
     cx: &Context,

@@ -447,7 +447,6 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 let name = value(&mut iter)?;
                 if ![
                     "call-exchange",
-                    "call-exchange-bytes",
                     "join-drops-slot",
                     "join-slot-whole-chain",
                     "dispatch-keeps-rare-reads",

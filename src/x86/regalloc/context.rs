@@ -223,8 +223,8 @@ pub(super) struct RegAllocContext {
     /// The calls and their positions in their blocks.
     pub(super) call_positions: HashMap<OperationId, usize>,
     pub(super) call_reloads: CallReloads,
-    /// Under the call-exchange experiments that count later calls: the blocks reachable from
-    /// each block (a set as large as the function for each block, so made for them only).
+    /// For the call-exchange experiment that counts later calls: the blocks reachable from
+    /// each block (a set as large as the function for each block, also built for debug checks).
     pub(super) reachable: crate::ir::IdMap<BlockId, crate::ir::IdSet<BlockId>>,
     /// The blocks with a call or from which one is reachable.
     pub(super) calls_ahead: HashSet<BlockId>,
