@@ -102,6 +102,7 @@ from mir_print.print import print_function as print_mir_function
 from mir_print.print import setup_dunder_str as mir_setup_dunder_str
 from passes.analysis import AnalysisManager
 from passes.pipeline import Stage, stage_specifiers
+from passes.refusal import RefusedInputError
 from passes.run import (
     PassPipelineStopped,
     PassRunContext,
@@ -139,7 +140,6 @@ from x86.emit_data import x86_emit_globals
 from x86.evex import x86_use_evex_forms
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
-from x86.inline_asm import InlineAsmRefusedError
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
@@ -2088,5 +2088,5 @@ def main(argv: list[str] | None = None) -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (InvalidKeywordError, InlineAsmRefusedError) as error:
+    except (InvalidKeywordError, RefusedInputError) as error:
         sys.exit(f"error: {error}")

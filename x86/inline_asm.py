@@ -55,6 +55,7 @@ from mir.mistack import StackObject
 from mir.mistate import type_state
 from mir.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 from mir.symbol import SymbolName
+from passes.refusal import RefusedInputError
 
 from .gen import registers
 from .gen.registers import (
@@ -384,7 +385,7 @@ class InlineAsmError(NotImplementedError):
     """Inline assembly this backend cannot handle."""
 
 
-class InlineAsmRefusedError(Exception):
+class InlineAsmRefusedError(RefusedInputError):
     """Inline assembly that is refused input, as llc refuses it: the drivers
     report it as an error of the input, not of the compiler."""
 
