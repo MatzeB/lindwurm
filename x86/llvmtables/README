@@ -44,6 +44,15 @@ and ABI pseudos. Call pseudos materialize lazily under a key of native
 opcode and result layout. MIR parsing also accepts synthetic layout
 indices outside the calling convention's return registers.
 
+llvmtables/registers.py reads only the classes a target requests and
+keeps the member order that breaks allocation ties. It assigns units to
+the requested registers and their subregisters, children first, sorted
+by name within each round. The x86 writer requests all physical registers
+and retains the five old empty VK*PAIR declarations itself. The shared
+reader rejects a requested tuple or empty class. TableGen sub removes
+all trailing arguments. For GR64_NOSP and GR64_NOREX2_NOSP the x86 writer
+keeps the historical lists with RIP, which allocation reserves anyway.
+
 The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
 Nix flake in the repository root, its package tablegen (also the default
 package, and x86-tables, its earlier name):

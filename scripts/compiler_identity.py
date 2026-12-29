@@ -42,6 +42,7 @@ def git_version(root: Path) -> str:
 COMPILER_DIRECTORIES = frozenset(
     (
         "x86",
+        "llvmtables",
         "isel",
         "ir",
         "mir",

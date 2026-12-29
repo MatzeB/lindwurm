@@ -4,109 +4,12 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from sys import stderr
-from typing import Any, cast
 
-type ArgsT = list[list[dict[str, Any]]]
-type EvalResult = tuple[str, ...]
-type ExpressionT = dict[str, Any]
-type Instance = dict[str, Any]
+from llvmtables.registers import RegisterClasses, register_units
 
-
-data: dict[str, Instance] = {}
-
-
-def eval_add(args: ArgsT) -> EvalResult:
-    result: list[str] = []
-    for arg in args:
-        assert isinstance(arg, list) and len(arg) == 2
-        argval = eval_expression(arg[0])
-        result.extend(argval)
-    return tuple(result)
-
-
-def eval_and(args: ArgsT) -> EvalResult:
-    # TableGen keeps the order of the first operand; the allocator takes
-    # free registers in member order.
-    arg0 = eval_expression(args[0][0])
-    arg1 = set(eval_expression(args[1][0]))
-    return tuple(member for member in arg0 if member in arg1)
-
-
-def eval_sequence(args: ArgsT) -> EvalResult:
-    assert len(args) == 3
-    pattern = cast(str, args[0][0])
-    begin = cast(int, args[1][0])
-    end = cast(int, args[2][0])
-    result: list[str] = []
-    for i in range(begin, end + 1):
-        name = pattern.replace("%u", str(i))
-        value = eval_def(name)
-        result.extend(value)
-    return tuple(result)
-
-
-def eval_sub(args: ArgsT) -> EvalResult:
-    arg0 = eval_expression(args[0][0])
-    arg1 = set(eval_expression(args[1][0]))
-    return tuple(member for member in arg0 if member not in arg1)
-
-
-cached_results: dict[str, EvalResult] = {}
-
-
-def eval_def(name: str) -> EvalResult:
-    cached_result: EvalResult | None = cached_results.get(name)
-    if cached_result is not None:
-        return cached_result
-
-    instance = data[name]
-
-    assert isinstance(instance, dict)
-    classes = instance.get("!superclasses", ())
-    result: EvalResult
-    if "Register" in classes:
-        result = (f"R_{name}",)
-    elif "RegisterClass" in classes:
-        result = eval_expression(instance["MemberList"])
-    elif "RegisterTuple" in classes:
-        stderr.write(f"TODO RegisterTuple {name}")
-        result = ()
-    else:
-        stderr.write(f"Don't know how to evaluate {name}\n")
-        result = ()
-    cached_results[name] = result
-    return result
-
-
-@dataclass(slots=True)
-class RegisterSpec:
-    instance: Instance
-    name: str
-    sub_registers: dict[str, RegisterSpec] = field(default_factory=dict)
-    register_units: int = 0
-
-
-def eval_expression(expr: ExpressionT) -> EvalResult:
-    kind = expr.get("kind")
-    if kind == "dag":
-        assert isinstance(expr, dict)
-        operator = expr.get("operator", {"def": None})["def"]
-        args = expr.get("args", ())
-        if operator == "add":
-            return eval_add(args)
-        if operator == "sequence":
-            return eval_sequence(args)
-        if operator == "sub":
-            return eval_sub(args)
-        if operator == "and":
-            return eval_and(args)
-        raise Exception(f"Failed to evaluate: {expr}")
-    if kind == "def":
-        name = expr["def"]
-        return eval_def(name)
-    raise Exception(f"Cannot evaluate: {expr}")
+# Keep the five existing empty x86 placeholders until KPAIRS is supported.
+_KPAIRS = ("VK1PAIR", "VK2PAIR", "VK4PAIR", "VK8PAIR", "VK16PAIR")
 
 
 def as_str(string: str) -> str:
@@ -150,7 +53,6 @@ def as_tuple(indent: str, list_: Sequence[str]) -> str:
 
 
 def _main() -> None:
-    global data
     out = sys.stdout
     data = json.load(sys.stdin)
 
@@ -166,29 +68,18 @@ from mir.registers import Register, RegisterClass
 """
     )
 
-    registers: dict[str, RegisterSpec] = {}
+    register_names = []
     regclasses = []
     subregindices = []
 
     for name, instance in data.items():
         classes = instance.get("!superclasses", ())
         if "Register" in classes:
-            register = RegisterSpec(instance, name)
-            registers[name] = register
+            register_names.append(name)
         elif "RegisterClass" in classes:
             regclasses.append((name, instance))
         elif "SubRegIndex" in classes:
             subregindices.append((name, instance))
-
-    for register in registers.values():
-        instance = register.instance
-        sub_regs = instance["SubRegs"]
-        sub_reg_indices = instance["SubRegIndices"]
-        for index, subreg in zip(sub_reg_indices, sub_regs, strict=False):
-            index_name = index["def"]
-            subreg_name = subreg["def"]
-            subreg = registers[subreg_name]
-            register.sub_registers[index_name] = subreg
 
     out.write("# {{{ SubRegister\n")
     out.write("class X86SubReg(IntEnum):\n")
@@ -203,59 +94,19 @@ from mir.registers import Register, RegisterClass
 """
     )
 
-    # Compute register list and units
-    register_unit_names: list[str] = []
-    sorted_registers: list[RegisterSpec] = []
-    added: set[str] = set()
-    remaining = True
-    while remaining:
-        remaining = False
-        to_add: list[RegisterSpec] = []
-        for name, register in registers.items():
-            if name in added:
-                continue
-            sub_registers = register.sub_registers
-            can_add = all(
-                sub_register.name in added for sub_register in sub_registers.values()
-            )
-            if not can_add:
-                remaining = True
-                continue
-            to_add.append(register)
-        to_add.sort(key=lambda register: register.name)
-        # Assign register units
-        for register in to_add:
-            sub_registers = register.sub_registers
-            register_units = 0
-            if len(sub_registers) == 0 or not register.instance["CoveredBySubRegs"]:
-                register_units |= 1 << len(register_unit_names)
-                register_unit_names.append(register.name)
-            for sub_register in sub_registers.values():
-                register_units |= sub_register.register_units
-            register.register_units = register_units
-
-        sorted_registers.extend(to_add)
-        added.update(register.name for register in to_add)
-
-    for register in sorted_registers:
-        instance = register.instance
-        name = instance["!name"]
-        register_units = register.register_units
-        asmname = instance["AsmName"]
-        sub_registers_def: dict[str, str] = {}
-        sub_reg_indices = instance["SubRegIndices"]
-        assert isinstance(sub_reg_indices, list)
-        sub_regs = instance["SubRegs"]
-        assert isinstance(sub_regs, list)
-        assert len(sub_reg_indices) == len(sub_regs)
-        for index_name, subreg in register.sub_registers.items():
-            sub_registers_def[f"X86SubReg.{index_name}"] = f"R_{subreg.name}"
+    registers, register_unit_names = register_units(data, register_names)
+    for name, register in registers.items():
+        asmname = data[name]["AsmName"]
+        sub_registers_def = {
+            f"X86SubReg.{index}": f"R_{sub}"
+            for index, sub in register.sub_registers.items()
+        }
 
         out.write(
             f"""\
 R_{name} = Register(
     name={as_str(name)},
-    register_units={register_units:#x},
+    register_units={register.register_units:#x},
     asmname={as_str(asmname)},
     sub_registers={as_dict("    ", sub_registers_def)},
 )
@@ -270,15 +121,26 @@ R_{name} = Register(
 """
     )
 
+    # The old x86 reader subtracted only RSP. Preserve the generated class
+    # lists, including RIP, which is reserved by the allocator.
+    for name in ("GR64_NOSP", "GR64_NOREX2_NOSP"):
+        args = data[name]["MemberList"]["args"]
+        assert args[-1][0]["def"] == "RIP"
+        args.pop()
+    classes_by_name = RegisterClasses(data)
+    warned = False
     for name, instance in regclasses:
-        members = eval_def(name)
+        if name in _KPAIRS:
+            if not warned:
+                stderr.write("Don't know how to evaluate KPAIRS\n")
+                warned = True
+            members = ()
+        else:
+            members = classes_by_name.members(name)
 
-        register_units = 0
-        for member_name in members:
-            assert member_name.startswith("R_")
-            member_name = member_name[2:]
-            register = registers[member_name]
-            register_units |= register.register_units
+        mask = 0
+        for member in members:
+            mask |= registers[member].register_units
 
         regtype = instance["RegTypes"][0]["def"]
         size_bits = None
@@ -304,11 +166,11 @@ R_{name} = Register(
             f"""\
 CLS_{name} = RegisterClass(
     name={as_str(name)},
-    register_units={register_units:#x},
+    register_units={mask:#x},
     size_bits = {size_bits},
     alignment = {instance["Alignment"]},
     allocatable = {bool(instance["isAllocatable"])},
-    members = {as_tuple("    ", members)},
+    members = {as_tuple("    ", ["R_" + member for member in members])},
 )
 """
         )

@@ -121,7 +121,7 @@ x86/gen/features.py: build/features.json x86/llvmtables/make_feature_defs.py Mak
 	$(PYTHON) -m x86.llvmtables.make_feature_defs < $< > $@.tmp
 	$(FORMAT_GENERATED)
 
-x86/gen/registers.py: build/registers.json x86/llvmtables/make_register_defs.py Makefile
+x86/gen/registers.py: build/registers.json llvmtables/registers.py x86/llvmtables/make_register_defs.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_register_defs < $< > $@.tmp
 	$(FORMAT_GENERATED)
