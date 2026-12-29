@@ -32,6 +32,7 @@ count per file and per function; a pass is right when every function is `exact`.
 | `scheduler.block_layout.layout_blocks` | `x86/block_layout.rs` | `loop_alignment` / `function_alignment` from the policy |
 | `x86.passes.x86_duplicate_branch_tails` | `x86/tail_duplication.rs` | `--branch-tail-duplication=N`; conditional tails in loops, after layout |
 | `x86.passes.x86_duplicate_jump_targets` | `x86/tail_duplication.rs` | `--tail-duplication=N` |
+| `x86.passes.x86_duplicate_bare_returns` | `x86/tail_duplication.rs` | replaces taken jumps with a lone `ret` for size and profile-cold functions |
 | `x86.false_dependencies.x86_break_false_dependencies` | `x86/false_dependencies.rs` | |
 | `x86.evex.x86_use_evex_forms` | `x86/regalloc/evex.rs` | |
 | `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `format`, `data`, `unwind`, `lsda`, `mod` = writer and module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm`. `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |

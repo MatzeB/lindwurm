@@ -1,7 +1,7 @@
 //! After-allocation tail duplication (Python `scheduler/tail_duplication.py`, `x86/passes.py`):
 //! `x86_duplicate_return_blocks` (the second one, with registers assigned),
-//! `x86_duplicate_indirect_branches`, `x86_duplicate_branch_tails` and
-//! `x86_duplicate_jump_targets`.
+//! `x86_duplicate_indirect_branches`, `x86_duplicate_branch_tails`,
+//! `x86_duplicate_jump_targets` and `x86_duplicate_bare_returns`.
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::loops::compute_loopinfo;
 use crate::hash::{HashMap, HashSet};
@@ -10,10 +10,11 @@ use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::definition_order::sort_incoming_edges;
-use crate::mir::emitted_blocks::emitted_blocks;
+use crate::mir::emitted_blocks::{emits_nothing, emitted_blocks};
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::block_layout::forwarding_blocks;
-use crate::x86::instructions::ControlFlow;
+use crate::x86::extension_analysis::opcode_of;
+use crate::x86::instructions::{ControlFlow, RET64};
 use crate::x86::passes::{
     DuplicateOptions, clonable, copy_into, duplicate_return_blocks_with, instruction_count,
     is_block_address_branch, jump_predecessors, self_contained, shape,
@@ -108,11 +109,81 @@ pub fn duplicate_jump_targets(
         targets.push(target);
     }
     for target in targets {
-        if function.blocks(cx).contains(&target) && cx.block(target).incoming().is_empty() {
+        // A repeated target already removed has lost its terminator.
+        if !cx.block(target).operations().is_empty() && cx.block(target).incoming().is_empty() {
             crate::mir::unreachable::remove_blocks(cx, function, &[target]);
         }
     }
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    Ok(())
+}
+
+/// A single ret is shorter than any jump to it and needs no unwind rows.
+fn bare_return(cx: &Context, block: BlockId) -> bool {
+    let mut emitted = cx
+        .block(block)
+        .operations()
+        .iter()
+        .copied()
+        .filter(|&op| !emits_nothing(cx, op));
+    emitted.next().and_then(|op| opcode_of(cx, op)) == Some(RET64) && emitted.next().is_none()
+}
+
+fn return_target(cx: &Context, target: BlockId) -> bool {
+    let props = &cx.block(target).properties;
+    shape(cx, target) == Some(ControlFlow::Exit)
+        && !props.landing_pad
+        && !props.abnormal_entry
+        && props.block_address.is_none()
+        && self_contained(cx, target)
+        && clonable(cx, target)
+        && bare_return(cx, target)
+}
+
+/// After layout, replace each taken unconditional jump to a short exit
+/// with a copy of it. Keep the first verdict even as edges move.
+pub fn duplicate_return_targets(cx: &mut Context, function: &MIFunction) -> Result<(), String> {
+    if !function
+        .properties
+        .contains(&FunctionProperty::BlocksLayouted)
+    {
+        return Err("x86_duplicate_bare_returns needs blocks_layouted".into());
+    }
+    sort_incoming_edges(cx, function);
+    let entry = function.entry(cx).expect("an entry block");
+    let layout = emitted_blocks(cx, function);
+    let mut verdicts = HashMap::default();
+    let mut targets = Vec::new();
+    for (i, &source) in layout.iter().enumerate() {
+        if !jumps(cx, source) {
+            continue;
+        }
+        let edge = cx.block(source).outgoing()[0];
+        let target = cx.edge(edge).dest;
+        if target == source || target == entry || layout.get(i + 1) == Some(&target) {
+            continue;
+        }
+        if !*verdicts.entry(target).or_insert_with(|| {
+            let allowed = return_target(cx, target);
+            if allowed {
+                targets.push(target);
+            }
+            allowed
+        }) {
+            continue;
+        }
+        let values: Vec<_> = cx
+            .edge(edge)
+            .operands()
+            .iter()
+            .map(|&o| cx.operand(o).value)
+            .collect();
+        copy_into(cx, target, source, &values);
+    }
+    // Exit blocks cannot lead to each other. Remove the now unreferenced
+    // ones together, in first-copy order.
+    targets.retain(|&target| cx.block(target).incoming().is_empty());
+    crate::mir::unreachable::remove_blocks(cx, function, &targets);
     Ok(())
 }
 
@@ -378,4 +449,98 @@ pub fn duplicate_branch_tails(
     }
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example(after: bool, body: &str) -> crate::mir::Module {
+        let target = format!("  ^ret(%r:state):\n    {body}\n    > ^exit %r");
+        let jumps = "  ^a(%a:state):
+    x.JMP_1
+    > ^ret %a
+  ^b(%b:state):
+    x.JMP_1
+    > ^ret %b";
+        let (first, second) = if after {
+            (jumps, target.as_str())
+        } else {
+            (target.as_str(), jumps)
+        };
+        crate::mir_parse::parse_file(format!(r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @f blocks_layouted {{
+  ^entry(%s:state, %p:x.rdi):
+    %flags:x.eflags = x.TEST64rr %p:x.gr64, %p:x.gr64
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^a %s
+    > ^b %s
+{first}
+{second}
+  ^exit(%e:state):
+}}
+"#).as_str()).unwrap()
+    }
+
+    #[test]
+    fn only_taken_jumps_copy_the_return() {
+        for after in [false, true] {
+            let mut m = example(after, "x.RET64");
+            let cx = &mut m.contexts[0];
+            let f = &m.functions[0];
+            duplicate_return_targets(cx, f).unwrap();
+            let blocks = f.blocks(cx);
+            assert_eq!(blocks.len(), if after { 5 } else { 4 });
+            assert!(bare_return(cx, blocks[1]));
+            assert_eq!(jumps(cx, blocks[2]), after);
+            if after {
+                assert_eq!(cx.block(blocks[3]).incoming().len(), 1);
+            } else {
+                assert!(bare_return(cx, blocks[2]));
+            }
+        }
+    }
+
+    #[test]
+    fn return_verdict_excludes_special_entries_and_external_uses() {
+        let mut m = example(true, "%v:i32 = g.arbitrary [state]\n    x.RET64");
+        let cx = &mut m.contexts[0];
+        let &[entry, a, _, ret, _] = m.functions[0].blocks(cx) else {
+            panic!()
+        };
+        assert!(return_target(cx, ret));
+        assert!(!return_target(cx, a));
+        cx.block_properties_mut(ret).landing_pad = true;
+        assert!(!return_target(cx, ret));
+        cx.block_properties_mut(ret).landing_pad = false;
+        cx.block_properties_mut(ret).abnormal_entry = true;
+        assert!(!return_target(cx, ret));
+        cx.block_properties_mut(ret).abnormal_entry = false;
+        cx.block_properties_mut(ret).block_address = Some("address".into());
+        assert!(!return_target(cx, ret));
+        cx.block_properties_mut(ret).block_address = None;
+        let use_ = cx.edge(cx.block(entry).outgoing()[0]).operands()[0];
+        cx.set_operand(use_, Some(cx.block(ret).arguments()[0]));
+        assert!(!return_target(cx, ret));
+        cx.set_operand(use_, Some(cx.block(entry).arguments()[0]));
+        assert!(return_target(cx, ret));
+        cx.set_properties(cx.block(ret).operations()[0], ());
+        assert!(!return_target(cx, ret));
+    }
+
+    #[test]
+    fn other_exits_and_extra_instructions_stay_shared() {
+        for body in [
+            "%v:state = x.TAILJMPd64 [@callee@PLT] %r:state",
+            "%c:x.eflags = x.TEST64rr %p:x.gr64, %p:x.gr64\n    x.RET64",
+        ] {
+            let m = example(true, body);
+            let cx = &m.contexts[0];
+            let ret = m.functions[0].blocks(cx)[3];
+            assert!(!return_target(cx, ret));
+        }
+    }
 }

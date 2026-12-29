@@ -13,7 +13,7 @@ use crate::x86::registers::RegisterUnits;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 53] = [
+pub const STAGES: [&str; 54] = [
     "isel.debug_records.detach_debug_records",
     "x86.stack_protector.x86_protect_stack",
     "x86.strength_reduction.x86_strength_reduce",
@@ -61,6 +61,7 @@ pub const STAGES: [&str; 53] = [
     "scheduler.block_layout.layout_blocks",
     "x86.passes.x86_duplicate_branch_tails",
     "x86.passes.x86_duplicate_jump_targets",
+    "x86.passes.x86_duplicate_bare_returns",
     "x86.loop_order.x86_order_loop_bodies",
     "x86.false_dependencies.x86_break_false_dependencies",
     "x86.zero_call_used_regs.x86_zero_call_used_registers",
@@ -2356,6 +2357,19 @@ fn run_stage(
                 policy.tail_duplication,
             )
             .map_err(Message)?;
+        }
+        "x86.passes.x86_duplicate_bare_returns" => {
+            let f = &module.functions[function];
+            let enabled = crate::x86::policy::X86Policy::of_function(f)
+                .map_err(Message)?
+                .bare_return_copies;
+            if enabled {
+                crate::x86::tail_duplication::duplicate_return_targets(
+                    &mut module.contexts[function],
+                    f,
+                )
+                .map_err(Message)?;
+            }
         }
         "x86.loop_order.x86_order_loop_bodies" => {
             let mut policy =

@@ -137,6 +137,8 @@ pub struct X86Policy {
     /// The same after allocation (`x86_duplicate_return_blocks` the second time and
     /// `x86_duplicate_jump_targets`).
     pub tail_duplication: usize,
+    /// Copy a lone one-byte return over a taken jump after layout.
+    pub bare_return_copies: bool,
     /// After layout, copy a block in a loop that ends in a conditional branch, of at most this
     /// many instructions with the branch, into the predecessors that jump to it and run at least
     /// `branch_tail_share` times as often (`x86_duplicate_branch_tails`). 0 copies nothing.
@@ -723,6 +725,7 @@ impl X86Policy {
             early_tail_duplication: if optsize { 0 } else { 3 },
             early_tail_duplication_frame_frequency: 0.0,
             tail_duplication: if optsize { 0 } else { 2 },
+            bare_return_copies: optsize,
             branch_tail_duplication: 6,
             branch_tail_share: 0.25,
             merge_blocks: true,
@@ -1353,6 +1356,7 @@ impl X86Policy {
             size_push_share: Some(PROFILED_SIZE_PUSH_SHARE),
             early_tail_duplication: 0,
             tail_duplication: 0,
+            bare_return_copies: true,
             ..self
         }
     }
@@ -1581,6 +1585,7 @@ mod tests {
                 };
                 let policy = X86Policy::from_function_attributes(&f, profiled).unwrap();
                 assert_eq!(policy.size_push_share, expected);
+                assert_eq!(policy.bare_return_copies, bits & 3 != 0);
                 let limits = if bits & 3 != 0 { (0, 0) } else { (3, 2) };
                 assert_eq!(
                     (policy.early_tail_duplication, policy.tail_duplication),
@@ -1601,6 +1606,7 @@ mod tests {
                 }
                 f.properties.insert(FunctionProperty::Cold);
                 let cold = X86Policy::of_function(&f).unwrap();
+                assert!(cold.bare_return_copies);
                 assert_eq!(cold.size_push_share, Some(0.5));
                 assert_eq!((cold.early_tail_duplication, cold.tail_duplication), (0, 0));
             }
