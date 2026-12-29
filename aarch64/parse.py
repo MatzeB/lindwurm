@@ -6,6 +6,7 @@ from typing import TextIO
 
 from ir.ir import Block, Operation, OperationName, Type
 from isel import generic_parse
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
 from mir.mimodule import MIModule
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -79,8 +80,9 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type:
 
 
 def parse_properties(parse: Parser, name: OperationName, block: Block) -> object:
-    if not isinstance(name, MIOperationName):
+    if name.namespace != AARCH64_DIALECT.name:
         return generic_parse.parse_properties(parse, name, block)
+    assert isinstance(name, MIOperationName)
     values: dict[str, int] = {}
     for spec in name.operands_results:
         if isinstance(spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand)):
@@ -98,9 +100,10 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
 def finish_operation(parse: Parser, op: Operation) -> None:
     """Recover ties such as MOVK's from the opcode, in both directions."""
     name = op.name
-    if not isinstance(name, MIOperationName):
+    if name.namespace != AARCH64_DIALECT.name:
         generic_parse.finish_operation(parse, op)
         return
+    assert isinstance(name, MIOperationName)
     for spec in name.operands_results:
         if not isinstance(spec, WriteRegister) or spec.tied_to is None:
             continue
@@ -127,7 +130,12 @@ def parse_context() -> ParseContext:
     return ParseContext(
         dialect=AARCH64_DIALECT,
         dialect_operations={
-            "generic": {**generic_parse.OPERATIONS, STATE_JOIN.name: STATE_JOIN},
+            "generic": {
+                **generic_parse.OPERATIONS,
+                STATE_JOIN.name: STATE_JOIN,
+                ARBITRARY.name: ARBITRARY,
+                ARBITRARY_STATE.name: ARBITRARY_STATE,
+            },
             "aarch64": _OPERATIONS,
         },
         parse_constraint=parse_constraint,

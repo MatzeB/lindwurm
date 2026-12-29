@@ -8,6 +8,7 @@ from ir.ir import Operation
 from ir.print import PrintContext
 from isel import generic_print
 from mir.mioperation import MIOperationName
+from mir_print.print import MIPrintContext
 from mir_print.print import print_context as mir_print_context
 
 from .dialect import AARCH64_DIALECT
@@ -16,9 +17,10 @@ from .operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     name = operation.name
-    if not isinstance(name, MIOperationName):
+    if name.namespace != AARCH64_DIALECT.name:
         generic_print.print_attributes(out, operation)
         return
+    assert isinstance(name, MIOperationName)
     props = operation.props(name.properties_type)
     values = []
     for spec in name.operands_results:
@@ -29,8 +31,9 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         out.write(f" [{', '.join(values)}]")
 
 
-def print_context(out: TextIO) -> PrintContext:
+def print_context(out: TextIO) -> MIPrintContext:
     context = mir_print_context(out, AARCH64_DIALECT)
+    assert isinstance(context, MIPrintContext)
     context.print_type = generic_print.print_type
     context.print_attributes = print_attributes
     return context

@@ -108,3 +108,12 @@ at bit 16. The parser checks each field against the opcode's operand
 specification and reconstructs ties such as MOVK's. Logical masks and
 shifted register operands use the encoded integers described above.
 See `test/aarch64/registers.mi` for a complete file.
+
+## Target lookup
+
+Both `aarch64` and `arm64` select this backend. `aarch64/target.py`
+accepts little-endian LP64 Linux and macOS, with Clang's default layout
+for each when LLVM input omits it. The architecture alone does not imply
+a supported ABI. Standalone MIR has the same restrictions on its triple
+and layout. The generic and machine operations in a file both have MIR
+opcode descriptions, so the namespace chooses the property syntax.

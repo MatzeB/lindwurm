@@ -4,7 +4,10 @@ g = import generic
 a = import aarch64
 func @generic {
   ^entry(%0:state, %x:i64[a.x0], %y:i64[a.x1]):
-    %sum:i64 = g.add %x, %y
+    %three:i64 = g.iconst [3]
+    %tmp:i64 = g.shl %y, %three
+    %sum:i64 = g.add %x, %tmp
+    %idle:state = g.arbitrary_state
     g.return
     > ^exit %0, %sum
   ^exit(%1:state, %2:i64[a.x0]):
