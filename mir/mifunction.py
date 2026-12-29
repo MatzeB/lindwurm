@@ -59,6 +59,11 @@ FRAME_ADDRESS_TAKEN = Property("FRAME_ADDRESS_TAKEN")
 # counts 0, a function training never entered and whose branches the
 # profile left without weights.
 PROFILED = Property("PROFILED")
+# The profile never entered the function: its `function_entry_count` is 0.
+# Only `size_push_share` tells it apart from a function without a profile
+# (`x86_policy()`), as LLVM's `hasProfileData()` does; its branches keep the
+# static estimate.
+NEVER_ENTERED = Property("NEVER_ENTERED")
 # The profile enters the function at least as often as its module's
 # `ProfileSummary` calls hot (`profile_hot_count()`), as LLVM's
 # `ProfileSummaryInfo::isFunctionEntryHot()` decides: a function called
@@ -82,6 +87,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (DYNAMIC_STACK, "dynamic_stack"),
     (FRAME_ADDRESS_TAKEN, "frame_address_taken"),
     (PROFILED, "profiled"),
+    (NEVER_ENTERED, "never_entered"),
     (HOT_ENTRY, "hot_entry"),
     (COLD, "cold"),
 )

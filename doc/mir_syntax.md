@@ -103,7 +103,8 @@ parameter in the function's declaration in the data, as in LLVM.
 entered and up to which count its module calls code cold, from which the
 blocks' coldness follows (doc/cold_code.md). A function all of whose blocks
 are cold has the keyword `cold` after its name, besides `profiled` (the
-profile entered it) and `hot_entry` (very often).
+profile entered it), `never_entered` (it has a profile entry count of 0)
+and `hot_entry` (very often).
 
 `debug !12 variables [!20, !21] inlined [!30] called [!40]` names the
 function's `DISubprogram`, the `DILocalVariable`s its debug records named,

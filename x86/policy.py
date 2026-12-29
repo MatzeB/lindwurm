@@ -40,6 +40,7 @@ from mir.mifunction import (
     COLD,
     DYNAMIC_STACK,
     FRAME_ADDRESS_TAKEN,
+    NEVER_ENTERED,
     PROFILED,
     MIFunction,
 )
@@ -1018,7 +1019,9 @@ def mir_policy(function: MIFunction) -> X86Policy:
         name=function.name,
         personality=function.personality is not None,
         module=data,
-        profiled=function.profile_counts is not None or function.has_property(PROFILED),
+        profiled=function.profile_counts is not None
+        or function.has_property(PROFILED)
+        or function.has_property(NEVER_ENTERED),
     )
     return cold_policy(policy) if function.has_property(COLD) else policy
 

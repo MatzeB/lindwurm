@@ -141,6 +141,7 @@ from mir.mifunction import (
     COLD,
     DYNAMIC_STACK,
     HOT_ENTRY,
+    NEVER_ENTERED,
     PROFILED,
     MIFunction,
     copy_successor_probabilities,
@@ -9701,7 +9702,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.block_addresses = ir_function.block_addresses
     ctx.function.debug = ir_function.debug
     ctx.function.profile_counts = ir_function.profile_counts
-    for profile_property in (PROFILED, HOT_ENTRY, COLD):
+    for profile_property in (PROFILED, NEVER_ENTERED, HOT_ENTRY, COLD):
         if ir_function.has_property(profile_property):
             ctx.function.add_property(profile_property)
     ctx.standing = standing_states(graph)

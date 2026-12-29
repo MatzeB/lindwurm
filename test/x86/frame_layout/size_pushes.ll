@@ -8,7 +8,8 @@
 ; compiled for size pushes where at most half of frame setup's weight
 ; returns without the stores (@size_rare_exit, not @size_common_exit);
 ; the `cold` attribute alone, which a profile adds itself, changes nothing
-; then (@cold_profiled). In @shared_return the early exit and the loop
+; then (@cold_profiled). A count of 0, a function training never entered,
+; is a profile as well (@size_never_entered). In @shared_return the early exit and the loop
 ; leave through one return block too large to copy: only the early
 ; exit's share of it returns unsaved. @landing_pad pushes with an early
 ; exit and a landing pad: the unwind rows follow the pushes and pops.
@@ -318,6 +319,29 @@ out:
   ret i64 %c
 }
 
+define i64 @size_never_entered(i64 %n, i64 %a, i64 %b) optsize !prof !9 {
+entry:
+  %c = call i64 @g(i64 %n)
+  %small = icmp slt i64 %c, 0
+  br i1 %small, label %out, label %loop, !prof !2
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %s = phi i64 [ 0, %entry ], [ %sum, %loop ]
+  %v = call i64 @g(i64 %i)
+  %sum = add i64 %s, %v
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, %n
+  br i1 %more, label %loop, label %done, !prof !3
+
+done:
+  %r = call i64 @h(i64 %sum, i64 %a, i64 %b)
+  ret i64 %r
+
+out:
+  ret i64 %c
+}
+
 !1 = !{!"branch_weights", i32 1, i32 9}
 !2 = !{!"branch_weights", i32 9, i32 1}
 !3 = !{!"branch_weights", i32 99, i32 1}
@@ -326,3 +350,4 @@ out:
 !6 = !{!"branch_weights", i32 6, i32 4}
 !7 = !{!"branch_weights", i32 97, i32 3}
 !8 = !{!"branch_weights", i32 1, i32 1}
+!9 = !{!"function_entry_count", i64 0}

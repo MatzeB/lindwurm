@@ -120,6 +120,7 @@ from mir.invoke_results import invoke_result_reaches, is_invoke_result
 from mir.mifunction import (
     COLD,
     HOT_ENTRY,
+    NEVER_ENTERED,
     PROFILED,
     MIFunction,
     ProfileCounts,
@@ -1326,8 +1327,10 @@ def llvm2mir(
     function.personality = personality
     # A count of 0 means training never entered the function: its branches
     # carry no profile weights, only the static estimate.
-    entry_count = function_entry_count(llvm_function.metadata) or 0
-    if entry_count > 0:
+    entry_count = function_entry_count(llvm_function.metadata)
+    if entry_count == 0:
+        function.add_property(NEVER_ENTERED)
+    elif entry_count is not None:
         function.add_property(PROFILED)
         hot_count = _module_hot_count(llvm_function.parent)
         if hot_count is not None and entry_count >= hot_count:
