@@ -78,11 +78,11 @@ def test_logical_base() -> None:
         Move(i.I_MOVKXi, 0x5678, 16),
         Move(i.I_MOVKXi, 0x1234, 48),
     )
-    # Two equally frequent encodable words. LLVM chooses 2 before 3.
+    # Two equally frequent encodable words. Take the low one.
     assert materialize(0x0003000200020003, 64) == (
-        Move(i.I_ORRXri, 992),
-        Move(i.I_MOVKXi, 3),
-        Move(i.I_MOVKXi, 3, 48),
+        Move(i.I_ORRXri, 33),
+        Move(i.I_MOVKXi, 2, 16),
+        Move(i.I_MOVKXi, 2, 32),
     )
 
 

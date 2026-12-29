@@ -78,9 +78,9 @@ on ties. Fill the other halfwords from low to high.
 An ORR base can also take MOVK patches. For one patch try clearing or
 setting that halfword or copying its counterpart from the other 32 bits.
 For two patches try repeating a halfword, then joining the ends of a
-circular run of ones. Two different halfwords can each occur twice. To
-match LLVM 23 in that tie, compute which candidate its two-entry DenseMap
-visits first, independently of the host language's dictionary order.
+circular run of ones. If two encodable halfwords each occur twice,
+both need two patches. Use the first from low to high. LLVM's choice in
+that tie depends on hash table order.
 
 After ORR with one patch, LLVM's `expandMOVImm` tries the other pairs
 before any triples. Try ORR with another ORR, AND or EOR in that order.

@@ -73,29 +73,11 @@ def _one_patch(value: int) -> Sequence | None:
     return None
 
 
-def _repeated_words(words: tuple[int, ...]) -> list[int]:
-    """LLVM 23 visits equal-count candidates in DenseMap bucket order.
-
-    Only two different words can occur twice each. Emulate the tie with
-    the low six bits of DenseMapInfo<uint64_t> and one linear probe.
-    """
-    candidates = [word for word in dict.fromkeys(words) if words.count(word) >= 2]
-    if len(candidates) == 2:
-        buckets = []
-        for word in candidates:
-            product = word * 0xBF58476D1CE4E5B9 & _MASK
-            bucket = (product ^ (product >> 31)) & 63
-            if bucket in buckets:
-                bucket = (bucket + 1) & 63
-            buckets.append(bucket)
-        if buckets[0] > buckets[1]:
-            candidates.reverse()
-    return candidates
-
-
 def _two_patches(value: int, words: tuple[int, ...]) -> Sequence | None:
     """Replicate a word, or join the ends of a circular run of ones."""
-    for word in _repeated_words(words):
+    for word in dict.fromkeys(words):
+        if words.count(word) < 2:
+            continue
         if result := _patch(value, word * 0x0001000100010001):
             return result
     start = end = None
