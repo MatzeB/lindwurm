@@ -12,10 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from asm_emit.data import emit_globals
+from asm_emit.format import ELF
 from llvm_parse.parser import parse
 from passes.driver import cg_function
 from x86.driver import context as x86_context
-from x86.emit_data import x86_emit_globals
 
 
 @pytest.mark.parametrize("module_footer", [False, True])
@@ -38,7 +39,7 @@ def test_non_executable_stack(tmp_path: Path, module_footer: bool) -> None:
         else:
             cg_function(context, function, number)
     if module_footer:
-        x86_emit_globals(output, module.globals)
+        emit_globals(output, module.globals, format=ELF, data_layout=module.data_layout)
     assembly = tmp_path / "functions.s"
     assembly.write_text(output.getvalue())
     library = tmp_path / "functions.so"

@@ -1,6 +1,6 @@
 """Emit the global variables of a module as assembler data.
 
-`x86_emit_globals()` writes every defined global variable with its
+`emit_globals()` writes every defined global variable with its
 initializer, in the data layout of the module: each constant takes exactly
 the allocation size of its type, struct fields sit at their offsets with the
 padding between them written as zeros, and an object is followed by zeros up
@@ -62,17 +62,6 @@ from enum import IntEnum
 from operator import itemgetter
 from typing import TextIO, cast
 
-from asm_emit.elf_sections import ELFSections, SectionKind
-from asm_emit.format import (
-    AssemblyFormat,
-    StructorSections,
-    asm_string,
-    block_address_assembly_label,
-    emit_module_footer,
-    global_symbol_names,
-    quoted,
-    symbol_directives,
-)
 from isel.pseudo_probes import PROBE_DESCRIPTORS
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
@@ -116,8 +105,17 @@ from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 from mir.block_address import constant_block_address_symbol
 
-from .emit import x86_assembly_format
-from .target_info import DEFAULT_DATA_LAYOUT as DEFAULT_DATA_LAYOUT
+from .elf_sections import ELFSections, SectionKind
+from .format import (
+    AssemblyFormat,
+    StructorSections,
+    asm_string,
+    block_address_assembly_label,
+    emit_module_footer,
+    global_symbol_names,
+    quoted,
+    symbol_directives,
+)
 
 # Directives for little-endian integers of each size.
 _DIRECTIVES = {1: ".byte", 2: ".short", 4: ".long", 8: ".quad"}
@@ -1179,13 +1177,13 @@ def _profile_symbol(
     return symbol_names.get(value.name) or format.symbol_name(value.name, value.linkage)
 
 
-def x86_emit_globals(
+def emit_globals(
     out: TextIO,
     globals_: Iterable[GlobalValue],
     symbol_names: Mapping[str, str] | None = None,
     *,
-    object_format: ObjectFormat = ObjectFormat.ELF,
-    data_layout: DataLayout | None = None,
+    format: AssemblyFormat,
+    data_layout: DataLayout,
     footer: bool = True,
     module: Module | None = None,
     declarations: Iterable[Function] = (),
@@ -1196,8 +1194,7 @@ def x86_emit_globals(
     """Write `globals_` out, and the directives `declarations`, functions
     only declared here, need; `footer` ends the module, which writing a
     function's constant pool must not."""
-    format = x86_assembly_format(object_format)
-    layout = data_layout or DataLayout(DEFAULT_DATA_LAYOUT)
+    layout = data_layout
     global_values = list(globals_)
     if symbol_names is None:
         symbol_names = global_symbol_names(global_values, format)
@@ -1206,7 +1203,7 @@ def x86_emit_globals(
     declared_set = set(declared)
     unique = (
         _unique_explicit_sections(global_values, format)
-        if sections is None and object_format is ObjectFormat.ELF
+        if sections is None and format.object_format is ObjectFormat.ELF
         else {}
     )
     for global_value in global_values:
@@ -1239,7 +1236,7 @@ def x86_emit_globals(
         out.write(_declaration_directives(format, symbol, function))
 
     if footer:
-        if module is not None and object_format is ObjectFormat.ELF:
+        if module is not None and format.object_format is ObjectFormat.ELF:
             out.writelines(probe_descriptors(module, sections))
             out.writelines(call_graph_profile(module, symbol_names, format))
         emit_module_footer(out, format, module)

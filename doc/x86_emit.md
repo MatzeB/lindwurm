@@ -60,8 +60,8 @@ including linker anchors whose only IR instruction is `unreachable`.
 ## Function alignment
 
 A function starts at `.p2align` of the alignment `function_alignment()`
-(asm_emit/format.py) computes from its LLVM header: its preferred alignment, `prefalign(N)`, or
-else the policy's `function_alignment` (16 bytes, as llc's
+(asm_emit/format.py) computes from its LLVM header: its preferred
+alignment, `prefalign(N)`, or else the policy's `function_alignment` (16 bytes, as llc's
 `X86TargetLowering` prefers, none in a function optimized for size), raised
 to its minimum `align N`. That is LLVM's
 `MachineFunction::getPreferredAlignment()`, and so an explicit preference
@@ -125,116 +125,11 @@ block layout has finished its rotations.
 
 ## Global data
 
-`x86/emit_data.py` writes the global variables. Everything follows the module's
-data layout (`llvm_ir.data_layout`), not the size a type would have on its
-own: a constant takes exactly its type's allocation size, struct fields sit
-at the layout's offsets with zeros between them, and an `x86_fp80` is ten
-bytes padded to sixteen. Vector elements are packed at their bit width,
-so a `<9 x i1>` takes two bytes. Getting that from one place is what makes the data
-agree with the code's loads and GEP offsets.
+`asm_emit/data.py` writes the global variables, alike for every target
+(doc/asm_emit.md, "Global data"). x86 adds nothing there: pointer
+authentication, which the data writer does not support, is not x86's.
 
-Each scalar evaluates to a relocatable value: a number, or an address plus
-an offset, or a difference of two addresses (`sub` of two `ptrtoint`s, the
-relative tables of C++ vtables), which the assembler and linker finish.
-`getelementptr` expressions become offsets through `decompose_gep()`, casts
-pass the value through, and `trunc` of an address writes a narrower
-relocation, which the linker checks. `xor` of an address has no relocation
-and is refused, as by LLVM.
-
-Where data goes depends on what it holds:
-
-- writable data in `.data`, or in `.bss` when it is all zeros;
-- read-only data in `.rodata`, or in `.data.rel.ro` when it holds
-  addresses that may need load-time relocation. Lindwurm uses ELF RELRO
-  for those constants under the static relocation model too, including
-  `.data.rel.ro.<symbol>` with `-data-sections`.
-- an explicit `section` wins; a comdat member goes into its section group
-  (ELF), so that the linker keeps one copy of a vtable or typeinfo that
-  several objects define. On ELF, globals with conflicting flags or types
-  for the same explicit section use separate assembler section identities
-  (`unique,N`). Matching declarations reuse an identity. Mach-O has no
-  groups and relies on `.weak_definition`.
-
-LLVM's `TargetLoweringObjectFile::getKindForGlobal` normally uses
-`.rodata` under `Static` on the premise that the linker resolves every
-address. GCC's `default_reloc_rw_mask` similarly permits read-only
-placement without PIC (`flag_pic ? 3 : 0`). A non-PIE executable can
-still need dynamic relocations for shared-library symbols that cannot
-be copy-relocated. In the reported HHVM build, C++ typeinfo pointers to
-libstdc++'s `class_type_info` vtables needed `R_X86_64_64` relocations.
-RELRO lets the loader patch them without `TEXTREL` and keeps the
-copy-on-write pages together. LLVM makes a similar exception for AArch64
-pointer-authentication constants that need dynamic relocations.
-[LLVM change #150418](https://github.com/llvm/llvm-project/commit/2bf35f32330d)
-and [GCC relocation policy](https://gcc.gnu.org/onlinedocs/gccint/Sections.html).
-
-Symbols take the same directives as functions (`symbol_directives()`):
-`.weak` for linkonce and weak linkage, `.hidden` and `.protected`, `.comm`
-for common symbols. Names that are not plain identifiers are quoted, a
-leading `\01` means "use as is", and unnamed globals (`@0`) are named
-`__unnamed_N` before compilation, since code and data refer to globals by
-name. `llvm.global_ctors` and `llvm.global_dtors` become `.init_array` and
-`.fini_array` entries (Mach-O `__mod_init_func`), with a priority other than
-the default in the section name (`.init_array.101`), in the order of their
-priorities; `llvm.used` and the `llvm.metadata` section emit nothing.
-
-An entry's third field, the comdat key, follows LLVM's
-`emitXXStructorList()`. Clang keys the dynamic initializer of an inline
-variable or a template's static member to the variable, and puts the
-initializer in the variable's comdat. If the key is only declared here or is
-`available_externally` (`isDeclarationForLinker()`), the entry is left out:
-the object that defines the key runs it. Otherwise, on ELF, the entry goes
-to a section in the group named by the key's symbol,
-`.init_array,"awG",@init_array,<key>,comdat`, so that the linker drops the
-entry with the copy of the group it drops; an ungrouped entry would refer to
-a discarded initializer, which the linker rejects. Mach-O has no groups and
-writes keyed entries like the rest. The format description holds a plain and
-a grouped directive for each kind (`StructorSections` in asm_emit/format.py).
-
-A thread-local variable's initializer is the image each thread's copy
-starts from. ELF puts it in `.tdata`, or in `.tbss` when it is all zeros and
-neither constant nor in a section of its own (LLVM's `isSuitableForBSS()`),
-with the `T` flag that makes the assembler give the symbol the TLS type; a
-comdat member gets its group, an explicit section the same flags, and a
-common variable becomes a weak definition, since there are no common TLS
-symbols. Mach-O keeps the image under `<symbol>$tlv$init`, in
-`__thread_data` or as a `.tbss` zero fill, and the symbol itself names a
-descriptor in `__thread_vars`: `__tlv_bootstrap`, a word for the runtime and
-the image's address. Code calls the function in the descriptor
-(doc/x86_isel.md). How code reaches the variables, in each TLS model, is in
-doc/x86_isel.md.
-
-An alias is another name for its aliasee's address: after every definition
-it is written `name = target+offset`, which the assembler resolves to the
-aliasee's section and value, with the linkage and visibility directives of a
-definition and `.type @function` where the aliasee is a function. C++
-compilers need it for constructors and destructors: clang makes the
-complete-object constructor (C1) an alias of the base-object one (C2) when
-they coincide, and other objects call C1. As llc writes them, a weak alias
-takes the weak-reference directive, since Mach-O has no weak definition of
-a symbol set to an expression, and on Mach-O an alias of an offset into an
-object is an `.alt_entry`, so that the linker does not split the object.
-
-A `blockaddress(@f, %label)` is the private label `.LBA<n>_<f>_<label>`,
-`n` being the length of the function's name, which keeps the names apart.
-The emitter defines it in front of the block an indirect branch lands in,
-after the block's own label. A label that no block carries any more, as
-when the block merged into its predecessor, is defined at the end of the
-function, as llc writes "Address of block that was removed by CodeGen";
-data and code still refer to it. Differences of two labels are resolved by
-the assembler (`doc/x86_isel.md`).
-
-A thread-local alias is an alias like any other: the assembler gives it
-the aliasee's TLS type, and code reaches it through the same sequences.
-
-An ifunc is a function whose address the dynamic loader asks its resolver
-for: `.type name,@gnu_indirect_function` and `name = resolver`, with the
-linkage directives of a definition, as llc writes it for ELF. Calls go
-through the PLT, which the loader fills with the resolved address. Mach-O
-has no such symbol type (llc makes lazy-pointer stubs there); we refuse it.
-
-A vector of addresses, as a vector `getelementptr` makes, is written lane
-by lane, each lane the address of its base and indices.
+## Function sections in a comdat
 
 A function in a comdat goes into its section group, `.text.<name>` with the
 `axG` flags, beside the data of the comdat, so that the linker keeps one
@@ -243,9 +138,6 @@ copy of an inline function that several objects define. Its jump tables
 the group too: they refer to labels in its code, and a table outside the
 group of a discarded copy would refer to a discarded section. Mach-O keeps
 `.weak_definition` alone.
-
-Not supported: pointer authentication, which x86 does not have.
-
 
 ## Jump tables
 

@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from asm_emit.data import emit_globals
+from asm_emit.format import ELF
 from llvm_parse.parser import parse
-from x86.emit_data import x86_emit_globals
 
 
 def test_numeric_globals(tmp_path: Path) -> None:
@@ -37,7 +38,7 @@ def test_numeric_globals(tmp_path: Path) -> None:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
-    x86_emit_globals(output, module.globals, data_layout=module.data_layout)
+    emit_globals(output, module.globals, format=ELF, data_layout=module.data_layout)
     assembly = tmp_path / "globals.s"
     assembly.write_text(output.getvalue())
     library = tmp_path / "globals.so"

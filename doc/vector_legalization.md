@@ -503,7 +503,7 @@ unrolls the operation as any other. Masks with an address in a lane are built
 by insertions here too, as masks are legalized from the operations that make
 them. An address space cast is never computed, as its effect on a number is
 the target's. Constants in aggregates are covered; initializers of globals are
-data and go their own way (`x86/emit_data.py`). After legalization the target
+data and go their own way (`asm_emit/data.py`). After legalization the target
 inserts the lanes that hold addresses into the vector of the others
 (`build_lanes()`; doc/x86_vectors.md).
 

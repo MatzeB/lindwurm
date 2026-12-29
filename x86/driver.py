@@ -27,6 +27,7 @@ from analysis.function_cost import (
 )
 from analysis.register_pressure import RegisterPressure, print_register_pressure
 from asm_emit.addrsig import emit_addrsig
+from asm_emit.data import emit_globals
 from asm_emit.format import (
     function_alignment,
     function_comdat_group,
@@ -68,7 +69,6 @@ from x86.emit import (
     x86_emit_function,
     x86_emit_module_preamble,
 )
-from x86.emit_data import x86_emit_globals
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel.abi_phases import plan_x86_abi
@@ -427,11 +427,11 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
         ctx.stack_usage.append(stack_usage_entry(function, ctx.input_name))
     warn_stack_size(sys.stderr, function, policy.warn_stack_size)
     if constant_pool:
-        x86_emit_globals(
+        emit_globals(
             out,
             constant_pool,
             ctx.symbol_names,
-            object_format=ctx.object_format,
+            format=x86_assembly_format(ctx.object_format),
             data_layout=state.layout,
             footer=False,
             sections=ctx.elf_sections,
@@ -467,11 +467,11 @@ def _emit_module(
             ctx.symbol_names,
             object_format=ctx.object_format,
         )
-    x86_emit_globals(
+    emit_globals(
         ctx.asm_out,
         list(module.globals) if globals_ is None else globals_,
         ctx.symbol_names,
-        object_format=ctx.object_format,
+        format=x86_assembly_format(ctx.object_format),
         data_layout=module.data_layout,
         module=module,
         declarations=[f for f in module.functions if f.name not in defined],

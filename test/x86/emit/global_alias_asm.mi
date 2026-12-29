@@ -2,7 +2,7 @@
 // An alias is its aliasee's address under another name, `name = target+offset`
 // after every definition, with the linkage and visibility directives of a
 // definition and `.type @function` for a function, as llc writes it
-// (x86/emit_data.py). C++ calls the complete-object constructor C1, which clang
+// (asm_emit/data.py). C++ calls the complete-object constructor C1, which clang
 // makes an alias of the base-object constructor C2.
 //
 //
