@@ -19,6 +19,16 @@ X86_DUMP := build/x86-tables.stamp
 X86_INSTR_INFO := build/gen/X86GenInstrInfo.inc
 endif
 
+ifneq ($(strip $(LLPARSE_AARCH64_JSON)),)
+AARCH64_JSON := $(LLPARSE_AARCH64_JSON)
+AARCH64_DUMP := $(AARCH64_JSON)
+AARCH64_INSTR_INFO := $(or $(LLPARSE_AARCH64_INSTR_INFO),$(dir $(AARCH64_JSON))AArch64GenInstrInfo.inc)
+else
+AARCH64_JSON := build/aarch64/gen/aarch64.json
+AARCH64_DUMP := build/aarch64-tables.stamp
+AARCH64_INSTR_INFO := build/aarch64/gen/AArch64GenInstrInfo.inc
+endif
+
 # What the generators write is formatted as `ruff format` formats the tree,
 # by the same ruff as scripts/lint.sh, so formatting never changes it.
 RUFF ?= uv run ruff
@@ -28,8 +38,9 @@ FORMAT_GENERATED = $(RUFF) format --no-force-exclude --stdin-filename $@ - < $@.
 GENERATED := x86/gen/registers.py x86/gen/instructions.py x86/gen/features.py \
 	asm2mir/gen/table.json llvm_ir/gen/intrinsics.py
 
-.PHONY: generated
-generated: $(GENERATED)
+.PHONY: generated generated-x86 tables-aarch64
+generated: generated-x86
+generated-x86: $(GENERATED)
 	@:
 
 ifneq ($(strip $(LLPARSE_X86_JSON)),)
@@ -49,31 +60,55 @@ build/x86-tables.stamp: flake.nix flake.lock
 	mkdir -p build
 	nix build .#tablegen --out-link build/gen
 	touch $@
+
+$(X86_INSTR_INFO): | build/x86-tables.stamp
 endif
 
-build/registers.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
-	mkdir -p build
-	$(PYTHON) -m x86.llvmtables.filter Register RegisterClass SubRegIndex RegisterTuples < $(X86_JSON) > $@.tmp
+ifeq ($(strip $(LLPARSE_AARCH64_JSON)),)
+build/aarch64-tables.stamp: flake.nix flake.lock
+	mkdir -p build/aarch64
+	nix build .#tablegen-aarch64 --out-link build/aarch64/gen
+	touch $@
+
+$(AARCH64_INSTR_INFO): | build/aarch64-tables.stamp
+endif
+
+tables-aarch64: build/aarch64/registers.json build/aarch64/instructions.json build/aarch64/instruction_flags.json
+
+build/registers.json build/instructions.json: JSON := $(X86_JSON)
+build/registers.json build/instructions.json: $(X86_DUMP)
+build/aarch64/registers.json build/aarch64/instructions.json: JSON := $(AARCH64_JSON)
+build/aarch64/registers.json build/aarch64/instructions.json: $(AARCH64_DUMP)
+
+build/registers.json build/aarch64/registers.json: llvmtables/filter.py Makefile
+	mkdir -p $(@D)
+	$(PYTHON) -m llvmtables.filter Register RegisterClass SubRegIndex RegisterTuples < $(JSON) > $@.tmp
 	mv $@.tmp $@
 
-build/instructions.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
-	mkdir -p build
-	$(PYTHON) -m x86.llvmtables.filter Instruction X86Inst Register RegisterClass RegisterOperand SubRegIndex RegisterTuples < $(X86_JSON) > $@.tmp
+build/instructions.json: CLASSES := X86Inst
+build/aarch64/instructions.json: CLASSES := AArch64Inst Operand
+build/instructions.json build/aarch64/instructions.json: llvmtables/filter.py Makefile
+	mkdir -p $(@D)
+	$(PYTHON) -m llvmtables.filter Instruction $(CLASSES) Register RegisterClass RegisterOperand SubRegIndex RegisterTuples < $(JSON) > $@.tmp
 	mv $@.tmp $@
 
-build/instruction_flags.json: $(X86_DUMP) $(X86_INSTR_INFO) x86/llvmtables/instruction_flags.py Makefile
-	mkdir -p build
-	$(PYTHON) -m x86.llvmtables.instruction_flags < $(X86_INSTR_INFO) > $@.tmp
+build/instruction_flags.json: INFO := $(X86_INSTR_INFO)
+build/aarch64/instruction_flags.json: INFO := $(AARCH64_INSTR_INFO)
+build/instruction_flags.json: $(X86_INSTR_INFO) $(X86_DUMP)
+build/aarch64/instruction_flags.json: $(AARCH64_INSTR_INFO) $(AARCH64_DUMP)
+build/instruction_flags.json build/aarch64/instruction_flags.json: llvmtables/instruction_flags.py Makefile
+	mkdir -p $(@D)
+	$(PYTHON) -m llvmtables.instruction_flags < $(INFO) > $@.tmp
 	mv $@.tmp $@
 
-build/features.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+build/features.json: $(X86_DUMP) llvmtables/filter.py Makefile
 	mkdir -p build
-	$(PYTHON) -m x86.llvmtables.filter SubtargetFeature Processor WriteRes ProcResourceKind < $(X86_JSON) > $@.tmp
+	$(PYTHON) -m llvmtables.filter SubtargetFeature Processor WriteRes ProcResourceKind < $(X86_JSON) > $@.tmp
 	mv $@.tmp $@
 
-build/intrinsics.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+build/intrinsics.json: $(X86_DUMP) llvmtables/filter.py Makefile
 	mkdir -p build
-	$(PYTHON) -m x86.llvmtables.filter Intrinsic IntrinsicProperty TypeInfoGen IntrinsicMemoryLocation < $(X86_JSON) > $@.tmp
+	$(PYTHON) -m llvmtables.filter Intrinsic IntrinsicProperty TypeInfoGen IntrinsicMemoryLocation < $(X86_JSON) > $@.tmp
 	mv $@.tmp $@
 
 llvm_ir/gen/intrinsics.py: build/intrinsics.json x86/llvmtables/make_intrinsic_defs.py Makefile

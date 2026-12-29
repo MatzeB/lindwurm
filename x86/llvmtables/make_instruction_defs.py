@@ -285,7 +285,7 @@ _EFFECT_FIELDS = {
 
 def apply_llvm_effects(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
     """Give every instruction at least the memory and side effects LLVM
-    infers for it (`flags`, x86/llvmtables/instruction_flags.py), so that
+    infers for it (`flags`, llvmtables/instruction_flags.py), so that
     no instruction that reads or writes memory, or has effects LLVM cannot
     model, is left without a state to order it, except those of
     `NO_STATE`. The JSON dump leaves these fields unset where LLVM infers

@@ -1,11 +1,12 @@
 """LLVM's inferred memory and side effects as the floor of the generated
-instructions' state (x86/llvmtables/instruction_flags.py and
+instructions' state (llvmtables/instruction_flags.py and
 `apply_llvm_effects()` in make_instruction_defs.py)."""
 
 from __future__ import annotations
 
 import pytest
 
+from llvmtables.instruction_flags import parse
 from mir.mioperation import (
     AntiDependencyState,
     MIOperationName,
@@ -14,7 +15,6 @@ from mir.mioperation import (
     WriteState,
 )
 from x86.gen import instructions as ins
-from x86.llvmtables.instruction_flags import parse
 from x86.llvmtables.make_instruction_defs import (
     LOAD_ONLY,
     NO_STATE,

@@ -103,8 +103,8 @@
           # Keep the tool and its .td inputs on the same LLVM release.
           llvm = pkgs.llvmPackages_23;
           tblgen = llvm.tblgen;
-          tables =
-            pkgs.runCommand "llparse-x86-tables-${tblgen.version}"
+          targetTables = target: name:
+            pkgs.runCommand "llparse-${name}-tables-${tblgen.version}"
               {
                 nativeBuildInputs = [ tblgen ];
                 passthru.llvmVersion = tblgen.version;
@@ -113,19 +113,21 @@
                 export LC_ALL=C
                 mkdir -p "$out"
                 cd ${tblgen.src}/llvm
-                llvm-tblgen --dump-json -I include -I lib/Target/X86 \
-                  lib/Target/X86/X86.td > "$out/x86.json"
+                llvm-tblgen --dump-json -I include -I lib/Target/${target} \
+                  lib/Target/${target}/${target}.td > "$out/${name}.json"
                 # The instruction descriptions, with the memory and side
                 # effects LLVM infers from patterns, which the dump lacks.
-                llvm-tblgen -gen-instr-info -I include -I lib/Target/X86 \
-                  lib/Target/X86/X86.td > "$out/X86GenInstrInfo.inc"
+                llvm-tblgen -gen-instr-info -I include -I lib/Target/${target} \
+                  lib/Target/${target}/${target}.td > "$out/${target}GenInstrInfo.inc"
                 echo ${tblgen.version} > "$out/llvm-version"
               '';
+          tables = targetTables "X86" "x86";
         in
         {
           # What `make generated` builds (x86/llvmtables/README).
           default = tables;
           tablegen = tables;
+          tablegen-aarch64 = targetTables "AArch64" "aarch64";
           # The earlier name of the same package.
           x86-tables = tables;
           # LLVM 21.1.8 made the IR and the llc baseline of every
