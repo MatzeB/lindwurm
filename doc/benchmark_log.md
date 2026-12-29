@@ -49,6 +49,56 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-29 — Lone returns copied after layout in functions compiled for size (3de1d7a53)
+
+Functions compiled for size had copied no returns since b6c465ca3, also
+where the return is a lone `ret`, one byte, and the jump to it two or five.
+3de1d7a53 copies such a block in place of each jump that layout left
+taken. Measured as 31db40103 with the change, before the rebase onto
+509293fcc, with three other builds: 31db40103 itself (base), 31db40103 with
+both return copy limits back to their speed values in functions compiled for
+size (copies), and the variant described below (var). PGO+ThinLTO,
+`-march=haswell -mtune=znver4`; bytes of the programs' own functions over
+distinct programs.
+
+| suite | copies | base | tip | var |
+|---|---:|---:|---:|---:|
+| zstd | 563,788 | 559,961 | 559,895 (−0.012%) | 559,898 |
+| CPython | 4,971,561 | 4,953,043 | 4,951,401 (−0.033%) | 4,951,455 |
+| OpenSSL | 1,285,028 | 1,277,010 | 1,275,867 (−0.090%) | 1,275,877 |
+| Folly | 242,985 | 242,581 | 242,565 (−0.007%) | 242,604 |
+| default | 920,744 | 920,173 | 920,140 (−0.004%) | 920,145 |
+
+No function grows from base to the tip; 20, 286, 300, 11 and 19 shrink.
+`_PyUnicode_ToNumeric`, whose cases each return a constant, is 561 bytes
+smaller, below its size with return copies. Functions larger than with
+copies:
+
+| suite | base | tip |
+|---|---:|---:|
+| zstd | 26 (+295 bytes) | 14 (+245) |
+| CPython | 512 (+4,776) | 375 (+3,429) |
+| OpenSSL | 302 (+1,975) | 181 (+1,217) |
+| Folly | 9 (+67) | 7 (+58) |
+| default | 15 (+80) | 10 (+56) |
+
+What is left are pushes and different allocation, as in
+`ZSTD_RowFindBestMatch_extDict_4_4` (+103), not jumps to returns.
+Functions compiled for speed are byte-identical. Executed instructions
+(DynamoRIO) fall only, in the functions that changed: zstd −114, CPython
+−158,714 over its 26 workloads. Unchanged functions moved by up to ±0.002%
+of a workload between runs.
+
+**Variant, not taken.** Also copying a return of one more instruction
+that writes neither the stack pointer, the frame pointer nor a
+callee-saved register (no unwind rows), such as `xor %eax, %eax; ret`,
+regardless of the jump's length: 3 to 54 bytes larger than the tip on
+every suite, since a short jump of two bytes is the common case. It runs
+fewer instructions in CPython (−5.0 million over the 26 workloads, against
+the tip's −0.16 million; about 0.003%), and the same in zstd. Copying only
+where the jump is known to be long would need the distance, which is known
+only at emission.
+
 ## 2026-12-29 — Delay an operand that reads what an equal sibling still uses (0fa71809f)
 
 The operand-order rule of the base scheduler (doc/scheduling.md, "Operand
