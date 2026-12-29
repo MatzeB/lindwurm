@@ -8,9 +8,10 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
+from x86.driver import context as x86_context
 from x86.isel.abi_phases import plan_x86_abi
 
 MASK = (1 << 64) - 1
@@ -100,7 +101,7 @@ def wide_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     module = parse(StringIO("\n".join(sources)))
     assert module is not None
     assembly = StringIO()
-    context = CGContext(assembly, {})
+    context = x86_context(assembly, {})
     for number, function in enumerate(module.functions):
         cg_function(context, function, number)
     directory = tmp_path_factory.mktemp("isel-wide")

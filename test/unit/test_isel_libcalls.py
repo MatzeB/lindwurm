@@ -8,7 +8,6 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from llvm_ir.module import Module
@@ -17,7 +16,9 @@ from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
+from x86.driver import context as x86_context
 from x86.isel.abi_phases import ABIPlan, plan_x86_abi
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lowering import lower_to_x86
@@ -73,7 +74,7 @@ def memory_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     output = StringIO()
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(CGContext(output, {}), function, number)
+            cg_function(x86_context(output, {}), function, number)
     directory = tmp_path_factory.mktemp("memory-libcalls")
     assembly, library = directory / "memory.s", directory / "memory.so"
     assembly.write_text(output.getvalue())

@@ -12,12 +12,13 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir_print.print import print_function
+from passes.driver import cg_function
 from passes.run import PassRunContext
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 from x86.print import print_context
 
 PREDICATES = (
@@ -317,7 +318,7 @@ def fp_library(
         output = StringIO()
         for number, function in enumerate(module.functions):
             if function:
-                cg_function(CGContext(output, {}), function, number)
+                cg_function(x86_context(output, {}), function, number)
         obj = directory / "fp.s"
         obj.write_text(output.getvalue(), encoding="utf-8")
     subprocess.run(
@@ -570,7 +571,7 @@ def test_float_mir_roundtrip() -> None:
             continue
         output = StringIO()
         cg_function(
-            CGContext(
+            x86_context(
                 StringIO(),
                 {},
                 pass_context=PassRunContext(print_out=output, hooks_after=[_dump_mir]),
@@ -607,7 +608,7 @@ def test_atomic_fp_uses_integer_memory_access(ty: str, store: bool) -> None:
     )
     assert module is not None
     output = StringIO()
-    cg_function(CGContext(output, {}), module.functions[0], 0)
+    cg_function(x86_context(output, {}), module.functions[0], 0)
     opcode = "xchg" if store else "mov"
     suffix = "l" if ty == "float" else "q"
     assert f"\t{opcode}{suffix}\t" in output.getvalue()

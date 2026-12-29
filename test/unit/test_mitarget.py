@@ -9,14 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mitarget import MITarget
 from mir_parse.parse import ParseError
 from mir_print.print import print_file
+from passes.driver import cg_function
 from passes.run import PassRunContext
+from x86.driver import context as x86_context
 from x86.parse import parse_mir
 from x86.print import print_context
 from x86.target_info import effective_target, resolve_module_target, resolve_target
@@ -74,7 +75,7 @@ def test_capture_records_effective_nonempty_target(explicit: bool) -> None:
     assert module is not None
     out = StringIO()
     cg_function(
-        CGContext(
+        x86_context(
             out,
             {},
             capture=True,
@@ -126,7 +127,7 @@ def test_driver_module_holds_functions_in_flight() -> None:
             seen.append((function.name, function.module.target.triple))
             assert function.module.functions == [function]
 
-    context = CGContext(
+    context = x86_context(
         StringIO(), {}, pass_context=PassRunContext(hooks_after=[record])
     )
     for number, function in enumerate(module.functions):
@@ -184,7 +185,7 @@ def test_selection_preserves_the_shared_layout() -> None:
             modules.append(value.module)
             layouts.append(value.data_layout)
 
-    context = CGContext(
+    context = x86_context(
         StringIO(),
         {},
         pass_context=PassRunContext(

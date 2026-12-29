@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.byte_combine import combine_byte_accesses
@@ -22,7 +21,9 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistate import join_states
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
+from x86.driver import context as x86_context
 
 
 def _source(
@@ -113,7 +114,7 @@ def _compile(source: str) -> str:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
-    cg_function(CGContext(output, {}), module.functions[0], 0)
+    cg_function(x86_context(output, {}), module.functions[0], 0)
     return output.getvalue()
 
 
@@ -400,7 +401,7 @@ def test_intrinsic_memory_fold(store: bool, count: int) -> None:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
-    cg_function(CGContext(output, {}), module.functions[-1], 0)
+    cg_function(x86_context(output, {}), module.functions[-1], 0)
     assert output.getvalue().count("movbe") == 1
 
 

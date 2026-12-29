@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel.llvm2mir import llvm2mir
@@ -27,8 +26,11 @@ from mir.mifunction import (
 )
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function
+from passes.driver import cg_function
 from passes.run import PassRunContext
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
+from x86.driver import options_of
 from x86.isel.lower_selects import lower_x86_selects
 from x86.policy import X86Policy, x86_policy
 from x86.print import print_context as mir_print_context
@@ -97,9 +99,9 @@ def _ops(function: MIFunction, name: object) -> list[Operation]:
 def _compile(source: str, *, enabled: bool = True, scheduler: str = "current") -> str:
     module = _module(source)
     output = StringIO()
-    ctx = CGContext(output, {}, select_diamonds=enabled)
+    ctx = x86_context(output, {}, select_diamonds=enabled)
     assert scheduler in ("current", "pressure")
-    ctx.scheduler = scheduler
+    options_of(ctx).scheduler = scheduler
     for number, function in enumerate(module.functions):
         if function:
             cg_function(ctx, function, number)
@@ -283,9 +285,9 @@ def test_pipeline_keeps_update_conditional_and_mir_marker_roundtrips(
 ) -> None:
     module = _module(RECURRENCE)
     output = StringIO()
-    ctx = CGContext(output, {})
+    ctx = x86_context(output, {})
     assert scheduler in ("current", "pressure")
-    ctx.scheduler = scheduler
+    options_of(ctx).scheduler = scheduler
     checked = False
 
     def check(_ctx: PassRunContext, name: str, value: object) -> None:

@@ -10,10 +10,11 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from isel.preparation import isel_preparation
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 SOURCE = """
 target datalayout = "e-p:64:64-i64:64"
@@ -123,7 +124,7 @@ def gep_library(
         )
         return ctypes.CDLL(str(library))
     output = StringIO()
-    context = CGContext(output, {})
+    context = x86_context(output, {})
     for number, function in enumerate(module.functions):
         cg_function(context, function, number)
     assembly = directory / "gep.s"

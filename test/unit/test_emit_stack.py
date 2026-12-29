@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 from x86.emit_data import x86_emit_globals
 
 
@@ -30,7 +31,7 @@ def test_non_executable_stack(tmp_path: Path, module_footer: bool) -> None:
     )
     assert module is not None
     output = StringIO()
-    context = CGContext(output, {})
+    context = x86_context(output, {})
     for number, function in enumerate(module.functions):
         if module_footer:
             cg_function(context, function, number, footer=False)

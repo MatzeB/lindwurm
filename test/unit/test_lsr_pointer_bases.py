@@ -10,12 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_parse.parser import parse
 from llvm_transform.lsr_formula import Registers
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 
 def _source(depth: int, base_kind: str) -> str:
@@ -91,7 +92,7 @@ def test_nested_pointer_runtime(tmp_path: Path, depth: int, base_kind: str) -> N
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, {}, check_regalloc=True), function, number)
+        cg_function(x86_context(output, {}, check_regalloc=True), function, number)
     assembly = tmp_path / "nested.s"
     assembly.write_text(output.getvalue())
     driver = tmp_path / "driver.c"

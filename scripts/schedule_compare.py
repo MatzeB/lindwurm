@@ -20,15 +20,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from analysis.block_frequency import compute_block_frequencies
 from analysis.function_cost import FunctionCost, estimate_function_cost
 from analysis.register_pressure import RegisterPressure
-from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import predecessor_blocks, successor_blocks
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
+from passes.driver import cg_function
 from passes.run import PassRunContext, pass_name
 from x86.cost import X86CostModel
+from x86.driver import context as x86_context
 from x86.regalloc import x86_allocate_registers
 
 
@@ -51,7 +52,7 @@ def _measure(
 
     try:
         cg_function(
-            CGContext(
+            x86_context(
                 StringIO(),
                 {},
                 scheduler=scheduler,

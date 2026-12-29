@@ -7,19 +7,14 @@ from io import StringIO
 
 import pytest
 
-from cg_test import (
-    CGContext,
-    _header_options,
-    _pass_name_argument,
-    cg_function,
-    cg_mir,
-    selected_stages,
-)
+from cg_test import _header_options, _pass_name_argument
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir_parse.parse import ParseError
 from mir_print.print import print_file
+from passes.driver import cg_function, cg_mir, selected_stages
 from passes.run import PassRunContext
+from x86.driver import context as x86_context
 from x86.parse import parse_mir
 from x86.passes import pipeline_stages
 from x86.policy import function_policy
@@ -87,7 +82,7 @@ def _dump(source: str, stop: str, *, capture: bool, before: bool) -> str:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
-    context = CGContext(
+    context = x86_context(
         output,
         {},
         capture=capture,
@@ -121,7 +116,7 @@ def test_capture_roundtrip_and_resume(source: str, boundary: str) -> None:
     expected = _dump(source, ISEL, capture=False, before=False)
     output = StringIO()
     cg_mir(
-        CGContext(
+        x86_context(
             output,
             {},
             start_before=boundary,
@@ -133,7 +128,7 @@ def test_capture_roundtrip_and_resume(source: str, boundary: str) -> None:
     if boundary == ISEL:
         output = StringIO()
         cg_mir(
-            CGContext(output, {}, run_passes=(ISEL,)),
+            x86_context(output, {}, run_passes=(ISEL,)),
             parse_mir(StringIO(text)).functions[0],
         )
         assert output.getvalue() == expected
@@ -157,7 +152,7 @@ def test_capture_resumes_at_second_invocation() -> None:
     assert module is not None
     out = StringIO()
     cg_function(
-        CGContext(
+        x86_context(
             out, {}, capture=True, pass_context=PassRunContext(stop_before_index=index)
         ),
         module.functions[0],
@@ -168,7 +163,7 @@ def test_capture_resumes_at_second_invocation() -> None:
     resumed = StringIO()
     stop = "scheduler.block_layout.layout_blocks"
     cg_mir(
-        CGContext(
+        x86_context(
             resumed,
             {},
             start_before=f"{repeated}@2",
@@ -209,7 +204,7 @@ def test_capture_without_run_options_only_reprints() -> None:
     text = _dump(SOURCES[0], ISEL, capture=True, before=True)
     function = parse_mir(StringIO(text)).functions[0]
     out = StringIO()
-    cg_mir(CGContext(out, {}), function)
+    cg_mir(x86_context(out, {}), function)
     assert out.getvalue() == text.split("\n", 1)[1]
 
 
@@ -217,7 +212,7 @@ def test_multi_function_capture_has_one_header() -> None:
     module = parse(StringIO(SOURCES[0] + SOURCES[0].replace("@abs", "@other")))
     assert module is not None
     out = StringIO()
-    ctx = CGContext(
+    ctx = x86_context(
         out, {}, capture=True, pass_context=PassRunContext(stop_before=ISEL)
     )
     for i, function in enumerate(module.functions):
@@ -246,7 +241,7 @@ def test_stage_occurrence_selects_exact_entry() -> None:
     first, second = (stages[i] for i in indices)
     assert _pass_name_argument("x86_duplicate_return_blocks@1") == repeated
     assert _pass_name_argument("x86_duplicate_return_blocks@2") == repeated + "@2"
-    ctx = CGContext(StringIO(), {}, run_passes=(repeated + "@2", repeated))
+    ctx = x86_context(StringIO(), {}, run_passes=(repeated + "@2", repeated))
     assert selected_stages(ctx, mir=True) == (second, first)
-    ctx = CGContext(StringIO(), {}, start_after=repeated + "@2")
+    ctx = x86_context(StringIO(), {}, start_after=repeated + "@2")
     assert selected_stages(ctx, mir=True) == stages[indices[1] + 1 :]

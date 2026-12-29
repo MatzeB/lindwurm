@@ -344,10 +344,10 @@ freshly allocated wrappers by their contents.
 
 ## Allocation reporting
 
-When `--regalloc-cost` is enabled, `cg_test.measure_allocation` runs
-after the before-hooks. It queries the input frequencies and returns
-a callable holding that snapshot and the estimated input cost. The
-runner calls it once after verification and before printing or stopping.
+When `--regalloc-cost` is enabled, `measure_allocation` of `x86/driver.py`
+runs after the before-hooks. It queries the input frequencies and returns a
+callable holding that snapshot and the estimated input cost. The runner calls
+it once after verification and before printing or stopping.
 The output cost uses the same input table. As before,
 `estimate_function_cost` rejects a comparison if allocation changed a
 successor, for example by splitting an edge. The snapshot lives only in

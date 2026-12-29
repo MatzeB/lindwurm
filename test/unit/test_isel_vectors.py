@@ -13,8 +13,9 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 from x86.isel.lowering import lower_to_x86
 from x86.policy import NO_FEATURES, X86Policy, x86_policy
 
@@ -231,7 +232,7 @@ def _compile(source: str) -> str:
     output = StringIO()
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(CGContext(output, {}), function, number)
+            cg_function(x86_context(output, {}), function, number)
     return output.getvalue()
 
 

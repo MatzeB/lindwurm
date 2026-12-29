@@ -12,11 +12,12 @@ from typing import cast
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from passes.driver import cg_function
 from passes.run import PassRunContext
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 from x86.operands import AddressProperties, ImmediateSource2Properties
 
 SHAPES = [
@@ -34,7 +35,7 @@ def _compile(source: str, stop_after: str | None = None) -> str:
     for number, function in enumerate(module.functions):
         if function:
             cg_function(
-                CGContext(
+                x86_context(
                     output,
                     {},
                     pass_context=PassRunContext(stop_after=stop_after),

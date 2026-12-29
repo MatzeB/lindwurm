@@ -44,7 +44,6 @@ from pathlib import Path
 
 from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
 from analysis.copy_groups import OUTCOMES, GroupOutcomes, group_outcomes
-from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import (
     Block,
@@ -65,9 +64,11 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import Register, RegisterUnits, assigned_register, step_backward
+from passes.driver import cg_function
 from passes.run import PassRunContext, pass_name
 from regalloc.check import Move
 from regalloc.liveness import LivenessInfo, compute_liveness
+from x86.driver import context as x86_context
 from x86.mutate import classify_transfer
 from x86.regalloc import x86_allocate_registers
 
@@ -307,7 +308,7 @@ def _allocated(path: Path, name: str | None) -> Iterator[MIFunction]:
         captured: list[MIFunction] = []
         run = PassRunContext(stop_after=pass_name(x86_allocate_registers))
         run.hooks_after.append(_Capture(captured))
-        cg_function(CGContext(StringIO(), {}, pass_context=run), function, number)
+        cg_function(x86_context(StringIO(), {}, pass_context=run), function, number)
         yield from captured
 
 

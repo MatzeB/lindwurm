@@ -9,10 +9,11 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 from x86.gen.instructions import I_DIV32r, I_DIV64r, I_IDIV32r, I_IDIV64r, I_MOV32mi
 from x86.isel.lowering import lower_to_x86
 from x86.policy import X86Policy, x86_policy
@@ -135,7 +136,7 @@ def division_library(
         assert module is not None
         output = StringIO()
         for number, function in enumerate(module.functions):
-            cg_function(CGContext(output, {}), function, number)
+            cg_function(x86_context(output, {}), function, number)
         assembly = directory / "divrem.s"
         assembly.write_text(output.getvalue(), encoding="utf-8")
         subprocess.run(

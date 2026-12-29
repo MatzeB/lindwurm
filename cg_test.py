@@ -22,71 +22,40 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from functools import partial
 from io import StringIO, TextIOWrapper
 from pathlib import Path
 from sys import stderr
 from typing import BinaryIO, TextIO
 
-import x86.isel as x86_isel
 import x86.options as x86_options
-from analysis.block_frequency import BlockFrequencyInfo
-from analysis.function_cost import (
-    FunctionCost,
-    estimate_function_cost,
-    print_cost_comparison,
-)
-from analysis.register_pressure import RegisterPressure, print_register_pressure
-from asm_emit.addrsig import address_significant_symbols, emit_addrsig
+from asm_emit.addrsig import address_significant_symbols
 from asm_emit.elf_sections import (
     ELFSections,
     SectionOptions,
     add_section_arguments,
     retained_names,
 )
-from asm_emit.format import (
-    function_alignment,
-    function_comdat_group,
-    global_symbol_names,
-)
-from asm_emit.stack_metadata import (
-    StackSizeSections,
-    stack_usage_entry,
-    warn_stack_size,
-)
+from asm_emit.format import global_symbol_names
+from asm_emit.stack_metadata import StackSizeSections
 from debuginfo.module import ModuleDebug, UnsupportedDebugInfoError
 from debuginfo.verify import dump_object
-from ir.ir import Block
-from ir.verify import context_str, print_verify_errors
-from isel.llvm2mir import llvm2mir
-from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
-from isel.metadata import MetadataValueIndex
 from isel.rewrite_debug import (
     RewriteDebug,
     print_rewrite_limits,
     print_rewrite_statistics,
     rewrite_debugging,
 )
-from llvm_ir.function import Function as LLVMFunction
-from llvm_ir.globals import GlobalValue
-from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.keywords import InvalidKeywordError
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from llvm_ir.transform import strip_debug_info
 from llvm_parse.parser import parse
-from llvm_print.print import DataPrinter
-from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
-from mir import analyses
-from mir.cfg_analyses import dominator_notes, frequency_notes, postdominator_notes
-from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
-from mir.mitarget import MITarget
-from mir.module_data import data_block, llvm_references, mir_symbol_uses
-from mir.notes import Analysis, NotesPrinter
+from mir.module_data import mir_symbol_uses
 from mir.output_blocks import (
     OutputBlockError,
     check_text,
@@ -96,580 +65,23 @@ from mir.output_blocks import (
     update_text,
 )
 from mir.targets import read_mir, resolve_target
-from mir.verify import MIVerifyContext, check_function, check_generic_phase
 from mir_parse.parse import ParseError
-from mir_print.print import dialect_imports, print_addrsig, print_target
-from mir_print.print import print_file as print_mir_file
-from mir_print.print import print_function as print_mir_function
-from mir_print.print import setup_dunder_str as mir_setup_dunder_str
-from passes.analysis import AnalysisManager
-from passes.pipeline import Stage, stage_specifiers
+from passes.driver import (
+    CGContext,
+    cg_function,
+    cg_mir,
+    emits,
+    selected_stages,
+    verify_each_default,
+)
+from passes.pipeline import stage_specifiers
 from passes.refusal import RefusedInputError
-from passes.run import (
-    PassPipelineStopped,
-    PassRunContext,
-    boundary_selected,
-    pass_name,
-)
-from regalloc.analyses import liveness_notes, loops_notes, state_notes
-from regalloc.check import (
-    ValueFlowSnapshot,
-    check_value_flow,
-    snapshot_value_flow,
-)
-from scheduler.block_layout import LayoutTies, layout_blocks
-from scheduler.edge_moves import hoist_edge_moves
-from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
-from x86.available_registers import missing_register_units
-from x86.combine import x86_combine
-from x86.cost import X86CostModel, estimate_layout_cost
+from passes.run import PassRunContext
 from x86.debug_info import X86DebugTarget
-from x86.dialect import X86_DIALECT
-from x86.emit import (
-    x86_assembly_format,
-    x86_emit_exception_data,
-    x86_emit_function,
-    x86_emit_module_preamble,
-)
-from x86.emit_data import x86_emit_globals
-from x86.evex import x86_use_evex_forms
-from x86.frame import x86_layout_frame
-from x86.gen.features import X86Feature
-from x86.isel import x86_select_instructions
-from x86.isel.abi_phases import plan_x86_abi
-from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
-from x86.isel.vector_legalize import widest_vector_policy
-from x86.lsda import ModuleExceptions, exception_table_notes
-from x86.naked import check_naked_body
-from x86.options import (
-    add_codegen_arguments,
-    capture_codegen_argument,
-    codegen_argument_error,
-    codegen_arguments,
-)
-from x86.parse import parse_mir
-from x86.passes import (
-    PHASE_STAGES,
-    StageContext,
-    X86PipelineOptions,
-    configured_policy,
-    pipeline_stages,
-    x86_place_operations,
-    x86_schedule,
-    x86_split_critical_edges,
-)
-from x86.policy import function_policy, x86_policy
-from x86.print import print_context
-from x86.regalloc import (
-    UNSPILLABLE_REGISTERS,
-    VALUE_FLOW_HOOKS,
-    x86_allocate_registers,
-)
-from x86.regalloc_analyses import x86_flow_notes, x86_pressure_notes
-from x86.register_pressure import x86_register_pressure
-from x86.target_info import effective_target, resolve_module_target
-from x86.unwind import cfi_notes
-
-
-def verify_each_default() -> bool:
-    """Whether LLPARSE_VERIFY_EACH asks to verify every pass result."""
-    return os.environ.get("LLPARSE_VERIFY_EACH", "") not in ("", "0")
-
-
-@dataclass(slots=True)
-class CGContext(X86PipelineOptions):
-    """Codegen configuration with pass hooks registered once for all functions."""
-
-    asm_out: TextIO
-    symbol_names: dict[str, str]
-    object_format: ObjectFormat = ObjectFormat.ELF
-    elf_sections: ELFSections | None = None
-    addrsig: tuple[str, ...] | None = None
-    capture_codegen_flags: tuple[str, ...] = ()
-    stack_sizes: StackSizeSections | None = None
-    stack_usage: list[bytes] | None = None
-    input_name: str = ""
-    use_ctors: bool = False
-    intel_asm: bool = False
-    pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
-    regalloc_cost_out: TextIO | None = None
-    emit_cost_out: TextIO | None = None
-    fp80_stack_regions: bool = True
-    register_pressure_out: TextIO | None = None
-    register_pressures: dict[str, RegisterPressure] | None = None
-    # Check that allocation preserved value flow (regalloc/check.py).
-    capture: bool = False
-    capture_header: str | None = field(default=None, init=False)
-    output_target: MITarget | None = field(default=None, init=False)
-    # What the data blocks written so far held, and the LLVM definitions the
-    # first block is written for.
-    data_printer: DataPrinter | None = field(default=None, init=False, repr=False)
-    data_definitions: list[LLVMFunction] = field(
-        default_factory=list, init=False, repr=False
-    )
-    # The MIR module of the LLVM module being compiled, made on first use.
-    mir_module: MIModule | None = field(default=None, init=False, repr=False)
-    mir_module_source: Module | None = field(default=None, init=False, repr=False)
-    metadata_index: MetadataValueIndex = field(
-        default_factory=MetadataValueIndex, init=False, repr=False
-    )
-    output_dialects: set[str] = field(default_factory=set, init=False)
-    run_passes: tuple[str, ...] | None = None
-    # Stage specifiers after which the function is printed and read back,
-    # or ("all",) for every stage that leaves MIR; with check_reparse, what
-    # was read must print as the text it was read from.
-    reparse_after: tuple[str, ...] | None = None
-    check_reparse: bool = False
-    # Whether every MIR pass result is verified; a test that verifies the
-    # same compilation another way may save the time.
-    verify: bool = True
-    # Promote light CFG verification to a full check after every stage.
-    verify_each: bool = field(default_factory=verify_each_default, kw_only=True)
-    full_after: bool = field(default=False, init=False)
-    final_classes: bool = field(default=False, init=False)
-    # Stages since the last full check, in diagnostic order.
-    unverified: list[str] = field(default_factory=list, init=False, repr=False)
-    # Whether the first data block holds all of the module's globals rather
-    # than those its functions refer to (--capture-data=all).
-    capture_all_data: bool = False
-    # Whether a capture's RUN header resumes the rest of the pipeline.
-    capture_to_end: bool = False
-    # Whether some function's assembly was written, and where the output of
-    # each function and of the module starts in a StringIO asm_out.
-    emitted: bool = field(default=False, init=False)
-    output_marks: list[tuple[str | None, int]] = field(
-        default_factory=list, init=False, repr=False
-    )
-    # Analyses whose notes go with the printed MIR (mir/notes.py).
-    print_analyses: tuple[str, ...] = ()
-    # What the module's exception tables refer to, written at its end.
-    module_exceptions: ModuleExceptions | None = None
-    # The module's debug information, whose sections follow its globals.
-    debug: ModuleDebug | None = field(default=None, repr=False)
-    start_before: str | None = None
-    start_after: str | None = None
-    value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        ctx = self.pass_context
-        if self.verify:
-            ctx.hooks_after.insert(0, partial(verify_mir, self))
-        if self.check_regalloc:
-            ctx.hooks_before.append(partial(before_value_flow, self))
-            ctx.hooks_after.insert(1, partial(after_value_flow, self))
-        if self.regalloc_cost_out is not None:
-            ctx.measurements[x86_allocate_registers] = partial(
-                measure_allocation, self.regalloc_cost_out, X86CostModel()
-            )
-        if self.emit_cost_out is not None:
-            ctx.hooks_after.append(partial(after_block_layout, self))
-        if (
-            self.register_pressure_out is not None
-            or self.register_pressures is not None
-        ):
-            ctx.hooks_after.append(partial(after_schedule_pressure, self))
-
-
-def after_schedule_pressure(
-    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    if name != pass_name(x86_schedule):
-        return
-    assert isinstance(value, MIFunction)
-    pressure = x86_register_pressure(value)
-    if ctx.register_pressures is not None:
-        ctx.register_pressures[value.name] = pressure
-    if ctx.register_pressure_out is not None:
-        print_register_pressure(value.name, pressure, ctx.register_pressure_out)
-        if ctx.schedule_statistics is not None:
-            print_schedule_statistics(
-                value.name, ctx.schedule_statistics, ctx.register_pressure_out
-            )
-            # The pass adds to it; the next function starts from zero.
-            ctx.schedule_statistics = PressureScheduleStatistics()
-
-
-def check_mir(
-    function: MIFunction,
-    where: str,
-    *,
-    final_register_classes: bool = False,
-    full: bool = True,
-    am: AnalysisManager[MIFunction] | None = None,
-) -> None:
-    """Verify `function`, and exit with the errors if it fails."""
-    verify_ctx = MIVerifyContext(
-        scalar_policy=X86_SCALAR_LEGALIZATION,
-        unspillable=UNSPILLABLE_REGISTERS,
-        final_register_classes=final_register_classes,
-        dialect=X86_DIALECT,
-    )
-    if function.policy is not None:
-        if full and function.generic_phase is not None:
-            verify_ctx.vector_policy = widest_vector_policy(function_policy(function))
-        features = function_policy(function).features
-        verify_ctx.unavailable = missing_register_units(features)
-    with context_str(verify_ctx, where):
-        check_function(verify_ctx, function, full=full, am=am)
-    if print_verify_errors(verify_ctx, "Function check failed:"):
-        sys.exit(1)
-
-
-def check_selection_input(state: StageContext) -> None:
-    """Check just the accumulated type guarantees before generic MIR goes away."""
-    ctx = MIVerifyContext(
-        scalar_policy=X86_SCALAR_LEGALIZATION,
-        vector_policy=widest_vector_policy(state.policy),
-        dialect=X86_DIALECT,
-    )
-    check_generic_phase(ctx, state.mir())
-    if print_verify_errors(ctx, "Generic phase check failed before selection:"):
-        sys.exit(1)
-
-
-def verify_mir(
-    ctx: CGContext, run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    """Check the graph at every stage and audit analyses at full points."""
-    if not isinstance(value, MIFunction):
-        return
-    ctx.unverified.append(name)
-    if name == pass_name(x86_use_evex_forms):
-        ctx.final_classes = True
-    if (
-        ctx.full_after
-        or ctx.verify_each
-        or boundary_selected(run_ctx, run_ctx.pass_index, name, after=True)
-    ):
-        verify_deferred(ctx, value)
-    else:
-        check_mir(value, f"after {name}", full=False)
-
-
-def verify_deferred(ctx: CGContext, value: object) -> None:
-    """Promote the latest boundary once, naming all stages since the last full check."""
-    if not ctx.unverified:
-        return
-    where = f"after {', '.join(ctx.unverified)}"
-    ctx.unverified.clear()
-    if isinstance(value, MIFunction):
-        check_mir(
-            value,
-            where,
-            final_register_classes=ctx.final_classes,
-            am=ctx.pass_context.analyses(value),
-        )
-
-
-# The passes whose results preserve the value flow from before allocation.
-_VALUE_FLOW_PASSES = (pass_name(x86_allocate_registers), pass_name(hoist_edge_moves))
-
-
-def before_value_flow(
-    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    if name != pass_name(x86_allocate_registers):
-        return
-    assert isinstance(value, MIFunction)
-    ctx.value_flow = snapshot_value_flow(value, VALUE_FLOW_HOOKS)
-
-
-def after_value_flow(
-    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    """Check value flow after each pass that keeps it, once verified."""
-    if name not in _VALUE_FLOW_PASSES:
-        return
-    assert isinstance(value, MIFunction)
-    snapshot = ctx.value_flow
-    assert snapshot is not None
-    errors = check_value_flow(value, snapshot, VALUE_FLOW_HOOKS)
-    if name == _VALUE_FLOW_PASSES[-1]:
-        ctx.value_flow = None
-    if errors:
-        print(f"Value flow check failed after {name} in {value.name}:", file=stderr)
-        for error in errors:
-            print(f"  {error}", file=stderr)
-        sys.exit(1)
-
-
-def measure_allocation(
-    out: TextIO, model: X86CostModel, run: PassRunContext, value: object
-) -> Callable[[], None]:
-    """Compare against input weights with the cost model's CFG consistency check."""
-    assert isinstance(value, MIFunction)
-    weights = run.analyses(value).get_analysis(analyses.frequencies)
-    before = estimate_function_cost(value, weights, model)
-    return partial(_report_allocation, out, model, value, weights, before)
-
-
-def _report_allocation(
-    out: TextIO,
-    model: X86CostModel,
-    function: MIFunction,
-    weights: BlockFrequencyInfo[Block],
-    before: FunctionCost,
-) -> None:
-    after = estimate_function_cost(function, weights, model)
-    print_cost_comparison(function.name, before, after, out)
-
-
-def after_block_layout(
-    ctx: CGContext, run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    if name != pass_name(layout_blocks):
-        return
-    assert isinstance(value, MIFunction)
-    out = ctx.emit_cost_out
-    assert out is not None
-    cost = estimate_layout_cost(
-        value, am=run_ctx.analyses(value), fp80_stack_regions=ctx.fp80_stack_regions
-    )
-    out.write(f"Function cost after block layout for {value.name} (heuristic units):\n")
-    out.write(f"  static: {cost.static:.3f}\n")
-    out.write(f"  weighted per entry: {cost.weighted:.3f}\n")
-    if cost.capped_blocks:
-        out.write(f"  frequency cap applied to {cost.capped_blocks} blocks\n")
-
-
-def cg_function(
-    ctx: CGContext,
-    llvm_function: LLVMFunction,
-    function_number: int,
-    *,
-    footer: bool = True,
-) -> None:
-    """Run the verified generic-to-machine pipeline for one function.
-
-    Include the assembly footer unless the caller will emit it for the module.
-    """
-    llvm_setup_dunder_str()
-    mir_setup_dunder_str(print_context)
-    resolve_module_target(llvm_function.parent)
-    policy = configured_policy(
-        ctx, replace(x86_policy(llvm_function), object_format=ctx.object_format)
-    )
-    if policy.naked:
-        check_naked_body(llvm_function)
-    module = _mir_module(ctx, llvm_function.parent)
-    state = StageContext(
-        ctx,
-        ctx.pass_context,
-        partial(_emit_function, ctx),
-        llvm_function,
-        module,
-        policy,
-        llvm_function,
-        function_number=function_number,
-        footer=footer,
-        metadata_index=ctx.metadata_index,
-    )
-    try:
-        _run_function(ctx, state)
-    finally:
-        # The module holds only the functions in flight.
-        if isinstance(state.value, MIFunction) and state.value.module is module:
-            module.remove(state.value)
-
-
-def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
-    """The MIR module for the functions of `llvm_module`."""
-    if ctx.mir_module is None or ctx.mir_module_source is not llvm_module:
-        ctx.mir_module = MIModule(
-            effective_target(
-                llvm_module.target_triple, llvm_module.data_layout.specification_bytes
-            ),
-            data=llvm_module,
-            addrsig=ctx.addrsig,
-        )
-        ctx.mir_module_source = llvm_module
-    return ctx.mir_module
-
-
-def _maybe_reparse(
-    ctx: CGContext, state: StageContext, stage: Stage[StageContext]
-) -> None:
-    """Continue with the function as its MIR text reads back, if the driver
-    was asked to after `stage` (`--reparse-after`): the check that MIR holds
-    what the remaining passes need (doc/mir_self_contained.md)."""
-    pipeline = pipeline_stages()
-    index = pipeline.index(stage)
-    selectors = ctx.reparse_after
-    assert selectors is not None
-    if "all" not in selectors and stage_specifiers(pipeline)[index] not in selectors:
-        return
-    verify_deferred(ctx, state.value)
-    text = StringIO()
-    print_mir_file(print_context(text), state.module)
-    parsed = parse_mir(StringIO(text.getvalue()))
-    (function,) = parsed.functions
-    if ctx.check_reparse:
-        # What was read prints as the text it was read from; the next pass
-        # verifies its result.
-        reprinted = StringIO()
-        print_mir_file(print_context(reprinted), parsed)
-        if reprinted.getvalue() != text.getvalue():
-            raise AssertionError(f"MIR after {stage.name} reprints differently")
-    abi_plan_index = next(
-        i for i, stage in enumerate(pipeline) if stage.name == pass_name(plan_x86_abi)
-    )
-    if index >= abi_plan_index and any(
-        operation.name.namespace == "generic"
-        for block in function
-        for operation in block
-    ):
-        plan_x86_abi(function)
-    old = state.mir()
-    function.generic_phase = old.generic_phase
-    function.phase_stages = old.phase_stages
-    assert old.module is not None
-    ctx.pass_context.forget(old)
-    old.module.remove(old)
-    # The function goes on in the module it was read into, with the data
-    # that module read.
-    assert function.module is not None
-    state.module = function.module
-    state.policy = configured_policy(
-        ctx, replace(function_policy(function), object_format=ctx.object_format)
-    )
-    function.policy = state.policy
-    state.value = function
-    if ctx.verify:
-        check_mir(
-            function,
-            "after reparsing",
-            final_register_classes=ctx.final_classes,
-            am=ctx.pass_context.analyses(function),
-        )
-
-
-def _run_stages(
-    ctx: CGContext, state: StageContext, stages: tuple[Stage[StageContext], ...]
-) -> bool:
-    try:
-        return _execute_stages(ctx, state, stages)
-    finally:
-        ctx.pass_context.clear_analyses()
-        ctx.final_classes = ctx.full_after = False
-        ctx.unverified.clear()
-
-
-def _execute_stages(
-    ctx: CGContext, state: StageContext, stages: tuple[Stage[StageContext], ...]
-) -> bool:
-    """Check observed boundaries before printing, including stop-before."""
-    if state.policy.naked:
-        stages = tuple(
-            stage
-            for stage in stages
-            if stage.function is llvm2mir or stage.function is x86_emit_function
-        )
-    last_index = 0
-    try:
-        for current_index, stage in enumerate(stages):
-            last_index = current_index
-            run = state.pass_context
-            if stage.full_before or boundary_selected(
-                run, run.pass_index, stage.name, after=False
-            ):
-                verify_deferred(ctx, state.value)
-            elif stage.function is x86_select_instructions and ctx.unverified:
-                # A full check (including --verify-each) clears unverified
-                # and has already checked the phase.
-                check_selection_input(state)
-            # Check the last unscheduled result before any scheduler
-            # consumer, sharing the walk with the stage's after-check.
-            last = current_index == len(stages) - 1
-            ctx.full_after = stage.full_after or (
-                stage.function is not x86_emit_function
-                if last
-                else stages[current_index + 1].full_before
-            )
-            stage.run(state.pass_context, state)
-            if ctx.reparse_after is not None and isinstance(state.value, MIFunction):
-                _maybe_reparse(ctx, state, stage)
-    except PassPipelineStopped as stopped:
-        verify_deferred(ctx, stopped.value)
-        write_stopped(ctx, state, stopped.value, stages, last_index)
-        return False
-    return True
-
-
-def _run_function(ctx: CGContext, state: StageContext) -> None:
-    if not _run_stages(ctx, state, selected_stages(ctx)):
-        return
-    if state.emitted:
-        return
-    if isinstance(state.value, MIFunction):
-        write_mir(ctx, state, state.value)
-    else:
-        ctx.asm_out.write(str(state.value))
-
-
-def _emit_function(ctx: CGContext, state: StageContext) -> None:
-    """Write the function's assembly, and its constant pool after it."""
-    function = state.mir()
-    policy = state.policy
-    # The symbol and its attributes are those of its declaration in the data.
-    declaration = function.declaration
-    assert declaration is not None
-    # MIR-owned pool entries are named and emitted with their function,
-    # those the final code still reads: passes after selection remove loads
-    # that became dead.
-    prune_constant_pool(function)
-    constant_pool = [
-        constant
-        for constant in function.constant_pool
-        if isinstance(constant, LLVMGlobalVariable)
-    ]
-    ctx.symbol_names.update(
-        global_symbol_names(constant_pool, x86_assembly_format(ctx.object_format))
-    )
-    out = StringIO()
-    x86_emit_function(
-        out,
-        function.name,
-        function,
-        function_number=state.function_number,
-        linkage=declaration.linkage,
-        symbol_names=ctx.symbol_names,
-        alignment=function_alignment(declaration, policy.function_alignment),
-        object_format=ctx.object_format,
-        visibility=declaration.visibility,
-        avx=X86Feature.FeatureAVX in policy.features,
-        naked=policy.naked,
-        rtlib_use_got=policy.rtlib_use_got,
-        unwind_table=policy.unwind_table,
-        module_exceptions=ctx.module_exceptions,
-        comdat=function_comdat_group(declaration),
-        footer=state.footer,
-        fp80_stack_regions=ctx.fp80_stack_regions,
-        debug=ctx.debug,
-        line_run_entry_jump=policy.line_run_entry_jump,
-        sections=ctx.elf_sections,
-        stack_sizes=ctx.stack_sizes,
-    )
-    if ctx.stack_usage is not None:
-        ctx.stack_usage.append(stack_usage_entry(function, ctx.input_name))
-    warn_stack_size(sys.stderr, function, policy.warn_stack_size)
-    if constant_pool:
-        x86_emit_globals(
-            out,
-            constant_pool,
-            ctx.symbol_names,
-            object_format=ctx.object_format,
-            data_layout=state.layout,
-            footer=False,
-            sections=ctx.elf_sections,
-            pool_function=declaration,
-        )
-    if not ctx.emitted:
-        x86_emit_module_preamble(ctx.asm_out, state.module.data, intel=ctx.intel_asm)
-    _mark_output(ctx, function.name)
-    ctx.asm_out.write(out.getvalue())
-    state.emitted = True
-    ctx.emitted = True
-
+from x86.driver import X86_DRIVER, options_from_arguments
+from x86.emit import x86_assembly_format
+from x86.options import add_codegen_arguments, codegen_argument_error, codegen_arguments
+from x86.passes import pipeline_stages
 
 # The lines that frame a function's assembly, which `--asm=body` leaves out:
 # its section, symbol and alignment directives, not the indented ones that
@@ -681,8 +93,9 @@ def asm_body(
     text: str, marks: list[tuple[str | None, int]]
 ) -> tuple[str, list[tuple[str | None, int]]]:
     """The view `--asm=body` gives of the output `text` and its `marks`
-    (_mark_output): each function's part without the lines that frame it.
-    What comes before the first mark and the module's part stay whole."""
+    (passes.driver.mark_output): each function's part without the lines
+    that frame it. What comes before the first mark and the module's part
+    stay whole."""
     if not marks:
         return text, marks
     starts = [offset for _, offset in marks] + [len(text)]
@@ -701,165 +114,6 @@ def asm_body(
     return "".join(pieces), viewed
 
 
-def _mark_output(ctx: CGContext, name: str | None) -> None:
-    """Note where the output of function `name`, or with None the module's,
-    starts, for output blocks of assembly, which do not scan as MIR."""
-    if isinstance(ctx.asm_out, StringIO):
-        ctx.output_marks.append((name, ctx.asm_out.tell()))
-
-
-def write_mir(ctx: CGContext, state: StageContext, function: MIFunction) -> None:
-    target = state.module.target
-    out = print_context(ctx.asm_out)
-    if ctx.output_target is None:
-        print_target(out, target)
-        print_addrsig(out, state.module.addrsig)
-        ctx.output_target = target
-    elif target != ctx.output_target:
-        raise ValueError("MIR output functions must share a target")
-    # The first data block holds what all functions to be written need, as
-    # far as that is known up front: those of the module in hand and the
-    # LLVM definitions still to come. A function that needs more gets it in
-    # a block of its own before it.
-    data = state.module.data
-    if data is not None:
-        if ctx.data_printer is None or ctx.data_printer.module is not data:
-            ctx.data_printer = DataPrinter(data)
-            extra = llvm_references(ctx.data_definitions)
-            if ctx.capture_all_data:
-                extra.extend(data.globals)
-            elif (
-                ctx.elf_sections is not None
-                and (used := data.symbols.get("llvm.used")) is not None
-            ):
-                extra.append(used)
-            out.write(data_block(state.module, printer=ctx.data_printer, extra=extra))
-        out.write(data_block(state.module, [function], ctx.data_printer))
-    # Functions are written as they are done, so a dialect is imported where
-    # one first needs it.
-    for dialect, alias in dialect_imports(out, function).items():
-        if dialect not in ctx.output_dialects:
-            out.write(f"{alias} = import {dialect}\n")
-            ctx.output_dialects.add(dialect)
-    if ctx.print_analyses:
-        out.print_notes = NotesPrinter(
-            [
-                (name.rsplit(".", 1)[-1], ANALYSES[name](function))
-                for name in ctx.print_analyses
-            ]
-        )
-    print_mir_function(out, function)
-
-
-def write_stopped(
-    ctx: CGContext,
-    state: StageContext,
-    value: object,
-    stages: tuple[Stage[StageContext], ...],
-    index: int,
-) -> None:
-    if ctx.capture:
-        if not isinstance(value, MIFunction):
-            raise ValueError("--capture requires a MIR stop boundary")
-        run = ctx.pass_context
-        before = (
-            run.stop_before == stages[index].name
-            or run.stop_before_index == run.pass_index - 1
-        )
-        following = index if before else index + 1
-        selector = ""
-        if following < len(stages):
-            selector = stages[following].specifier
-        header = (
-            f"// RUN: --start-before={selector}\n"
-            if ctx.capture_to_end and selector
-            else f"// RUN: --run-pass={selector}\n"
-        )
-        if ctx.static_relocation:
-            header = header.rstrip("\n") + " --relocation-model=static\n"
-        section_flags = [*ctx.section_options.arguments(), *ctx.capture_codegen_flags]
-        if section_flags:
-            header = header.rstrip("\n") + " " + " ".join(section_flags) + "\n"
-        if ctx.capture_header is None:
-            ctx.asm_out.write(header)
-            ctx.capture_header = header
-        elif ctx.capture_header != header:
-            raise ValueError("captured functions require the same RUN options")
-    if isinstance(value, MIFunction):
-        write_mir(ctx, state, value)
-    else:
-        ctx.asm_out.write(str(value))
-
-
-def selected_stages(
-    ctx: CGContext, *, mir: bool = False
-) -> tuple[Stage[StageContext], ...]:
-    stages = pipeline_stages()
-    selectors = stage_specifiers(stages)
-    if ctx.run_passes is not None:
-        return tuple(stages[selectors.index(name)] for name in ctx.run_passes)
-    start = ctx.start_before or ctx.start_after
-    if start is not None:
-        return stages[selectors.index(start) + (ctx.start_after is not None) :]
-    # A header or explicit CLI option selects passes; MIR has no resume state.
-    return () if mir else stages
-
-
-def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> None:
-    """Run requested stages on parsed MIR and print the verified result, or
-    the assembly if the stages end in emission. `function_number` is the
-    function's position in its file, which local labels take."""
-    llvm_setup_dunder_str()
-    mir_setup_dunder_str(print_context)
-    stages = selected_stages(ctx, mir=True)
-    pipeline = pipeline_stages()
-    abi_plan_index = next(
-        i for i, stage in enumerate(pipeline) if stage.name == pass_name(plan_x86_abi)
-    )
-    first_stage_index = pipeline.index(stages[0]) if stages else -1
-    function.phase_stages = PHASE_STAGES
-    if stages and (ctx.start_before or ctx.start_after):
-        # A capture resumes with the last completed milestone. Selection
-        # replaces generic MIR and ends the guarantees on it.
-        for stage in reversed(pipeline[:first_stage_index]):
-            if stage.function is x86_select_instructions:
-                break
-            if stage.phase is not None:
-                function.generic_phase = stage.phase
-                break
-    check_mir(function, "after parsing")
-    if (
-        stages
-        and first_stage_index > abi_plan_index
-        and function.abi_plan is None
-        and any(
-            operation.name.namespace == "generic"
-            for block in function
-            for operation in block
-        )
-    ):
-        plan_x86_abi(function)
-    assert function.module is not None
-    state = StageContext(
-        ctx,
-        ctx.pass_context,
-        partial(_emit_function, ctx),
-        None,
-        function.module,
-        configured_policy(
-            ctx, replace(function_policy(function), object_format=ctx.object_format)
-        ),
-        function,
-        function_number=function_number,
-        footer=False,
-    )
-    function.policy = state.policy
-    if not _run_stages(ctx, state, stages):
-        return
-    if not state.emitted:
-        write_mir(ctx, state, state.mir())
-
-
 def _pass_name_argument(value: str) -> str:
     base, separator, occurrence = value.partition("@")
     name = _pass_specifier(base)
@@ -876,27 +130,12 @@ def _pass_name_argument(value: str) -> str:
     return name
 
 
-# Analyses `--print-analysis` runs on MIR it prints, by name.
-ANALYSES: dict[str, Analysis] = {
-    "x86.unwind.cfi_rows": cfi_notes,
-    "x86.lsda.exception_table": exception_table_notes,
-    "regalloc.liveness": liveness_notes,
-    "regalloc.pressure": x86_pressure_notes,
-    "regalloc.loops": loops_notes,
-    "regalloc.flow": x86_flow_notes,
-    "regalloc.state": state_notes,
-    "cfg.frequency": frequency_notes,
-    "cfg.dominators": dominator_notes,
-    "cfg.postdominators": postdominator_notes,
-}
-
-
 def _analysis_list(value: str) -> tuple[str, ...]:
     names = tuple(name for name in value.split(",") if name)
     for name in names:
-        if name not in ANALYSES:
+        if name not in X86_DRIVER.analyses:
             raise argparse.ArgumentTypeError(
-                f"unknown analysis '{name}' (known: {', '.join(ANALYSES)})"
+                f"unknown analysis '{name}' (known: {', '.join(X86_DRIVER.analyses)})"
             )
     return names
 
@@ -911,16 +150,6 @@ def _pass_list(value: str) -> tuple[str, ...]:
     return tuple(_pass_name_argument(name) for name in value.split(",") if name)
 
 
-PASS_ALIASES = {
-    "combine": pass_name(x86_combine),
-    "placement": pass_name(x86_place_operations),
-    "schedule": pass_name(x86_schedule),
-    "critical-edges": pass_name(x86_split_critical_edges),
-    "regalloc": pass_name(x86_allocate_registers),
-    "frame": pass_name(x86_layout_frame),
-}
-
-
 def _pass_specifier(value: str) -> str | int:
     """Resolve qualified names, unambiguous leaf names, aliases, or indexes."""
     if value.isdecimal():
@@ -928,7 +157,7 @@ def _pass_specifier(value: str) -> str | int:
     if value == "*":
         return value
     names = {stage.name for stage in pipeline_stages()}
-    name = PASS_ALIASES.get(value, value)
+    name = X86_DRIVER.pass_aliases.get(value, value)
     if name in names:
         return name
     matches = [name for name in names if name.rsplit(".", 1)[-1] == value]
@@ -971,7 +200,7 @@ def _header_options(text: str) -> list[str]:
                 "-data-sections",
                 "-unique-section-names=false",
             )
-            and not capture_codegen_argument(option)
+            and not X86_DRIVER.capture_option(option)
         )
         or option.split("=", 1)[0] in forbidden
         for option in options
@@ -982,42 +211,6 @@ def _header_options(text: str) -> list[str]:
 
 def _debug_symbol(symbol_names: Mapping[str, str], name: str) -> str:
     return symbol_names.get(name, name)
-
-
-def _emit_module(
-    ctx: CGContext,
-    module: Module,
-    defined: Collection[str],
-    globals_: list[GlobalValue] | None = None,
-) -> None:
-    """Write what follows the functions: the data the exception tables refer
-    to, the module's globals, by default all it has, and the directives of
-    the functions it only declares, those not named in `defined`."""
-    if not ctx.emitted:
-        x86_emit_module_preamble(ctx.asm_out, module, intel=ctx.intel_asm)
-    _mark_output(ctx, None)
-    if ctx.module_exceptions is not None:
-        x86_emit_exception_data(
-            ctx.asm_out,
-            ctx.module_exceptions,
-            ctx.symbol_names,
-            object_format=ctx.object_format,
-        )
-    x86_emit_globals(
-        ctx.asm_out,
-        list(module.globals) if globals_ is None else globals_,
-        ctx.symbol_names,
-        object_format=ctx.object_format,
-        data_layout=module.data_layout,
-        module=module,
-        declarations=[f for f in module.functions if f.name not in defined],
-        sections=ctx.elf_sections,
-        use_ctors=ctx.use_ctors,
-    )
-    if ctx.debug is not None:
-        ctx.debug.finish(ctx.asm_out)
-    if ctx.addrsig is not None:
-        emit_addrsig(ctx.asm_out, ctx.addrsig, ctx.symbol_names)
 
 
 def _check_output_blocks(
@@ -1486,8 +679,6 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--check/--update cannot be combined with --output")
     if args.capture and args.stop_before is None and args.stop_after is None:
         parser.error("--capture requires --stop-before or --stop-after")
-    if args.no_flag_reuse:
-        x86_isel.REUSE_FLAGS = False
 
     for d in args.debug:
         try:
@@ -1638,18 +829,13 @@ def main(argv: list[str] | None = None) -> None:
                 if section_options.enabled
                 else None
             ),
-            section_options=section_options,
             addrsig=addrsig,
             capture_codegen_flags=tuple(codegen_arguments(args)),
             stack_sizes=StackSizeSections() if args.stack_size_section else None,
             stack_usage=[] if args.stack_usage_file is not None else None,
             input_name=llvm_ir,
             use_ctors=args.use_ctors,
-            intel_asm=args.x86_asm_syntax == "intel",
-            align_loops=args.align_loops or 0,
             capture=args.capture,
-            strip_definitions=True,
-            module_exceptions=ModuleExceptions(),
             run_passes=args.run_pass,
             reparse_after=args.reparse_after,
             capture_all_data=args.capture_data == "all",
@@ -1657,48 +843,6 @@ def main(argv: list[str] | None = None) -> None:
             print_analyses=args.print_analysis or (),
             start_before=args.start_before,
             start_after=args.start_after,
-            demand_placement=args.demand_placement,
-            merge_equal_arguments=args.merge_equal_arguments,
-            disabled_place_folds=frozenset(args.disabled_place_folds),
-            carry_loop_invariants=args.carry_loop_invariants,
-            regalloc_experiments=frozenset(args.regalloc_experiment),
-            fp80_stack_regions=args.fp80_stack_regions,
-            scheduler=args.scheduler,
-            parallel_loads=args.parallel_loads,
-            disambiguation=DISAMBIGUATION_CHOICES[args.disambiguation],
-            constant_load_state=args.constant_load_state,
-            pure_call_state=args.pure_call_state,
-            safe_div_state=args.safe_div_state,
-            fixed_alloca_state=args.fixed_alloca_state,
-            no_code_intrinsic_state=args.no_code_intrinsic_state,
-            parallel_read_calls=args.parallel_read_calls,
-            select_diamonds=args.select_diamonds,
-            x86_isel_am_protect=args.x86_isel_am_protect,
-            x86_isel_am_latency_folds=args.x86_isel_am_latency_folds,
-            loop_latency_order=args.loop_latency_order,
-            x86_stack_argument_homes=args.x86_stack_argument_homes,
-            cmov_conversion=args.cmov_conversion,
-            merge_blocks=args.merge_blocks,
-            layout_ties=LayoutTies(args.layout_ties),
-            line_run_rounds=args.line_run_rounds,
-            line_run_entry_jump=args.line_run_entry_jump,
-            trap_unreachable=args.trap_unreachable,
-            prologue_spill_pushes=args.prologue_spill_pushes,
-            compact_frame=args.compact_frame,
-            reassociate=args.reassociate,
-            reassociate_lengthen=args.reassociate_lengthen,
-            carried_readers_unreached=args.carried_readers_unreached,
-            tls_descriptors=args.tls_descriptors,
-            static_relocation=args.relocation_model == "static",
-            early_tail_duplication=args.early_tail_duplication,
-            tail_duplication=args.tail_duplication,
-            branch_tail_duplication=args.branch_tail_duplication,
-            early_tail_duplication_frame_frequency=(
-                args.early_tail_duplication_frame_frequency
-            ),
-            common_tails=args.common_tails,
-            common_tail_frequency=args.common_tail_frequency,
-            stack_coloring=args.stack_coloring,
             pass_context=PassRunContext(
                 print_out=sys.stderr,
                 stop_after=args.stop_after
@@ -1724,16 +868,11 @@ def main(argv: list[str] | None = None) -> None:
                     index for index in print_after if isinstance(index, int)
                 ],
             ),
-            regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
-            emit_cost_out=sys.stderr if args.emit_cost else None,
-            register_pressure_out=sys.stderr if args.register_pressure else None,
-            schedule_statistics=(
-                PressureScheduleStatistics()
-                if args.register_pressure and args.scheduler == "pressure"
-                else None
-            ),
-            check_regalloc=args.check_regalloc,
             verify_each=args.verify_each,
+            target=X86_DRIVER,
+            options=replace(
+                options_from_arguments(args), section_options=section_options
+            ),
         )
         if object_format is ObjectFormat.ELF:
             try:
@@ -1758,13 +897,13 @@ def main(argv: list[str] | None = None) -> None:
                 and (llvm_module.module_asm or args.addrsig)
                 and args.stop_before is None
                 and args.stop_after is None
-                and any(
-                    stage.function is x86_emit_function
-                    for stage in selected_stages(cg_context, mir=True)
-                )
+                and emits(selected_stages(cg_context, mir=True))
             ):
-                _emit_module(
-                    cg_context, llvm_module, {f.name for f in mir_module.functions}
+                cg_context.target.emit_module(
+                    cg_context,
+                    llvm_module,
+                    {f.name for f in mir_module.functions},
+                    None,
                 )
             _write_output(cg_context, args, Path(llvm_ir), text, asm_lines)
             return
@@ -1788,7 +927,7 @@ def main(argv: list[str] | None = None) -> None:
             and args.stop_before is None
             and args.run_pass is None
         ):
-            _emit_module(
+            cg_context.target.emit_module(
                 cg_context,
                 llvm_module,
                 defined,

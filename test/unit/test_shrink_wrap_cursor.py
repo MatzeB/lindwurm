@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 _STUBS = """
 #include <stdint.h>
@@ -43,7 +44,7 @@ def cursor_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     module = parse(StringIO(source.read_text()))
     assert module is not None
     output = StringIO()
-    ctx = CGContext(output, {}, check_regalloc=True)
+    ctx = x86_context(output, {}, check_regalloc=True)
     for index, function in enumerate(f for f in module.functions if f):
         cg_function(ctx, function, index)
     directory = tmp_path_factory.mktemp("cursor")

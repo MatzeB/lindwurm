@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from isel import generic_ops
 from llvm_ir.module import Module
 from llvm_ir.values import Value as LLVMValue
@@ -17,8 +16,10 @@ from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86 import isel
+from x86.driver import context as x86_context
 from x86.isel.isel_context import X86ISel
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lowering import lower_to_x86
@@ -118,7 +119,7 @@ def test_absolute_difference_native(
         pytest.skip("requires Linux x86-64 and a C toolchain")
     module = _parse(_source(bits, nsw, poison))
     output = StringIO()
-    cg_function(CGContext(output, {}), module.functions[-1], 0)
+    cg_function(x86_context(output, {}), module.functions[-1], 0)
     text = output.getvalue()
     if nsw:
         assert "\tneg" not in text

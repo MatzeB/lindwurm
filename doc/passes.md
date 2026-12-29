@@ -5,9 +5,10 @@ and stop points. It does not own the pipeline or depend on a particular IR or
 target. The caller decides which passes run and handles early termination.
 `passes/pipeline.py` supplies generic stage descriptors and execution helpers.
 `x86/passes.py` describes the x86 pipeline as named stages sharing one
-IR/configuration context. LLVM compilation and standalone MIR execution in
-`cg_test.py` select from that same list; see [mir_tests.md](mir_tests.md) for
-capture and literal-output tests.
+IR/configuration context. The compile flow of `passes/driver.py`, which
+`cg_test.py` and `llpc_backend.py` run, selects from that same list for LLVM
+compilation and standalone MIR execution; see [mir_tests.md](mir_tests.md)
+for capture and literal-output tests.
 
 For debugging a function in a large module, `cg_test.py --function=NAME`
 runs the backend only for that definition. Names are exact LLVM names without
@@ -50,12 +51,42 @@ captures resume at the correct invocation of a repeated pass (`name@2`). Stage
 comparison includes the pass, verification boundary and occurrence; argument
 resolvers and execution adapters do not define an entry's identity.
 
-The x86 pipeline context holds its current IR, module, policy, execution options,
-pass context and an emission callback. `X86PipelineOptions` owns the pass settings
-and policy overrides; `CGContext` inherits those keyword options while retaining
-CLI, capture, verification hooks and output bookkeeping. `configured_policy()`
-applies overrides identically to LLVM and standalone MIR input. The emission
-callback lets the pipeline expose emission as a pass without importing the driver.
+The pipeline state, `StageContext` of `passes/stages.py`, holds the current
+IR, module, policy, execution options, pass context and an emission callback;
+options and policy are the target's own types, which only its stages read.
+The same module builds the stages every target has and whose adapters change
+what the state holds: taking debug records and pseudo probes off the LLVM
+function, the transfer to generic MIR, instruction selection and emission,
+each from what the target supplies. The emission callback lets the pipeline
+expose emission as a pass without importing the driver. A stage the driver
+must find carries a `StageRole`: the ABI plan, which MIR read back after it
+needs; selection, before which the driver checks the generic phases;
+`CLASSES_FINAL`, after which register classes are final for the verifier;
+and emission.
+
+## The driver and the target
+
+`passes/driver.py` holds the compile flow, the same for every target:
+`cg_function()` for an LLVM function, `cg_mir()` for parsed MIR, stage
+selection, verification scheduling, reading MIR back and writing MIR where
+the pipeline stops. `CGContext` holds what all functions of a run share:
+output, capture and verification settings and output bookkeeping. What is the
+target's reaches the flow as one `TargetDriver` record that the backend makes
+and the context holds, no global and no class hierarchy: the pipeline, the
+print and parse contexts, the module target, the policies of LLVM and MIR
+functions, the ABI plan, the verifier's configuration, observers, emission,
+the options a capture repeats, pass aliases and the analyses of
+`--print-analysis`. Every field must be filled; a target without observers
+or analyses gives empty ones. The record carries the target's options for a
+run as an opaque `options` object of the context.
+
+For x86, `x86/driver.py` makes the record (`X86_DRIVER`). `X86DriverOptions`
+extends `X86PipelineOptions`, the pass settings and policy overrides, with
+what the x86 parts of the driver keep for a run: assembly syntax, cost and
+pressure reports, the value-flow snapshot of `--check-regalloc` and the
+module's exception tables. `context()` there makes a context from the fields
+of both by name, as tests do. `configured_policy()` applies overrides
+identically to LLVM and standalone MIR input.
 
 ## Boundaries
 

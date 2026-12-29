@@ -8,7 +8,6 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function, check_mir
 from ir.ir import Block, Operation
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
@@ -27,7 +26,10 @@ from mir.mioperation import (
 )
 from mir.registers import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function, check_mir
 from x86.available_registers import missing_register_units
+from x86.driver import X86_DRIVER
+from x86.driver import context as x86_context
 from x86.gen import registers
 from x86.gen.features import X86Feature
 from x86.gen.registers import (
@@ -171,7 +173,7 @@ def test_driver_passes_the_features_of_the_function(
     printed = StringIO()
     monkeypatch.setattr("ir.verify.stderr", printed)
     with pytest.raises(SystemExit):
-        check_mir(function, "here")
+        check_mir(X86_DRIVER, function, "here")
     assert f"The target does not have register {name}" in printed.getvalue()
 
 
@@ -189,7 +191,7 @@ def _declaration(body: str, features: str) -> Function:
 
 def _compile(call: str, features: str) -> None:
     function = _declaration(f"{call}\n ret void", features)
-    cg_function(CGContext(StringIO(), {}), function, 0)
+    cg_function(x86_context(StringIO(), {}), function, 0)
 
 
 NAMED = [

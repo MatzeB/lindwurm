@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 
@@ -94,7 +95,7 @@ def test_extended_load_keeps_wide_arithmetic(opcode: str, bits: int) -> None:
     )
     assert module is not None
     output = StringIO()
-    cg_function(CGContext(output, {}, check_regalloc=True), module.functions[0], 0)
+    cg_function(x86_context(output, {}, check_regalloc=True), module.functions[0], 0)
     assembly = output.getvalue()
     assert ("movzbl" if bits == 8 else "movzwl") in assembly
     assert f"\t{opcode}b\t" not in assembly
@@ -172,7 +173,7 @@ def test_narrow_memory_execution(tmp_path: Path) -> None:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, {}, check_regalloc=True), function, number)
+        cg_function(x86_context(output, {}, check_regalloc=True), function, number)
     assembly = tmp_path / "narrow.s"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     harness = tmp_path / "narrow.c"

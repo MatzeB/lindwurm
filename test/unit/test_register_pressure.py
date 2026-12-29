@@ -13,7 +13,6 @@ from analysis.register_pressure import (
     instruction_pressure,
     pressure_steps,
 )
-from cg_test import CGContext, cg_function
 from ir.ir import Block, Operation, Value
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
@@ -32,9 +31,11 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
+from passes.driver import cg_function
 from passes.run import PassRunContext, pass_name
 from regalloc.liveness import LiveValues, liveness_step_backward
 from scheduler.pressure import PressureScheduleStatistics
+from x86.driver import context as x86_context
 from x86.gen.instructions import I_CDQ
 from x86.gen.registers import (
     CLS_FR32,
@@ -294,7 +295,7 @@ def test_codegen_report_at_schedule_stop_and_numeric_snapshot() -> None:
     out = StringIO()
     snapshots: dict[str, RegisterPressure] = {}
     cg_function(
-        CGContext(
+        x86_context(
             StringIO(),
             {},
             pass_context=PassRunContext(stop_after=pass_name(x86_schedule)),

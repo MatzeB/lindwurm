@@ -13,12 +13,13 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function
+from passes.driver import cg_function
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 from x86.emit import x86_emit_function
 from x86.gen.features import X86Feature
 from x86.isel.lowering import lower_to_x86
@@ -30,7 +31,7 @@ def _compile(source: str) -> str:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
-    context = CGContext(output, {})
+    context = x86_context(output, {})
     for number, function in enumerate(module.functions):
         if function:
             cg_function(context, function, number)
@@ -388,7 +389,7 @@ def test_extended_precision_mir_roundtrip() -> None:
     assert module is not None
     function = next(f for f in module.functions if f.name == "extended_loop")
     seen: list[MIFunction] = []
-    context = CGContext(StringIO(), {})
+    context = x86_context(StringIO(), {})
     context.pass_context.hooks_after.append(
         lambda _ctx, _name, value: seen.append(value)
         if isinstance(value, MIFunction)

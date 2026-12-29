@@ -12,18 +12,19 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from llvm_parse.parser import parse
+from passes.driver import cg_function
 from passes.run import PassRunContext
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 
 
 def _compile(source: str, stop_after: str | None = None) -> str:
     module = parse(StringIO(source))
     assert module is not None
     output = StringIO()
-    context = CGContext(
+    context = x86_context(
         output,
         {},
         pass_context=PassRunContext(stop_after=stop_after),

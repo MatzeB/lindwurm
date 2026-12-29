@@ -13,7 +13,6 @@ from typing import Literal
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from ir.ir import Operation, Value
 from isel.state import StateJoinRef, compute_state_plan, contract_load_state
 from llvm_ir import instructions as llvm
@@ -23,6 +22,8 @@ from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 from x86.gen.instructions import (
     I_CALL64m,
     I_CALL64m_INVOKE,
@@ -400,7 +401,7 @@ def test_folded_invoke_retains_siblings_and_its_outgoing_state(
     assert call.results[0] not in _states(join)
     assert join.results[0] in _states(call)
     assert all(edge.operands[0].value is call.results[0] for edge in call.block.outs)
-    cg_function(CGContext(StringIO(), {}, scheduler=scheduler), _llvm(source), 0)
+    cg_function(x86_context(StringIO(), {}, scheduler=scheduler), _llvm(source), 0)
 
 
 @pytest.mark.parametrize("indirect", [False, True])
@@ -452,7 +453,7 @@ def test_void_invoke_preserves_normal_phi_input(
     assert all(a is b for a, b in zip(function.blocks, blocks, strict=True))
     # Follow the live value through call clobbers, edge moves and allocation.
     cg_function(
-        CGContext(StringIO(), {}, scheduler=scheduler, check_regalloc=True),
+        x86_context(StringIO(), {}, scheduler=scheduler, check_regalloc=True),
         _llvm(source),
         0,
     )
@@ -698,7 +699,7 @@ def test_selected_groups_execute_with_aliasing_and_calls(
     module = parse(StringIO(EXECUTION))
     assert module is not None
     out = StringIO()
-    context = CGContext(
+    context = x86_context(
         out,
         {},
         scheduler=scheduler,

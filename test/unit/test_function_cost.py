@@ -11,16 +11,17 @@ from analysis.block_frequency import (
     compute_branch_probabilities,
 )
 from analysis.function_cost import estimate_function_cost, print_cost_comparison
-from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import Block, Operation, OperationName, predecessor_blocks, successor_blocks
 from ir.mutate import set_edge_destination
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
+from passes.driver import cg_function
 from passes.run import PassRunContext, pass_name
 from scheduler.block_layout import layout_blocks
 from x86.cost import X86CostModel
+from x86.driver import context as x86_context
 from x86.gen.instructions import (
     I_JCC_1,
     I_JMP_1,
@@ -168,7 +169,7 @@ def test_codegen_reports_costs_separately_from_assembly() -> None:
         module = parse(source)
     assert module is not None
     assembly, report = StringIO(), StringIO()
-    ctx = CGContext(assembly, {}, regalloc_cost_out=report)
+    ctx = x86_context(assembly, {}, regalloc_cost_out=report)
     cg_function(ctx, module.functions[0], 0)
     assert "Register allocation cost for gcd (heuristic units):" in report.getvalue()
     # The report is independent of the allocator's particular register choices.
@@ -193,7 +194,7 @@ def test_layout_cost_reports_lowered_frames_before_emission(
     assert module is not None
     function = next(function for function in module.functions if function.name == name)
     output, report = StringIO(), StringIO()
-    ctx = CGContext(
+    ctx = x86_context(
         output,
         {},
         pass_context=PassRunContext(stop_after=pass_name(layout_blocks)),

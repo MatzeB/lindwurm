@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-import cg_test
 import mir.verify
 import mir.verify_registers
+import passes.driver
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
@@ -36,7 +36,9 @@ from mir.mioperation import (
 )
 from mir.registers import Register
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
 from x86.available_registers import missing_register_units
+from x86.driver import context as x86_context
 from x86.gen import registers
 from x86.policy import function_policy
 from x86.regalloc import UNSPILLABLE_REGISTERS
@@ -303,13 +305,12 @@ def test_same_errors_as_the_checks_alone(
                 assert quick, where
             found[damage] += bool(checked)
 
-    monkeypatch.setattr(cg_test, "check_function", compare)
+    monkeypatch.setattr(passes.driver, "check_function", compare)
     module = parse(StringIO((TESTS / path).read_text()))
     assert module is not None
     for function in module.functions:
         if function:
-            context = cg_test.CGContext(StringIO(), {})
-            cg_test.cg_function(context, function, 0)
+            cg_function(x86_context(StringIO(), {}), function, 0)
     assert all(found[damage] for damage in DAMAGES)
 
 
@@ -337,7 +338,7 @@ def test_right_mir_needs_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
     assert module is not None
     for function in module.functions:
         if function:
-            cg_test.cg_function(cg_test.CGContext(StringIO(), {}), function, 0)
+            cg_function(x86_context(StringIO(), {}), function, 0)
     for question in ("operation_holds", "edges_hold", "uses_hold", "lifetimes_hold"):
         assert asked[question] > 0
         assert unsure[question] <= asked[question] / 5, question

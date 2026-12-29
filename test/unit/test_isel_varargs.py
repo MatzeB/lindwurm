@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir_print.print import print_function
+from passes.driver import cg_function
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
 from x86.print import print_context
@@ -259,7 +260,7 @@ def varargs_executable(
         output = StringIO()
         for number, function in enumerate(module.functions):
             if function:
-                cg_function(CGContext(output, {}), function, number)
+                cg_function(x86_context(output, {}), function, number)
         obj = directory / "varargs.s"
         obj.write_text(output.getvalue(), encoding="utf-8")
     subprocess.run(
@@ -336,7 +337,7 @@ def test_legacy_and_overloaded_intrinsics(suffix: str) -> None:
     assert module is not None
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(CGContext(StringIO(), {}), function, number)
+            cg_function(x86_context(StringIO(), {}), function, number)
 
 
 @pytest.mark.parametrize(

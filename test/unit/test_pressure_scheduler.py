@@ -10,7 +10,6 @@ from random import Random
 import pytest
 
 from analysis.register_pressure import PressureBank, compute_register_pressure
-from cg_test import CGContext, cg_function
 from ir.ir import TERMINATOR, Block, Operation, Value
 from llvm_parse.parser import parse
 from mir.mifunction import SCHEDULED, MIFunction
@@ -26,12 +25,14 @@ from mir.mioperation import (
     mioperation_name,
 )
 from mir.registers import Register, RegisterClass
+from passes.driver import cg_function
 from scheduler.pressure import (
     PressureScheduleOptions,
     PressureScheduleStatistics,
     _problem,
     schedule_pressure,
 )
+from x86.driver import context as x86_context
 from x86.gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_RAX, R_RDX
 from x86.policy import DEFAULT_POLICY, decide_frame_pointer
 from x86.regalloc import UNSPILLABLE_REGISTERS
@@ -408,7 +409,7 @@ def test_experimental_pipeline_verifies(filename: str) -> None:
     with open(filename, encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None
-    ctx = CGContext(StringIO(), {}, scheduler="pressure")
+    ctx = x86_context(StringIO(), {}, scheduler="pressure")
     for i, fn in enumerate(module.functions):
         if fn:
             cg_function(ctx, fn, i)

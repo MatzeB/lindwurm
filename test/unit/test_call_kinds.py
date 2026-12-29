@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.alloca_lifetime import _events, _noncapturing
@@ -31,7 +30,9 @@ from mir.mioperation import MIOperationName
 from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
 from mir_print.print import print_file
+from passes.driver import cg_function
 from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
+from x86.driver import context as x86_context
 from x86.parse import parse_mir
 from x86.print import print_context
 
@@ -145,11 +146,11 @@ def test_branch_call_kinds_keep_cfg_edges() -> None:
         assert not verify.errors
         if kind is ops.I_InlineAsmCallBr:
             # Selected as INLINEASM_BR (test/x86/isel/asm_goto.ll).
-            cg_function(CGContext(StringIO(), {}), definition, 0)
+            cg_function(x86_context(StringIO(), {}), definition, 0)
             continue
         message = r"Unsupported intrinsic branch call llvm\.amdgcn\.kill"
         with pytest.raises(NotImplementedError, match=message):
-            cg_function(CGContext(StringIO(), {}), definition, 0)
+            cg_function(x86_context(StringIO(), {}), definition, 0)
 
 
 def test_builtin_declaration_metadata_survives_without_module_data() -> None:

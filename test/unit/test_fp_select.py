@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 PREDICATES = (
     "false",
@@ -80,7 +81,7 @@ def _compile(source: str) -> str:
     output = StringIO()
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(CGContext(output, {}), function, number)
+            cg_function(x86_context(output, {}), function, number)
     return output.getvalue()
 
 

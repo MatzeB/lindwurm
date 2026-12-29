@@ -12,11 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir_print.print import print_file
+from passes.driver import cg_function
 from passes.run import PassRunContext
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 from x86.print import print_context
 
 
@@ -44,7 +45,7 @@ def _compile(
     for number, function in enumerate(module.functions):
         if function:
             cg_function(
-                CGContext(
+                x86_context(
                     output,
                     {},
                     pass_context=PassRunContext(stop_after=stop_after),

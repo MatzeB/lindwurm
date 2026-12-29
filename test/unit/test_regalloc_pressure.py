@@ -13,10 +13,11 @@ from typing import Literal
 import pytest
 
 import x86.regalloc
-from cg_test import CGContext, cg_function
 from ir.ir import Value
 from llvm_parse.parser import parse
 from mir.mistack import StackObject
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 from x86.gen.registers import CLS_VR128
 from x86.mutate import copy_register_class
 
@@ -90,7 +91,7 @@ def test_xmm_pressure_does_not_spill_integer_values(
     module = parse(StringIO(source))
     assert module is not None
     function = next(function for function in module.functions if function)
-    cg_function(CGContext(StringIO(), {}), function, 0)
+    cg_function(x86_context(StringIO(), {}), function, 0)
     assert slots > 0
 
 
@@ -100,7 +101,7 @@ def test_demoted_arguments_can_live_through_an_inner_loop() -> None:
     module = parse(StringIO(_rotation_source("i64", 7, nested=True)))
     assert module is not None
     function = next(function for function in module.functions if function)
-    cg_function(CGContext(StringIO(), {}), function, 0)
+    cg_function(x86_context(StringIO(), {}), function, 0)
 
 
 @pytest.mark.parametrize("scheduler", ["current", "pressure"])
@@ -120,7 +121,7 @@ def test_spilled_gpr_and_xmm_phi_permutations(
     output = StringIO()
     for number, function in enumerate(module.functions):
         cg_function(
-            CGContext(output, {}, scheduler=scheduler),
+            x86_context(output, {}, scheduler=scheduler),
             function,
             number,
         )

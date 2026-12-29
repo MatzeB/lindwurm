@@ -9,13 +9,13 @@ from pathlib import Path
 import pytest
 
 import x86.regalloc
-from cg_test import CGContext, cg_function
 from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.registers import assigned_register as get_register_or_none
+from passes.driver import cg_function
 from passes.run import PassRunContext, pass_name
 from regalloc.check import (
     SlotConstant,
@@ -26,6 +26,8 @@ from regalloc.check import (
     check_value_flow,
     snapshot_value_flow,
 )
+from x86.driver import context as x86_context
+from x86.driver import options_of
 from x86.gen.instructions import MOV32miProperties
 from x86.inline_asm import InlineAsmProperties
 from x86.parse import parse_mir
@@ -65,7 +67,7 @@ def _allocated(
             allocated.append(value)
 
     run_ctx.hooks_after.append(capture)
-    ctx = CGContext(
+    ctx = x86_context(
         StringIO(),
         {},
         pass_context=run_ctx,
@@ -75,8 +77,9 @@ def _allocated(
     cg_function(ctx, module.functions[function_index], function_index)
     (function,) = allocated
     # Stopping after allocation keeps the snapshot for later passes.
-    assert ctx.value_flow is not None
-    return function, ctx.value_flow
+    snapshot = options_of(ctx).value_flow
+    assert snapshot is not None
+    return function, snapshot
 
 
 def _operations(function: MIFunction) -> list[Operation]:

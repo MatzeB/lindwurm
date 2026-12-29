@@ -20,7 +20,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from analysis.block_frequency import compute_block_frequencies
 from analysis.function_cost import estimate_function_cost
 from analysis.register_pressure import RegisterPressure
-from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import Operation, predecessor_blocks, successor_blocks
 from isel.state import StateJoinRef, compute_state_plan
@@ -32,8 +31,10 @@ from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mistack import StackObject
 from mir.mistate import STATE_JOIN
+from passes.driver import cg_function
 from passes.run import PassRunContext, pass_name
 from x86.cost import X86CostModel
+from x86.driver import context as x86_context
 from x86.frame import stack_addresses
 from x86.isel import x86_select_instructions
 from x86.regalloc import x86_allocate_registers
@@ -179,7 +180,7 @@ def measure(
     try:
         assembly = StringIO()
         cg_function(
-            CGContext(
+            x86_context(
                 assembly,
                 {},
                 scheduler=scheduler,

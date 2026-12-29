@@ -11,8 +11,9 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 WIDTHS = (1, 7, 33, 63)
 PREDICATES = {
@@ -47,7 +48,7 @@ def comparison_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, {}), function, number)
+        cg_function(x86_context(output, {}), function, number)
     directory = tmp_path_factory.mktemp("icmp")
     assembly, library = directory / "icmp.s", directory / "icmp.so"
     assembly.write_text(output.getvalue())

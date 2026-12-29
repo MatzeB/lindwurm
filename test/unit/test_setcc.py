@@ -12,12 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function
+from passes.driver import cg_function
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 from x86.late_combine import x86_late_combine
 from x86.print import print_context
 
@@ -158,7 +159,7 @@ def test_widened_comparisons_execute_with_clean_upper_bits(tmp_path: Path) -> No
     assert module is not None
     assembly = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(assembly, {}), function, number)
+        cg_function(x86_context(assembly, {}), function, number)
     text = assembly.getvalue()
     assert "movzbl" not in text
     asm = tmp_path / "compare.s"

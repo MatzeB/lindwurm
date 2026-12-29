@@ -4,11 +4,12 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 from x86.gen.instructions import I_RET64, I_MOV64mr, I_MOV64rm
 from x86.isel.lowering import lower_to_x86
 from x86.policy import x86_policy
@@ -43,7 +44,7 @@ def test_va_end_emits_no_code(name: str, space: int) -> None:
     module = parse(StringIO(source))
     assert module is not None
     assembly = StringIO()
-    cg_function(CGContext(assembly, {}), module.functions[-1], 0)
+    cg_function(x86_context(assembly, {}), module.functions[-1], 0)
     assert "llvm.va_end" not in assembly.getvalue()
     assert "call" not in assembly.getvalue()
 

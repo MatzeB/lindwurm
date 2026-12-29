@@ -20,14 +20,15 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import rewrite_generic_mir
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from passes.driver import cg_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
+from x86.driver import context as x86_context
 
 _HEADER = ""
 
@@ -161,7 +162,7 @@ def _run(source: str, values: bytes) -> int:
     assert module is not None
     function = next(f for f in module.functions if f.name == "f")
     output = StringIO()
-    cg_function(CGContext(output, {}, check_regalloc=True), function, 0)
+    cg_function(x86_context(output, {}, check_regalloc=True), function, 0)
     with tempfile.TemporaryDirectory() as tmp:
         assembly = Path(tmp) / "f.s"
         library = Path(tmp) / "f.so"

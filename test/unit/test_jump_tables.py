@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_ir.target import ObjectFormat
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
@@ -27,9 +26,11 @@ from mir.jump_table import (
 from mir.mioperation import new_mi_operation
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_file
+from passes.driver import cg_function
 from passes.run import PassRunContext
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
+from x86.driver import context as x86_context
 from x86.emit import x86_emit_function
 from x86.gen.instructions import I_JCC_1, I_JMP_1, I_JMP64r, I_MOVSX64rm32
 from x86.print import print_context
@@ -143,7 +144,7 @@ def _compile(
     module = parse(StringIO(source))
     assert module is not None
     out = StringIO()
-    ctx = CGContext(
+    ctx = x86_context(
         out,
         {},
         object_format=object_format,

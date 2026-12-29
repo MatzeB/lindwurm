@@ -4,17 +4,32 @@ Stages bind an IR input and configuration to a pass, then delegate execution
 to passes.run. Custom adapters handle transforms and other bookkeeping through
 the same runners. number_stages() assigns stable occurrence selectors before
 selection, so slicing or reordering a pipeline preserves capture resume points.
-The caller owns verification. Stages identify full verification boundaries
-and the phases of generic MIR they establish.
+The caller owns verification. Stages identify full verification boundaries,
+the phases of generic MIR they establish, and the roles the driver looks for
+(`StageRole`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from enum import Enum
 
 from isel.phases import GenericPhase
 from passes.run import PassRunContext, pass_name, run_pass
+
+
+class StageRole(Enum):
+    """What the driver needs to find in a target's pipeline."""
+
+    # Its ABI plan, which MIR read back after this stage must have.
+    PLAN_ABI = "plan ABI"
+    # Instruction selection: generic MIR ends, and with it its phases.
+    SELECT = "select"
+    # Register classes are final from here on, which the verifier checks.
+    CLASSES_FINAL = "classes final"
+    # Emission: writes the function's assembly.
+    EMIT = "emit"
 
 
 @dataclass(slots=True, frozen=True)
@@ -35,6 +50,7 @@ class Stage[TState]:
     occurrence: int = 1
     # The phase of generic MIR the stage establishes (isel/phases.py).
     phase: GenericPhase | None = None
+    role: StageRole | None = None
 
     @property
     def name(self) -> str:
@@ -82,3 +98,8 @@ def phase_stages[TState](
                 raise ValueError(f"two stages establish {stage.phase.name}")
             result[stage.phase] = stage.name.rsplit(".", 1)[-1]
     return result
+
+
+def role_index[TState](stages: tuple[Stage[TState], ...], role: StageRole) -> int:
+    """The position of the stage of `role` in `stages`."""
+    return next(i for i, stage in enumerate(stages) if stage.role is role)

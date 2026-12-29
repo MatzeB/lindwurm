@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 
 def test_rotating_spilled_phis(tmp_path: Path) -> None:
@@ -27,7 +28,7 @@ def test_rotating_spilled_phis(tmp_path: Path) -> None:
     output = StringIO()
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(CGContext(output, {}, check_regalloc=True), function, number)
+            cg_function(x86_context(output, {}, check_regalloc=True), function, number)
     assembly, library = tmp_path / "rotate.s", tmp_path / "rotate.so"
     assembly.write_text(output.getvalue())
     subprocess.run(

@@ -38,8 +38,9 @@ import ir.verify as verify_module
 import llvm_parse.parser as parser_module
 import llvm_parse.scanner as scanner_module
 from asm_emit.format import global_symbol_names
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 FUNCTION_TIMEOUT_SECONDS = 60
 COMPILER = re.compile(r"(^|/)(clang|clang\+\+|gcc|g\+\+|cc|c\+\+|llpc)$")
@@ -99,7 +100,7 @@ def emit_llvm_ir(entry: dict[str, str], output: str) -> str | None:
 def function_failure(
     function: object, number: int, symbol_names: dict[str, str]
 ) -> str | None:
-    context = CGContext(asm_out=io.StringIO(), symbol_names=symbol_names)
+    context = x86_context(asm_out=io.StringIO(), symbol_names=symbol_names)
     errors = io.StringIO()
     # The verifier writes diagnostics to its imported stderr.
     verify_module.stderr = errors

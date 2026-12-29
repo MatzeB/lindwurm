@@ -1,7 +1,7 @@
 """Run the x86 pipeline through selection for clients without pass hooks.
 
 The LLVM input keeps its body and receives no runtime declarations.
-The driver in cg_test.py also handles captures and emission.
+The driver of passes/driver.py also handles captures and emission.
 """
 
 from __future__ import annotations

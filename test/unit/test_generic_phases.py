@@ -6,7 +6,6 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function, cg_mir
 from isel import generic_ops as ops
 from isel.aggregates import split_aggregates
 from isel.generic_build import build_poison, build_value
@@ -21,7 +20,9 @@ from mir.mimodule import MIModule
 from mir.mioperation import MIOperationProperties
 from mir.mitarget import MITarget
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function, cg_mir
 from passes.run import PassRunContext, pass_name
+from x86.driver import context as x86_context
 from x86.isel import x86_select_instructions
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.vector_legalize import legalize_x86_vectors, widest_vector_policy
@@ -158,7 +159,7 @@ def test_resume_recovers_phase(after: bool, monkeypatch: pytest.MonkeyPatch) -> 
     assert module is not None
     text = StringIO()
     cg_function(
-        CGContext(
+        x86_context(
             text, {}, pass_context=PassRunContext(stop_after=pass_name(llvm2mir))
         ),
         module.functions[0],
@@ -166,7 +167,7 @@ def test_resume_recovers_phase(after: bool, monkeypatch: pytest.MonkeyPatch) -> 
     )
     (function,) = parse_mir(StringIO(text.getvalue())).functions
     assert function.generic_phase is None
-    ctx = CGContext(StringIO(), {})
+    ctx = x86_context(StringIO(), {})
     if after:
         ctx.start_after = pass_name(lower_wide_integers)
     else:

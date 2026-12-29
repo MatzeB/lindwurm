@@ -10,9 +10,10 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
 from passes.run import PassRunContext
+from x86.driver import context as x86_context
 
 KINDS = ("smin", "smax", "umin", "umax")
 
@@ -24,7 +25,7 @@ def _compile(source: str, stop_after: str | None = None) -> str:
     for number, function in enumerate(module.functions):
         if function:
             cg_function(
-                CGContext(
+                x86_context(
                     output, {}, pass_context=PassRunContext(stop_after=stop_after)
                 ),
                 function,

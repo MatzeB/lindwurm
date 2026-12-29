@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from ir.ir import INVALID_BLOCK, Operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -19,8 +18,10 @@ from mir.mistack import StackObject
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from mir_print.print import print_function
+from passes.driver import cg_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.combine import operand_value, result
+from x86.driver import context as x86_context
 from x86.frame import stack_addresses, x86_layout_frame
 from x86.gen.instructions import (
     I_MOV64rr,
@@ -254,7 +255,7 @@ def test_native_frame_chain_and_stack_arguments(tmp_path: Path) -> None:
     module = parse(StringIO(source))
     assert module is not None
     out = StringIO()
-    ctx = CGContext(out, {})
+    ctx = x86_context(out, {})
     for index, function in enumerate(f for f in module.functions if f):
         cg_function(ctx, function, index)
     assembly, harness, executable = tmp_path / "f.s", tmp_path / "h.c", tmp_path / "run"

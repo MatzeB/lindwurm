@@ -10,9 +10,10 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
 from passes.run import PassRunContext
+from x86.driver import context as x86_context
 
 _OPERATIONS = ("add", "sub", "and", "or", "xor")
 _PREDICATES = ("eq", "ne", "slt", "sge", "sgt", "sle", "ugt", "ule", "ult", "uge")
@@ -53,7 +54,7 @@ def _compile(source: str, stop_after: str | None = None) -> str:
     for i, function in enumerate(module.functions):
         if function:
             cg_function(
-                CGContext(
+                x86_context(
                     output,
                     {},
                     check_regalloc=True,

@@ -11,8 +11,9 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 WIDTHS = (8, 16, 12, 32, 48, 64)
 OPERATIONS = ("udiv", "urem", "sdiv", "srem")
@@ -67,7 +68,7 @@ def library(
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        cg_function(CGContext(output, {}), function, number)
+        cg_function(x86_context(output, {}), function, number)
     assembly = directory / "division.s"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     mnemonics = {

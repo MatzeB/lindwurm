@@ -30,41 +30,30 @@ from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
 from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
-from isel.debug_records import detach_debug_records
 from isel.generic_simplify import simplify_legalized_mir
 from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DisambiguationPolicy
-from isel.metadata import MetadataValueIndex
 from isel.phases import GenericPhase
-from isel.pseudo_probes import detach_pseudo_probes
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.vector_constants import expand_vector_constants
 from isel.wide_integers import lower_wide_integers
-from llvm_ir.basic_block import BasicBlock
-from llvm_ir.data_layout import DataLayout
-from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.target import ObjectFormat
-from llvm_ir.transform import strip_definition
 from mir import analyses
 from mir.arbitrary import localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_critical_edges, split_edges
 from mir.emitted_blocks import emits_nothing
-from mir.mifunction import COLD, REGISTERS_ASSIGNED, FunctionDebug, MIFunction
-from mir.mimodule import MIModule
+from mir.mifunction import COLD, REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
-from mir.pseudo_probe import PseudoProbe
 from passes.analysis import AnalysisManager
-from passes.pipeline import Stage, number_stages, phase_stages
+from passes.pipeline import Stage, StageRole, number_stages, phase_stages
 from passes.run import (
-    PassRunContext,
     managed_pass,
-    run_named_pass,
-    run_pass_transform,
 )
+from passes.stages import StageContext as GenericStageContext
+from passes.stages import detach_stage, emit_stage, select_stage, transfer_stage
 from regalloc.stack_ssa import remove_stack_contents
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.block_merging import CommonTails, merge_identical_blocks
@@ -522,105 +511,43 @@ class X86PipelineOptions:
     strip_definitions: bool = False
 
 
-@dataclass(slots=True)
-class StageContext:
-    """Shared configuration and the current IR at a pipeline boundary."""
-
-    options: X86PipelineOptions
-    pass_context: PassRunContext
-    emit: Callable[[StageContext], None] = field(repr=False)
-    # The LLVM function the stages before llvm2mir work on; None for MIR
-    # input, and nothing after llvm2mir reads it.
-    source: LLVMFunction | None
-    module: MIModule
-    policy: X86Policy
-    value: LLVMFunction | MIFunction
-    # The function's position among the module's definitions, which local
-    # labels take, and whether its assembly ends the file.
-    function_number: int = 0
-    footer: bool = True
-    # Whether the emission stage wrote the function's assembly.
-    emitted: bool = False
-    # What the debug records said, which the first stage takes off the
-    # LLVM function and the transfer puts on the MIR function.
-    debug: FunctionDebug | None = None
-    detached_debug: bool = False
-    # The blocks' pseudo probes, which the first stage takes off the IR.
-    probes: Mapping[BasicBlock, tuple[PseudoProbe, ...]] | None = None
-    metadata_index: MetadataValueIndex | None = field(default=None, repr=False)
-
-    def llvm(self) -> LLVMFunction:
-        assert self.source is not None, "MIR input has no LLVM function"
-        return self.source
-
-    @property
-    def layout(self) -> DataLayout:
-        return self.module.data_layout
-
-    def mir(self) -> MIFunction:
-        assert isinstance(self.value, MIFunction)
-        return self.value
+# The x86 pipeline's state: its options and its policy.
+StageContext = GenericStageContext[X86PipelineOptions, X86Policy]
 
 
-def _transfer(ctx: PassRunContext, state: StageContext) -> None:
-    state.value = run_pass_transform(
-        ctx,
-        llvm2mir,
-        state.llvm(),
-        module=state.module,
-        kept_attribute=policy_attribute,
-        parallel_loads=state.options.parallel_loads,
-        constant_load_state=state.options.constant_load_state,
-        pure_call_state=state.options.pure_call_state,
-        safe_div_state=state.options.safe_div_state,
-        fixed_alloca_state=state.options.fixed_alloca_state,
-        no_code_intrinsic_state=state.options.no_code_intrinsic_state,
-        parallel_read_calls=state.options.parallel_read_calls,
-        parallel_memory_free_intrinsics=parallel_wide_intrinsics(state.policy.features),
-        section_prefix=(
+def _transfer_keywords(state: StageContext) -> dict[str, object]:
+    return {
+        "kept_attribute": policy_attribute,
+        "parallel_loads": state.options.parallel_loads,
+        "constant_load_state": state.options.constant_load_state,
+        "pure_call_state": state.options.pure_call_state,
+        "safe_div_state": state.options.safe_div_state,
+        "fixed_alloca_state": state.options.fixed_alloca_state,
+        "no_code_intrinsic_state": state.options.no_code_intrinsic_state,
+        "parallel_read_calls": state.options.parallel_read_calls,
+        "parallel_memory_free_intrinsics": parallel_wide_intrinsics(
+            state.policy.features
+        ),
+        "section_prefix": (
             function_section_prefix
             if state.options.section_options.enabled
             and state.policy.object_format is ObjectFormat.ELF
             else None
         ),
-        simplify=True,
-        probes=state.probes,
-    )
-    if state.mir().has_property(COLD):
-        state.policy = cold_policy(state.policy)
-    state.mir().policy = state.policy
-    state.mir().phase_stages = PHASE_STAGES
-    if state.detached_debug:
-        state.mir().debug = state.debug
-    if state.options.strip_definitions:
-        # What follows reads MIR: whatever still reaches the LLVM function
-        # finds a declaration (doc/mir_self_contained.md).
-        strip_definition(state.llvm())
+        "simplify": True,
+    }
 
 
-def _detach_debug(ctx: PassRunContext, state: StageContext) -> None:
-    run_named_pass(
-        ctx, detach_debug_records, state.llvm(), partial(_store_debug, state)
-    )
+def _transferred_policy(function: MIFunction, policy: X86Policy) -> X86Policy:
+    return cold_policy(policy) if function.has_property(COLD) else policy
 
 
-def _store_debug(state: StageContext) -> None:
-    # Before the debug records: a probe's location alone does not put a
-    # function into the debug information.
-    state.probes = detach_pseudo_probes(state.llvm())
-    state.debug = detach_debug_records(state.llvm())
-    state.detached_debug = True
+def _phase_stages() -> Mapping[GenericPhase, str]:
+    return PHASE_STAGES
 
 
-def _select(ctx: PassRunContext, state: StageContext) -> None:
-    state.value = run_pass_transform(
-        ctx, x86_select_instructions, state.mir(), state.policy
-    )
-    state.policy = function_policy(state.mir())
-
-
-def _emit(ctx: PassRunContext, state: StageContext) -> None:
-    run_named_pass(ctx, x86_emit_function, state.mir(), partial(state.emit, state))
+def _strips_definition(state: StageContext) -> bool:
+    return state.options.strip_definitions
 
 
 def _edge_move_keywords(state: StageContext) -> dict[str, object]:
@@ -640,6 +567,7 @@ def _mir_stage(
     full_before: bool = False,
     full_after: bool = False,
     phase: GenericPhase | None = None,
+    role: StageRole | None = None,
 ) -> Stage[StageContext]:
     return Stage(
         function,
@@ -649,6 +577,7 @@ def _mir_stage(
         full_before=full_before,
         full_after=full_after,
         phase=phase,
+        role=role,
     )
 
 
@@ -659,19 +588,15 @@ def pipeline_stages() -> tuple[Stage[StageContext], ...]:
 
 _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
     (
-        Stage(detach_debug_records, StageContext.llvm, execute=_detach_debug),
+        detach_stage(),
         Stage(x86_protect_stack, StageContext.llvm),
         Stage(
             x86_strength_reduce,
             StageContext.llvm,
             arguments=lambda state: (state.policy, state.metadata_index),
         ),
-        Stage(
-            llvm2mir,
-            StageContext.llvm,
-            execute=_transfer,
-            full_after=True,
-            phase=GenericPhase.TRANSFERRED,
+        transfer_stage(
+            _transfer_keywords, _transferred_policy, _phase_stages, _strips_definition
         ),
         _mir_stage(
             x86_rewrite_libcalls,
@@ -710,7 +635,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         _mir_stage(lower_x86_selects, arguments=lambda state: (state.policy,)),
         _mir_stage(split_x86_conditions),
-        _mir_stage(plan_x86_abi),
+        _mir_stage(plan_x86_abi, role=StageRole.PLAN_ABI),
         _mir_stage(
             legalize_scalar_types,
             arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
@@ -730,9 +655,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
             keywords=lambda state: {"remove_unread": state.options.remove_unread},
         ),
-        Stage(
-            x86_select_instructions, StageContext.mir, execute=_select, full_after=True
-        ),
+        select_stage(x86_select_instructions, function_policy),
         _mir_stage(x86_combine),
         _mir_stage(x86_split_critical_edges),
         _mir_stage(
@@ -846,13 +769,17 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(x86_order_loop_bodies, arguments=lambda state: (state.policy,)),
         _mir_stage(x86_break_false_dependencies),
         _mir_stage(x86_zero_call_used_registers),
-        _mir_stage(x86_use_evex_forms, arguments=lambda state: (state.policy,)),
+        _mir_stage(
+            x86_use_evex_forms,
+            arguments=lambda state: (state.policy,),
+            role=StageRole.CLASSES_FINAL,
+        ),
         _mir_stage(
             x86_align_hot_entry,
             full_after=True,
             arguments=lambda state: (state.policy.function_alignment,),
         ),
-        Stage(x86_emit_function, StageContext.mir, execute=_emit, full_before=True),
+        emit_stage(x86_emit_function, full_before=True),
     )
 )
 

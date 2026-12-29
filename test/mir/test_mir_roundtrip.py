@@ -20,8 +20,9 @@ from typing import Any
 import pytest
 
 from asm_emit.format import global_symbol_names
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 TEST_DIR = Path(__file__).parents[1]
 
@@ -90,7 +91,7 @@ def _compile(path: Path, shard: int, shards: int, **options: Any) -> str:
     assert module is not None, f"{path} did not parse"
     module.name_unnamed_globals()
     assembly = StringIO()
-    context = CGContext(
+    context = x86_context(
         asm_out=assembly, symbol_names=global_symbol_names(module.globals), **options
     )
     function_number = 0

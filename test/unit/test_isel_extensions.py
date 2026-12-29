@@ -10,8 +10,9 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
+from passes.driver import cg_function
+from x86.driver import context as x86_context
 
 
 def _source() -> str:
@@ -74,7 +75,7 @@ def extension_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     output = StringIO()
     for number, function in enumerate(module.functions):
         if function.basic_blocks:
-            cg_function(CGContext(output, {}), function, number)
+            cg_function(x86_context(output, {}), function, number)
     assembly = directory / "extensions.s"
     assembly.write_text(output.getvalue(), encoding="utf-8")
     library = directory / "extensions.so"

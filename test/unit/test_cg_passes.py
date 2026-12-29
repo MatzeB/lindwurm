@@ -12,9 +12,9 @@ from typing import Any
 
 import pytest
 
-import cg_test
+import passes.driver
+import passes.stages
 import x86.passes as x86_passes
-from cg_test import CGContext, cg_function, cg_mir
 from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
 from isel.debug_records import detach_debug_records
@@ -29,8 +29,10 @@ from llvm_ir.function import Function
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from passes.driver import cg_function, cg_mir
 from passes.pipeline import Stage
 from passes.run import PassRunContext, pass_name
+from x86.driver import context as x86_context
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.boundary_values import legalize_boundary_values
 from x86.isel.branch_conditions import split_x86_conditions
@@ -57,8 +59,10 @@ def _function() -> Function:
 def _replace_pipeline_pass(
     monkeypatch: pytest.MonkeyPatch, name: str, function: Callable[..., object]
 ) -> None:
-    original = getattr(x86_passes, name)
-    monkeypatch.setattr(x86_passes, name, function)
+    # The stages every target has call their passes from passes/stages.py.
+    module = x86_passes if hasattr(x86_passes, name) else passes.stages
+    original = getattr(module, name)
+    monkeypatch.setattr(module, name, function)
     monkeypatch.setattr(
         x86_passes,
         "_PIPELINE",
@@ -91,7 +95,9 @@ def test_pipeline_overrides_and_repeated_pass_arguments(
     captured = StringIO()
     if mir_input:
         cg_function(
-            CGContext(captured, {}, pass_context=PassRunContext(stop_before=selection)),
+            x86_context(
+                captured, {}, pass_context=PassRunContext(stop_before=selection)
+            ),
             _function(),
             0,
         )
@@ -114,7 +120,7 @@ def test_pipeline_overrides_and_repeated_pass_arguments(
         monkeypatch, "x86_duplicate_return_blocks", record_duplication
     )
     run = PassRunContext(hooks_after=[record_policy])
-    ctx = CGContext(
+    ctx = x86_context(
         StringIO(),
         {},
         pass_context=run,
@@ -144,7 +150,7 @@ def test_pipeline_overrides_and_repeated_pass_arguments(
 
 def test_transfer_stop_after_prints_verified_mir() -> None:
     output = StringIO()
-    ctx = CGContext(
+    ctx = x86_context(
         output, {}, pass_context=PassRunContext(stop_after=pass_name(llvm2mir))
     )
     cg_function(ctx, _function(), 0)
@@ -167,7 +173,7 @@ def test_transfer_capture_already_contains_infinite_loop_normalization() -> None
     assert module is not None
     output = StringIO()
     cg_function(
-        CGContext(
+        x86_context(
             output,
             {},
             capture=True,
@@ -186,7 +192,7 @@ def test_transfer_capture_already_contains_infinite_loop_normalization() -> None
     )
     (function,) = parse_mir(StringIO(text)).functions
     cg_mir(
-        CGContext(StringIO(), {}, run_passes=(pass_name(x86_rewrite_libcalls),)),
+        x86_context(StringIO(), {}, run_passes=(pass_name(x86_rewrite_libcalls),)),
         function,
     )
 
@@ -202,7 +208,7 @@ def test_rewrite_stop_after_prints_expanded_gep() -> None:
     )
     assert module is not None
     output = StringIO()
-    ctx = CGContext(
+    ctx = x86_context(
         output,
         {},
         pass_context=PassRunContext(stop_after=pass_name(lower_x86_mir)),
@@ -224,7 +230,7 @@ def test_stop_after_does_not_bypass_verification(
     output = StringIO()
     with pytest.raises(SystemExit) as error:
         cg_function(
-            CGContext(
+            x86_context(
                 output,
                 {},
                 pass_context=PassRunContext(stop_after=pass_name(broken_transfer)),
@@ -248,12 +254,17 @@ def test_light_and_full_points(monkeypatch: pytest.MonkeyPatch) -> None:
     checks: list[tuple[str, bool]] = []
 
     def record(
-        _function: MIFunction, where: str, *, full: bool = True, **_kwargs: object
+        _target: object,
+        _function: MIFunction,
+        where: str,
+        *,
+        full: bool = True,
+        **_kwargs: object,
     ) -> None:
         checks.append((where, full))
 
-    monkeypatch.setattr(cg_test, "check_mir", record)
-    cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
+    monkeypatch.setattr(passes.driver, "check_mir", record)
+    cg_function(x86_context(StringIO(), {}, verify_each=False), _function(), 0)
     assert checks[:3] == [
         (f"after {pass_name(llvm2mir)}", True),
         (f"after {pass_name(x86_rewrite_libcalls)}", False),
@@ -286,7 +297,7 @@ def test_selection_checks_generic_phase(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr("ir.verify.stderr", errors)
     _replace_pipeline_pass(monkeypatch, "simplify_legalized_mir", _unlegalized_constant)
     with pytest.raises(SystemExit):
-        cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
+        cg_function(x86_context(StringIO(), {}, verify_each=False), _function(), 0)
     assert "Generic phase check failed before selection" in errors.getvalue()
     assert "g.iconst in phase SCALAR_CARRIERS" in errors.getvalue()
 
@@ -298,7 +309,7 @@ def test_light_failure_names_its_pass(
     monkeypatch.setattr("ir.verify.stderr", errors)
     _replace_pipeline_pass(monkeypatch, "expand_vector_constants", _break_entry)
     with pytest.raises(SystemExit) as error:
-        cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
+        cg_function(x86_context(StringIO(), {}, verify_each=False), _function(), 0)
     assert error.value.code == 1
     assert f"after {pass_name(_break_entry)}" in errors.getvalue()
 
@@ -306,9 +317,11 @@ def test_light_failure_names_its_pass(
 def test_verify_each_checks_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     checked: list[str] = []
     monkeypatch.setattr(
-        cg_test, "check_mir", lambda _f, where, **_kwargs: checked.append(where)
+        passes.driver,
+        "check_mir",
+        lambda _t, _f, where, **_kwargs: checked.append(where),
     )
-    cg_function(CGContext(StringIO(), {}, verify_each=True), _function(), 0)
+    cg_function(x86_context(StringIO(), {}, verify_each=True), _function(), 0)
     assert checked[:3] == [
         f"after {pass_name(llvm2mir)}",
         f"after {pass_name(x86_rewrite_libcalls)}",
@@ -325,7 +338,7 @@ def test_verify_each_names_the_failing_pass(monkeypatch: pytest.MonkeyPatch) -> 
         monkeypatch, "duplicate_returns_for_tail_calls", _break_entry
     )
     with pytest.raises(SystemExit):
-        cg_function(CGContext(StringIO(), {}, verify_each=True), _function(), 0)
+        cg_function(x86_context(StringIO(), {}, verify_each=True), _function(), 0)
     assert f"  after {pass_name(_break_entry)}: " in errors.getvalue()
 
 
@@ -334,7 +347,7 @@ def test_stop_after_light_stage_verifies(monkeypatch: pytest.MonkeyPatch) -> Non
     output = StringIO()
     run_ctx = PassRunContext(stop_after=pass_name(_break_entry))
     with pytest.raises(SystemExit) as error:
-        cg_function(CGContext(output, {}, pass_context=run_ctx), _function(), 0)
+        cg_function(x86_context(output, {}, pass_context=run_ctx), _function(), 0)
     assert error.value.code == 1
     assert output.getvalue() == ""
 
@@ -351,7 +364,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         events.append((hook_ctx.pass_index, name, value.name))
 
     run_ctx.hooks_after.append(record_pass)
-    ctx = CGContext(StringIO(), {}, pass_context=run_ctx)
+    ctx = x86_context(StringIO(), {}, pass_context=run_ctx)
     for index, function in enumerate(module.functions):
         cg_function(ctx, function, index)
     phases = [
@@ -432,7 +445,9 @@ def test_strength_reduction_precedes_mir_transfer(
     source = next(f for f in module.functions if f.basic_blocks)
     output = StringIO()
     cg_function(
-        CGContext(output, {}, pass_context=PassRunContext(stop_after=pass_name(stop))),
+        x86_context(
+            output, {}, pass_context=PassRunContext(stop_after=pass_name(stop))
+        ),
         source,
         0,
     )

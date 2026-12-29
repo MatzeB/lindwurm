@@ -51,7 +51,7 @@ the same ones as the pipeline's result at that point:
 - Before `REGISTERS_ASSIGNED`: a value fits its operand's register class,
   and an edge passes no value of another register bank.
 - `SCHEDULED` without `REGISTERS_ASSIGNED`, where the caller names the
-  unspillable registers (`cg_test.py` does): their values do not overlap.
+  unspillable registers (the driver does): their values do not overlap.
 - With `REGISTERS_ASSIGNED`: assignments against constraints and ties, and
   the register lifetimes below.
 

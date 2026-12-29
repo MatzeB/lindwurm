@@ -6,7 +6,6 @@ from io import StringIO
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -27,7 +26,9 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
+from passes.driver import cg_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
+from x86.driver import context as x86_context
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import X86ScalarLegalization
 from x86.isel.lowering import lower_to_x86
@@ -148,7 +149,7 @@ def _assembly(text: str) -> str:
     module = parse(StringIO(text))
     assert module is not None
     output = StringIO()
-    ctx = CGContext(output, {})
+    ctx = x86_context(output, {})
     for i, function in enumerate(module.functions):
         if function.basic_blocks:
             cg_function(ctx, function, i)

@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from cg_test import CGContext, cg_function
 from graph.loops import compute_loopinfo
 from ir.ir import (
     Block,
@@ -30,10 +29,12 @@ from mir.mistack import ReferencesFrame
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from mir_print.print import print_function
+from passes.driver import cg_function
 from scheduler.schedule import schedule_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.combine import x86_combine
 from x86.cse import X86CSE
+from x86.driver import context as x86_context
 from x86.gen.instructions import I_MOV32ri, I_MOV64rm, I_MOVUPSrm
 from x86.gen.registers import R_XMM0
 from x86.isel.lowering import lower_to_x86
@@ -175,7 +176,7 @@ def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
     assert module is not None
     out = StringIO()
     function = next(f for f in module.functions if f)
-    cg_function(CGContext(out, {}), function, 0)
+    cg_function(x86_context(out, {}), function, 0)
     # The caller must really lose all three incoming values.
     out.write(
         "\n.text\n.globl clobber\nclobber:\n"
@@ -254,7 +255,7 @@ def test_reloaded_and_original_values_join_independently_of_original_phi(
     out = StringIO()
     for number, function in enumerate(module.functions):
         if function:
-            cg_function(CGContext(out, {}), function, number)
+            cg_function(x86_context(out, {}), function, number)
     out.write(
         "\n.text\n.globl boundary_clobber\nboundary_clobber:\n"
         "pxor %xmm0, %xmm0\npxor %xmm1, %xmm1\n"
