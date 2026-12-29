@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 import cg_test
+from asm_emit.format import global_symbol_names
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from x86.emit import x86_symbol_names
 
 TESTS = Path(__file__).parents[1]
 
@@ -29,7 +29,7 @@ def _compile(path: str) -> str:
     module.name_unnamed_globals()
     assembly = StringIO()
     context = cg_test.CGContext(
-        asm_out=assembly, symbol_names=x86_symbol_names(module.globals)
+        asm_out=assembly, symbol_names=global_symbol_names(module.globals)
     )
     number = 0
     for function in module.functions:

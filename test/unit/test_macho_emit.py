@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 
 from llvm_ir.target import ObjectFormat
-from x86.emit import x86_symbol_names
+from x86.emit import x86_assembly_format
 
 
 def test_x86_emitter_rejects_coff() -> None:
     with pytest.raises(ValueError, match="does not support coff"):
-        x86_symbol_names([], ObjectFormat.COFF)
+        x86_assembly_format(ObjectFormat.COFF)
 
 
 def test_apple_triple_emits_macho_assembly(tmp_path: Path) -> None:

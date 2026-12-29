@@ -63,6 +63,16 @@ from operator import itemgetter
 from typing import TextIO, cast
 
 from asm_emit.elf_sections import ELFSections, SectionKind
+from asm_emit.format import (
+    AssemblyFormat,
+    StructorSections,
+    asm_string,
+    block_address_assembly_label,
+    emit_module_footer,
+    global_symbol_names,
+    quoted,
+    symbol_directives,
+)
 from isel.pseudo_probes import PROBE_DESCRIPTORS
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
@@ -106,17 +116,7 @@ from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 from mir.block_address import constant_block_address_symbol
 
-from .emit import (
-    _asm_string,
-    _assembly_format,
-    _AssemblyFormat,
-    _quoted,
-    _StructorSections,
-    block_address_assembly_label,
-    symbol_directives,
-    x86_emit_module_footer,
-    x86_symbol_names,
-)
+from .emit import x86_assembly_format
 from .target_info import DEFAULT_DATA_LAYOUT as DEFAULT_DATA_LAYOUT
 
 # Directives for little-endian integers of each size.
@@ -138,7 +138,7 @@ class _DataWriter:
         out: TextIO,
         layout: DataLayout,
         symbol_names: Mapping[str, str],
-        format: _AssemblyFormat,
+        format: AssemblyFormat,
         block_labels: BlockLabelCache | None = None,
     ) -> None:
         self.out = out
@@ -197,9 +197,9 @@ class _DataWriter:
             if not data.strip(b"\0"):
                 self.zeros(len(data))
             elif data.endswith(b"\0") and b"\0" not in data[:-1]:
-                self.directive(f'.asciz\t"{_asm_string(data[:-1])}"', len(data))
+                self.directive(f'.asciz\t"{asm_string(data[:-1])}"', len(data))
             else:
-                self.directive(f'.ascii\t"{_asm_string(data)}"', len(data))
+                self.directive(f'.ascii\t"{asm_string(data)}"', len(data))
         elif isinstance(type, ArrayType):
             assert isinstance(constant, ConstantArray)
             for element in constant.operands:
@@ -476,7 +476,7 @@ def _emit_structors(
     out: TextIO,
     global_variable: GlobalVariable,
     writer: _DataWriter,
-    format: _AssemblyFormat,
+    format: AssemblyFormat,
     declared: Collection[Function],
     use_ctors: bool,
 ) -> None:
@@ -503,7 +503,7 @@ def _emit_structors(
     sections = format.constructors if constructors else format.destructors
     if use_ctors:
         name = ".ctors" if constructors else ".dtors"
-        sections = _StructorSections(
+        sections = StructorSections(
             f'.section\t{name}{{priority}},"aw",@progbits',
             f'.section\t{name}{{priority}},"awG",@progbits,{{group}},comdat',
             priorities=True,
@@ -549,7 +549,7 @@ _ELF_SECTIONS = {
 }
 
 
-def _section(global_variable: GlobalVariable, format: _AssemblyFormat) -> str:
+def _section(global_variable: GlobalVariable, format: AssemblyFormat) -> str:
     """The section directive for a global: its own `section` if it names
     one, else by kind; in the global's comdat group where the format has
     them."""
@@ -589,7 +589,7 @@ def _section(global_variable: GlobalVariable, format: _AssemblyFormat) -> str:
         }[kind]
     if group is None:
         return f'.section\t{name},"{flags}",@{type}'
-    return f'.section\t{name},"{flags}G",@{type},{_quoted(group)},comdat'
+    return f'.section\t{name},"{flags}G",@{type},{quoted(group)},comdat'
 
 
 def _string_entry_size(value: Value) -> int:
@@ -778,11 +778,11 @@ def _elf_thread_local_section(global_variable: GlobalVariable) -> str:
     comdat = global_variable.comdat
     if comdat is None or comdat.selection_kind is ComdatSelectionKind.NO_DEDUPLICATE:
         return f'.section\t{name},"awT",@{type}'
-    return f'.section\t{name},"awTG",@{type},{_quoted(comdat.name)},comdat'
+    return f'.section\t{name},"awTG",@{type},{quoted(comdat.name)},comdat'
 
 
 def _unique_explicit_sections(
-    globals_: Iterable[GlobalValue], format: _AssemblyFormat
+    globals_: Iterable[GlobalValue], format: AssemblyFormat
 ) -> dict[str, int]:
     """Give conflicting ELF section declarations separate assembler identities."""
     sections: dict[str, dict[str, str]] = {}
@@ -825,7 +825,7 @@ def _emit_thread_local(
     global_variable: GlobalVariable,
     symbol: str,
     writer: _DataWriter,
-    format: _AssemblyFormat,
+    format: AssemblyFormat,
     layout: DataLayout,
     unique_sections: Mapping[str, int],
     sections: ELFSections | None,
@@ -892,7 +892,7 @@ def _emit_global(
     out: TextIO,
     global_variable: GlobalVariable,
     symbol_names: Mapping[str, str],
-    format: _AssemblyFormat,
+    format: AssemblyFormat,
     layout: DataLayout,
     block_labels: BlockLabelCache,
     declared: Collection[Function],
@@ -965,7 +965,7 @@ def _emit_global(
 
 
 def _declaration_directives(
-    format: _AssemblyFormat, symbol: str, declaration: GlobalValue
+    format: AssemblyFormat, symbol: str, declaration: GlobalValue
 ) -> str:
     """The visibility and weak reference of a symbol defined elsewhere."""
     directives = ""
@@ -1004,7 +1004,7 @@ def _emit_alias(
     out: TextIO,
     alias: GlobalAlias,
     symbol_names: Mapping[str, str],
-    format: _AssemblyFormat,
+    format: AssemblyFormat,
     layout: DataLayout,
     block_labels: BlockLabelCache,
 ) -> None:
@@ -1032,7 +1032,7 @@ def _emit_ifunc(
     out: TextIO,
     ifunc: GlobalIFunc,
     symbol_names: Mapping[str, str],
-    format: _AssemblyFormat,
+    format: AssemblyFormat,
 ) -> None:
     """A symbol of type `@gnu_indirect_function` set to its resolver, which
     the dynamic loader calls for the address, as llc writes it for ELF."""
@@ -1070,7 +1070,7 @@ def probe_descriptors(module: Module, sections: ELFSections | None) -> list[str]
             if separate:
                 symbol = name.value.decode("utf-8", "surrogateescape")
                 checksum = _metadata_integer(control_flow_hash) & (1 << 64) - 1
-                signature = _quoted(f".pseudo_probe_desc_{symbol}.{checksum:x}")
+                signature = quoted(f".pseudo_probe_desc_{symbol}.{checksum:x}")
                 group = f'"G",@progbits,{signature},comdat'
             if group != section:
                 section = group
@@ -1081,7 +1081,7 @@ def probe_descriptors(module: Module, sections: ELFSections | None) -> list[str]
             if len(name.value) == 1:  # as llc writes any string of one byte
                 lines.append(f"\t.byte\t{name.value[0]}\n")
             else:
-                lines.append(f'\t.ascii\t"{_asm_string(name.value)}"\n')
+                lines.append(f'\t.ascii\t"{asm_string(name.value)}"\n')
     return lines
 
 
@@ -1094,7 +1094,7 @@ def _length_directive(length: int) -> str:
         encoding.append(length & 0x7F | 0x80)
         length >>= 7
     encoding.append(length)
-    return f'\t.ascii\t"{_asm_string(bytes(encoding))}"\n'
+    return f'\t.ascii\t"{asm_string(bytes(encoding))}"\n'
 
 
 def _metadata_integer(node: object) -> int:
@@ -1104,7 +1104,7 @@ def _metadata_integer(node: object) -> int:
 
 
 def call_graph_profile(
-    module: Module, symbol_names: Mapping[str, str], format: _AssemblyFormat
+    module: Module, symbol_names: Mapping[str, str], format: AssemblyFormat
 ) -> list[str]:
     """llc's `emitCGProfileMetadata()`: a `.cg_profile caller, callee, count`
     line per edge of the `CG Profile` module flag, from which the assembler
@@ -1154,7 +1154,7 @@ def _call_graph_edges(module: Module) -> list[MDTuple]:
 
 
 def _profile_symbol(
-    operand: object, symbol_names: Mapping[str, str], format: _AssemblyFormat
+    operand: object, symbol_names: Mapping[str, str], format: AssemblyFormat
 ) -> str | None:
     """The symbol of a profile edge's endpoint, None for null or a function
     without a name (llc's `GetSym` with `stripPointerCasts()`)."""
@@ -1196,11 +1196,11 @@ def x86_emit_globals(
     """Write `globals_` out, and the directives `declarations`, functions
     only declared here, need; `footer` ends the module, which writing a
     function's constant pool must not."""
-    format = _assembly_format(object_format)
+    format = x86_assembly_format(object_format)
     layout = data_layout or DataLayout(DEFAULT_DATA_LAYOUT)
     global_values = list(globals_)
     if symbol_names is None:
-        symbol_names = x86_symbol_names(global_values, object_format)
+        symbol_names = global_symbol_names(global_values, format)
     block_labels = BlockLabelCache()
     declared = list(declarations)
     declared_set = set(declared)
@@ -1242,4 +1242,4 @@ def x86_emit_globals(
         if module is not None and object_format is ObjectFormat.ELF:
             out.writelines(probe_descriptors(module, sections))
             out.writelines(call_graph_profile(module, symbol_names, format))
-        x86_emit_module_footer(out, object_format, module)
+        emit_module_footer(out, format, module)

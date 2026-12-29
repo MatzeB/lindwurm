@@ -37,9 +37,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import ir.verify as verify_module
 import llvm_parse.parser as parser_module
 import llvm_parse.scanner as scanner_module
+from asm_emit.format import global_symbol_names
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
-from x86.emit import x86_symbol_names
 
 FUNCTION_TIMEOUT_SECONDS = 60
 COMPILER = re.compile(r"(^|/)(clang|clang\+\+|gcc|g\+\+|cc|c\+\+|llpc)$")
@@ -149,7 +149,7 @@ def check_entry(entry: dict[str, str]) -> FileResult:
         result.frontend_failure = f"parser: {lines[0] if lines else '?'}"
         return result
 
-    symbol_names = x86_symbol_names(module.globals)
+    symbol_names = global_symbol_names(module.globals)
     number = 0
     for function in module.functions:
         if not function:

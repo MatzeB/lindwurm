@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import TextIO
 
 from ir.ir import Block
+from llvm_ir.target import ObjectFormat
 from mir.exceptions import ActionTable, FunctionExceptions, action_table
 from mir.mifunction import MIFunction, get_value_name, landing_pad_actions
 from mir.mioperation import ControlFlowShape, MIOperationName
@@ -36,6 +37,31 @@ _INDIRECT_PCREL_SDATA4 = 0x9B
 _PCREL_SDATA4 = 0x1B
 _OMIT = 0xFF
 _ULEB128 = 0x01
+
+
+@dataclass(frozen=True, slots=True)
+class LSDAFormat:
+    """Where an object format keeps exception tables and how they are
+    reached."""
+
+    # The section of the tables.
+    section: str
+    # The encoding of the `.cfi_lsda` reference.
+    encoding: int
+    # Whether the personality and type infos are reached through DW.ref and
+    # stubs of the module's own, as on ELF, or through the GOT, which
+    # Mach-O's assembler sets up.
+    stubs: bool
+
+
+LSDA_FORMATS = {
+    ObjectFormat.ELF: LSDAFormat(
+        '.section\t.gcc_except_table,"a",@progbits', encoding=0x1B, stubs=True
+    ),
+    ObjectFormat.MACHO: LSDAFormat(
+        ".section\t__TEXT,__gcc_except_tab", encoding=0x10, stubs=False
+    ),
+}
 
 
 @dataclass(slots=True)

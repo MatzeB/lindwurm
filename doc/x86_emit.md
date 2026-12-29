@@ -18,48 +18,22 @@ The generic triple helper also recognizes COFF targets. The x86 emitter rejects
 COFF explicitly until its directives, symbol decoration, and relocations are
 implemented.
 
-Mach-O emission adds the ABI's leading underscore to non-private symbols, uses
-`L` temporary labels, selects Mach-O sections, omits ELF `.type`, `.size`, PLT,
-and GNU-stack syntax, and finishes with `.subsections_via_symbols`. The emitted
-assembly can be assembled with, for example:
+What ELF and Mach-O assembly spell differently around the instructions
+(sections, symbols, data, the module footer) is the same for every target
+and lives in `asm_emit/` (doc/asm_emit.md). x86 adds the `0x90` fill of a
+function's alignment padding and its exception tables, whose section and
+encodings `LSDA_FORMATS` of x86/lsda.py holds per format. The emission walk
+itself is object-format-neutral. For example, Mach-O output assembles with
 
 ```bash
 cg_test.py input.ll -o output.s
 clang --target=x86_64-apple-macos11 -c output.s -o output.o
 ```
 
-These differences live in one assembly-format descriptor in `x86/emit.py`.
-The descriptor names symbols and private labels and supplies format-specific
-sections, directives, relocation suffixes, and module trailers; the emission
-walk itself is object-format-neutral.
-
 `x86_emit_function()` and `cg_function()` include the format's footer by
-default, so standalone ELF function assembly declares a non-executable stack
-with `.note.GNU-stack`. Without that marker, linking can produce a shared
-library that requests an executable stack and cannot be loaded with `dlopen`.
-Module writers can pass `footer=False` and emit the footer once through
-`x86_emit_globals()` after all functions and globals, as the command-line
-compiler does. Repeated footers are safe when concatenating standalone
-functions; each function and global selects its own section.
-
-The ELF footer also names the code generator, `.ident "lindwurm 0.1.0"`
-(`IDENT` of `passes/version.py`). The assembler puts it into `.comment`,
-which the linker concatenates, so `readelf -p .comment` shows it for every
-binary with at least one object of ours. Benchmark caches key executables
-by their bytes, so the string is a fixed name and a version changed by
-hand, never the Git revision. Mach-O has no `.comment`; LLVM's assembler
-accepts `.ident` there and drops it, so Mach-O output goes without.
-
-Before the footer, after the globals, an ELF module with a `CG Profile`
-flag gets a `.cg_profile caller, callee, count` line per edge, as llc
-writes them (`call_graph_profile()` of `x86/emit_data.py`). The flag is the
-profile's call graph, which clang's `CGProfile` pass builds from block
-counts of direct calls and value profiles of indirect ones; the assembler
-turns the lines into `.llvm.call-graph-profile`, and lld's call graph sort
-places hot callers and callees together from it. Without them a profiled
-build keeps its block layout but loses the function order. An endpoint is
-read through pointer casts, an edge whose endpoint is null (a function
-deleted after the profile was taken) is left out, and counts are unsigned.
+default, so a standalone function assembles alone (doc/asm_emit.md, "Module
+footer"); module writers pass `footer=False` and emit the footer once
+after all functions and globals, as the command-line compiler does.
 
 On Apple Silicon, `llpc` defaults clang to an x86-64 Apple target because the
 backend is x86-64-only. An explicit option such as
@@ -86,7 +60,7 @@ including linker anchors whose only IR instruction is `unreachable`.
 ## Function alignment
 
 A function starts at `.p2align` of the alignment `function_alignment()`
-computes from its LLVM header: its preferred alignment, `prefalign(N)`, or
+(asm_emit/format.py) computes from its LLVM header: its preferred alignment, `prefalign(N)`, or
 else the policy's `function_alignment` (16 bytes, as llc's
 `X86TargetLowering` prefers, none in a function optimized for size), raised
 to its minimum `align N`. That is LLVM's
@@ -215,7 +189,7 @@ to a section in the group named by the key's symbol,
 entry with the copy of the group it drops; an ungrouped entry would refer to
 a discarded initializer, which the linker rejects. Mach-O has no groups and
 writes keyed entries like the rest. The format description holds a plain and
-a grouped directive for each kind (`_StructorSections` in x86/emit.py).
+a grouped directive for each kind (`StructorSections` in asm_emit/format.py).
 
 A thread-local variable's initializer is the image each thread's copy
 starts from. ELF puts it in `.tdata`, or in `.tbss` when it is all zeros and

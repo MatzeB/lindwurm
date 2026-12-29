@@ -46,6 +46,11 @@ from asm_emit.elf_sections import (
     add_section_arguments,
     retained_names,
 )
+from asm_emit.format import (
+    function_alignment,
+    function_comdat_group,
+    global_symbol_names,
+)
 from asm_emit.stack_metadata import (
     StackSizeSections,
     stack_usage_entry,
@@ -126,12 +131,10 @@ from x86.cost import X86CostModel, estimate_layout_cost
 from x86.debug_info import X86DebugTarget
 from x86.dialect import X86_DIALECT
 from x86.emit import (
-    function_alignment,
-    function_comdat_group,
+    x86_assembly_format,
     x86_emit_exception_data,
     x86_emit_function,
     x86_emit_module_preamble,
-    x86_symbol_names,
 )
 from x86.emit_data import x86_emit_globals
 from x86.evex import x86_use_evex_forms
@@ -618,7 +621,9 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
         for constant in function.constant_pool
         if isinstance(constant, LLVMGlobalVariable)
     ]
-    ctx.symbol_names.update(x86_symbol_names(constant_pool, ctx.object_format))
+    ctx.symbol_names.update(
+        global_symbol_names(constant_pool, x86_assembly_format(ctx.object_format))
+    )
     out = StringIO()
     x86_emit_function(
         out,
@@ -1904,7 +1909,9 @@ def main(argv: list[str] | None = None) -> None:
                         llvm_module, mir_symbol_uses(mir_module)
                     )
                     mir_module.addrsig = addrsig
-        symbol_names = x86_symbol_names(llvm_module.globals, object_format)
+        symbol_names = global_symbol_names(
+            llvm_module.globals, x86_assembly_format(object_format)
+        )
         cg_context = CGContext(
             asm_out,
             symbol_names,
