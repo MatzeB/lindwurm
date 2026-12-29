@@ -84,3 +84,39 @@ def test_logical_base() -> None:
         Move(i.I_MOVKXi, 3),
         Move(i.I_MOVKXi, 3, 48),
     )
+
+
+def test_two_logical_immediates() -> None:
+    assert materialize(0x0002000300020003, 64) == (
+        Move(i.I_ORRXri, 992),
+        Move(i.I_ORRXri, 1),
+    )
+    assert materialize(0x5555000155550001, 64) == (
+        Move(i.I_ORRXri, 1040),
+        Move(i.I_ANDXri, 60),
+    )
+    assert materialize(0xFF0FF00007000FFF, 64) == (
+        Move(i.I_ORRXri, 531),
+        Move(i.I_EORXri, 6488),
+    )
+
+
+def test_shifted_copy() -> None:
+    assert materialize(0xACEFFD4C4, 64) == (
+        Move(i.I_MOVNXi, 0x2B3B),
+        Move(i.I_EORXrs, 0, 22),
+    )
+    assert materialize(0xFFFFFFF531002B3B, 64) == (
+        Move(i.I_MOVNXi, 0x2B3B),
+        Move(i.I_EONXrs, 0, 22),
+    )
+    assert materialize(0xFFEBDA7561962B3B, 64) == (
+        Move(i.I_MOVNXi, 0x2B3B),
+        Move(i.I_MOVKXi, 0xAF69, 16),
+        Move(i.I_EONXrs, 0, 22),
+    )
+    assert materialize(0xAF69D4C4AF69D4C4, 64) == (
+        Move(i.I_MOVZXi, 0xD4C4),
+        Move(i.I_MOVKXi, 0xAF69, 16),
+        Move(i.I_ORRXrs, 0, 32),
+    )

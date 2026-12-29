@@ -81,3 +81,15 @@ For two patches try repeating a halfword, then joining the ends of a
 circular run of ones. Two different halfwords can each occur twice. To
 match LLVM 23 in that tie, compute which candidate its two-entry DenseMap
 visits first, independently of the host language's dictionary order.
+
+After ORR with one patch, LLVM's `expandMOVImm` tries the other pairs
+before any triples. Try ORR with another ORR, AND or EOR in that order.
+For ORR, cover the bits with two repeated runs. For AND, cover the zeros
+instead. For EOR, use the number of runs in one period to infer the
+shorter period, then try each of the first three run starts. Finally try
+a MOVN followed by EOR or EON with a shifted copy of the same register.
+
+For three instructions prefer wide moves, then ORR with two patches,
+then MOVN and MOVK with a shifted EOR or EON. In the four-wide-move
+fallback, a repeated low 32-bit half needs only its first two moves and
+an ORR with itself shifted left by 32.

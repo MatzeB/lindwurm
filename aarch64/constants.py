@@ -1,7 +1,8 @@
 """Plan integer moves in the order of LLVM's AArch64ExpandImm.cpp.
 
 The first instruction defines the value (ORR reads the zero register).
-Each subsequent instruction takes the preceding result. Logical immediates
+Each subsequent instruction reads the preceding result, twice for a shifted
+register form (only its shift field is used). Logical immediates
 are encoded as in LLVM MIR.
 """
 
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from mir.mioperation import MIOperationName
 
 from .gen import instructions as i
-from .operands import encode_logical
+from .operands import element_size, encode_logical
 
 _MASK = (1 << 64) - 1
 _WORD = 0xFFFF
@@ -116,6 +117,99 @@ def _two_patches(value: int, words: tuple[int, ...]) -> Sequence | None:
     return _patch(value, base)
 
 
+def _rotate(value: int, amount: int) -> int:
+    """Rotate left in 64 bits."""
+    amount %= 64
+    return ((value << amount) | (value >> (64 - amount))) & _MASK
+
+
+def _ones(value: int) -> int:
+    """Length of the run of ones starting at bit zero."""
+    return (value ^ (value + 1)).bit_length() - 1
+
+
+def _maximal_run(bits: int, remaining: int) -> int:
+    """Repeat the first remaining run at each period that fits in bits."""
+    start = (remaining & -remaining).bit_length() - 1
+    mask = ((1 << _ones(bits >> start)) - 1) << start
+    for distance in (32, 16, 8, 4, 2):
+        more = _rotate(mask, distance)
+        if more & ~bits:
+            break
+        mask |= more
+    return mask
+
+
+def _logical_pair(first: int, second: int, op: MIOperationName) -> Sequence | None:
+    a = encode_logical(first, 64)
+    b = encode_logical(second, 64)
+    if a is None or b is None:
+        return None
+    return Move(i.I_ORRXri, a), Move(op, b)
+
+
+def _union(value: int, complement: bool) -> Sequence | None:
+    """Cover the ones with two masks, or the zeros for AND."""
+    invert = _MASK if complement else 0
+    bits = value ^ invert
+    rotation = _ones(bits)
+    bits = _rotate(bits, -rotation)
+    first = _maximal_run(bits, bits)
+    remaining = bits & ~first
+    if not remaining:
+        return None
+    second = _maximal_run(bits, remaining)
+    if remaining & ~second:
+        return None
+    return _logical_pair(
+        _rotate(first, rotation) ^ invert,
+        _rotate(second, rotation) ^ invert,
+        i.I_ANDXri if complement else i.I_ORRXri,
+    )
+
+
+def _xor(value: int) -> Sequence | None:
+    """Try the first three runs as the repeated smaller XOR mask."""
+    size = element_size(value, 64)
+    starts = value & ~_rotate(value, 1)
+    count = (starts & ((1 << size) - 1)).bit_count()
+    # The larger mask can add or remove one run per period.
+    if count == 2:
+        repeats = 1
+    elif count == 3:
+        repeats = 2
+    else:
+        repeats = 1 << ((count + 1).bit_length() - 1)
+        if abs(count - repeats) > 1:
+            return None
+    period = size // repeats
+    stride = _MASK // ((1 << period) - 1)
+    for _ in range(3):
+        if not starts:
+            break
+        start = (starts & -starts).bit_length() - 1
+        length = _ones(_rotate(value, -start))
+        small = _rotate(((stride << length) - stride) & _MASK, start)
+        if pair := _logical_pair(small, value ^ small, i.I_EORXri):
+            return pair
+        starts &= starts - 1
+    return None
+
+
+def _shifted_copy(value: int, allow_keep: bool) -> Sequence | None:
+    """Recover a MOVN base from the low bits of a shifted XOR or EON."""
+    for shift in range(17, 48):
+        for op, source in ((i.I_EORXrs, value), (i.I_EONXrs, ~value)):
+            base = (source ^ (source << shift)) | 0xFFFFFFFF00000000
+            result = (base ^ (base << shift)) & _MASK
+            if result != source & _MASK:
+                continue
+            words = (base & _WORD, (base >> 16) & _WORD, _WORD, _WORD)
+            if allow_keep or _WORD in words[:2]:
+                return (*_wide(words, True), Move(op, 0, shift))
+    return None
+
+
 def materialize(value: int, width: int) -> Sequence:
     """Expand an integer of the given width to at most four instructions."""
     if width not in (32, 64):
@@ -134,6 +228,20 @@ def materialize(value: int, width: int) -> Sequence:
         return _wide(words, ones > zeros)
     if pair := _one_patch(value):
         return pair
-    if cost == 4 and (triple := _two_patches(value, words)):
+    pair = (
+        _union(value, False)
+        or _union(value, True)
+        or _xor(value)
+        or _shifted_copy(value, False)
+    )
+    if pair:
+        return pair
+    if cost == 3:
+        return _wide(words, ones > zeros)
+    triple = _two_patches(value, words) or _shifted_copy(value, True)
+    if triple:
         return triple
-    return _wide(words, ones > zeros)
+    wide = _wide(words, False)
+    if words[:2] == words[2:]:
+        return (*wide[:2], Move(i.I_ORRXrs, 0, 32))
+    return wide
