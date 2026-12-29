@@ -1,0 +1,143 @@
+"""Read generic and integer AArch64 MIR using the file's dialect aliases."""
+
+from __future__ import annotations
+
+from typing import TextIO
+
+from ir.ir import Block, Operation, OperationName, Type
+from isel import generic_parse
+from mir.mimodule import MIModule
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationName,
+    RegisterClassOperand,
+    RegisterClassResult,
+    WriteRegister,
+    operand_constraints,
+)
+from mir.mistate import STATE_JOIN, type_state
+from mir.registers import Register, RegisterClass
+from mir_parse.parse import ParseContext, Parser, parse_file
+from mir_parse.scan import COMMA, GREATER, LBRACKET, LESS, RBRACKET
+
+from .dialect import AARCH64_DIALECT
+from .gen import instructions, registers
+from .operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
+
+_REGISTERS = {
+    v.name.lower(): v for v in vars(registers).values() if isinstance(v, Register)
+}
+_CLASSES = {
+    v.name.lower(): v for v in vars(registers).values() if isinstance(v, RegisterClass)
+}
+_OPERATIONS = {
+    v.name: v for v in vars(instructions).values() if isinstance(v, MIOperationName)
+}
+
+
+def parse_constraint(parse: Parser, for_result: bool) -> Type:
+    generic = generic_parse.parse_value_type(parse)
+    if generic is not None:
+        if not for_result:
+            raise parse.fail("operand annotations must be machine constraints")
+        return generic
+    if parse.maybe_name("state"):
+        return type_state
+    spelling = parse.expect_name("a register or register class")
+    alias, _, member = spelling.partition(".")
+    if parse.dialect_imports.get(alias) != AARCH64_DIALECT.name:
+        raise parse.fail(f"expected an imported AArch64 dialect in '{spelling}'")
+    sub = None
+    if parse.maybe(LESS):
+        name = parse.expect_name("a subregister index")
+        sub = registers.AArch64SubReg.__members__.get(name)
+        if sub is None:
+            raise parse.fail(f"unknown subregister index '{name}'")
+        parse.expect(GREATER)
+    reg = _REGISTERS.get(member)
+    if reg is not None:
+        if for_result:
+            return FixedRegisterResult(reg, sub)
+        return FixedRegisterOperand(reg, sub)
+    cls = _CLASSES.get(member)
+    if cls is None:
+        raise parse.fail(f"unknown AArch64 register or class '{spelling}'")
+    if not for_result:
+        operand = RegisterClassOperand(cls)
+        operand.subregister_index = sub
+        return operand
+    result = RegisterClassResult(cls)
+    result.subregister_index = sub
+    if parse.maybe(LBRACKET):
+        assigned = parse.parse_register(sigil=False)
+        if assigned not in cls:
+            raise parse.fail(f"register '{assigned.name}' is not in class '{spelling}'")
+        result._register = assigned
+        parse.expect(RBRACKET)
+    return result
+
+
+def parse_properties(parse: Parser, name: OperationName, block: Block) -> object:
+    if not isinstance(name, MIOperationName):
+        return generic_parse.parse_properties(parse, name, block)
+    values: dict[str, int] = {}
+    for spec in name.operands_results:
+        if isinstance(spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand)):
+            assert spec.name is not None
+            parse.expect(COMMA if values else LBRACKET)
+            value = parse.expect_number(spec.name)
+            if not spec.accepts(value):
+                raise parse.fail(f"{name.name}: invalid {spec.name} {value}")
+            values[spec.name] = value
+    if values:
+        parse.expect(RBRACKET)
+    return name.properties_type(**values)
+
+
+def finish_operation(parse: Parser, op: Operation) -> None:
+    """Recover ties such as MOVK's from the opcode, in both directions."""
+    name = op.name
+    if not isinstance(name, MIOperationName):
+        generic_parse.finish_operation(parse, op)
+        return
+    for spec in name.operands_results:
+        if not isinstance(spec, WriteRegister) or spec.tied_to is None:
+            continue
+        constraints = operand_constraints(op)
+        if spec.tied_to >= len(constraints) or spec.result_index >= len(op.results):
+            raise parse.fail(f"{name.name}: missing tied operand or result")
+        src = constraints[spec.tied_to]
+        dst = op.results[spec.result_index].type
+        if (
+            isinstance(src, FixedRegisterOperand)
+            and isinstance(dst, FixedRegisterResult)
+            and src.expected_register is dst.register
+        ):
+            continue
+        if not isinstance(src, RegisterClassOperand) or not isinstance(
+            dst, RegisterClassResult
+        ):
+            raise parse.fail(f"{name.name}: a tied operand needs a register class")
+        src.tied_to = spec.result_index
+        dst.tied_to = spec.tied_to
+
+
+def parse_context() -> ParseContext:
+    return ParseContext(
+        dialect=AARCH64_DIALECT,
+        dialect_operations={
+            "generic": {**generic_parse.OPERATIONS, STATE_JOIN.name: STATE_JOIN},
+            "aarch64": _OPERATIONS,
+        },
+        parse_constraint=parse_constraint,
+        lookup_register=_REGISTERS.get,
+        parse_properties=parse_properties,
+        finish_operation=finish_operation,
+        parse_data=generic_parse.parse_data,
+        parse_llvm=generic_parse.parse_llvm,
+    )
+
+
+def parse_mir(fp: TextIO) -> MIModule:
+    return parse_file(parse_context(), fp)

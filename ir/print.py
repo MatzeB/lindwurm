@@ -165,15 +165,15 @@ def print_operation(out: PrintContext, operation: Operation) -> None:
     out.write("\n")
 
 
+# Diagnostics also format names without a target or print context.
+DIALECT_ALIASES = {"generic": "g", "x86": "x", "aarch64": "a"}
+
+
 def format_operation_name(name: OperationName) -> str:
     """Return the canonical text spelling of an operation name."""
-    namespace = name.namespace
     mnemonic = name.text_name or name.name
-    if namespace == "generic":
-        return f"g.{mnemonic}"
-    if namespace == "x86":
-        return f"x.{mnemonic}"
-    return mnemonic
+    alias = DIALECT_ALIASES.get(name.namespace) if name.namespace else None
+    return f"{alias}.{mnemonic}" if alias else mnemonic
 
 
 def print_block(

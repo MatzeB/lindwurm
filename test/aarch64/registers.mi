@@ -1,0 +1,27 @@
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-n32:64-S128"
+g = import generic
+a = import aarch64
+func @generic {
+  ^entry(%0:state, %x:i64[a.x0], %y:i64[a.x1]):
+    %sum:i64 = g.add %x, %y
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:i64[a.x0]):
+}
+func @mask {
+  ^entry(%0:state, %x:a.x0, %lr:a.lr):
+    %mask:a.gpr64sp = a.ORRXri [60] %x:a.gpr64
+    %part:a.gpr64 = a.MOVKXi [42, 16] %mask:a.gpr64
+    %sum:a.gpr64 = a.ADDXrs [2] %x:a.gpr64, %part:a.gpr64
+    a.RET %lr:a.lr
+    > ^exit %0, %sum, %lr
+  ^exit(%1:state, %2:a.x0, %3:a.lr):
+}
+func @copy scheduled registers_assigned {
+  ^entry(%0:state, %x:a.w1, %zero:a.xzr, %lr:a.lr):
+    %value:a.gpr32[a.w0] = a.ORRWrs [0] %zero:a.xzr<sub_32>, %x:a.gpr32
+    a.RET %lr:a.lr
+    > ^exit %0, %value, %lr
+  ^exit(%1:state, %2:a.w0, %3:a.lr):
+}

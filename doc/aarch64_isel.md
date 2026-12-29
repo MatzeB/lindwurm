@@ -93,3 +93,18 @@ For three instructions prefer wide moves, then ORR with two patches,
 then MOVN and MOVK with a shifted EOR or EON. In the four-wide-move
 fallback, a repeated low 32-bit half needs only its first two moves and
 an ORR with itself shifted left by 32.
+
+## MIR text
+
+Import the dialect with `a = import aarch64`. The printer always uses
+`a`, including for types in generic MIR such as `i64[a.x0]`. Register
+and class names are lowercase LLVM names (`a.lr`, `a.gpr64sp`).
+An assigned result can read `%v:a.gpr32[a.w0]`. The subregister
+`a.xzr<sub_32>` names the W view of the zero register.
+
+Integer fields precede the register operands in brackets, in instruction
+order. For instance `a.MOVKXi [42, 16] %v:a.gpr64` replaces the halfword
+at bit 16. The parser checks each field against the opcode's operand
+specification and reconstructs ties such as MOVK's. Logical masks and
+shifted register operands use the encoded integers described above.
+See `test/aarch64/registers.mi` for a complete file.

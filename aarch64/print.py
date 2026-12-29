@@ -1,0 +1,36 @@
+"""Print integer instruction fields in TableGen order before the operands."""
+
+from __future__ import annotations
+
+from typing import TextIO
+
+from ir.ir import Operation
+from ir.print import PrintContext
+from isel import generic_print
+from mir.mioperation import MIOperationName
+from mir_print.print import print_context as mir_print_context
+
+from .dialect import AARCH64_DIALECT
+from .operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
+
+
+def print_attributes(out: PrintContext, operation: Operation) -> None:
+    name = operation.name
+    if not isinstance(name, MIOperationName):
+        generic_print.print_attributes(out, operation)
+        return
+    props = operation.props(name.properties_type)
+    values = []
+    for spec in name.operands_results:
+        if isinstance(spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand)):
+            assert spec.name is not None
+            values.append(str(getattr(props, spec.name)))
+    if values:
+        out.write(f" [{', '.join(values)}]")
+
+
+def print_context(out: TextIO) -> PrintContext:
+    context = mir_print_context(out, AARCH64_DIALECT)
+    context.print_type = generic_print.print_type
+    context.print_attributes = print_attributes
+    return context
