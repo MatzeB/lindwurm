@@ -5,7 +5,87 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Callee saves and shared returns for size
+
+Compared with `926becc38`, the release compiler at `3f3d115d9` used
+283,630,278,976 user instructions against 283,818,282,308 on the nine
+static Haswell builds tuned for znver4 (−0.066%, one count each on CPU 7).
+
+Of 528 generated functions, half with entry counts, 291 changed their
+push sequences and 297 changed assembly. All 528 matched Python including
+CFI. A caller checked RBX, RBP and R12–R15 around 32 calls to each function.
+All 16,896 calls matched llc 23.1.5. A further run threw through 480
+generated frames, including 48 with landing pads, with the same catches
+and cleanup counts as llc. Limits of 0 and 7 for both return-copy passes
+matched Python in 20 comparisons across LLVM input, MIR input and reparse.
+Removing the call-exchange-bytes experiment changed none of the 528 outputs.
+
+### Text size
+
+The totals sum executable ELF sections assembled with llvm-mc 23.1.5,
+including alignment, over all successful builds of the 14,476 inputs.
+Growth counts below use function symbol sizes and count a function once
+per input file.
+
+| Mode | Bytes before | After | Change | Grew | Shrank | Changed at same size |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 153,303,789 | 152,948,194 | −0.232% | 5,172 | 22,605 | 2,324 |
+| Default | 141,220,280 | 140,868,533 | −0.249% | 5,178 | 22,616 | 2,326 |
+| Static | 139,371,163 | 139,024,764 | −0.249% | 5,166 | 22,680 | 2,282 |
+
+In the Haswell build, growing functions went from 2,562,060 to 2,621,816
+bytes (+59,756), shrinking ones from 11,529,116 to 11,114,349 (−414,767).
+Of the 5,172 that grew, 2,875 now branch directly to a bare return (2,711)
+or one instruction of at most four bytes and a return (501). These counts
+overlap and exclude pops, leave and stack-pointer adjustments. In 2,724
+functions the number of unconditional jumps to such returns increased and
+the number of returns decreased.
+
+### Largest increases
+
+The ten largest increases on Haswell are four copies of
+`pent_uv_unit_ready_cost` (+541 bytes), four of `_PyUnicode_ToNumeric`
+(+493) and two of the tied `pent_np` functions (+445). Default and static
+each have four copies of `pent_uv_unit_ready_cost` (+541 in three, +492 in
+one) and six of the tied `pent_np` functions. All are cold by profile.
+In comparisons at each pin, only the second pin (`d662034d7`, shared
+returns) grew the functions below. The table groups copies by name,
+omitting LLVM suffixes and showing the largest increase for each name.
+Instruction counts in the last column refer to Haswell unless noted.
+
+| Function | Haswell / znver4 | Default | Static | Main source of growth |
+| --- | ---: | ---: | ---: | --- |
+| `pent_uv_unit_ready_cost` | +541 | +541 | +541 | 101 more immediate moves into EAX cost 505 bytes |
+| `_PyUnicode_ToNumeric` | +493 | +363 | +367 | 144 one-byte returns replaced by 705 bytes of jumps |
+| `pent_np_unit_blockage` | +445 | +445 | +445 | 92 more moves and 23 more jumps |
+| `pent_np_unit_conflict_cost` | +445 | +445 | +445 | Same as blockage |
+| `dwarf_attr_name` | +364 | +364 | +352 | 93 single-byte returns replaced by 453 bytes of jumps, one longer conditional branch |
+| `ycc_rgb_convert` | +333 | +333 | +296 | Different allocation with 85 more moves, including 37 more stack moves |
+| `pent_u_unit_ready_cost` | +291 | +291 | +291 | 52 more moves cost 260 bytes |
+| `pent_np_unit_ready_cost` | +289 | +289 | +289 | 50 more moves and 13 more jumps |
+| `pent_np_unit_blockage_range` | +283 | +283 | +283 | 56 more moves cost 280 bytes |
+| `k6_alu_unit_ready_cost` | +246 | — | — | 44 more moves cost 220 bytes |
+| `athlon_fp_unit_ready_cost` | — | +246 | +249 | 44 more moves cost 220 bytes in both builds |
+
+A dash means outside that mode’s ten largest distinct names.
+
 ## Byte columns from a single vector
+
+Release builds at `d0bc72629` and `6210adf40` differed in the same four
+OpenSSL files in all three modes. Counts cover `AES_encrypt`, `AES_decrypt`
+and three copies of `sha512_block_data_order`. Diagnostics and exit status
+stayed the same.
+
+| Mode | Changed files | Changed functions | Instructions before | After | PSHUFBs before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Haswell tuned for znver4 | 4 | 5 | 5,018 | 4,905 | 44 | 17 |
+| Default | 4 | 5 | 4,882 | 4,769 | 44 | 17 |
+| Static | 4 | 5 | 4,791 | 4,678 | 44 | 17 |
+
+All 12 changed outputs matched Python byte for byte and passed the release
+[value-flow check](regalloc_check.md) with identical assembly.
+For Haswell tuned for znver4, 200 unchanged files containing vector ORs
+also matched Python, including 144 with 128-bit ORs on 16-, 32- or 64-bit lanes.
 
 At `d0bc72629`, the nine static Haswell builds tuned for znver4 took
 283,789,348,594 user instructions against 283,502,019,895 at `6210adf40`
