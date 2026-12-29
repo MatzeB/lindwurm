@@ -952,27 +952,34 @@ fn operand_values_with_edges(cx: &Context, operation: OperationId) -> Vec<ValueI
     values
 }
 
+// Positions in the block, in first operand order. Most fit inline.
+type LocalDefinitions = smallvec::SmallVec<[usize; 3]>;
+
 /// The operations of the same block whose results `operation` reads.
-fn local_definitions(cx: &Context, operation: OperationId) -> Vec<OperationId> {
-    let mut result: Vec<OperationId> = Vec::new();
+fn local_definitions(
+    cx: &Context,
+    operation: OperationId,
+    index: &HashMap<OperationId, usize>,
+) -> LocalDefinitions {
+    let mut result = LocalDefinitions::new();
     // Beyond a few, a set finds those in `result` already: a join can have thousands of operands.
-    let mut seen: HashSet<OperationId> = HashSet::default();
+    let mut seen: HashSet<usize> = HashSet::default();
     for value in operand_values_with_edges(cx, operation) {
         if let Some(owner) = owner_of(cx, value)
-            && cx.operation(owner).block == cx.operation(operation).block
             && owner != operation
+            && let Some(&pos) = index.get(&owner)
             && !(if result.len() < 32 {
-                result.contains(&owner)
+                result.contains(&pos)
             } else {
                 if seen.is_empty() {
                     seen.extend(&result);
                 }
-                seen.contains(&owner)
+                seen.contains(&pos)
             })
         {
-            result.push(owner);
+            result.push(pos);
             if !seen.is_empty() {
-                seen.insert(owner);
+                seen.insert(pos);
             }
         }
     }
@@ -985,8 +992,9 @@ fn local_definitions(cx: &Context, operation: OperationId) -> Vec<OperationId> {
 fn register_need(
     cx: &Context,
     operation: OperationId,
-    definitions: &[OperationId],
-    need: &HashMap<OperationId, i32>,
+    definitions: &[usize],
+    index: &HashMap<OperationId, usize>,
+    need: &[i32],
     registers: &Registers,
 ) -> i32 {
     let mut costs: Vec<i32> = Vec::new();
@@ -996,8 +1004,8 @@ fn register_need(
             continue;
         }
         seen.push(value);
-        match owner_of(cx, value) {
-            Some(owner) if definitions.contains(&owner) => costs.push(need[&owner]),
+        match owner_of(cx, value).and_then(|owner| index.get(&owner)) {
+            Some(&pos) if definitions.contains(&pos) => costs.push(need[pos]),
             _ => costs.push(1),
         }
     }
@@ -1509,6 +1517,129 @@ fn add_flag_chain_order(
     }
 }
 
+const SHARING_GROUP: usize = 8;
+const SHARING_WALK: usize = 32;
+
+/// Scratch for one block. Each operand in a group gets a bit in the
+/// reached set at each block position. The extra bit is for a walk of
+/// the remaining inputs, which is cleared before trying the next sibling.
+#[derive(Default)]
+struct Sharing {
+    readers: Vec<u8>,
+    reached: Vec<u16>,
+    touched: Vec<usize>,
+    queue: Vec<usize>,
+    delayed: Vec<bool>,
+}
+
+impl Sharing {
+    fn new(definitions: &[LocalDefinitions]) -> Self {
+        let mut readers = vec![0u8; definitions.len()];
+        for &input in definitions.iter().flatten() {
+            readers[input] = readers[input].saturating_add(1);
+        }
+        Self {
+            readers,
+            delayed: vec![false; definitions.len()],
+            ..Self::default()
+        }
+    }
+
+    /// Breadth first, counting queue positions even for repeats. Nothing
+    /// enqueued beyond the limit can ever be visited.
+    fn walk(&mut self, bit: u16, definitions: &[LocalDefinitions]) {
+        let mut position = 0;
+        while position < self.queue.len() && position < SHARING_WALK {
+            let i = self.queue[position];
+            position += 1;
+            if self.reached[i] & bit == 0 {
+                self.reached[i] |= bit;
+                self.touched.push(i);
+                let inputs = &definitions[i];
+                let remaining = SHARING_WALK.saturating_sub(self.queue.len());
+                self.queue
+                    .extend_from_slice(&inputs[..inputs.len().min(remaining)]);
+            }
+        }
+    }
+
+    /// Delay a reader until after a sibling that still computes with
+    /// its input, so it may overwrite that register. Sharing anything
+    /// deeper via another input would keep it live across the sibling.
+    fn sharing_operands(
+        &mut self,
+        local: &mut [usize],
+        need: &[i32],
+        definitions: &[LocalDefinitions],
+    ) {
+        if local.len() < 2 || (local.len() == 2 && need[local[0]] != need[local[1]]) {
+            return;
+        }
+        // Stable within a group. The final sort breaks all ties by position.
+        local.sort_by_key(|&d| need[d]);
+        for group in local.chunk_by(|&a, &b| need[a] == need[b]) {
+            if !(2..=SHARING_GROUP).contains(&group.len()) {
+                continue;
+            }
+            let mut walked = 0;
+            for &definition in group {
+                let inputs = &definitions[definition];
+                // With no other reader, the sibling can reach an input
+                // only via this definition, which rules out a delay.
+                if !inputs.iter().any(|&input| self.readers[input] > 1) {
+                    continue;
+                }
+                for (j, &other) in group.iter().enumerate() {
+                    if definition == other
+                        || inputs.contains(&other)
+                        || definitions[other].is_empty()
+                    {
+                        continue;
+                    }
+                    let bit = 1 << j;
+                    if walked & bit == 0 {
+                        self.reached.resize(definitions.len(), 0);
+                        self.queue.clear();
+                        let seeds = &definitions[other];
+                        self.queue
+                            .extend_from_slice(&seeds[..seeds.len().min(SHARING_WALK)]);
+                        self.walk(bit, definitions);
+                        walked |= bit;
+                    }
+                    if self.reached[definition] & bit != 0 {
+                        continue;
+                    }
+                    self.queue.clear();
+                    self.queue.extend(
+                        inputs
+                            .iter()
+                            .copied()
+                            .filter(|&op| self.reached[op] & bit == 0),
+                    );
+                    if self.queue.len() == inputs.len() {
+                        continue;
+                    }
+                    const REST: u16 = 1 << SHARING_GROUP;
+                    let mark = self.touched.len();
+                    self.walk(REST, definitions);
+                    let mut deeper = false;
+                    for p in self.touched.drain(mark..) {
+                        deeper |= self.reached[p] & bit != 0;
+                        self.reached[p] &= !REST;
+                    }
+                    if !deeper {
+                        self.delayed[definition] = true;
+                        break;
+                    }
+                }
+            }
+            for p in self.touched.drain(..) {
+                self.reached[p] = 0;
+            }
+        }
+    }
+}
+
 /// Order the operations of `block` the way libfirm's "normal" scheduler (beschednormal.c) does.
 /// Given banks, readers of carried values follow `ReachedReaders`.
 fn schedule_dependencies(
@@ -1530,27 +1661,24 @@ fn schedule_dependencies(
         terminator(cx, block); // which reads the edge operands; fails without one
     }
     let index = position_map(&operations);
-    let definitions: HashMap<OperationId, Vec<OperationId>> = operations
+    let definitions: Vec<_> = operations
         .iter()
-        .map(|&o| (o, local_definitions(cx, o)))
+        .map(|&o| local_definitions(cx, o, &index))
         .collect();
-
-    let mut need: HashMap<OperationId, i32> = HashMap::default();
-    for operation in postorder(operations.iter().copied(), |o| definitions[&o].clone()) {
-        let value = register_need(cx, operation, &definitions[&operation], &need, registers);
-        need.insert(operation, value);
+    let mut need = vec![0; operations.len()];
+    for i in postorder(0..operations.len(), |i| definitions[i].iter().copied()) {
+        need[i] = register_need(cx, operations[i], &definitions[i], &index, &need, registers);
     }
-
+    let mut sharing = Sharing::new(&definitions);
     let mut before: HashMap<OperationId, Vec<OperationId>> = HashMap::default();
-    for &operation in &operations {
-        let local = &definitions[&operation];
-        let mut tie_order: HashMap<OperationId, usize> =
-            local.iter().map(|&d| (d, index[&d])).collect();
+    for (i, &operation) in operations.iter().enumerate() {
+        let mut sorted = definitions[i].clone();
+        let mut tie_order: HashMap<OperationId, usize> = HashMap::default();
         let is_call =
             opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL));
         if is_call {
             let count = cx.operation(operation).operands().len();
-            tie_order = local.iter().map(|&d| (d, count + index[&d])).collect();
+            tie_order = sorted.iter().map(|&d| (operations[d], count + d)).collect();
             let constraints = cx
                 .properties::<OperationProperties>(operation)
                 .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
@@ -1571,6 +1699,8 @@ fn schedule_dependencies(
                     *entry = (*entry).min(number);
                 }
             }
+        } else {
+            sharing.sharing_operands(&mut sorted, &need, &definitions);
         }
         // The most demanding operand first, and a flag producer right in front of its reader, so
         // that nothing clobbers the flags in between.
@@ -1579,15 +1709,28 @@ fn schedule_dependencies(
             .filter(|&value| !holds_register(cx, value, registers) && !is_state(cx, value))
             .filter_map(|value| owner_of(cx, value))
             .collect();
-        let mut sorted = local.clone();
-        sorted.sort_by_key(|&definition| {
+        sorted.sort_by_key(|&d| {
             (
-                unspillable.contains(&definition),
-                -need[&definition],
-                tie_order[&definition],
+                unspillable.contains(&operations[d]),
+                -need[d],
+                sharing.delayed[d],
+                if is_call {
+                    tie_order[&operations[d]]
+                } else {
+                    d
+                },
             )
         });
-        before.insert(operation, sorted);
+        before.insert(
+            operation,
+            sorted
+                .iter()
+                .map(|&d| {
+                    sharing.delayed[d] = false;
+                    operations[d]
+                })
+                .collect(),
+        );
     }
     let reached_readers = (!reached_reader_banks.is_empty()).then(|| ReachedReaders {
         block,
@@ -1733,6 +1876,63 @@ func @f {{
   ^exit(%e:state):
 }}
 "#).as_str()).unwrap()
+    }
+
+    #[test]
+    fn walk_counts_queue_positions_including_duplicates() {
+        let mut defs = vec![LocalDefinitions::new(); 33];
+        for count in 1..=33 {
+            if count > 1 {
+                defs[count - 2].push(count - 1);
+            }
+            if count >= 31 {
+                let mut walk = Sharing {
+                    reached: vec![0; 33],
+                    queue: vec![0],
+                    ..Sharing::default()
+                };
+                walk.walk(1, &defs);
+                assert_eq!(walk.touched, (0..count.min(32)).collect::<Vec<_>>());
+            }
+        }
+        // Both roots enqueue 2. Its second occurrence takes position
+        // four without adding the child's inputs a second time.
+        defs[0][0] = 2;
+        let mut walk = Sharing {
+            reached: vec![0; 33],
+            queue: vec![0, 1],
+            ..Sharing::default()
+        };
+        walk.walk(1, &defs);
+        assert_eq!(walk.touched, (0..31).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn sharing_respects_group_size_and_sibling_dependencies() {
+        use smallvec::smallvec;
+        let mut defs = vec![LocalDefinitions::new(); 12];
+        let mut need = vec![1; 12];
+        let delayed = |count, defs: &[LocalDefinitions], need: &[i32]| {
+            let mut s = Sharing::new(defs);
+            s.sharing_operands(&mut (0..count).collect::<Vec<_>>(), need, defs);
+            s.delayed[0]
+        };
+        defs[0] = smallvec![10];
+        defs[1] = smallvec![11];
+        defs[11] = smallvec![10];
+        assert!(delayed(8, &defs, &need)); // Empty rest.
+        assert!(!delayed(9, &defs, &need));
+        need[8] = 2;
+        assert!(delayed(9, &defs, &need));
+        defs[1] = smallvec![0];
+        assert!(!delayed(2, &defs, &need));
+        defs[1] = smallvec![10];
+        defs[0] = smallvec![1, 10];
+        assert!(!delayed(2, &defs, &need));
+        defs[0] = smallvec![11, 10]; // Shared deeper via 11.
+        assert!(!delayed(2, &defs, &need));
+        defs[2] = smallvec![11, 10];
+        assert!(delayed(3, &defs, &need));
     }
 
     #[test]
