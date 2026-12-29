@@ -49,6 +49,70 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-29 — Delay an operand that reads what an equal sibling still uses (0fa71809f)
+
+The operand-order rule of the base scheduler (doc/scheduling.md, "Operand
+order"), measured as 7a40349a1 (the same rule before the rebase) against
+main b78886574, `-march=haswell -mtune=znver4` unless named otherwise.
+
+Cycles: `perf stat` of user-space cycles on CPU 2 of the Ryzen 9 9950X,
+main, the change and llc back to back, 8 pairs, median of 5 rounds,
+functions at offsets 0 and 32. Ratios are cycles, lower is faster for the
+first name.
+
+| Workload | Build | new/main 0 / 32 | main/llc | new/llc |
+|---|---|---|---|---|
+| openssl hash-blake2b-512 | PGO | 0.978 / 0.976 | 1.066 | 1.042 |
+| openssl hash-blake2b-512 | plain | 0.992 / 0.993 | 1.047 | 1.039 |
+| openssl hash-sha512 | PGO | 1.002 / 1.003 | 0.992 | 0.994 |
+| openssl hash-sha512 | plain | 1.000 / 1.000 | 0.993 | 0.992 |
+| openssl x25519 | PGO | 1.000 / 1.000 | 0.935 | 0.935 |
+| openssl x25519 | plain | 1.000 / 0.998 | 1.000 | 0.999 |
+| puzzle | PGO | 1.000 / 1.001 | 0.995 | 0.995 |
+| puzzle | plain | 1.000 / 1.001 | 0.995 | 0.995 |
+
+An earlier window measured the rule without the dependency condition
+(below) the same way: BLAKE2b PGO 0.976 / 0.976, plain 0.995 / 0.993,
+recursive, fibFP and jemalloc kernels-train within their spread, but
+puzzle 1.008 to 1.011 and x25519 plain 1.003 / 1.005.
+
+Executed instructions, DynamoRIO, all suites of `scripts/benchmarks.toml`
+and the external ones, PGO+ThinLTO and plain, haswell+znver4 and Skylake:
+
+- openssl blake2b-512 (hash and hmac): PGO -4.84%, plain -1.23%, on both
+  targets. Against llc, PGO goes from +7.86% to +2.64%
+  (`blake2b_compress` alone from +7.94% to +2.67%), plain from +3.76% to
+  +2.48%.
+- openssl sha512 PGO +0.16%, zstd test PGO +0.13% (haswell+znver4).
+- bzip2/decode plain on Skylake +0.25%, all of it in `BZ2_decompress`
+  (+0.5% of that function); +0.06% on haswell+znver4, under 0.2% with PGO.
+- jemalloc kernels move by up to 1.1% either way, from run to run: the
+  largest mover, `pac_alloc_impl`, has the same code in both builds.
+- Everything else moves less than 0.1%.
+
+Static instructions of `blake2b_compress`: 1828 on main, 1741 with the
+rule, 1691 with llc. `ossl_x25519` 2806 → 2799, the puzzle shuffle and
+fibFP unchanged, SHA-1 and the zstd block decoder unchanged.
+
+Variants not taken:
+
+- The rule alone, without the condition that the walk from the operand's
+  other inputs shares nothing with the sibling's walk: zstd decompress
+  plain +2.77% executed instructions (`ZSTD_decompressSequences`, the bit
+  reader's position sums held live).
+- With that condition but without the one that keeps an operand the
+  sibling itself depends on: puzzle +1% and x25519 plain +0.4% cycles in
+  the window above; the delayed address computation let the previous
+  swap's state chain run first and serialized the unrolled generator steps.
+- Refusing when a bounded walk is cut off: BLAKE2b back at 1829 static
+  instructions, the gain gone.
+- A plain height tie-break: SHA-1 +3%. A depth-first walk: misses the
+  BLAKE2b case.
+
+Left against llc in `blake2b_compress`: 77 LEAs where llc has 9 and adds
+in place (68 more), 63 register copies against 31, 141 spill stores
+against 125, and 9 more pushes.
+
 ## 2026-12-29 — Cycles of the pushes and no return copies in functions compiled for size (761ffa61a)
 
 The entry below measured bytes and instructions; these are the cycles of
