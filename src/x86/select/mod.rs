@@ -417,6 +417,7 @@ impl<'a> Selector<'a> {
         function.debug = source.debug.clone();
         for property in [
             crate::mir::FunctionProperty::Profiled,
+            crate::mir::FunctionProperty::NeverEntered,
             crate::mir::FunctionProperty::HotEntry,
             crate::mir::FunctionProperty::Cold,
         ] {

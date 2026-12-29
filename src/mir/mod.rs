@@ -672,6 +672,9 @@ pub enum FunctionProperty {
     /// The function has profile data: its LLVM function carries a `function_entry_count` above
     /// 0, so its branch weights come from a profile rather than from heuristics.
     Profiled,
+    /// A zero entry count counts as profile data for the push policy.
+    /// Branch weights and layout still use the static estimate.
+    NeverEntered,
     /// The profile enters the function at least as often as its module's `ProfileSummary` calls
     /// hot (`module_hot_count`), as LLVM's `ProfileSummaryInfo::isFunctionEntryHot()` decides: a
     /// function called from a hot loop, or a recursion. x86 aligns the entry of a small one
@@ -693,6 +696,7 @@ impl FunctionProperty {
             Self::DynamicStack => "dynamic_stack",
             Self::FrameAddressTaken => "frame_address_taken",
             Self::Profiled => "profiled",
+            Self::NeverEntered => "never_entered",
             Self::HotEntry => "hot_entry",
             Self::Cold => "cold",
         }
@@ -707,6 +711,7 @@ impl FunctionProperty {
             Self::DynamicStack,
             Self::FrameAddressTaken,
             Self::Profiled,
+            Self::NeverEntered,
             Self::HotEntry,
             Self::Cold,
         ]

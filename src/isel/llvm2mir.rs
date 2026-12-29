@@ -967,23 +967,22 @@ fn kept_attributes(
 /// function that makes calls more often than cold code does has counts its blocks' frequencies
 /// miss: it gets none. The driver calls this once the transferred function is simplified (Python
 /// `_record_profile_counts`, the end of its `llvm2mir`).
-/// Return whether an entry count was present, including zero even without a profile summary.
 pub fn record_profile_counts(
     llvm: &crate::llvm_ir::Module,
     source: FunctionId,
     context: &Context,
     function: &mut MIFunction,
-) -> bool {
+) {
     use crate::llvm_analysis::profile_summary::{profile_thresholds, sampled_calls};
     let entry = crate::llvm_analysis::branch_probability::function_entry_count(llvm, source);
     let (Some(entry), Some(thresholds)) = (entry, profile_thresholds(llvm)) else {
-        return entry.is_some();
+        return;
     };
     let Some(cold) = thresholds.cold_code else {
-        return true;
+        return;
     };
     if thresholds.sample && sampled_calls(llvm, source) > u128::from(cold) {
-        return true;
+        return;
     }
     function.profile_counts = Some(crate::mir::ProfileCounts { entry, cold });
     let exit_block = function.exit(context);
@@ -997,7 +996,6 @@ pub fn record_profile_counts(
             .properties
             .insert(crate::mir::FunctionProperty::Cold);
     }
-    true
 }
 
 /// Copy a defined LLVM function into unscheduled MIR with planned state.
@@ -1067,9 +1065,12 @@ pub fn llvm2mir(
     // A count of 0 means training never entered the function: its branches carry no profile
     // weights, only the static estimate.
     let entry_count =
-        crate::llvm_analysis::branch_probability::function_entry_count(llvm, function_id)
-            .unwrap_or(0);
-    if entry_count > 0 {
+        crate::llvm_analysis::branch_probability::function_entry_count(llvm, function_id);
+    if entry_count == Some(0) {
+        mir_function
+            .properties
+            .insert(crate::mir::FunctionProperty::NeverEntered);
+    } else if let Some(entry_count) = entry_count {
         mir_function
             .properties
             .insert(crate::mir::FunctionProperty::Profiled);

@@ -1381,17 +1381,16 @@ impl X86Policy {
     ) -> Result<Self, String> {
         match &functions[index].policy {
             Some(policy) => Ok(policy.clone()),
-            None => Self::decide_for_function(functions, index, target, data, false),
+            None => Self::decide_for_function(functions, index, target, data),
         }
     }
 
     /// [`Self::from_attributes`] of `function`, whose name the refusal of a value says.
-    fn from_function_attributes(
-        function: &crate::mir::MIFunction,
-        llvm_profiled: bool,
-    ) -> Result<Self, String> {
-        let profiled = llvm_profiled
-            || function.profile_counts.is_some()
+    fn from_function_attributes(function: &crate::mir::MIFunction) -> Result<Self, String> {
+        let profiled = function.profile_counts.is_some()
+            || function
+                .properties
+                .contains(&crate::mir::FunctionProperty::NeverEntered)
             || function
                 .properties
                 .contains(&crate::mir::FunctionProperty::Profiled);
@@ -1412,8 +1411,7 @@ impl X86Policy {
     pub fn of_function(function: &crate::mir::MIFunction) -> Result<Self, String> {
         match &function.policy {
             Some(policy) => Ok(policy.clone()),
-            None => Self::from_function_attributes(function, false)
-                .map(|policy| policy.cold_if(function)),
+            None => Self::from_function_attributes(function).map(|policy| policy.cold_if(function)),
         }
     }
 
@@ -1423,9 +1421,8 @@ impl X86Policy {
         index: usize,
         target: &crate::mir::MIRTarget,
         data: Option<&crate::llvm_ir::Module>,
-        llvm_profiled: bool,
     ) -> Result<Self, String> {
-        let mut policy = Self::from_function_attributes(&functions[index], llvm_profiled)?;
+        let mut policy = Self::from_function_attributes(&functions[index])?;
         let triple = &target.triple;
         policy.object_format = object_format(triple);
         policy.thread_pointer_segment = thread_pointer_segment(triple);
@@ -1528,13 +1525,11 @@ mod tests {
         });
         llvm2mir::llvm2mir(&llvm, &printer, id, &mut module, &Default::default()).unwrap();
         let f = &mut module.functions[0];
-        let profiled = llvm2mir::record_profile_counts(&llvm, id, &module.contexts[0], f);
-        assert!(profiled);
+        llvm2mir::record_profile_counts(&llvm, id, &module.contexts[0], f);
+        assert!(f.properties.contains(&FunctionProperty::NeverEntered));
         assert!(!f.properties.contains(&FunctionProperty::Profiled));
         assert_eq!(f.profile_counts.as_ref().unwrap().entry, 0);
-        let policy = X86Policy::from_function_attributes(f, profiled)
-            .unwrap()
-            .cold_if(f);
+        let policy = X86Policy::from_function_attributes(f).unwrap().cold_if(f);
         assert_eq!(policy.size_push_share, Some(0.5));
         let (mut printer, mut text) = crate::mir_print::FilePrinter::new(&module, Vec::new());
         text.push_bytes(&printer.function(&module, 0));
@@ -1551,7 +1546,7 @@ mod tests {
 
     #[test]
     fn size_push_policy_from_llvm_and_mir() {
-        use crate::mir::{FunctionProperty, MIFunction, ProfileCounts, new_context};
+        use crate::mir::{FunctionProperty, MIRTarget, Module};
         for bits in 0..8 {
             let attrs = ["optsize", "minsize", "cold"]
                 .into_iter()
@@ -1559,7 +1554,7 @@ mod tests {
                 .filter_map(|(i, attr)| (bits & (1 << i) != 0).then_some(attr))
                 .collect::<Vec<_>>()
                 .join(" ");
-            for count in [None, Some(0), Some(1_000_000)] {
+            for count in [None, Some(-1), Some(0), Some(1_000_000)] {
                 let (prof, node) = count.map_or(("", String::new()), |n| {
                     (
                         "!prof !0",
@@ -1572,18 +1567,33 @@ mod tests {
                 .unwrap();
                 let (id, _) = llvm.functions().next().unwrap();
                 let printer = crate::llvm_print::ValuePrinter::new(&llvm).unwrap();
-                let mut cx = new_context();
-                let mut f = MIFunction::new(&mut cx, "f");
-                f.attributes =
-                    crate::isel::llvm2mir::policy_attribute_text(&llvm, &printer, id).unwrap();
+                let mut module = Module::new(MIRTarget {
+                    triple: "x86_64-unknown-linux-gnu".into(),
+                    data_layout: "e-m:e-i64:64-n8:16:32:64-S128".into(),
+                });
+                crate::isel::llvm2mir::llvm2mir(
+                    &llvm,
+                    &printer,
+                    id,
+                    &mut module,
+                    &Default::default(),
+                )
+                .unwrap();
+                let f = &module.functions[0];
                 assert_eq!(f.attributes.as_deref().unwrap_or(""), attrs);
-                let profiled = crate::isel::llvm2mir::record_profile_counts(&llvm, id, &cx, &mut f);
-                assert_eq!(profiled, count.is_some());
+                assert_eq!(
+                    f.properties.contains(&FunctionProperty::NeverEntered),
+                    count == Some(0)
+                );
+                assert_eq!(
+                    f.properties.contains(&FunctionProperty::Profiled),
+                    count.is_some_and(|n| n > 0)
+                );
                 let expected = match count {
-                    None => (bits != 0).then_some(1.0),
+                    None | Some(-1) => (bits != 0).then_some(1.0),
                     Some(_) => (bits & 3 != 0).then_some(0.5),
                 };
-                let policy = X86Policy::from_function_attributes(&f, profiled).unwrap();
+                let policy = X86Policy::from_function_attributes(f).unwrap();
                 assert_eq!(policy.size_push_share, expected);
                 assert_eq!(policy.bare_return_copies, bits & 3 != 0);
                 let limits = if bits & 3 != 0 { (0, 0) } else { (3, 2) };
@@ -1591,21 +1601,15 @@ mod tests {
                     (policy.early_tail_duplication, policy.tail_duplication),
                     limits
                 );
-                f.profile_counts = count.map(|entry| ProfileCounts { entry, cold: 2 });
-                assert_eq!(
-                    X86Policy::of_function(&f).unwrap().size_push_share,
-                    expected
-                );
-                if profiled {
-                    f.profile_counts = None;
-                    f.properties.insert(FunctionProperty::Profiled);
-                    assert_eq!(
-                        X86Policy::of_function(&f).unwrap().size_push_share,
-                        expected
-                    );
-                }
+                let (mut printer, mut text) =
+                    crate::mir_print::FilePrinter::new(&module, Vec::new());
+                text.push_bytes(&printer.function(&module, 0));
+                let mut parsed = crate::mir_parse::parse_file(&text).unwrap();
+                assert_eq!(parsed.functions[0].properties, f.properties);
+                let f = &mut parsed.functions[0];
+                assert_eq!(X86Policy::of_function(f).unwrap().size_push_share, expected);
                 f.properties.insert(FunctionProperty::Cold);
-                let cold = X86Policy::of_function(&f).unwrap();
+                let cold = X86Policy::of_function(f).unwrap();
                 assert!(cold.bare_return_copies);
                 assert_eq!(cold.size_push_share, Some(0.5));
                 assert_eq!((cold.early_tail_duplication, cold.tail_duplication), (0, 0));

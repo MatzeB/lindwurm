@@ -949,8 +949,8 @@ impl Transfer {
     /// Transfer function `index` of the targets into `module`, where it becomes function
     /// `index`, and simplify it (Python's `llvm2mir(simplify=True)`); with the ELF section
     /// layout, give it its text section prefix, from its attributes and profile, read off the
-    /// simplified CFG. Return whether the LLVM function has an entry count.
-    fn next(&mut self, module: &mut mir::Module, index: usize) -> Result<bool> {
+    /// simplified CFG.
+    fn next(&mut self, module: &mut mir::Module, index: usize) -> Result<()> {
         let function = self.targets[index];
         check_function(
             module.data.as_ref().expect("the module's data"),
@@ -990,7 +990,7 @@ impl Transfer {
         }
         simplify_transferred(module, index)?;
         let data = module.data.as_ref().expect("the module's data");
-        let profiled = llvm2mir::record_profile_counts(
+        llvm2mir::record_profile_counts(
             data,
             function,
             &module.contexts[index],
@@ -1019,7 +1019,7 @@ impl Transfer {
             .expect("the module's data")
             .strip_definition(function)
             .ctx()?;
-        Ok(profiled)
+        Ok(())
     }
 }
 
@@ -1172,11 +1172,9 @@ fn write_functions(
         None => module.functions.len(),
     };
     for index in 0..count {
-        let llvm_profiled = if let Some(transfer) = transfer.as_deref_mut() {
-            timing::time(STAGES[3], || transfer.next(module, index))?
-        } else {
-            false
-        };
+        if let Some(transfer) = transfer.as_deref_mut() {
+            timing::time(STAGES[3], || transfer.next(module, index))?;
+        }
         if plan_first && module.functions[index].abi_plan.is_none() {
             let function = &module.functions[index];
             let context = &module.contexts[index];
@@ -1199,7 +1197,6 @@ fn write_functions(
                 index,
                 &module.target,
                 module.data.as_ref(),
-                llvm_profiled,
             )
             .ok();
         }
@@ -1706,14 +1703,7 @@ fn maybe_reparse(module: &mut mir::Module, index: usize, stage: usize) -> Result
             STAGES[stage]
         ));
     };
-    let mut policy = module.functions[index].policy.clone();
-    // Recompute the push share from what MIR kept. A zero entry count
-    // without a profile summary is visible only on the LLVM side.
-    if let Some(policy) = &mut policy {
-        policy.size_push_share = crate::x86::policy::X86Policy::of_function(&function)
-            .map_err(Message)?
-            .size_push_share;
-    }
+    let policy = module.functions[index].policy.clone();
     function
         .generic_phase
         .set(module.functions[index].generic_phase.get());
