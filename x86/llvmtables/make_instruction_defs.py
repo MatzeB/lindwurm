@@ -8,22 +8,20 @@ import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from sys import stderr
-from typing import Any
+
+from llvmtables.instruction_flags import apply_effects
+from llvmtables.instructions import (
+    Instance,
+    constraints,
+    implicit_registers,
+    iname,
+    is_a,
+    operand_def,
+    operands,
+    register_class,
+)
 
 from .instruction_groups import write_instruction_groups
-
-type Instance = dict[str, Any]
-type RegisterInstance = Instance
-
-
-def is_a(instance: Instance, classname: str) -> bool:
-    return classname in instance.get("!superclasses", ())
-
-
-def iname(instance: Instance) -> str:
-    name = instance["!name"]
-    assert isinstance(name, str)
-    return name
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,13 +273,6 @@ OMITTED_RESULTS: dict[str, tuple[frozenset[str], str]] = {
     ),
 }
 
-# LLVM's names of the flags and the fields they set.
-_EFFECT_FIELDS = {
-    "MayLoad": "mayLoad",
-    "MayStore": "mayStore",
-    "UnmodeledSideEffects": "hasSideEffects",
-}
-
 
 def apply_llvm_effects(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
     """Give every instruction at least the memory and side effects LLVM
@@ -305,15 +296,12 @@ def apply_llvm_effects(data: dict[str, Instance], flags: dict[str, list[str]]) -
     for name, instance in data.items():
         if not is_a(instance, "X86Inst"):
             continue
-        effects = flags.get(name)
-        if effects is None:
-            raise ValueError(f"No LLVM instruction description of {name}")
         if name in NO_STATE:
             continue
         if name in LOAD_ONLY:
-            effects = ["MayLoad"]
-        for effect in effects:
-            instance[_EFFECT_FIELDS[effect]] = 1
+            instance["mayLoad"] = 1
+        else:
+            apply_effects(name, instance, flags)
 
 
 def check_omitted_results(data: dict[str, Instance]) -> None:
@@ -897,9 +885,6 @@ class OperandInfo:
     unsupported: list[str]
 
 
-SAME_CONSTRAINT = re.compile(
-    r"\$(?P<src>[a-zA-Z_][a-zA-Z0-9_]*) = \$(?P<dst>[a-zA-Z_][a-zA-Z0-9_]*)"
-)
 VSIB_MEMORY = (
     "vx32mem",
     "vx64mem",
@@ -912,41 +897,12 @@ VSIB_MEMORY = (
     "vz32mem",
     "vz64mem",
 )
-EARLY_CLOBBER = re.compile(r"@earlyclobber \$(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)")
-
-
-def _register_class(data: dict[str, Instance], value: Instance) -> Instance:
-    """A RegisterOperand (GR32orGR64, a GR32 with its own printing) stands
-    for its register class."""
-    if is_a(value, "RegisterOperand"):
-        regclass = value.get("RegClass")
-        if isinstance(regclass, dict):
-            inner = data.get(regclass.get("def", ""), {})
-            if is_a(inner, "RegisterClass"):
-                return inner
-    return value
 
 
 def process_operands(data: dict[str, Instance], instance: Instance) -> OperandInfo:
     operands_results: list[tuple[str, str]] = []
     properties: list[Property] = []
-    unsupported: list[str] = []
-
-    same_constraints: dict[str, str] = {}
-    early_clobbers: list[str] = []
-    constraints = instance.get("Constraints")
-    if constraints:
-        constraint_list = constraints.split(",")
-        for constraint in constraint_list:
-            constraint = constraint.strip()
-            if (m := SAME_CONSTRAINT.match(constraint)) is not None:
-                # LLVM can put the output on either side of an operand tie.
-                same_constraints[m.group("dst")] = m.group("src")
-                same_constraints[m.group("src")] = m.group("dst")
-            elif (m := EARLY_CLOBBER.match(constraint)) is not None:
-                early_clobbers.append(m.group("name"))
-            else:
-                unsupported.append(f"unsupported constraint '{constraint}'")
+    same_constraints, early_clobbers, unsupported = constraints(instance)
     # An early-clobbered result must not share a register with any input
     # but the one it is tied to: the AVX2 gathers fault if the destination,
     # the mask or the index share one. Their results are tied to the
@@ -956,7 +912,7 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
     # operands one value, such as the zeros of an unused pass-through and of
     # the index of a broadcast address. Other early clobbers are not
     # modeled.
-    in_args = instance["InOperandList"]["args"]
+    in_args = operands(instance, "ins")
     vsib = any(arg.get("def") in VSIB_MEMORY for arg, _ in in_args)
     for name in early_clobbers:
         if not vsib or name not in same_constraints:
@@ -972,9 +928,7 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
         operands_results.append(("OP_state", opinit))
         operand_index += 1
 
-    uses = instance.get("Uses", ())
-    for use in uses:
-        use_def = use["def"]
+    for use_def in implicit_registers(instance, "Uses"):
         use_value = data.get(use_def, {})
         if is_a(use_value, "Register"):
             register_name = iname(use_value)
@@ -986,20 +940,16 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             unsupported.append(f"unknown operand for def '{use_def}'")
         operands_results.append((f"OP_{name}", opinit))
 
-    in_ops = instance["InOperandList"]
-    assert isinstance(in_ops, dict)
-    assert in_ops["kind"] == "dag"
-    assert in_ops["operator"]["def"] == "ins"
     variable_operands = []
-    for arg, name in in_ops["args"]:
+    for arg, name in in_args:
         if name is None:
             unsupported.append(f"arg without name ({arg})")
             continue
         assert isinstance(name, str)
         assert isinstance(arg, dict)
         op_name = f"OP_{name}"
-        arg_def = arg["def"]
-        arg_value = _register_class(data, data.get(arg_def, {}))
+        arg_def = operand_def(arg)
+        arg_value = register_class(data, data.get(arg_def, {}))
         if is_a(arg_value, "RegisterClass"):
             opinit = (
                 f"ReadRegister({as_str(name)}, {operand_index}, "
@@ -1045,13 +995,10 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
         result_index += 1
         operands_results.append(("RES_state", opinit))
 
-    out_ops = instance["OutOperandList"]
-    assert isinstance(out_ops, dict)
-    assert out_ops["kind"] == "dag"
-    assert out_ops["operator"]["def"] == "outs"
-    for arg, name in out_ops["args"]:
-        arg_def = arg["def"]
-        arg_value = _register_class(data, data.get(arg_def, {}))
+    for arg, name in operands(instance, "outs"):
+        assert name is not None
+        arg_def = operand_def(arg)
+        arg_value = register_class(data, data.get(arg_def, {}))
         same = same_constraints.get(name)
         tied_to = ""
         if same is not None:
@@ -1085,19 +1032,14 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             unsupported.append(f"unknown operand kind '{arg_def}'")
         operands_results.append((f"RES_{name}", opinit))
 
-    defs = instance.get("Defs", ())
+    defs = implicit_registers(instance, "Defs")
     # Both byte division subresults occupy one AX. Keep them together in
     # MIR so an ordinary register spill preserves both.
-    if instance.get("!name", "").startswith(("DIV8", "IDIV8")) and {"AL", "AH"} <= {
-        arg["def"] for arg in defs
-    }:
-        defs = [
-            {"def": "AX" if arg["def"] == "AL" else arg["def"]}
-            for arg in defs
-            if arg["def"] != "AH"
-        ]
-    for arg in defs:
-        arg_def = arg["def"]
+    if instance.get("!name", "").startswith(("DIV8", "IDIV8")) and {"AL", "AH"} <= set(
+        defs
+    ):
+        defs = ["AX" if reg == "AL" else reg for reg in defs if reg != "AH"]
+    for arg_def in defs:
         arg_value = data.get(arg_def, {})
         if is_a(arg_value, "Register"):
             register_name = arg_value["!name"]

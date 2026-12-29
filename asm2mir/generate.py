@@ -16,12 +16,8 @@ import re
 import sys
 from typing import Any
 
-from x86.llvmtables.make_instruction_defs import (
-    SAME_CONSTRAINT,
-    adjust,
-    is_a,
-    process_operands,
-)
+from llvmtables.instructions import SAME_CONSTRAINT, is_a
+from x86.llvmtables.make_instruction_defs import adjust, process_operands
 
 # ${name} is an operand, whereas {att|intel} selects a dialect.
 VARIANT = re.compile(r"(?<!\$)\{([^{}]*)\}")

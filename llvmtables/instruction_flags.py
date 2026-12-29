@@ -17,6 +17,7 @@ import json
 import re
 import sys
 from collections.abc import Iterable
+from typing import Any
 
 # The flags kept: what decides whether an instruction takes and makes state.
 FLAGS = ("MayLoad", "MayStore", "UnmodeledSideEffects")
@@ -35,6 +36,25 @@ def parse(lines: Iterable[str]) -> dict[str, list[str]]:
         found = set(_FLAG.findall(line))
         flags[match.group("name")] = [flag for flag in FLAGS if flag in found]
     return flags
+
+
+# LLVM's names of the flags and the fields they set.
+_EFFECT_FIELDS = {
+    "MayLoad": "mayLoad",
+    "MayStore": "mayStore",
+    "UnmodeledSideEffects": "hasSideEffects",
+}
+
+
+def apply_effects(
+    name: str, instance: dict[str, Any], flags: dict[str, list[str]]
+) -> None:
+    """Add inferred effects to the explicit effects in one selected record."""
+    effects = flags.get(name)
+    if effects is None:
+        raise ValueError(f"No LLVM instruction description of {name}")
+    for effect in effects:
+        instance[_EFFECT_FIELDS[effect]] = 1
 
 
 def main() -> None:

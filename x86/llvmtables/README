@@ -44,6 +44,12 @@ and ABI pseudos. Call pseudos materialize lazily under a key of native
 opcode and result layout. MIR parsing also accepts synthetic layout
 indices outside the calling convention's return registers.
 
+llvmtables/instructions.py reads the in/out operand lists, implicit
+registers, ties and early clobbers. It preserves named parts of a nested
+operand DAG. The target assigns MIR operand numbers, maps operand kinds,
+decides which constraints it supports and applies any exceptions to the
+inferred effects (llvmtables/instruction_flags.py).
+
 llvmtables/registers.py reads only the classes a target requests and
 keeps the member order that breaks allocation ties. It assigns units to
 the requested registers and their subregisters, children first, sorted

@@ -126,7 +126,7 @@ x86/gen/registers.py: build/registers.json llvmtables/registers.py x86/llvmtable
 	$(PYTHON) -m x86.llvmtables.make_register_defs < $< > $@.tmp
 	$(FORMAT_GENERATED)
 
-x86/gen/instructions.py: build/instructions.json build/instruction_flags.json x86/llvmtables/make_instruction_defs.py x86/llvmtables/instruction_groups.py Makefile
+x86/gen/instructions.py: build/instructions.json llvmtables/instructions.py build/instruction_flags.json x86/llvmtables/make_instruction_defs.py x86/llvmtables/instruction_groups.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_instruction_defs build/instruction_flags.json < $< > $@.tmp
 	$(FORMAT_GENERATED)
