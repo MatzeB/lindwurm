@@ -75,6 +75,9 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
   about a minute. For changes that must leave the output alone
 - `scripts/import_report.py`: which modules importing `cg_test`,
   `llpc_backend` and `mir_parse.parse` loads, and how long each takes
+- `scripts/aarch64_run.py`: links AArch64 Linux assembly, objects or IR
+  and runs the program under QEMU, in `nix develop .#aarch64`
+  (doc/aarch64_testing.md)
 - `scripts/abi_fuzz.py`: links callers and callees of random signatures,
   compiled by us and by llc, in all four ways (doc/abi_fuzz.md); run it
   after a change to calling conventions, calls or argument legalization

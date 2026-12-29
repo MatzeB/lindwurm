@@ -187,6 +187,25 @@
         // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
           # DynamoRIO's SDK and tools, for developing the client.
           dynamorio = dynamorio.shell;
+
+          # Linking and running AArch64 Linux programs on this machine, for
+          # the run tests, scripts/aarch64_run.py: the cross compiler
+          # driver of GCC with glibc as linker (it adds the C runtime and
+          # libraries), static glibc, qemu-aarch64 and the pinned LLVM.
+          # Apart from the other shells, so that they do not grow.
+          aarch64 =
+            let
+              cross = pkgs.pkgsCross.aarch64-multiplatform;
+            in
+            pkgs.mkShell {
+              packages = [
+                pkgs.qemu-user
+                cross.stdenv.cc
+                self.packages.${system}.bench-llvm23
+              ];
+              LINDWURM_AARCH64_LINUX_CC = "${cross.stdenv.cc}/bin/${cross.stdenv.cc.targetPrefix}cc";
+              LINDWURM_AARCH64_LINUX_STATIC = "${cross.glibc.static}/lib";
+            };
         }
       );
     };
