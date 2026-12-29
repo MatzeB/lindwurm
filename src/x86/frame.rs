@@ -260,7 +260,8 @@ fn pushes_fit(
 ///
 /// Those whose slot only ever holds the caller's value, as long as the allocator's stores run at
 /// least as often as frame setup. A push costs about what the store it replaces costs: smaller
-/// encodings alone do not justify executing saves on additional paths.
+/// encodings alone do not justify executing saves on additional paths for speed. For size,
+/// charge only short paths that return around the stores (see [`unsaved_returns`]).
 fn pushes(
     cx: &mut Context,
     function: &MIFunction,
@@ -280,8 +281,29 @@ fn pushes(
     let setup_state = frame_setup(cx, function);
     let setup = crate::x86::access::owner_of(cx, setup_state).expect("an operation result");
     let at = setup_block(cx, function, policy, setup, &saves, analysis);
+    if policy.size_push_share.is_some_and(|share| share >= 1.0) {
+        return saves;
+    }
     let frequencies = analysis.get_analysis((cx, function), crate::mir::analyses::frequencies);
     let setup_weight = bounded_weight(&frequencies, at);
+    if let Some(share) = policy.size_push_share {
+        let loops = analysis.get_analysis((cx, function), crate::mir::analyses::loops);
+        let branches =
+            analysis.get_analysis((cx, function), crate::mir::analyses::branch_probabilities);
+        let exit = function.exit(cx).expect("an exit block");
+        return saves
+            .into_iter()
+            .filter(|save| {
+                let stored = slots[&save.slot]
+                    .stores
+                    .iter()
+                    .map(|&store| block_of(cx, store))
+                    .collect();
+                unsaved_returns(cx, exit, at, stored, &frequencies, &branches, &loops)
+                    <= share * setup_weight
+            })
+            .collect();
+    }
     saves
         .into_iter()
         .filter(|save| {
@@ -293,6 +315,76 @@ fn pushes(
             ) >= setup_weight
         })
         .collect()
+}
+
+/// Flow from setup to the exit without a store or a loop entered along the way.
+/// A shared return counts only the incoming weight that bypassed the stores.
+/// Test the innermost loop at each block, including non-header entries into
+/// irreducible loops. Loops already around setup do not stop the walk.
+fn unsaved_returns(
+    cx: &Context,
+    exit: BlockId,
+    setup: BlockId,
+    mut stops: HashSet<BlockId>,
+    frequencies: &crate::graph::block_frequency::BlockFrequencyInfo<BlockId>,
+    branches: &crate::graph::block_frequency::BranchProbabilityInfo<BlockId>,
+    loops: &crate::graph::loops::LoopInfo<BlockId>,
+) -> f64 {
+    let mut around = HashSet::default();
+    let mut current = Some(loops.node_to_loop[&setup]);
+    while let Some(id) = current {
+        around.insert(id);
+        current = loops.loops[id.0].parent;
+    }
+    let mut order = Vec::new();
+    let mut seen = HashSet::default();
+    seen.insert(setup);
+    let mut stack = vec![(setup, 0)];
+    while let Some((block, index)) = stack.pop() {
+        let outs = cx.block(block).outgoing();
+        if index < outs.len() && !stops.contains(&block) {
+            stack.push((block, index + 1));
+            let successor = cx.edge(outs[index]).dest;
+            if successor != exit && seen.insert(successor) {
+                if !around.contains(&loops.node_to_loop[&successor]) {
+                    stops.insert(successor);
+                }
+                stack.push((successor, 0));
+            }
+        } else {
+            order.push(block);
+        }
+    }
+    let mut flow = HashMap::default();
+    flow.insert(setup, bounded_weight(frequencies, setup));
+    let mut total = 0.0;
+    for block in order.into_iter().rev() {
+        if stops.contains(&block) {
+            continue;
+        }
+        let inflow = flow
+            .get(&block)
+            .copied()
+            .unwrap_or(0.0)
+            .min(bounded_weight(frequencies, block));
+        if inflow <= 0.0 {
+            continue;
+        }
+        for (index, &edge) in cx.block(block).outgoing().iter().enumerate() {
+            let probability = branches.probabilities[&block][index];
+            if probability == 0.0 {
+                continue;
+            }
+            let share = inflow * probability;
+            let dest = cx.edge(edge).dest;
+            if dest == exit {
+                total += share;
+            } else {
+                *flow.entry(dest).or_default() += share;
+            }
+        }
+    }
+    total
 }
 
 fn align_up(value: i64, alignment: i64) -> i64 {

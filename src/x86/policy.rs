@@ -157,6 +157,9 @@ pub struct X86Policy {
     /// Push spill stores that come before anything else uses the frame in the block setting it
     /// up, moving the frame's SUB below them (`x86/frame.rs`, `setup_stores`).
     pub prologue_spill_pushes: bool,
+    /// Maximum share of setup weight returning without a store or loop for a size push.
+    /// None keeps the frequency test, 1.0 pushes every eligible save.
+    pub size_push_share: Option<f64>,
     /// Push only those stores that keep the frame its size: none whose slot shares its offset
     /// with other objects through stack coloring, and none if alignment would grow the frame.
     /// Off: pushes are worth some stack.
@@ -397,8 +400,8 @@ impl PolicyOverrides {
     }
 }
 
-/// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name and value.
-fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
+/// The attributes of a function's text (`nounwind "target-cpu"="x86-64"`), as name, value and whether it is a string attribute.
+fn attribute_list(text: &str) -> Vec<(String, Option<String>, bool)> {
     let bytes = text.as_bytes();
     let mut i = 0;
     let mut out = Vec::new();
@@ -436,13 +439,13 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
                     i += 1;
                     quoted(&mut i)
                 });
-            out.push((name, value));
+            out.push((name, value, true));
         } else {
             let start = i;
             while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'(' {
                 i += 1;
             }
-            out.push((text[start..i].to_string(), None));
+            out.push((text[start..i].to_string(), None, false));
             if bytes.get(i) == Some(&b'(') {
                 let mut depth = 0;
                 while i < bytes.len() {
@@ -503,9 +506,29 @@ const UNSUPPORTED_FEATURES: &[(&str, super::features::Feature)] = {
     ]
 };
 
+const PROFILED_SIZE_PUSH_SHARE: f64 = 0.5;
+
+fn size_push_share(optsize: bool, cold: bool, profiled: bool) -> Option<f64> {
+    if optsize {
+        Some(if profiled {
+            PROFILED_SIZE_PUSH_SHARE
+        } else {
+            1.0
+        })
+    } else if cold && !profiled {
+        Some(1.0)
+    } else {
+        None
+    }
+}
+
 impl X86Policy {
     /// The policy of a function with these attributes (`MIFunction::attributes`).
     pub fn from_attributes(attributes: Option<&str>) -> Result<Self, String> {
+        Self::policy_from_attributes(attributes, false)
+    }
+
+    fn policy_from_attributes(attributes: Option<&str>, profiled: bool) -> Result<Self, String> {
         let mut target_cpu = "generic".to_string();
         let mut tune_cpu = None;
         let mut feature_string = String::new();
@@ -523,7 +546,8 @@ impl X86Policy {
         let mut optsize = false;
         let mut jump_tables = true;
         let mut frame_pointer = FramePointerKind::None;
-        for (name, value) in attribute_list(attributes.unwrap_or("")) {
+        let mut cold = false;
+        for (name, value, is_string) in attribute_list(attributes.unwrap_or("")) {
             match (name.as_str(), value) {
                 ("target-cpu", Some(value)) => target_cpu = value,
                 ("tune-cpu", Some(value)) => tune_cpu = Some(value),
@@ -572,6 +596,7 @@ impl X86Policy {
                     minsize = true;
                     optsize = true;
                 }
+                ("cold", None) if !is_string => cold = true,
                 ("optsize", None) => optsize = true,
                 ("frame-pointer", Some(value)) => {
                     frame_pointer = match value.as_str() {
@@ -700,6 +725,7 @@ impl X86Policy {
             common_tails: 3,
             common_tail_frequency: 0.05,
             prologue_spill_pushes: true,
+            size_push_share: size_push_share(optsize, cold, profiled),
             compact_frame: false,
             indirect_tail_duplication: 10,
             function_alignment,
@@ -743,6 +769,7 @@ const HANDLED: &[&str] = &[
     "no-stack-arg-probe",
     "optsize",
     "minsize",
+    "cold",
     "no-jump-tables",
     // Unwind tables (doc/x86_unwind.md), whichever kind it asks for.
     "uwtable",
@@ -784,7 +811,6 @@ const NO_EFFECT: &[&str] = &[
     "noreturn",
     "nocallback",
     "speculatable",
-    "cold",
     "hot",
     "noinline",
     "alwaysinline",
@@ -1319,6 +1345,7 @@ impl X86Policy {
             select_diamonds: false,
             fold_call_target_loads: true,
             jump_table_density: 0.4,
+            size_push_share: Some(PROFILED_SIZE_PUSH_SHARE),
             ..self
         }
     }
@@ -1343,13 +1370,21 @@ impl X86Policy {
     ) -> Result<Self, String> {
         match &functions[index].policy {
             Some(policy) => Ok(policy.clone()),
-            None => Self::decide_for_function(functions, index, target, data),
+            None => Self::decide_for_function(functions, index, target, data, false),
         }
     }
 
     /// [`Self::from_attributes`] of `function`, whose name the refusal of a value says.
-    fn from_function_attributes(function: &crate::mir::MIFunction) -> Result<Self, String> {
-        Self::from_attributes(function.attributes.as_deref()).map_err(|error| {
+    fn from_function_attributes(
+        function: &crate::mir::MIFunction,
+        llvm_profiled: bool,
+    ) -> Result<Self, String> {
+        let profiled = llvm_profiled
+            || function.profile_counts.is_some()
+            || function
+                .properties
+                .contains(&crate::mir::FunctionProperty::Profiled);
+        Self::policy_from_attributes(function.attributes.as_deref(), profiled).map_err(|error| {
             if error.starts_with("unsupported hardening:")
                 || ["warn-stack-size", "probe-stack", "stack-probe-size"]
                     .iter()
@@ -1366,7 +1401,8 @@ impl X86Policy {
     pub fn of_function(function: &crate::mir::MIFunction) -> Result<Self, String> {
         match &function.policy {
             Some(policy) => Ok(policy.clone()),
-            None => Self::from_function_attributes(function).map(|policy| policy.cold_if(function)),
+            None => Self::from_function_attributes(function, false)
+                .map(|policy| policy.cold_if(function)),
         }
     }
 
@@ -1376,8 +1412,9 @@ impl X86Policy {
         index: usize,
         target: &crate::mir::MIRTarget,
         data: Option<&crate::llvm_ir::Module>,
+        llvm_profiled: bool,
     ) -> Result<Self, String> {
-        let mut policy = Self::from_function_attributes(&functions[index])?;
+        let mut policy = Self::from_function_attributes(&functions[index], llvm_profiled)?;
         let triple = &target.triple;
         policy.object_format = object_format(triple);
         policy.thread_pointer_segment = thread_pointer_segment(triple);
@@ -1462,6 +1499,101 @@ impl X86Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_entry_count_with_summary_survives_mir_text() {
+        use crate::isel::llvm2mir;
+        use crate::mir::{FunctionProperty, MIRTarget, Module};
+
+        let llvm = crate::llvm_parse::parse_module(include_str!(
+            "../../python/test/x86/emit/cold_code.ll"
+        ))
+        .unwrap();
+        let (id, _) = llvm.functions().next().unwrap(); // @never
+        let printer = crate::llvm_print::ValuePrinter::new(&llvm).unwrap();
+        let mut module = Module::new(MIRTarget {
+            triple: "x86_64-unknown-linux-gnu".into(),
+            data_layout: "e-m:e-i64:64-n8:16:32:64-S128".into(),
+        });
+        llvm2mir::llvm2mir(&llvm, &printer, id, &mut module, &Default::default()).unwrap();
+        let f = &mut module.functions[0];
+        let profiled = llvm2mir::record_profile_counts(&llvm, id, &module.contexts[0], f);
+        assert!(profiled);
+        assert!(!f.properties.contains(&FunctionProperty::Profiled));
+        assert_eq!(f.profile_counts.as_ref().unwrap().entry, 0);
+        let policy = X86Policy::from_function_attributes(f, profiled)
+            .unwrap()
+            .cold_if(f);
+        assert_eq!(policy.size_push_share, Some(0.5));
+        let (mut printer, mut text) = crate::mir_print::FilePrinter::new(&module, Vec::new());
+        text.push_bytes(&printer.function(&module, 0));
+        let parsed = crate::mir_parse::parse_file(&text).unwrap();
+        assert_eq!(
+            parsed.functions[0].profile_counts.as_ref().unwrap().entry,
+            0
+        );
+        assert_eq!(
+            X86Policy::for_function(&parsed, 0).unwrap().size_push_share,
+            policy.size_push_share
+        );
+    }
+
+    #[test]
+    fn size_push_policy_from_llvm_and_mir() {
+        use crate::mir::{FunctionProperty, MIFunction, ProfileCounts, new_context};
+        for bits in 0..8 {
+            let attrs = ["optsize", "minsize", "cold"]
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, attr)| (bits & (1 << i) != 0).then_some(attr))
+                .collect::<Vec<_>>()
+                .join(" ");
+            for count in [None, Some(0), Some(1_000_000)] {
+                let (prof, node) = count.map_or(("", String::new()), |n| {
+                    (
+                        "!prof !0",
+                        format!("!0 = !{{!\"function_entry_count\", i64 {n}}}\n"),
+                    )
+                });
+                let llvm = crate::llvm_parse::parse_module(format!(
+                    "define void @f() {attrs} {prof} {{\n  ret void\n}}\n{node}"
+                ))
+                .unwrap();
+                let (id, _) = llvm.functions().next().unwrap();
+                let printer = crate::llvm_print::ValuePrinter::new(&llvm).unwrap();
+                let mut cx = new_context();
+                let mut f = MIFunction::new(&mut cx, "f");
+                f.attributes =
+                    crate::isel::llvm2mir::policy_attribute_text(&llvm, &printer, id).unwrap();
+                assert_eq!(f.attributes.as_deref().unwrap_or(""), attrs);
+                let profiled = crate::isel::llvm2mir::record_profile_counts(&llvm, id, &cx, &mut f);
+                assert_eq!(profiled, count.is_some());
+                let expected = match count {
+                    None => (bits != 0).then_some(1.0),
+                    Some(_) => (bits & 3 != 0).then_some(0.5),
+                };
+                let policy = X86Policy::from_function_attributes(&f, profiled).unwrap();
+                assert_eq!(policy.size_push_share, expected);
+                f.profile_counts = count.map(|entry| ProfileCounts { entry, cold: 2 });
+                assert_eq!(
+                    X86Policy::of_function(&f).unwrap().size_push_share,
+                    expected
+                );
+                if profiled {
+                    f.profile_counts = None;
+                    f.properties.insert(FunctionProperty::Profiled);
+                    assert_eq!(
+                        X86Policy::of_function(&f).unwrap().size_push_share,
+                        expected
+                    );
+                }
+                f.properties.insert(FunctionProperty::Cold);
+                let cold = X86Policy::of_function(&f).unwrap();
+                assert_eq!(cold.size_push_share, Some(0.5));
+            }
+        }
+        assert_eq!(policy(r#""cold""#).unwrap().size_push_share, None);
+    }
 
     /// `check_attributes` of `@f` with `header` and attribute group `groups`.
     fn checked(header: &str, groups: &str) -> Result<(), String> {
@@ -1689,7 +1821,7 @@ mod tests {
         let list = attribute_list(r#""a"="x\22y" "b"="1\5C2" "c\41"="\C3\A9" "d"="\FF""#);
         let values: Vec<_> = list
             .iter()
-            .map(|(name, value)| (name.as_str(), value.as_deref().unwrap()))
+            .map(|(name, value, _)| (name.as_str(), value.as_deref().unwrap()))
             .collect();
         assert_eq!(
             values,

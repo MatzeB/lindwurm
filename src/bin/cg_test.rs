@@ -184,6 +184,10 @@ fn parse_arguments(
     let keep_value_names = explicit_selection
         .keep_value_names
         .or(selection.keep_value_names);
+    let reparse_after = explicit_selection
+        .reparse_after
+        .clone()
+        .or_else(|| selection.reparse_after.clone());
     let verify_each = selection.verify_each || explicit_selection.verify_each;
     let (header_codegen, explicit_codegen) = (
         selection.codegen.clone(),
@@ -222,6 +226,7 @@ fn parse_arguments(
     options.selection.split_dwarf_file = split_dwarf_file;
     options.selection.keep_value_names = keep_value_names;
     options.selection.verify_each = verify_each;
+    options.selection.reparse_after = reparse_after;
     options.selection.sections = sections;
     options.selection.codegen = driver::CodegenOptions::after(&header_codegen, &explicit_codegen);
     // Policy choices combine: an explicit one replaces the header's.

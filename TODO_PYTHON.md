@@ -3,6 +3,16 @@
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
 is removed once Python's fix is ported.
 
+## Zero entry count lost on MIR reparse
+
+- [ ] Preserve the presence of a zero `function_entry_count` without a profile
+  summary. In `test/x86/frame_layout/size_pushes.ll`, set the count in `!4`
+  to 0. Compare `--asm=full` with and without
+  `--reparse-after=isel.llvm2mir.llvm2mir`. Only the reparse pushes R15, R14
+  and R13 in `size_common_exit`. LLVM policy sees a profile, but MIR has
+  neither `PROFILED` (requires a positive count) nor `profile_counts`
+  (requires the summary), so the push share changes from 0.5 to 1.0.
+
 ## Implicit intrinsic signatures
 
 - [ ] Handle mismatched implicit intrinsic declarations before lowering.
