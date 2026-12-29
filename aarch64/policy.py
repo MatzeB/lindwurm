@@ -35,10 +35,8 @@ class AArch64Policy:
     frame_pointer: str
 
 
-# Optimization facts and permissions, and attributes with no effect on the
-# integer register instructions. Frame lowering will need the original
-# unwind, stack protection and probing attributes.
-_KNOWN = frozenset(
+# Facts, permissions and inlining decisions with no effect on integer code.
+_NO_EFFECT = frozenset(
     {
         "mustprogress",
         "nofree",
@@ -49,18 +47,24 @@ _KNOWN = frozenset(
         "memory",
         "vscale_range",
         "no-trapping-math",
-        "uwtable",
+        "noinline",
+        "alwaysinline",
+        "noundef",
+    }
+)
+
+# Accepted but not yet honored for register-only leaves. Clang emits ssp
+# even on macOS leaves without a frame. Once we accept allocas, refuse
+# functions that need a guard until we can emit it. sspreq always needs one.
+_KNOWN_GAPS = frozenset(
+    {
         "ssp",
         "sspstrong",
         "stack-protector-buffer-size",
-        "probe-stack",
-        "zero-call-used-regs",
-        "noinline",
-        "alwaysinline",
+        "uwtable",
         "optnone",
         "optsize",
         "minsize",
-        "noundef",
     }
 )
 
@@ -100,7 +104,7 @@ def policy_from_attributes(
     frame = "non-leaf-no-reserve"
     for attr in attributes:
         key, value = attr.name, attr.argument
-        if key in _KNOWN:
+        if key in _NO_EFFECT or key in _KNOWN_GAPS:
             continue
         if key == "target-cpu" and isinstance(value, str):
             cpu = _cpu(value)

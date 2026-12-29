@@ -27,6 +27,16 @@ The writers in `aarch64/llvmtables/` emit the following modules in
   function attribute names are errors. Recognizing `+sve` and
   `vscale_range` in integer functions implies no vector support.
 
+## Function attributes
+
+Register-only leaves accept `uwtable`, `optnone`, `optsize` and `minsize`
+without acting on them yet. Clang requests `ssp` even on macOS functions
+without a stack frame. Neither `ssp` nor `sspstrong` needs a guard on
+these leaves. When lowering starts accepting allocas it must refuse any
+function that needs a guard until it can emit one. The unconditional
+request `sspreq`, stack probing (`probe-stack`) and register clearing
+(`zero-call-used-regs`) are refused by name.
+
 ## Registers and operands
 
 GPR32 and GPR64 encode register 31 as zero. Their `sp` variants encode

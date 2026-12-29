@@ -100,3 +100,14 @@ def test_target_attributes() -> None:
     assert module is not None
     with pytest.raises(UnsupportedAttributeError, match="unknown-attribute"):
         aarch64_policy(module.functions[0])
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    ['"zero-call-used-regs"="used-gpr"', '"probe-stack"="inline-asm"', "sspreq"],
+)
+def test_unsupported_protection(attribute: str) -> None:
+    module = parse(StringIO(f"define void @f() {attribute} {{ ret void }}"))
+    assert module is not None
+    with pytest.raises(UnsupportedAttributeError, match=attribute.split("=")[0]):
+        aarch64_policy(module.functions[0])
