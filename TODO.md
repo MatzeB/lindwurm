@@ -96,6 +96,10 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.
 
+- An AArch64 remainder by ±1 becomes zero only at selection, so a user
+  such as a multiply still sees a value: fold `srem`/`urem` by ±1 in the
+  generic simplification, for both targets (x86 output changes).
+
 - Try AArch64 CCMP across blocks (doc/aarch64_isel.md). Measure cycles on
   hardware to weigh fewer mispredictions against speculative work.
 

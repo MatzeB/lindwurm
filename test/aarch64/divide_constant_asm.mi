@@ -1,0 +1,478 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// Divisions and remainders by constants without SDIV or UDIV, in llc's
+// sequences: magic multiplications of 32 bits by SMULL or UMULL, of 64 bits
+// by SMULH or UMULH, of narrow types by MUL; powers of two by shifts, the
+// signed ones biased by CSEL; an exact division by the inverse; remainders
+// from shifted ADD and SUB or MSUB, from the quotient where the division of
+// the same operands is there too, but not from an exact division, whose
+// inverse is right only for multiples. minsize keeps SDIV, not the shift.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @sdiv_7(i32)
+declare i32 @sdiv_minus_7(i32)
+declare i32 @srem_5(i32)
+declare i32 @srem_minus_7(i32)
+declare i32 @srem_12(i32)
+declare i32 @udiv_7(i32)
+declare i64 @udiv_7_i64(i64)
+declare i64 @sdiv_10_i64(i64)
+declare i32 @sdiv_8(i32)
+declare i32 @srem_8(i32)
+declare i32 @udiv_8(i32)
+declare i32 @urem_8(i32)
+declare i32 @sdiv_exact_12(i32)
+declare i16 @sdiv_7_i16(i16)
+declare i8 @udiv_3_i8(i8)
+declare i32 @divrem_10(i32, ptr)
+declare i32 @divrem_minus_4(i32, ptr)
+declare i32 @sdiv_7_minsize(i32) minsize optsize
+declare i32 @udiv_8_minsize(i32) minsize optsize
+declare i32 @exact_after_remainder(i32)
+declare i64 @exact_before_remainder_u64(i64)
+}
+g = import generic
+func @sdiv_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// sdiv_7:
+// 	.cfi_startproc
+// 	movz	w1, #9363
+// 	movk	w1, #37449, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	add	x0, x0, x1, lsr #32
+// 	sbfm	w1, w0, #2, #31
+// 	add	w0, w1, w0, lsr #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_minus_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [-7]
+    %q:llvm<i32> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// sdiv_minus_7:
+// 	.cfi_startproc
+// 	movz	w1, #56173
+// 	movk	w1, #28086, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	ubfm	x1, x1, #32, #63
+// 	sub	w1, w1, w0
+// 	sbfm	w0, w1, #2, #31
+// 	add	w0, w0, w1, lsr #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @srem_5 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [5]
+    %r:llvm<i32> = g.srem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// srem_5:
+// 	.cfi_startproc
+// 	movz	w1, #26215
+// 	movk	w1, #26214, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	sbfm	x2, x1, #33, #63
+// 	add	x2, x2, x1, lsr #63
+// 	add	w2, w2, w2, lsl #2
+// 	sub	w0, w0, w2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @srem_minus_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [-7]
+    %r:llvm<i32> = g.srem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// srem_minus_7:
+// 	.cfi_startproc
+// 	movz	w1, #56173
+// 	movk	w1, #28086, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	ubfm	x1, x1, #32, #63
+// 	sub	w1, w1, w0
+// 	sbfm	w2, w1, #2, #31
+// 	add	w2, w2, w1, lsr #31
+// 	sub	w0, w0, w2
+// 	add	w0, w0, w2, lsl #3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @srem_12 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [12]
+    %r:llvm<i32> = g.srem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// srem_12:
+// 	.cfi_startproc
+// 	movz	w1, #43691
+// 	movk	w1, #10922, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	sbfm	x2, x1, #33, #63
+// 	add	x2, x2, x1, lsr #63
+// 	movz	w1, #12
+// 	msub	w0, w2, w1, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv_7:
+// 	.cfi_startproc
+// 	movz	w1, #37449
+// 	movk	w1, #18724, lsl #16
+// 	umaddl	x0, w0, w1, x1
+// 	ubfm	x0, x0, #33, #63
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv_7_i64 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [7]
+    %q:llvm<i64> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// udiv_7_i64:
+// 	.cfi_startproc
+// 	cmn	x0, #1
+// 	csinc	x0, x0, x0, eq
+// 	movz	x1, #37449
+// 	movk	x1, #18724, lsl #16
+// 	movk	x1, #9362, lsl #32
+// 	movk	x1, #37449, lsl #48
+// 	umulh	x0, x0, x1
+// 	ubfm	x0, x0, #2, #63
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_10_i64 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [10]
+    %q:llvm<i64> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// sdiv_10_i64:
+// 	.cfi_startproc
+// 	orr	x1, xzr, #0x6666666666666666
+// 	movk	x1, #26215
+// 	smulh	x0, x0, x1
+// 	sbfm	x1, x0, #2, #63
+// 	add	x0, x1, x0, lsr #63
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_8 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [8]
+    %q:llvm<i32> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// sdiv_8:
+// 	.cfi_startproc
+// 	add	w1, w0, #7
+// 	cmp	w0, #0
+// 	csel	w1, w1, w0, mi
+// 	sbfm	w0, w1, #3, #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @srem_8 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [8]
+    %r:llvm<i32> = g.srem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// srem_8:
+// 	.cfi_startproc
+// 	subs	w1, wzr, w0
+// 	and	w1, w1, #0x7
+// 	and	w0, w0, #0x7
+// 	csneg	w0, w0, w1, mi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv_8 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [8]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv_8:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #3, #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @urem_8 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [8]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// urem_8:
+// 	.cfi_startproc
+// 	and	w0, w0, #0x7
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_exact_12 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [12]
+    %q:llvm<i32> = g.sdiv [flags=("exact")] %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// sdiv_exact_12:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #2, #31
+// 	movz	w1, #43691
+// 	movk	w1, #43690, lsl #16
+// 	madd	w0, w0, w1, wzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_7_i16 {
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i16> = g.iconst [7]
+    %q:llvm<i16> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// sdiv_7_i16:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #15
+// 	movz	w1, #18725
+// 	madd	w0, w0, w1, wzr
+// 	sbfm	w1, w0, #17, #31
+// 	add	w0, w1, w0, lsr #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv_3_i8 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i8> = g.iconst [3]
+    %q:llvm<i8> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// udiv_3_i8:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xff
+// 	movz	w1, #171
+// 	madd	w0, w0, w1, wzr
+// 	ubfm	w0, w0, #9, #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @divrem_10 {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %3:state = g.store %r, %p, %0
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %3, %q
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divrem_10:
+// 	.cfi_startproc
+// 	movz	w2, #52429
+// 	movk	w2, #52428, lsl #16
+// 	umaddl	x2, w0, w2, xzr
+// 	ubfm	x2, x2, #35, #63
+// 	movz	w3, #10
+// 	msub	w3, w2, w3, w0
+// 	str	w3, [x1]
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @divrem_minus_4 {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [-4]
+    %r:llvm<i32> = g.srem %x, %2, %1
+    %3:state = g.store %r, %p, %0
+    %q:llvm<i32> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %3, %q
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// divrem_minus_4:
+// 	.cfi_startproc
+// 	add	w2, w0, #3
+// 	cmp	w0, #0
+// 	csel	w2, w2, w0, mi
+// 	sub	w2, wzr, w2, asr #2
+// 	add	w0, w0, w2, lsl #2
+// 	str	w0, [x1]
+// 	mov	w0, w2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_7_minsize {
+  attributes minsize optsize
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %q:llvm<i32> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// sdiv_7_minsize:
+// 	.cfi_startproc
+// 	movz	w1, #7
+// 	sdiv	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv_8_minsize {
+  attributes minsize optsize
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [8]
+    %q:llvm<i32> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// udiv_8_minsize:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #3, #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @exact_after_remainder {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [5]
+    %r:llvm<i32> = g.srem %x, %2, %1
+    %3:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    %q:llvm<i32> = g.sdiv [flags=("exact")] %x, %2, %1
+    %v:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %q, %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// exact_after_remainder:
+// 	.cfi_startproc
+// 	movz	w1, #26215
+// 	movk	w1, #26214, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	sbfm	x2, x1, #33, #63
+// 	add	x2, x2, x1, lsr #63
+// 	add	w2, w2, w2, lsl #2
+// 	subs	w2, w0, w2
+// 	movz	w1, #52429
+// 	movk	w1, #52428, lsl #16
+// 	madd	w0, w0, w1, wzr
+// 	csel	w0, w0, w2, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @exact_before_remainder_u64 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [12]
+    %r:llvm<i64> = g.urem %x, %2, %1
+    %3:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    %q:llvm<i64> = g.udiv [flags=("exact")] %x, %2, %1
+    %v:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %q, %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// exact_before_remainder_u64:
+// 	.cfi_startproc
+// 	orr	x1, xzr, #0xaaaaaaaaaaaaaaaa
+// 	movk	x1, #43691
+// 	umulh	x2, x0, x1
+// 	ubfm	x2, x2, #3, #63
+// 	movz	w3, #12
+// 	msub	x2, x2, x3, x0
+// 	ubfm	x0, x0, #2, #63
+// 	madd	x0, x0, x1, xzr
+// 	cmp	x2, #0
+// 	csel	x0, x0, x2, eq
+// 	ret
+// 	.cfi_endproc
+// ```

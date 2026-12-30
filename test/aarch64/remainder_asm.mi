@@ -49,8 +49,12 @@ func @remconst {
 }
 // ```output
 // remconst:
-// 	movz	w1, #3
-// 	sdiv	w2, w0, w1
-// 	msub	w0, w2, w1, w0
+// 	movz	w1, #21846
+// 	movk	w1, #21845, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	sbfm	x2, x1, #32, #63
+// 	add	x2, x2, x1, lsr #63
+// 	add	w2, w2, w2, lsl #1
+// 	sub	w0, w0, w2
 // 	ret
 // ```

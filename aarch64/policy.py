@@ -40,6 +40,9 @@ class AArch64Policy:
     frame_pointer: str
     unwind_table: bool
     async_unwind: bool
+    # `minsize`: divisions by constants stay divisions, as llc's
+    # isIntDivCheap() says (aarch64/isel/arithmetic.py).
+    minimum_size: bool = False
 
 
 # Facts on AArch64 beyond those on every target: code that ignores them is
@@ -123,9 +126,11 @@ def policy_from_attributes(
     tune = None
     flags = ""
     frame = "non-leaf-no-reserve"
-    nounwind = uwtable = async_unwind = False
+    nounwind = uwtable = async_unwind = minimum_size = False
     for attr in attributes:
         key, value = attr.name, attr.argument
+        if key == "minsize" and not attr.is_string:
+            minimum_size = True
         if key in _NO_EFFECT or key in _KNOWN_GAPS:
             continue
         if key == "nounwind" and not attr.is_string:
@@ -168,6 +173,7 @@ def policy_from_attributes(
         frame,
         uwtable or not nounwind,
         async_unwind,
+        minimum_size,
     )
 
 

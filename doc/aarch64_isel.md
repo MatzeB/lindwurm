@@ -287,6 +287,28 @@ rotate count when it preserves all those bits. Mask the count for i1
 through i4 because the higher bits of an argument or a truncated value
 can be arbitrary. Explicit return attributes can also require an extension.
 
+A division or remainder by a constant becomes llc's sequence, without
+SDIV or UDIV, from the plans of isel/magic_division.py. A magic number of
+32 bits takes SMULL or UMULL and reads the high half by a shift, one of
+64 bits SMULH or UMULH; up to 16 bits, or where a bounded dividend keeps
+the product within a register, MUL and a shift. A signed magic number
+whose sign differs from the divisor's adds or subtracts the dividend; at
+32 bits ADD adds the high half to the dividend's whole register, of which
+only the low half is read. An unsigned plan that rounds down increments
+the dividend: at 32 bits UMADDL adds the magic number to the product, at
+64 bits CMN and CSINC saturate the increment, as the largest dividend
+keeps its quotient. An unsigned power of two is a shift or an AND, a
+signed one adds `2^k - 1` to a negative dividend by CSEL on its sign
+before the shift, or the dividend's shifted sign where the addend has no
+immediate; its remainder masks the dividend and its negation and selects
+by CSNEG. An `exact` division multiplies by the inverse of the odd part.
+A remainder subtracts the product of quotient and divisor: by one shifted
+ADD or SUB for a factor of `±2^n ± 1`, by llc's two shifted operations
+for another positive odd factor, by MSUB otherwise; where a division of
+the same operands in the block computes the quotient anyway, the
+remainder takes it, as llc's visitREM. `minsize` keeps SDIV and UDIV for
+all but unsigned powers of two and ±1, as llc's isIntDivCheap().
+
 An extension changes nothing where the carrier already holds the value
 extended. Selection asks `isel/carrier_extensions.py` at its first
 extension of a function: what each narrow carrier holds above its source

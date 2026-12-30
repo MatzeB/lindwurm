@@ -4,14 +4,16 @@ carry chains, intrinsics, and the constants and addresses of operands."""
 
 from __future__ import annotations
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import matchers as g
 from isel.carry_chain import chained_carry
+from isel.generic_analysis.bounds import unsigned_upper_bound
 from isel.generic_ext_ops import (
     I_PtrAdd,
     I_SubBorrow,
 )
 from isel.generic_ops import (
+    BinOpProperties,
     BuiltinCallProperties,
     CompareProperties,
     I_Add,
@@ -39,9 +41,16 @@ from isel.generic_ops import (
 from isel.isel import (
     Forward,
 )
+from isel.magic_division import (
+    bounded_unsigned_division,
+    exact_division,
+    is_power_of_two,
+    signed_division,
+    unsigned_division,
+)
 from isel.mir_state import standing_states
 from llvm_ir.constants import BlockAddress
-from llvm_ir.instructions import Predicate
+from llvm_ir.instructions import FLAG_EXACT, Predicate
 from mir.arbitrary import arbitrary_state
 from mir.block_address import constant_block_address_symbol
 from mir.mioperation import (
@@ -75,6 +84,8 @@ from ..gen.instructions import (
     I_BICXrs,
     I_CLZWr,
     I_CLZXr,
+    I_CSELWr,
+    I_CSELXr,
     I_CSINCWr,
     I_CSINCXr,
     I_CSNEGWr,
@@ -112,6 +123,7 @@ from ..gen.instructions import (
     I_SDIVWr,
     I_SDIVXr,
     I_SMADDLrrr,
+    I_SMULHrr,
     I_SUBSWrs,
     I_SUBSXrs,
     I_SUBWri,
@@ -125,10 +137,12 @@ from ..gen.instructions import (
     I_UDIVWr,
     I_UDIVXr,
     I_UMADDLrrr,
+    I_UMULHrr,
     LDRXuiProperties,
 )
 from ..moves import MOVaddr
 from ..operands import PageReference, encode_logical
+from ..policy import AArch64Policy
 from .conditions import (
     _CONDITIONS,
     _conditional_compare,
@@ -699,9 +713,287 @@ def _long_factors(
 _DIVISION = (I_SDiv, I_UDiv, I_SRem, I_URem)
 
 
+_LSR = 64
+_ASR = 128
+# Condition codes of CSEL and friends.
+_EQ = 0
+_MI = 4
+_PL = 5
+
+
+def _right(
+    ctx: Context, value: Value, amount: int, width: int, *, signed: bool
+) -> Value:
+    """An immediate right shift; none for zero."""
+    if amount == 0:
+        return value
+    if signed:
+        name = I_SBFMWri if width == 32 else I_SBFMXri
+    else:
+        name = I_UBFMWri if width == 32 else I_UBFMXri
+    return _instruction(ctx, name, value, immr=amount, imms=width - 1)
+
+
+def _plus(ctx: Context, a: Value | None, b: Value, width: int, shift: int = 0) -> Value:
+    """`a + (b shifted)`, `shift` coded as the shifted-register forms read it."""
+    return _instruction(ctx, I_ADDWrs if width == 32 else I_ADDXrs, a, b, shift=shift)
+
+
+def _minus(
+    ctx: Context, a: Value | None, b: Value, width: int, shift: int = 0
+) -> Value:
+    return _instruction(ctx, I_SUBWrs if width == 32 else I_SUBXrs, a, b, shift=shift)
+
+
+def _masked(ctx: Context, value: Value, mask: int, width: int) -> Value:
+    encoded = encode_logical(mask, width)
+    assert encoded is not None
+    return _instruction(ctx, I_ANDWri if width == 32 else I_ANDXri, value, imm=encoded)
+
+
+def _remainder(
+    ctx: Context, x: Value, quotient: Value, divisor: int, width: int
+) -> Value:
+    """`x - quotient * divisor` modulo 2^width in llc's forms: one shifted
+    ADD or SUB of the quotient for a factor of `±2^n ± 1` (`x % 7` is
+    `x + (q - (q << 3))`, `x % -7` is `(x - q) + (q << 3)`), llc's two
+    shifted operations for other odd factors, MSUB otherwise."""
+    half = 1 << (width - 1)
+    factor = (divisor + half) % (1 << width) - half
+    magnitude = abs(factor)
+    n = magnitude.bit_length() - 1
+    if magnitude == 1:
+        return (_minus if factor > 0 else _plus)(ctx, x, quotient, width)
+    if magnitude == 1 << n:
+        return (_minus if factor > 0 else _plus)(ctx, x, quotient, width, n)
+    if magnitude == (1 << n) + 1:
+        product = _plus(ctx, quotient, quotient, width, n)
+        return (_minus if factor > 0 else _plus)(ctx, x, product, width)
+    if magnitude == (1 << (n + 1)) - 1:
+        if factor > 0:
+            return _plus(ctx, x, _minus(ctx, quotient, quotient, width, n + 1), width)
+        return _plus(ctx, _minus(ctx, x, quotient, width), quotient, width, n + 1)
+    if factor > 0 and (plan := _fast_product(magnitude)):
+        kind, m, k, reuse = plan
+        name = _REG[kind][int(width == 64)]
+        part = _instruction(ctx, name, quotient, quotient, shift=m)
+        product = _instruction(ctx, name, part if reuse else quotient, part, shift=k)
+        return (_minus if factor > 0 else _plus)(ctx, x, product, width)
+    msub = I_MSUBWrrr if width == 32 else I_MSUBXrrr
+    return _instruction(
+        ctx, msub, quotient, _materialize(ctx, factor % (1 << width), width), x
+    )
+
+
+def _signed_power_of_two(
+    ctx: Context, x: Value, divisor: int, width: int, *, remainder: bool
+) -> Value:
+    """`x / ±2^k` and `x % ±2^k` for a sign-extended `x`, as llc's
+    BuildSDIVPow2 for AArch64: the dividend biased by `2^k - 1` where it is
+    negative, chosen by CSEL on its sign, then an arithmetic shift."""
+    k = abs(divisor).bit_length() - 1
+    mask = (1 << k) - 1
+    if remainder:
+        if k == 1:
+            # The low bit, negated for a negative dividend.
+            low = _masked(ctx, x, 1, width)
+            flags = _compare_imm(ctx, x, 0, width)
+            assert flags is not None
+            name = I_CSNEGWr if width == 32 else I_CSNEGXr
+            return _instruction(ctx, name, low, low, flags, cond=_PL)
+        # The low bits of x where -x is negative, else those of -x negated.
+        negs = I_SUBSWrs if width == 32 else I_SUBSXrs
+        negated = _instruction(ctx, negs, None, x, shift=0)
+        flags = _flags(negated)
+        low = _masked(ctx, x, mask, width)
+        other = _masked(ctx, negated, mask, width)
+        name = I_CSNEGWr if width == 32 else I_CSNEGXr
+        return _instruction(ctx, name, low, other, flags, cond=_MI)
+    if k == 1:
+        biased = _plus(ctx, x, x, width, _LSR + width - 1)
+    elif mask < 4096:
+        plus = _instruction(
+            ctx, I_ADDWri if width == 32 else I_ADDXri, x, imm=mask, shift=0
+        )
+        flags = _compare_imm(ctx, x, 0, width)
+        assert flags is not None
+        name = I_CSELWr if width == 32 else I_CSELXr
+        biased = _instruction(ctx, name, plus, x, flags, cond=_MI)
+    else:
+        sign = _right(ctx, x, width - 1, width, signed=True)
+        biased = _plus(ctx, x, sign, width, _LSR + width - k)
+    if divisor < 0:
+        return _minus(ctx, None, biased, width, _ASR + k)
+    return _right(ctx, biased, k, width, signed=True)
+
+
+def _signed_magic(ctx: Context, x: Value, bits: int, divisor: int, width: int) -> Value:
+    """The quotient of a sign-extended `x` by a constant that is no power of
+    two (isel/magic_division.py), in llc's sequences: up to 16 bits a MUL of
+    the value's own magic number, at 32 bits SMULL, at 64 SMULH."""
+    if bits <= 16:
+        plan = signed_division(divisor, bits)
+        fix_up = (divisor > 0) != (plan.magic > 0) and plan.magic != 0
+        product = _instruction(
+            ctx, I_MADDWrrr, x, _materialize(ctx, plan.magic & 0xFFFFFFFF, 32), None
+        )
+        if not fix_up:
+            t = _right(ctx, product, bits + plan.shift, 32, signed=True)
+            return _plus(ctx, t, product, 32, _LSR + 31)
+        high = _right(ctx, product, bits, 32, signed=True)
+        t = (_plus if divisor > 0 else _minus)(ctx, high, x, 32)
+        return _plus(ctx, _right(ctx, t, plan.shift, 32, signed=True), t, 32, _LSR + 31)
+    plan = signed_division(divisor, width)
+    fix_up = (divisor > 0) != (plan.magic > 0)
+    if width == 64:
+        magic = _materialize(ctx, plan.magic % (1 << 64), 64)
+        t = _instruction(ctx, I_SMULHrr, x, magic)
+        if fix_up:
+            t = (_plus if divisor > 0 else _minus)(ctx, t, x, 64)
+        return _plus(ctx, _right(ctx, t, plan.shift, 64, signed=True), t, 64, _LSR + 63)
+    magic = _materialize(ctx, plan.magic % (1 << 32), 32)
+    product = _instruction(ctx, I_SMADDLrrr, x, magic, None)
+    if not fix_up:
+        # Bit 63 of the product is the sign of its high half.
+        t = _right(ctx, product, 32 + plan.shift, 64, signed=True)
+        return _plus(ctx, t, product, 64, _LSR + 63)
+    if divisor > 0:
+        # The high half added to all of x's register: only the low 32 bits
+        # of the sum are read.
+        t = _instruction(ctx, I_ADDXrs, x, product, shift=_LSR + 32)
+    else:
+        t = _minus(ctx, _right(ctx, product, 32, 64, signed=False), x, 32)
+    return _plus(ctx, _right(ctx, t, plan.shift, 32, signed=True), t, 32, _LSR + 31)
+
+
+def _unsigned_magic(
+    ctx: Context, x: Value, divisor: int, width: int, largest: int
+) -> Value:
+    """The quotient of a zero-extended `x <= largest` by a constant that is
+    no power of two. Where a product of the bounded magic number fits a
+    register, MUL and a shift (llc's narrow sequence). Otherwise at 32 bits
+    UMULL, or UMADDL with the magic number as addend for the increment,
+    `(x + 1) * m`; at 64 bits UMULH, the increment saturating by CMN and
+    CINC (the largest dividend keeps its quotient either way)."""
+    bounded = bounded_unsigned_division(divisor, largest)
+    if width == 32 and bounded.magic * largest < 1 << 32:
+        magic = _materialize(ctx, bounded.magic, 32)
+        product = _instruction(ctx, I_MADDWrrr, x, magic, None)
+        return _right(ctx, product, bounded.shift, 32, signed=False)
+    if bounded.magic * largest < 1 << 64 and (width == 64 or bounded.magic < 1 << 32):
+        if width == 32:
+            magic = _materialize(ctx, bounded.magic, 32)
+            product = _instruction(ctx, I_UMADDLrrr, x, magic, None)
+        else:
+            magic = _materialize(ctx, bounded.magic, 64)
+            product = _instruction(ctx, I_MADDXrrr, x, magic, None)
+        return _right(ctx, product, bounded.shift, 64, signed=False)
+    plan = unsigned_division(divisor, width, largest)
+    operand = _right(ctx, x, plan.pre_shift, width, signed=False)
+    if width == 32:
+        magic = _materialize(ctx, plan.magic, 32)
+        addend = magic if plan.increment else None
+        product = _instruction(ctx, I_UMADDLrrr, operand, magic, addend)
+        return _right(ctx, product, 32 + plan.shift, 64, signed=False)
+    if plan.increment:
+        flags = _compare_imm(ctx, operand, -1, 64)
+        assert flags is not None
+        operand = _instruction(ctx, I_CSINCXr, operand, operand, flags, cond=_EQ)
+    high = _instruction(ctx, I_UMULHrr, operand, _materialize(ctx, plan.magic, 64))
+    return _right(ctx, high, plan.shift, 64, signed=False)
+
+
+def _sibling_quotient(op: Operation, lhs: Value, number: int) -> Value | None:
+    """The quotient of a division in the block of the remainder `op` that
+    divides `lhs` by `number` as well, and not `exact`."""
+    division = I_SDiv if op.name is I_SRem else I_UDiv
+    for use in g.data_uses(lhs):
+        if not isinstance(use, OpOperand):
+            continue
+        other = use.owner
+        if other.name is not division or other.block is not op.block:
+            continue
+        # An exact quotient multiplies by the inverse: right only for the
+        # multiples that the remainder is asked about.
+        if other.props(BinOpProperties).flags & FLAG_EXACT:
+            continue
+        a, b = g.data_inputs(other)
+        if a is lhs and g.int_constant(b) == number:
+            return other.results[0]
+    return None
+
+
+def _divide_by_constant(ctx: Context, op: Operation) -> Value | None:
+    """A division or remainder by a constant without SDIV or UDIV, as llc:
+    by multiplication (isel/magic_division.py), shifts for powers of two,
+    the inverse for an `exact` division. `minsize` keeps the division where
+    llc's isIntDivCheap() does, all but by one and unsigned powers of two."""
+    lhs, rhs = g.data_inputs(op)
+    number = g.int_constant(rhs)
+    bits = g.integer_bits(lhs)
+    if number is None or bits > 64:
+        return None
+    width = _width(lhs)
+    signed = op.name in (I_SDiv, I_SRem)
+    remainder = op.name in (I_SRem, I_URem)
+    divisor = number & ((1 << bits) - 1)
+    if signed and divisor >> (bits - 1):
+        divisor -= 1 << bits
+    magnitude = abs(divisor)
+    if divisor == 0:
+        return None
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    if policy.minimum_size and not (
+        magnitude == 1 or (not signed and is_power_of_two(divisor))
+    ):
+        return None
+    if magnitude == 1:
+        if remainder:
+            return _materialize(ctx, 0, width)
+        if divisor < 0:
+            return _minus(ctx, None, lhs, width)
+        return _plus(ctx, None, lhs, width)
+    if not signed and is_power_of_two(divisor):
+        k = divisor.bit_length() - 1
+        if remainder:
+            return _masked(ctx, lhs, divisor - 1, width)
+        x = _extend(ctx, lhs, bits, width, False) if bits < width else lhs
+        return _right(ctx, x, k, width, signed=False)
+    x = _extend(ctx, lhs, bits, width, signed) if bits < width else lhs
+    if op.props(BinOpProperties).flags & FLAG_EXACT and not remainder:
+        # The inverse of the odd part undoes its multiplication modulo
+        # 2^width; the shift drops the low zero bits.
+        plan = exact_division(divisor, width)
+        shifted = _right(ctx, x, plan.shift, width, signed=signed)
+        if plan.inverse == 1:
+            return shifted
+        if plan.inverse == (1 << width) - 1:
+            return _minus(ctx, None, shifted, width)
+        madd = I_MADDWrrr if width == 32 else I_MADDXrrr
+        return _instruction(
+            ctx, madd, shifted, _materialize(ctx, plan.inverse, width), None
+        )
+    if remainder and (quotient := _sibling_quotient(op, lhs, number)):
+        # As llc's visitREM: from the quotient a division computes anyway.
+        return _remainder(ctx, x, quotient, divisor, width)
+    if signed and is_power_of_two(magnitude):
+        return _signed_power_of_two(ctx, x, divisor, width, remainder=remainder)
+    if signed:
+        quotient = _signed_magic(ctx, x, bits, divisor, width)
+    else:
+        largest = min(unsigned_upper_bound(lhs), (1 << bits) - 1)
+        quotient = _unsigned_magic(ctx, x, divisor, width, max(largest, 1))
+    if remainder:
+        return _remainder(ctx, x, quotient, divisor, width)
+    return quotient
+
+
 def _divide(ctx: Context, op: Operation) -> Value:
     # Division never traps here. The generic state chain prevents speculating
     # a division where zero or overflow traps on the target.
+    if (result := _divide_by_constant(ctx, op)) is not None:
+        return result
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
     signed = op.name in (I_SDiv, I_SRem)
