@@ -42,18 +42,16 @@ func @copy {
 }
 // ```output
 // copy:
-// 	sub	sp, sp, #48
-// 	stp	x29, x30, [sp, #32]
-// 	add	x29, sp, #32
-// 	stp	x1, x2, [sp, #8]
-// 	str	x0, [sp]
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	stp	x1, x2, [sp, #24]
+// 	str	x0, [sp, #16]
 // 	bl	memcpy
-// 	ldp	x1, x0, [sp]
-// 	ldr	x2, [sp, #16]
+// 	ldp	x1, x0, [sp, #16]
+// 	ldr	x2, [sp, #32]
 // 	bl	memmove
-// 	ldr	x0, [sp]
-// 	ldp	x29, x30, [sp, #32]
-// 	add	sp, sp, #48
+// 	ldr	x0, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
 // 	ret
 // ```
 func @narrow {
@@ -89,15 +87,13 @@ func @volatile {
 }
 // ```output
 // volatile:
-// 	sub	sp, sp, #32
-// 	stp	x29, x30, [sp, #16]
-// 	add	x29, sp, #16
-// 	stp	x0, x2, [sp]
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	stp	x0, x2, [sp, #16]
 // 	bl	memcpy
 // 	movz	w1, #1
-// 	ldp	x0, x2, [sp]
+// 	ldp	x0, x2, [sp, #16]
 // 	bl	memset
-// 	ldp	x29, x30, [sp, #16]
-// 	add	sp, sp, #32
+// 	ldp	x29, x30, [sp], #32
 // 	ret
 // ```

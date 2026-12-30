@@ -7,7 +7,10 @@ regalloc/frame_layout.py: by density, in holes, and sharing storage by
 lifetime regions and spill contents.
 The body sees a constant SP. As llc, a frame of 512 bytes or more, or
 one without locals, moves SP with its first save and last restore
-(pre- and post-indexed), the rest of a large one apart. Reserve X16 only
+(pre- and post-indexed), the rest of a large one apart. A smaller frame
+without outgoing arguments puts its saves at the bottom, below the
+locals, so that these two instructions allocate and free all of it;
+Darwin keeps them at the top for compact unwind. Reserve X16 only
 when a load or store may need a base beyond its own offset range.
 """
 
@@ -117,6 +120,12 @@ _HOOKS = CalleeSaveHooks(
 )
 
 
+# The largest frame the first save can allocate and the last restore
+# free, by the size of that group: LDRXpost reaches 255 bytes, LDPXpost
+# 504, both rounded down to the stack alignment.
+_WRITEBACK_LIMIT = {1: 240, 2: 496}
+
+
 def _align(n: int, alignment: int = 16) -> int:
     return (n + alignment - 1) & -alignment
 
@@ -128,6 +137,8 @@ class Frame:
     slots: dict[Register, StackObject]
     local: int
     size: int
+    # The saves lie at the bottom of the frame and allocate all of it.
+    bottom: bool
     fp: bool
     save: Block
     region: set[Block]
@@ -311,14 +322,36 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             slot.offset = slot.outgoing_offset
             # A narrow value can own a whole eight-byte argument slot.
             offset = max(offset, slot.offset + max(slot.size_bytes, slot.alignment))
+    outgoing = offset
     am = AnalysisManager(function)
-    offset = _place_locals(function, set(slots.values()), offset, am)
-    offset = _align(offset)
+    offset = _align(_place_locals(function, set(slots.values()), offset, am))
+    area = _align(8 * len(slots))
+    # A small frame without outgoing arguments puts the saves at its
+    # bottom, so that the first save allocates all of it and the last
+    # restore frees it. Darwin keeps the frame record at the top, where
+    # compact unwind expects it with the other pairs adjacent below.
+    bottom = bool(
+        groups
+        and not policy.darwin
+        and not outgoing
+        and offset
+        and area + offset <= _WRITEBACK_LIMIT[len(groups[0])]
+    )
+    end = offset
+    if bottom:
+        for slot in function.stack_objects:
+            if (
+                slot.offset is not None
+                and slot.pushed is None
+                and slot.incoming_offset is None
+            ):
+                slot.offset += area
+        offset = 0
     for group in groups:
         for reg in group:
             slots[reg].offset = offset
             offset += 8
-    size = _align(offset)
+    size = area + end if bottom else _align(offset)
     if size >= 1 << 31:
         raise RefusedInputError(f"@{function.name}: unsupported frame size {size}")
     for slot in function.stack_objects:
@@ -354,6 +387,7 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
         slots,
         local,
         size,
+        bottom,
         fp,
         save_block,
         region,
@@ -457,9 +491,10 @@ def _writeback(
 
 def _writes_back(frame: Frame) -> bool:
     """Whether the first save and the last restore move SP: llc's form
-    unless locals share a single adjustment with the save area."""
-    return bool(frame.groups) and frame.size - frame.local == _align(
-        8 * len(frame.slots)
+    unless locals share a single adjustment with the save area, and ours
+    when the saves lie at the bottom of the frame."""
+    return bool(frame.groups) and (
+        frame.bottom or frame.size - frame.local == _align(8 * len(frame.slots))
     )
 
 

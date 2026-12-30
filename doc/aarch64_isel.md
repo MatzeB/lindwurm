@@ -826,12 +826,24 @@ whose contents are never live at the same time: frame lowering rebuilds
 their contents SSA (`regalloc/stack_ssa.py`) from the spills and reloads
 first. The slots of the save area take no part; callee_saves() has taken
 them out before, and the save point is chosen from which blocks access
-slots, not from where they lie. Allocate the frame as llc does: one SUB
-and the saves at positive offsets when locals share the adjustment and
-the whole frame is below 512 bytes; otherwise the first save moves SP
-over the save area (STP or STR pre-indexed) and the last restore moves
-it back (post-indexed), with a separate adjustment for the rest. The
-512-byte limit is llc's, and keeps all save pairs in range. Expand large
+slots, not from where they lie. A frame of 512 bytes or more, or one
+without locals, is allocated as llc does: the first save moves SP over
+the save area (STP or STR pre-indexed) and the last restore moves it
+back (post-indexed), with a separate adjustment for the rest. The
+512-byte limit is llc's, and keeps all save pairs in range. A smaller
+frame with locals and without outgoing stack arguments puts the save
+area at its bottom, below the locals, as GCC does, so that the first
+save allocates the whole frame and the last restore frees it: two
+instructions fewer than llc's single SUB with the saves at positive
+offsets and the matching ADD. The reach of the post-indexed restore
+bounds it, 496 bytes for a pair and 240 for LR alone; a larger frame,
+or one with outgoing arguments that must lie at SP, keeps llc's form.
+The frame record then sits at SP, so FP equals SP in the body, and the
+unwind rows follow from the write-back offsets as before. Darwin keeps
+llc's form: compact unwind expects the frame record at the top of the
+frame with the other pairs directly below it. There is no stack
+protector on AArch64 yet, so no guard needs to separate locals from
+the saved LR; one would have to sit above the locals. Expand large
 adjustments in shifted and unshifted parts.
 Reserve X16 for large offsets only if the frame could reach 4096 times
 the narrowest direct stack access. Count both argument areas, padded

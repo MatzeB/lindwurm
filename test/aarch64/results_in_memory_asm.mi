@@ -164,40 +164,37 @@ func @choose {
 // ```output
 // choose:
 // 	.cfi_startproc
-// 	sub	sp, sp, #96
-// 	stp	x29, x30, [sp, #80]
-// 	add	x29, sp, #80
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
+// 	stp	x29, x30, [sp, #-96]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 96
+// 	.cfi_offset w30, -88
+// 	.cfi_offset w29, -96
 // 	tbnz	w0, #0, .LBB3_2
 // 	stp	xzr, xzr, [x8]
 // 	stp	xzr, xzr, [x8, #16]
 // 	stp	xzr, xzr, [x8, #32]
 // 	stp	xzr, xzr, [x8, #48]
 // 	str	x1, [x8, #64]
-// 	ldp	x29, x30, [sp, #80]
-// 	add	sp, sp, #96
+// 	ldp	x29, x30, [sp], #96
 // 	ret
 // .LBB3_2:
-// 	str	x8, [sp]
-// 	add	x8, sp, #8
+// 	str	x8, [sp, #16]
+// 	add	x8, sp, #24
 // 	mov	x0, x1
 // 	bl	nine
-// 	add	x0, sp, #8
+// 	add	x0, sp, #24
 // 	ldp	x1, x2, [x0]
 // 	ldp	x3, x4, [x0, #16]
 // 	ldp	x5, x6, [x0, #32]
 // 	ldp	x7, x8, [x0, #48]
 // 	ldr	x0, [x0, #64]
-// 	ldr	x9, [sp]
+// 	ldr	x9, [sp, #16]
 // 	stp	x1, x2, [x9]
 // 	stp	x3, x4, [x9, #16]
 // 	stp	x5, x6, [x9, #32]
 // 	stp	x7, x8, [x9, #48]
 // 	str	x0, [x9, #64]
-// 	ldp	x29, x30, [sp, #80]
-// 	add	sp, sp, #96
+// 	ldp	x29, x30, [sp], #96
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -219,26 +216,24 @@ func @sum_nine {
 // ```output
 // sum_nine:
 // 	.cfi_startproc
-// 	sub	sp, sp, #96
-// 	stp	x29, x30, [sp, #80]
-// 	add	x29, sp, #80
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	add	x8, sp, #8
-// 	str	x0, [sp]
+// 	stp	x29, x30, [sp, #-96]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 96
+// 	.cfi_offset w30, -88
+// 	.cfi_offset w29, -96
+// 	add	x8, sp, #24
+// 	str	x0, [sp, #16]
 // 	mov	x0, x1
-// 	ldr	x1, [sp]
+// 	ldr	x1, [sp, #16]
 // 	blr	x1
-// 	add	x0, sp, #8
+// 	add	x0, sp, #24
 // 	ldp	x1, x2, [x0]
 // 	ldr	x3, [x0, #16]
 // 	ldr	x0, [x0, #64]
 // 	add	x1, x1, x2
 // 	add	x1, x1, x3
 // 	add	x0, x1, x0
-// 	ldp	x29, x30, [sp, #80]
-// 	add	sp, sp, #96
+// 	ldp	x29, x30, [sp], #96
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -259,15 +254,14 @@ func @sum_wide {
 // ```output
 // sum_wide:
 // 	.cfi_startproc
-// 	sub	sp, sp, #96
-// 	stp	x29, x30, [sp, #80]
-// 	add	x29, sp, #80
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	add	x8, sp, #0
+// 	stp	x29, x30, [sp, #-96]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 96
+// 	.cfi_offset w30, -88
+// 	.cfi_offset w29, -96
+// 	add	x8, sp, #16
 // 	bl	wide
-// 	add	x0, sp, #0
+// 	add	x0, sp, #16
 // 	add	x1, x0, #16
 // 	ldr	x1, [x1, #8]
 // 	ldr	x2, [x0, #16]
@@ -281,8 +275,7 @@ func @sum_wide {
 // 	adcs	x1, x1, x3
 // 	eor	x0, x2, x0
 // 	eor	x1, x1, x5
-// 	ldp	x29, x30, [sp, #80]
-// 	add	sp, sp, #96
+// 	ldp	x29, x30, [sp], #96
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -6,6 +6,8 @@ declare void @h(ptr)
 declare void @below(i64) uwtable
 declare void @limit(i64) uwtable
 declare void @nolocals() uwtable
+declare void @single_below(i64) uwtable "frame-pointer"="none"
+declare void @single_limit(i64) uwtable "frame-pointer"="none"
 }
 g = import generic
 func @below {
@@ -22,21 +24,18 @@ func @below {
 // ```output
 // below:
 // 	.cfi_startproc
-// 	sub	sp, sp, #496
+// 	stp	x29, x30, [sp, #-496]!
 // 	.cfi_def_cfa_offset 496
-// 	stp	x29, x30, [sp, #480]
-// 	.cfi_offset w29, -16
-// 	.cfi_offset w30, -8
-// 	add	x29, sp, #480
-// 	.cfi_def_cfa w29, 16
-// 	add	x0, sp, #0
+// 	.cfi_offset w29, -496
+// 	.cfi_offset w30, -488
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 496
+// 	add	x0, sp, #16
 // 	bl	h
-// 	ldp	x29, x30, [sp, #480]
-// 	.cfi_def_cfa wsp, 496
+// 	ldp	x29, x30, [sp], #496
+// 	.cfi_def_cfa wsp, 0
 // 	.cfi_restore w29
 // 	.cfi_restore w30
-// 	add	sp, sp, #496
-// 	.cfi_def_cfa_offset 0
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -96,6 +95,60 @@ func @nolocals {
 // 	.cfi_def_cfa wsp, 0
 // 	.cfi_restore w29
 // 	.cfi_restore w30
+// 	ret
+// 	.cfi_endproc
+// ```
+// A lone save of LR restores with a post-index of at most 240 bytes.
+func @single_below {
+  attributes uwtable "frame-pointer"="none"
+  ^entry(%0:state, %x:llvm<i64>):
+    %h:llvm<ptr> = g.global [@h]
+    %1:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr> = g.alloca [allocated_type=llvm<[28 x i64]>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %h, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// single_below:
+// 	.cfi_startproc
+// 	str	x30, [sp, #-240]!
+// 	.cfi_def_cfa_offset 240
+// 	.cfi_offset w30, -240
+// 	add	x0, sp, #16
+// 	bl	h
+// 	ldr	x30, [sp], #240
+// 	.cfi_def_cfa_offset 0
+// 	.cfi_restore w30
+// 	ret
+// 	.cfi_endproc
+// ```
+// A lone save of LR restores with a post-index of at most 240 bytes.
+func @single_limit {
+  attributes uwtable "frame-pointer"="none"
+  ^entry(%0:state, %x:llvm<i64>):
+    %h:llvm<ptr> = g.global [@h]
+    %1:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr> = g.alloca [allocated_type=llvm<[30 x i64]>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %h, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// single_limit:
+// 	.cfi_startproc
+// 	sub	sp, sp, #256
+// 	.cfi_def_cfa_offset 256
+// 	str	x30, [sp, #240]
+// 	.cfi_offset w30, -16
+// 	add	x0, sp, #0
+// 	bl	h
+// 	ldr	x30, [sp, #240]
+// 	.cfi_restore w30
+// 	add	sp, sp, #256
+// 	.cfi_def_cfa_offset 0
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -35,18 +35,16 @@ func @disjoint {
 // ```output
 // disjoint:
 // 	.cfi_startproc
-// 	sub	sp, sp, #80
-// 	stp	x29, x30, [sp, #64]
-// 	add	x29, sp, #64
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	add	x0, sp, #0
+// 	stp	x29, x30, [sp, #-80]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 80
+// 	.cfi_offset w30, -72
+// 	.cfi_offset w29, -80
+// 	add	x0, sp, #16
 // 	bl	use
-// 	add	x0, sp, #0
+// 	add	x0, sp, #16
 // 	bl	use
-// 	ldp	x29, x30, [sp, #64]
-// 	add	sp, sp, #80
+// 	ldp	x29, x30, [sp], #80
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -70,18 +68,16 @@ func @overlapping {
 // ```output
 // overlapping:
 // 	.cfi_startproc
-// 	sub	sp, sp, #144
-// 	stp	x29, x30, [sp, #128]
-// 	add	x29, sp, #128
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	add	x0, sp, #64
+// 	stp	x29, x30, [sp, #-144]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 144
+// 	.cfi_offset w30, -136
+// 	.cfi_offset w29, -144
+// 	add	x0, sp, #80
 // 	bl	use
-// 	add	x0, sp, #0
+// 	add	x0, sp, #16
 // 	bl	use
-// 	ldp	x29, x30, [sp, #128]
-// 	add	sp, sp, #144
+// 	ldp	x29, x30, [sp], #144
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -107,20 +103,18 @@ func @escaped {
 // ```output
 // escaped:
 // 	.cfi_startproc
-// 	sub	sp, sp, #144
-// 	stp	x29, x30, [sp, #128]
-// 	add	x29, sp, #128
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	add	x0, sp, #0
+// 	stp	x29, x30, [sp, #-144]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 144
+// 	.cfi_offset w30, -136
+// 	.cfi_offset w29, -144
+// 	add	x0, sp, #16
 // 	bl	use
-// 	add	x0, sp, #0
+// 	add	x0, sp, #16
 // 	bl	keep
-// 	add	x0, sp, #64
+// 	add	x0, sp, #80
 // 	bl	use
-// 	ldp	x29, x30, [sp, #128]
-// 	add	sp, sp, #144
+// 	ldp	x29, x30, [sp], #144
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -305,23 +299,14 @@ func @spills {
 // ```output
 // spills:
 // 	.cfi_startproc
-// 	sub	sp, sp, #128
-// 	stp	x29, x30, [sp, #96]
-// 	stp	x19, x20, [sp, #112]
-// 	add	x29, sp, #96
-// 	.cfi_def_cfa w29, 32
-// 	.cfi_offset w20, -8
-// 	.cfi_offset w19, -16
-// 	.cfi_offset w30, -24
-// 	.cfi_offset w29, -32
-// 	bl	opaque
-// 	str	x0, [sp, #8]
-// 	bl	opaque
-// 	str	x0, [sp, #16]
-// 	bl	opaque
-// 	str	x0, [sp, #24]
-// 	bl	opaque
-// 	str	x0, [sp, #32]
+// 	stp	x29, x30, [sp, #-128]!
+// 	stp	x19, x20, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 128
+// 	.cfi_offset w20, -104
+// 	.cfi_offset w19, -112
+// 	.cfi_offset w30, -120
+// 	.cfi_offset w29, -128
 // 	bl	opaque
 // 	str	x0, [sp, #40]
 // 	bl	opaque
@@ -337,23 +322,19 @@ func @spills {
 // 	bl	opaque
 // 	str	x0, [sp, #88]
 // 	bl	opaque
-// 	str	x0, [sp]
-// 	ldr	x0, [sp, #8]
+// 	str	x0, [sp, #96]
 // 	bl	opaque
-// 	ldr	x1, [sp]
-// 	add	x19, x1, x0
-// 	ldr	x0, [sp, #16]
+// 	str	x0, [sp, #104]
 // 	bl	opaque
-// 	add	x19, x19, x0
-// 	ldr	x0, [sp, #24]
+// 	str	x0, [sp, #112]
 // 	bl	opaque
-// 	add	x19, x19, x0
-// 	ldr	x0, [sp, #32]
+// 	str	x0, [sp, #120]
 // 	bl	opaque
-// 	add	x19, x19, x0
+// 	str	x0, [sp, #32]
 // 	ldr	x0, [sp, #40]
 // 	bl	opaque
-// 	add	x19, x19, x0
+// 	ldr	x1, [sp, #32]
+// 	add	x19, x1, x0
 // 	ldr	x0, [sp, #48]
 // 	bl	opaque
 // 	add	x19, x19, x0
@@ -372,24 +353,28 @@ func @spills {
 // 	ldr	x0, [sp, #88]
 // 	bl	opaque
 // 	add	x19, x19, x0
-// 	ldr	x0, [sp]
+// 	ldr	x0, [sp, #96]
+// 	bl	opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #104]
+// 	bl	opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #112]
+// 	bl	opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #120]
+// 	bl	opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #32]
 // 	bl	opaque
 // 	add	x19, x19, x0
 // 	mov	x0, x19
 // 	bl	opaque
 // 	mov	w20, w0
 // 	bl	opaque
-// 	str	x0, [sp, #8]
-// 	bl	opaque
-// 	str	x0, [sp]
-// 	bl	opaque
-// 	str	x0, [sp, #16]
-// 	bl	opaque
-// 	str	x0, [sp, #24]
+// 	str	x0, [sp, #40]
 // 	bl	opaque
 // 	str	x0, [sp, #32]
-// 	bl	opaque
-// 	str	x0, [sp, #40]
 // 	bl	opaque
 // 	str	x0, [sp, #48]
 // 	bl	opaque
@@ -400,30 +385,22 @@ func @spills {
 // 	str	x0, [sp, #72]
 // 	bl	opaque
 // 	str	x0, [sp, #80]
+// 	bl	opaque
+// 	str	x0, [sp, #88]
+// 	bl	opaque
+// 	str	x0, [sp, #96]
+// 	bl	opaque
+// 	str	x0, [sp, #104]
+// 	bl	opaque
+// 	str	x0, [sp, #112]
 // 	mov	w0, w20
 // 	bl	opaque
-// 	ldr	x1, [sp, #8]
+// 	ldr	x1, [sp, #40]
 // 	mov	x20, x0
 // 	mov	w0, w1
 // 	bl	opaque
 // 	eor	w20, w20, w0
-// 	ldr	x0, [sp]
-// 	mov	w0, w0
-// 	bl	opaque
-// 	eor	w20, w20, w0
-// 	ldr	x0, [sp, #16]
-// 	mov	w0, w0
-// 	bl	opaque
-// 	eor	w20, w20, w0
-// 	ldr	x0, [sp, #24]
-// 	mov	w0, w0
-// 	bl	opaque
-// 	eor	w20, w20, w0
 // 	ldr	x0, [sp, #32]
-// 	mov	w0, w0
-// 	bl	opaque
-// 	eor	w20, w20, w0
-// 	ldr	x0, [sp, #40]
 // 	mov	w0, w0
 // 	bl	opaque
 // 	eor	w20, w20, w0
@@ -447,10 +424,25 @@ func @spills {
 // 	mov	w0, w0
 // 	bl	opaque
 // 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #88]
+// 	mov	w0, w0
+// 	bl	opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #96]
+// 	mov	w0, w0
+// 	bl	opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #104]
+// 	mov	w0, w0
+// 	bl	opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #112]
+// 	mov	w0, w0
+// 	bl	opaque
+// 	eor	w20, w20, w0
 // 	add	x0, x20, x19
-// 	ldp	x19, x20, [sp, #112]
-// 	ldp	x29, x30, [sp, #96]
-// 	add	sp, sp, #128
+// 	ldp	x19, x20, [sp, #16]
+// 	ldp	x29, x30, [sp], #128
 // 	ret
 // 	.cfi_endproc
 // ```

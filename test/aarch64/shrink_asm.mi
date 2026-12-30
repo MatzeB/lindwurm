@@ -92,18 +92,16 @@ func @maybe {
 // maybe:
 // 	.cfi_startproc
 // 	cbz	x0, .LBB1_2
-// 	sub	sp, sp, #32
+// 	str	x30, [sp, #-32]!
 // 	.cfi_def_cfa_offset 32
-// 	str	x30, [sp, #16]
-// 	.cfi_offset w30, -16
-// 	str	x0, [sp]
+// 	.cfi_offset w30, -32
+// 	str	x0, [sp, #16]
 // 	bl	inc
-// 	ldr	x1, [sp]
+// 	ldr	x1, [sp, #16]
 // 	add	x0, x0, x1
-// 	ldr	x30, [sp, #16]
-// 	.cfi_restore w30
-// 	add	sp, sp, #32
+// 	ldr	x30, [sp], #32
 // 	.cfi_def_cfa_offset 0
+// 	.cfi_restore w30
 // 	ret
 // .LBB1_2:
 // 	movz	w0, #42

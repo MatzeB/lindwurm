@@ -26,24 +26,21 @@ func @grow {
 // ```output
 // grow:
 // 	.cfi_startproc
-// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #-32]!
 // 	.cfi_def_cfa_offset 32
-// 	stp	x29, x30, [sp, #16]
-// 	.cfi_offset w29, -16
-// 	.cfi_offset w30, -8
-// 	add	x29, sp, #16
-// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w29, -32
+// 	.cfi_offset w30, -24
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
 // 	bl	realloc
 // 	movz	w1, #8
-// 	str	x0, [sp]
+// 	str	x0, [sp, #16]
 // 	bl	fill
-// 	ldr	x0, [sp]
-// 	ldp	x29, x30, [sp, #16]
-// 	.cfi_def_cfa wsp, 32
+// 	ldr	x0, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	.cfi_def_cfa wsp, 0
 // 	.cfi_restore w29
 // 	.cfi_restore w30
-// 	add	sp, sp, #32
-// 	.cfi_def_cfa_offset 0
 // 	ret
 // 	.cfi_endproc
 // ```

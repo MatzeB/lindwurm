@@ -46,17 +46,15 @@ func @two_readers {
 // 	mov	x0, x1
 // 	ret
 // .LBB0_4:
-// 	sub	sp, sp, #32
-// 	stp	x29, x30, [sp, #16]
-// 	add	x29, sp, #16
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	str	x0, [sp]
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x0, [sp, #16]
 // 	bl	observe
-// 	ldr	x0, [sp]
-// 	ldp	x29, x30, [sp, #16]
-// 	add	sp, sp, #32
+// 	ldr	x0, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
 // 	ret
 // 	.cfi_endproc
 // ```

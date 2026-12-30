@@ -32,11 +32,12 @@ define void @f() uwtable "frame-pointer"="none" {
   ret void
 }
 """
-# A local keeps SP's adjustment apart from the save of LR.
+# A local keeps SP's adjustment apart from the save of LR; one beyond
+# the reach of LR's post-indexed restore, so the save stays at the top.
 LOCAL = """target triple = "aarch64-unknown-linux-gnu"
 declare void @h(ptr)
 define void @f() uwtable "frame-pointer"="none" {
-  %p = alloca i64
+  %p = alloca [32 x i64]
   call void @h(ptr %p)
   ret void
 }

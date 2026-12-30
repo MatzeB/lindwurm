@@ -104,29 +104,27 @@ func @flags {
 // ```output
 // flags:
 // 	.cfi_startproc
-// 	sub	sp, sp, #48
-// 	stp	x29, x30, [sp, #16]
-// 	str	x19, [sp, #32]
-// 	add	x29, sp, #16
-// 	.cfi_def_cfa w29, 32
-// 	.cfi_offset w19, -16
-// 	.cfi_offset w30, -24
-// 	.cfi_offset w29, -32
+// 	stp	x29, x30, [sp, #-48]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w19, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
 // 	cmp	x0, #3
 // 	csel	x19, x0, x1, lt
-// 	str	x0, [sp]
+// 	str	x0, [sp, #32]
 // 	mov	x0, x19
 // 	bl	work
-// 	str	x0, [sp, #8]
+// 	str	x0, [sp, #40]
 // 	mov	x0, x19
 // 	bl	work
-// 	ldr	x1, [sp]
+// 	ldr	x1, [sp, #32]
 // 	cmp	x1, #3
-// 	ldr	x1, [sp, #8]
+// 	ldr	x1, [sp, #40]
 // 	csel	x0, x1, x0, lt
-// 	ldr	x19, [sp, #32]
-// 	ldp	x29, x30, [sp, #16]
-// 	add	sp, sp, #48
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
 // 	ret
 // 	.cfi_endproc
 // ```

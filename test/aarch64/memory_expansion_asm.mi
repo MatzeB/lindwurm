@@ -60,9 +60,8 @@ func @limits {
 }
 // ```output
 // limits:
-// 	sub	sp, sp, #32
-// 	stp	x29, x30, [sp, #16]
-// 	add	x29, sp, #16
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
 // 	ldp	x2, x3, [x1]
 // 	stp	x2, x3, [x0]
 // 	ldp	x2, x3, [x1, #16]
@@ -80,9 +79,9 @@ func @limits {
 // 	ldp	x2, x3, [x1, #112]
 // 	stp	x2, x3, [x0, #112]
 // 	movz	w2, #129
-// 	str	x0, [sp]
+// 	str	x0, [sp, #16]
 // 	bl	memcpy
-// 	ldr	x0, [sp]
+// 	ldr	x0, [sp, #16]
 // 	stp	xzr, xzr, [x0]
 // 	stp	xzr, xzr, [x0, #16]
 // 	stp	xzr, xzr, [x0, #32]
@@ -102,8 +101,7 @@ func @limits {
 // 	mov	w1, wzr
 // 	movz	w2, #257
 // 	bl	memset
-// 	ldp	x29, x30, [sp, #16]
-// 	add	sp, sp, #32
+// 	ldp	x29, x30, [sp], #32
 // 	ret
 // ```
 func @volatile {

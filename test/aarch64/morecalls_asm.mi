@@ -109,18 +109,16 @@ func @chain {
 // ```output
 // chain:
 // 	.cfi_startproc
-// 	sub	sp, sp, #32
-// 	stp	x29, x30, [sp, #16]
-// 	add	x29, sp, #16
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	str	x1, [sp]
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x1, [sp, #16]
 // 	bl	tmp
-// 	ldr	x1, [sp]
+// 	ldr	x1, [sp, #16]
 // 	add	x0, x0, x1
-// 	ldp	x29, x30, [sp, #16]
-// 	add	sp, sp, #32
+// 	ldp	x29, x30, [sp], #32
 // 	ret
 // 	.cfi_endproc
 // ```
