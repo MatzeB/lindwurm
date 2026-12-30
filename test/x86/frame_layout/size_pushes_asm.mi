@@ -800,13 +800,12 @@ func @early_loop profiled {
 // 	jmp	h@PLT
 // .LBB8_4:
 // 	.cfi_def_cfa_offset 64
-// 	addq	%rax, %rcx
-// 	movq	%rdx, %rax
+// 	addq	%rdx, %rcx
 // .LBB8_5:
 // 	movq	%rax, %rdx
-// 	incq	%rdx
+// 	incq	%rax
 // 	js	.LBB8_4
-// 	addq	%rcx, %rax
+// 	leaq	(%rdx,%rcx), %rax
 // 	addq	$32, %rsp
 // 	.cfi_def_cfa_offset 32
 // 	popq	%r13

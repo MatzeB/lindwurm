@@ -1,0 +1,80 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --verify-each --check-regalloc
+// The same value can feed both operands. Two paths can feed the same
+// loop argument with different results, each competing for its register.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @same(ptr, i64)
+declare i64 @alternate(ptr, ptr, i64, i64)
+}
+g = import generic
+func @same {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    g.br
+    > ^loop %0, %x
+  ^loop(%1:state, %old:llvm<i64>):
+    %pair:llvm<{ i64, i1 }>, %2:state = g.atomic_cmp_xchg [align=8, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %old, %old, %1
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %got:llvm<i64> = g.extract_value [indices=(0)] %pair
+    g.br [probabilities=(0x04000000, 0x7c000000)] %ok
+    > ^done %2
+    > ^loop %2, %got
+  ^done(%3:state):
+    g.return
+    > ^exit %3, %got
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// same:
+// 	.cfi_startproc
+// 	b	.LBB0_2
+// .LBB0_1:
+// 	mov	x1, x2
+// .LBB0_2:
+// 	mov	x2, x1
+// 	casal	x2, x1, [x0]
+// 	cmp	x2, x1
+// 	b.ne	.LBB0_1
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @alternate {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<i64>, %new:llvm<i64>):
+    g.br
+    > ^loop %0, %x
+  ^loop(%1:state, %old:llvm<i64>):
+    %pair:llvm<{ i64, i1 }>, %2:state = g.atomic_cmp_xchg [align=8, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %old, %new, %1
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %a:llvm<i64> = g.extract_value [indices=(0)] %pair
+    g.br [probabilities=(0x40000000, 0x40000000)] %ok
+    > ^retry %2
+    > ^loop %2, %a
+  ^retry(%3:state):
+    %other:llvm<{ i64, i1 }>, %4:state = g.atomic_cmp_xchg [align=8, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %q, %old, %new, %3
+    %ok2:llvm<i1> = g.extract_value [indices=(1)] %other
+    %b:llvm<i64> = g.extract_value [indices=(0)] %other
+    g.br [probabilities=(0x04000000, 0x7c000000)] %ok2
+    > ^done %4
+    > ^loop %4, %b
+  ^done(%5:state):
+    g.return
+    > ^exit %5, %b
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// alternate:
+// 	.cfi_startproc
+// .LBB1_1:
+// 	mov	x4, x2
+// 	casal	x2, x3, [x0]
+// 	cmp	x2, x4
+// 	b.ne	.LBB1_1
+// 	mov	x2, x4
+// 	casal	x2, x3, [x1]
+// 	cmp	x2, x4
+// 	b.ne	.LBB1_1
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```

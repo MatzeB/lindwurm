@@ -69,14 +69,10 @@ func @nand {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	casalb	w4, w2, [x3]
-// 	and	w2, w4, #0xff
-// 	cmp	w2, w0, uxtb
-// 	b.eq	LBB3_3
-// 	mov	w0, w4
-// 	b	LBB3_1
-// LBB3_3:
-// 	mov	w0, w4
+// 	casalb	w0, w2, [x3]
+// 	and	w2, w0, #0xff
+// 	cmp	w2, w4, uxtb
+// 	b.ne	LBB3_1
 // 	ret
 // 	.cfi_endproc
 // ```

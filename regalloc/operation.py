@@ -1042,6 +1042,28 @@ def _pin_fixed_and_tied(
                 operand.set(current_value)
                 pinned.add(current_value)
 
+            # If this result is the next iteration's header argument,
+            # move the surviving input out instead of copying it back on
+            # every iteration. The operation still reads its old location.
+            if (
+                not last_use
+                and not shared
+                and current_register is not None
+                and current_register is desired_register
+                and current_register in constraint.register_class
+                and current_register in tied_constraint.register_class
+                and not operation.name.has_trait(MI_CLOBBERS)
+                and not any(isinstance(c, FixedRegisterOperand) for c in constraints)
+                and not _narrower(
+                    _origin(state.ctx, operand_value), tied_constraint.register_class
+                )
+                and _carried_back(state, tied_result, operand_value)
+                and _try_preserve(state, _origin(state.ctx, operand_value), operation)
+            ):
+                _assign_register(state, tied_result, current_register)
+                pinned.add(tied_result)
+                continue
+
             # Grab new or desired_register register and copy into
             copy_to_register = None
             held = _hold(state, fixed_result_units)
@@ -1220,6 +1242,14 @@ def _resolve_operands(
                     pinned,
                     exclusive_units | fixed_result_units,
                 )
+            continue
+        if (
+            isinstance(constraint, RegisterClassOperand)
+            and constraint.tied_to is not None
+            and results[constraint.tied_to] in pinned
+        ):
+            # Pass 1 already assigned the carried result. Remapping here
+            # would read the preserved copy instead of the tied register.
             continue
         current_value, current_register = _remap_operand(state, operand)
 

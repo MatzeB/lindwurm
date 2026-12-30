@@ -433,13 +433,9 @@ func @nand_monotonic {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	cas	w4, w2, [x3]
-// 	cmp	w4, w0
-// 	b.eq	.LBB20_3
-// 	mov	w0, w4
-// 	b	.LBB20_1
-// .LBB20_3:
-// 	mov	w0, w4
+// 	cas	w0, w2, [x3]
+// 	cmp	w0, w4
+// 	b.ne	.LBB20_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -460,13 +456,9 @@ func @nand_acquire {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	casa	w4, w2, [x3]
-// 	cmp	w4, w0
-// 	b.eq	.LBB21_3
-// 	mov	w0, w4
-// 	b	.LBB21_1
-// .LBB21_3:
-// 	mov	w0, w4
+// 	casa	w0, w2, [x3]
+// 	cmp	w0, w4
+// 	b.ne	.LBB21_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -487,13 +479,9 @@ func @nand_release {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	casl	w4, w2, [x3]
-// 	cmp	w4, w0
-// 	b.eq	.LBB22_3
-// 	mov	w0, w4
-// 	b	.LBB22_1
-// .LBB22_3:
-// 	mov	w0, w4
+// 	casl	w0, w2, [x3]
+// 	cmp	w0, w4
+// 	b.ne	.LBB22_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -514,13 +502,9 @@ func @nand_acq_rel {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	casal	w4, w2, [x3]
-// 	cmp	w4, w0
-// 	b.eq	.LBB23_3
-// 	mov	w0, w4
-// 	b	.LBB23_1
-// .LBB23_3:
-// 	mov	w0, w4
+// 	casal	w0, w2, [x3]
+// 	cmp	w0, w4
+// 	b.ne	.LBB23_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -541,13 +525,9 @@ func @nand_seq_cst {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	casal	w4, w2, [x3]
-// 	cmp	w4, w0
-// 	b.eq	.LBB24_3
-// 	mov	w0, w4
-// 	b	.LBB24_1
-// .LBB24_3:
-// 	mov	w0, w4
+// 	casal	w0, w2, [x3]
+// 	cmp	w0, w4
+// 	b.ne	.LBB24_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1046,14 +1026,10 @@ func @nand_8 {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	casalb	w4, w2, [x3]
-// 	and	w2, w4, #0xff
-// 	cmp	w2, w0, uxtb
-// 	b.eq	.LBB59_3
-// 	mov	w0, w4
-// 	b	.LBB59_1
-// .LBB59_3:
-// 	mov	w0, w4
+// 	casalb	w0, w2, [x3]
+// 	and	w2, w0, #0xff
+// 	cmp	w2, w4, uxtb
+// 	b.ne	.LBB59_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1216,14 +1192,10 @@ func @nand_16 {
 // 	and	w2, w0, w1
 // 	orn	w2, wzr, w2
 // 	mov	w4, w0
-// 	casalh	w4, w2, [x3]
-// 	and	w2, w4, #0xffff
-// 	cmp	w2, w0, uxth
-// 	b.eq	.LBB70_3
-// 	mov	w0, w4
-// 	b	.LBB70_1
-// .LBB70_3:
-// 	mov	w0, w4
+// 	casalh	w0, w2, [x3]
+// 	and	w2, w0, #0xffff
+// 	cmp	w2, w4, uxth
+// 	b.ne	.LBB70_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1386,13 +1358,9 @@ func @nand_64 {
 // 	and	x2, x0, x1
 // 	orn	x2, xzr, x2
 // 	mov	x4, x0
-// 	casal	x4, x2, [x3]
-// 	cmp	x4, x0
-// 	b.eq	.LBB81_3
-// 	mov	x0, x4
-// 	b	.LBB81_1
-// .LBB81_3:
-// 	mov	x0, x4
+// 	casal	x0, x2, [x3]
+// 	cmp	x0, x4
+// 	b.ne	.LBB81_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1785,13 +1753,9 @@ func @uinc {
 // 	cmp	w0, w1
 // 	csinc	w2, wzr, w0, hs
 // 	mov	w4, w0
-// 	casal	w4, w2, [x3]
-// 	cmp	w4, w0
-// 	b.eq	.LBB106_3
-// 	mov	w0, w4
-// 	b	.LBB106_1
-// .LBB106_3:
-// 	mov	w0, w4
+// 	casal	w0, w2, [x3]
+// 	cmp	w0, w4
+// 	b.ne	.LBB106_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1814,13 +1778,9 @@ func @udec {
 // 	sub	x2, x0, #1
 // 	csel	x2, x1, x2, hi
 // 	mov	x4, x0
-// 	casa	x4, x2, [x3]
-// 	cmp	x4, x0
-// 	b.eq	.LBB107_3
-// 	mov	x0, x4
-// 	b	.LBB107_1
-// .LBB107_3:
-// 	mov	x0, x4
+// 	casa	x0, x2, [x3]
+// 	cmp	x0, x4
+// 	b.ne	.LBB107_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1843,14 +1803,10 @@ func @usub_cond {
 // 	cmp	w2, w1, uxth
 // 	csel	w4, w4, w0, hs
 // 	mov	w2, w0
-// 	caslh	w2, w4, [x3]
-// 	and	w4, w2, #0xffff
-// 	cmp	w4, w0, uxth
-// 	b.eq	.LBB108_3
-// 	mov	w0, w2
-// 	b	.LBB108_1
-// .LBB108_3:
-// 	mov	w0, w2
+// 	caslh	w0, w4, [x3]
+// 	and	w4, w0, #0xffff
+// 	cmp	w4, w2, uxth
+// 	b.ne	.LBB108_1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1872,13 +1828,9 @@ func @usub_sat {
 // 	sub	w2, w0, w1
 // 	csel	w2, w2, wzr, hs
 // 	mov	w4, w0
-// 	cas	w4, w2, [x3]
-// 	cmp	w4, w0
-// 	b.eq	.LBB109_3
-// 	mov	w0, w4
-// 	b	.LBB109_1
-// .LBB109_3:
-// 	mov	w0, w4
+// 	cas	w0, w2, [x3]
+// 	cmp	w0, w4
+// 	b.ne	.LBB109_1
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -354,6 +354,15 @@ used to copy. Every dying candidate gets the preference; one that finds the
 register still occupied takes another, as a preference never displaces a
 live value.
 
+When a tied input lives on but its result feeds the same loop header
+argument, their preferred register can already be right. If no other
+operand reads the input and a free register can preserve it, copy the
+old value there for later readers. Pin the result in the original
+register immediately. Operand resolution must leave that tie alone:
+the instruction still reads the original register before writing it.
+Keep the usual copy into a new result register when preservation fails,
+or for instructions with clobber masks or fixed register inputs.
+
 A value whose only remaining job in the loop is to fill a slot is not live
 in that sense (`_only_stored_ahead()`): no instruction of the loop reads it
 any more, and the back edge, possibly through a jump-only split block,
