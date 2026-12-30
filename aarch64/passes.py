@@ -57,6 +57,7 @@ from .leaf import CARRIERS, plan_aarch64_abi
 from .memory_calls import lower_aarch64_memory_calls
 from .merging import merge_aarch64_blocks
 from .moves import expand_aarch64_moves
+from .overflow import OVERFLOW_REWRITES
 from .pairs import pair_aarch64_accesses
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
@@ -148,6 +149,7 @@ def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
 
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,
+    *OVERFLOW_REWRITES,
     RewriteRule(
         _integer_intrinsic,
         callee_prefixes=(

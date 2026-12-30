@@ -86,6 +86,8 @@ _PURE = frozenset(
         i.I_MSUBXrrr,
         i.I_UMULHrr,
         i.I_SMULHrr,
+        i.I_UMADDLrrr,
+        i.I_SMADDLrrr,
         *_DIVISIONS,
         i.I_MOVNWi,
         i.I_MOVNXi,

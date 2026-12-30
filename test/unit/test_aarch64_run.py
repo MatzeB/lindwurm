@@ -128,18 +128,31 @@ def test_results_in_memory(tmp_path: Path, callee: str, caller: str) -> None:
     assert result.returncode == 0, result.stdout.decode()
 
 
+def _against_llc(tmp_path: Path, stem: str) -> None:
+    """Link `stem`.ll compiled by us, its copy compiled by llc with `ref_`
+    before each name, and `stem`_check.ll, which compares the two."""
+    source = INPUTS / f"{stem}.ll"
+    ours = _ours(source, tmp_path / f"{stem}.s")
+    text = source.read_text()
+    names = re.findall(r"^define \S+ @(\w+)", text, re.MULTILINE)
+    reference = tmp_path / f"{stem}_ref.ll"
+    reference.write_text(re.sub(rf"@({'|'.join(names)})\(", r"@ref_\1(", text))
+    program = tmp_path / stem
+    inputs = [INPUTS / f"{stem}_check.ll", ours, reference]
+    aarch64_run.link(TOOLS, inputs, program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()
+
+
 @needs_tools
 def test_multiply_high(tmp_path: Path) -> None:
     """Products wider than a register, UMULH and SMULH, give llc's values
     for edge inputs; the checker calls each function and its llc copy."""
-    source = INPUTS / "multiply_high.ll"
-    ours = _ours(source, tmp_path / "multiply_high.s")
-    text = source.read_text()
-    names = re.findall(r"^define \S+ @(\w+)", text, re.MULTILINE)
-    reference = tmp_path / "multiply_high_ref.ll"
-    reference.write_text(re.sub(rf"@({'|'.join(names)})\(", r"@ref_\1(", text))
-    program = tmp_path / "multiply_high"
-    inputs = [INPUTS / "multiply_high_check.ll", ours, reference]
-    aarch64_run.link(TOOLS, inputs, program)
-    result = aarch64_run.run(TOOLS, program)
-    assert result.returncode == 0, result.stdout.decode()
+    _against_llc(tmp_path, "multiply_high")
+
+
+@needs_tools
+def test_with_overflow(tmp_path: Path) -> None:
+    """`with.overflow` with its bit read by a branch, a select, a stored
+    byte or the result, and of narrow widths, gives llc's values."""
+    _against_llc(tmp_path, "with_overflow")

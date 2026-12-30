@@ -106,6 +106,7 @@ from .leaf import (
 from .matchers import left_shift
 from .moves import MOVaddr
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
+from .overflow import OVERFLOW_BIT
 from .policy import AArch64Policy
 from .stack import (
     LIFETIME_END,
@@ -127,6 +128,9 @@ class Context(ISelContext):
     saved_link: Value | None = field(default=None, repr=False)
     # The slot of each alloca, made once for its address and its markers.
     alloca_slots: dict[Operation, StackObject] = field(default_factory=dict, repr=False)
+    # The ADDS or SUBS of each overflow bit, made once for the bit and the
+    # `add` or `sub` that computes its result, whichever comes first.
+    overflow_results: dict[Operation, Value] = field(default_factory=dict, repr=False)
     source_states: set[Value] | None = field(default=None, repr=False)
 
 
@@ -596,6 +600,8 @@ def _binary(ctx: Context, op: Operation) -> Value:
     width = _width(lhs)
     x = int(width == 64)
     kind = ops.I_Add if op.name is I_PtrAdd else op.name
+    if op.name in (ops.I_Add, ops.I_Sub) and (bit := _sibling_overflow_bit(op)):
+        return _overflow_result(ctx, bit)
     if kind in (ops.I_Add, ops.I_Sub):
         combined = _accumulate(ctx, lhs, rhs, kind is ops.I_Sub)
         if combined is None and kind is ops.I_Add:
@@ -669,7 +675,7 @@ def _clears_high_bits(value: Value) -> bool:
         # A constant shift extracts up to the logical high bit. A variable
         # shift clears padding on its input before shifting.
         return True
-    if _compare_pair(value) is not None:
+    if _compare_pair(value) is not None or _overflow_bit(value) is not None:
         return True
     if value.owner.name is ops.I_And:
         for operand in g.data_inputs(g.operation(value)):
@@ -768,7 +774,100 @@ def _variable_funnel(
     return _instruction(ctx, _REG[ops.I_Or][x], upper, lower, shift=0)
 
 
+def _overflow_bit(value: Value) -> Operation | None:
+    """The `OVERFLOW_BIT` builtin that defines `value` (aarch64/overflow.py)."""
+    if not g.matches(value, ops.I_BuiltinCall):
+        return None
+    op = g.operation(value)
+    name = op.props(ops.BuiltinCallProperties).callee_name
+    return op if name.startswith(OVERFLOW_BIT) else None
+
+
+# Signed overflow sets V; an unsigned sum carries, a difference borrows.
+_OVERFLOW_ARITHMETIC = {
+    "sadd": (i.I_ADDSWrs, i.I_ADDSXrs, 6),
+    "uadd": (i.I_ADDSWrs, i.I_ADDSXrs, 2),
+    "ssub": (i.I_SUBSWrs, i.I_SUBSXrs, 6),
+    "usub": (i.I_SUBSWrs, i.I_SUBSXrs, 3),
+}
+# ASR #63 in a shifted-register operand: type 2 in bits 7:6.
+_SIGN_SHIFT = 128 + 63
+
+
+def _sibling_overflow_bit(op: Operation) -> Operation | None:
+    """The overflow bit (aarch64/overflow.py) of `add` or `sub` `op`: of the
+    same operands in its block, which its ADDS or SUBS also computes."""
+    lhs, rhs = g.data_inputs(op)
+    kinds = ("sadd", "uadd") if op.name is ops.I_Add else ("ssub", "usub")
+    for use in lhs.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        bit = use.owner
+        if (
+            bit.block is op.block
+            and (call := _overflow_bit(bit.results[0])) is not None
+            and call.props(ops.BuiltinCallProperties).callee_name.removeprefix(
+                OVERFLOW_BIT
+            )
+            in kinds
+        ):
+            inputs = tuple(g.call_arguments(bit))
+            if inputs == (lhs, rhs) or (op.name is ops.I_Add and inputs == (rhs, lhs)):
+                return bit
+    return None
+
+
+def _overflow_result(ctx: Context, bit: Operation) -> Value:
+    """The ADDS or SUBS of the overflow bit `bit`, made once."""
+    if (result := ctx.overflow_results.get(bit)) is None:
+        kind = bit.props(ops.BuiltinCallProperties).callee_name.removeprefix(
+            OVERFLOW_BIT
+        )
+        lhs, rhs = g.call_arguments(bit)
+        w, x, _cond = _OVERFLOW_ARITHMETIC[kind]
+        name = w if _width(lhs) == 32 else x
+        result = _instruction(ctx, name, lhs, rhs, shift=0)
+        ctx.overflow_results[bit] = result
+    return result
+
+
+def _overflow_flags(ctx: Context, op: Operation) -> tuple[Value, int]:
+    """NZCV and the condition that say an `OVERFLOW_BIT` is set, as llc:
+    ADDS or SUBS; the high half of a 64-bit product against zero or the
+    low half's sign; a 32-bit product, from UMULL or SMULL, against its
+    zero- or sign-extended low half."""
+    kind = op.props(ops.BuiltinCallProperties).callee_name.removeprefix(OVERFLOW_BIT)
+    lhs, rhs = g.call_arguments(op)
+    word = _width(lhs) == 32
+    if kind in _OVERFLOW_ARITHMETIC:
+        return _flags(_overflow_result(ctx, op)), _OVERFLOW_ARITHMETIC[kind][2]
+    signed = kind == "smul"
+    if word:
+        long = i.I_SMADDLrrr if signed else i.I_UMADDLrrr
+        product = _instruction(ctx, long, lhs, rhs, None)
+        if signed:
+            extend = _extension(32, True)
+            compare = _instruction(ctx, i.I_SUBSXrx, product, product, extend=extend)
+        else:
+            high = encode_logical(0xFFFF_FFFF_0000_0000, 64)
+            assert high is not None
+            compare = _instruction(ctx, i.I_ANDSXri, product, imm=high)
+        return _flags(compare), _CONDITIONS[Predicate.NE]
+    if not signed:
+        high = _instruction(ctx, i.I_UMULHrr, lhs, rhs)
+        flags = _compare_imm(ctx, high, 0, 64)
+        assert flags is not None
+        return flags, _CONDITIONS[Predicate.NE]
+    high = _instruction(ctx, i.I_SMULHrr, lhs, rhs)
+    low = _instruction(ctx, i.I_MADDXrrr, lhs, rhs, None)
+    compare = _instruction(ctx, i.I_SUBSXrs, high, low, shift=_SIGN_SHIFT)
+    return _flags(compare), _CONDITIONS[Predicate.NE]
+
+
 def _builtin(ctx: Context, op: Operation) -> Value:
+    if _overflow_bit(op.results[0]) is not None:
+        flags, cond = _overflow_flags(ctx, op)
+        return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
     if funnel := native_funnel(op):
         high, low, n = funnel
         if isinstance(n, Value):
@@ -896,9 +995,25 @@ def _multiply(ctx: Context, op: Operation) -> Value:
         return _instruction(ctx, sub, None, lhs, shift=number.bit_length() - 1)
     if number is not None and (product := _constant_product(ctx, lhs, number)):
         return product
+    if width == 64 and (long := _long_factors(lhs, rhs)):
+        return _instruction(ctx, *long, None)
     return _instruction(
         ctx, i.I_MADDWrrr if _width(lhs) == 32 else i.I_MADDXrrr, lhs, rhs, None
     )
+
+
+def _long_factors(
+    lhs: Value, rhs: Value
+) -> tuple[MIOperationName, Value, Value] | None:
+    """SMULL or UMULL with the 32-bit sources of two factors extended the
+    same way to 64 bits."""
+    for extend, name in ((ops.I_SExt, i.I_SMADDLrrr), (ops.I_ZExt, i.I_UMADDLrrr)):
+        if g.matches(lhs, extend) and g.matches(rhs, extend):
+            (a,) = g.data_inputs(g.operation(lhs))
+            (b,) = g.data_inputs(g.operation(rhs))
+            if g.integer_bits(a) == 32 and g.integer_bits(b) == 32:
+                return name, a, b
+    return None
 
 
 _DIVISION = (ops.I_SDiv, ops.I_UDiv, ops.I_SRem, ops.I_URem)
@@ -1192,6 +1307,19 @@ def _branch(ctx: Context, value: Value, source: Block) -> None:
     if len(value.uses) == 1 and (pair := _conditional_compare(ctx, value, source)):
         _flag_branch(ctx, *pair)
         return
+    bit = _overflow_bit(value)
+    if bit is not None and len(value.uses) == 1 and bit.block is source:
+        props = bit.props(ops.BuiltinCallProperties)
+        if (
+            props.callee_name == OVERFLOW_BIT + "umul"
+            and _width(g.call_arguments(bit)[0]) == 64
+        ):
+            # The high half of the product is not zero.
+            high = _instruction(ctx, i.I_UMULHrr, *g.call_arguments(bit))
+            _inputs(ctx, new_mi_operation(i.I_CBNZX, ctx.block), (high,))
+            return
+        _flag_branch(ctx, *_overflow_flags(ctx, bit))
+        return
     # A materialized i1 can have arbitrary bits above bit zero.
     if (
         not g.matches(value, ops.I_ICmp)
@@ -1216,6 +1344,8 @@ def _local_condition(
         return None
     if g.matches(value, ops.I_ICmp) and g.operation(value).block is block:
         return _icmp(ctx, g.operation(value))
+    if (bit := _overflow_bit(value)) is not None and bit.block is block:
+        return _overflow_flags(ctx, bit)
     return _conditional_compare(ctx, value, block)
 
 
@@ -1458,7 +1588,7 @@ def _check_operation(
     if op.name is ops.I_BuiltinCall:
         name = op.props(ops.BuiltinCallProperties).callee_name
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
-        if native_funnel(op) is not None:
+        if native_funnel(op) is not None or name.startswith(OVERFLOW_BIT):
             return
         if kind in _UNARY:
             props = g.call_properties(op)

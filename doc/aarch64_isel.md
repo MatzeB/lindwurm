@@ -275,6 +275,27 @@ Compute signed saturation from operand and result signs, and unsigned
 saturation from a comparison. Later selection can use flag-setting
 ADDS or SUBS with CSINV or CSEL for saturation.
 
+Take `llvm.{s,u}{add,sub,mul}.with.overflow` apart where `extractvalue`
+reads it (aarch64/overflow.py). Of 32 or 64 bits the result becomes the
+plain `add`, `sub` or `mul` and the overflow bit a builtin of its own,
+`aarch64.overflow.<kind>` on the same operands. Selection makes the bit
+NZCV at its reader, as a compare: a single reader in its block, a
+branch, CSEL or CSINC, takes the flags; others read a CSET. Sums and
+differences set the flags with ADDS or SUBS, V for signed and C for
+unsigned, and the ADDS or SUBS also computes the `add` or `sub` of the
+same operands in that block: the generic operation and the bit share
+one instruction, whichever is selected first, so that placement cannot
+sink the arithmetic away from its flags. A 64-bit product overflows if
+UMULH is not zero, which a branch tests with CBNZ, or if SMULH differs
+from the low half shifted right arithmetically by 63. A 32-bit product
+is the low half of the SMULL or UMULL of its factors, which overflowed
+if that 64-bit product differs from its sign-extended low half, or has
+any of its high 32 bits set (TST). Narrower and odd widths compute in a
+32- or 64-bit carrier, as llc: they overflow if extending the narrowed
+result does not give the carrier's, or if the carrier overflowed for a
+product of 33 to 63 bits. 65 to 128 bits go into the shared expansion
+of i128 limbs (isel/overflow.py).
+
 ### Combining one-use operands
 
 ADD, SUB and the logical operations can absorb a constant shift of one

@@ -1,0 +1,167 @@
+"""`llvm.{s,u}{add,sub,mul}.with.overflow` for AArch64, before legalization.
+
+Of 32 or 64 bits, the result becomes the plain `add`, `sub` or `mul`, and
+the overflow bit a builtin of its own, `aarch64.overflow.<kind>`, with the
+same operands and an i1 result (`OVERFLOW_BIT`). Selection makes that bit
+NZCV at its reader, as compares are made (aarch64/select.py), and
+reuse_aarch64_flags() lets the ADDS or SUBS of the bit set the result too,
+as llc's single ADDS does. Narrower and odd widths compute in a wider
+integer, and those of 65 to 128 bits in i128 limbs (isel/overflow.py).
+"""
+
+from __future__ import annotations
+
+from ir.ir import Block, Operation, Value
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.call_state import UNORDERED_ATTRIBUTES
+from isel.calls import callee_name
+from isel.generic_build import build_iconst, build_value, function_of
+from isel.generic_ops import (
+    BinOpProperties,
+    BuiltinCallProperties,
+    CastProperties,
+    CompareProperties,
+    IndicesProperties,
+)
+from isel.overflow import (
+    OVERFLOW_OPERATIONS,
+    OVERFLOW_PREFIXES,
+    expand_wide_overflow,
+    overflow_extracts,
+    replace_extracts,
+    widened_overflow,
+)
+from isel.rewrite import RewriteContext, RewriteRule
+from isel.rewrite_utils import replace_pure
+from llvm_ir.instructions import Predicate
+from llvm_ir.types import FunctionType, IntegerType, StructType
+
+# The callee of an overflow bit; its kind follows, as in `aarch64.overflow.sadd`.
+OVERFLOW_BIT = "aarch64.overflow."
+
+# ADDS, SUBS and the products checked by UMULH, SMULH, UMULL or SMULL.
+_WIDTHS = {"add": (32, 64), "sub": (32, 64), "smul": (32, 64), "umul": (32, 64)}
+
+
+def _parts(operation: Operation) -> tuple[str, IntegerType] | None:
+    """The kind and the integer type of an overflow intrinsic."""
+    kind = callee_name(operation).removeprefix("llvm.").split(".")[0]
+    pair = g.call_properties(operation).function_type.return_type
+    if (
+        kind[1:] not in OVERFLOW_OPERATIONS
+        or not isinstance(pair, StructType)
+        or len(pair.contained_types) != 2
+        or not isinstance(typ := pair.contained_types[0], IntegerType)
+    ):
+        return None
+    return kind, typ
+
+
+def _wide_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
+    parts = _parts(operation)
+    if parts is None or not 64 < parts[1].bits <= 128:
+        return False
+    return expand_wide_overflow(operation, *parts)
+
+
+def _widen_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
+    parts = _parts(operation)
+    if parts is None or parts[1].bits > 64:
+        return False
+    extracts = overflow_extracts(operation)
+    if extracts is None:
+        return False
+    widened = widened_overflow(operation, _WIDTHS, (32, 64))
+    if widened is None:
+        return False
+    replace_extracts(operation, extracts, widened)
+    return True
+
+
+def _long_product(
+    block: Block, kind: str, first: Value, second: Value
+) -> tuple[Value, Value]:
+    """A 32-bit product and its overflow bit from the 64-bit product, which
+    SMULL or UMULL computes: the low half is the result, and it overflowed
+    if extending that low half does not give the whole, or, unsigned, if
+    the high half is not zero (TST)."""
+    signed = kind == "smul"
+    extend = ops.I_SExt if signed else ops.I_ZExt
+    wide, word, flag = IntegerType(64), IntegerType(32), IntegerType(1)
+    factors = [
+        build_value(block, extend, wide, (value,), CastProperties())
+        for value in (first, second)
+    ]
+    product = build_value(block, ops.I_Mul, wide, factors, BinOpProperties())
+    low = build_value(block, ops.I_Trunc, word, (product,), CastProperties())
+    if signed:
+        whole = build_value(block, ops.I_SExt, wide, (low,), CastProperties())
+    else:
+        mask = build_iconst(function_of(block), wide, -(1 << 32))
+        product = build_value(
+            block, ops.I_And, wide, (product, mask), BinOpProperties()
+        )
+        whole = build_iconst(function_of(block), wide, 0)
+    overflow = build_value(
+        block,
+        ops.I_ICmp,
+        flag,
+        (product, whole),
+        CompareProperties(pred=Predicate.NE),
+    )
+    return low, overflow
+
+
+def _native_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
+    """The result as plain arithmetic, the overflow bit as `OVERFLOW_BIT`;
+    only where `extractvalue` reads the pair."""
+    parts = _parts(operation)
+    if parts is None or parts[1].bits not in (32, 64):
+        return False
+    kind, typ = parts
+    extracts = overflow_extracts(operation)
+    if extracts is None:
+        return False
+    block = operation.block
+    first, second = g.call_arguments(operation)
+    if kind in ("smul", "umul") and typ.bits == 32:
+        replace_extracts(operation, extracts, _long_product(block, kind, first, second))
+        return True
+    for extract in extracts:
+        (index,) = extract.props(IndicesProperties).indices
+        if index == 0:
+            value = build_value(
+                block,
+                OVERFLOW_OPERATIONS[kind[1:]],
+                typ,
+                (first, second),
+                BinOpProperties(),
+            )
+        else:
+            flag = IntegerType(1)
+            value = build_value(
+                block,
+                ops.I_BuiltinCall,
+                flag,
+                (first, second),
+                BuiltinCallProperties(
+                    callee_name=OVERFLOW_BIT + kind,
+                    function_type=FunctionType(flag, (typ, typ), False),
+                    num_arguments=2,
+                    attributes=UNORDERED_ATTRIBUTES,
+                ),
+            )
+        replace_pure(extract, value)
+    # Nothing reads the pair any more.
+    replace_pure(operation, first)
+    return True
+
+
+# In this order: the first that applies rewrites the intrinsic, and what the
+# widening builds for a 64-bit product comes back to the native rule.
+OVERFLOW_REWRITES = (
+    RewriteRule(_wide_overflow, callee_prefixes=OVERFLOW_PREFIXES),
+    RewriteRule(_widen_overflow, callee_prefixes=OVERFLOW_PREFIXES),
+    RewriteRule(_native_overflow, callee_prefixes=OVERFLOW_PREFIXES),
+)

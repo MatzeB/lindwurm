@@ -148,6 +148,8 @@ OPCODES = (
     "MSUBXrrr",
     "UMULHrr",
     "SMULHrr",
+    "UMADDLrrr",
+    "SMADDLrrr",
     "SDIVWr",
     "SDIVXr",
     "UDIVWr",

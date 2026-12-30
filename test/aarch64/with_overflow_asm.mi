@@ -1,0 +1,175 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @abort()
+declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
+declare { i32, i1 } @llvm.usub.with.overflow.i32(i32, i32)
+declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
+declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)
+declare { i32, i1 } @llvm.uadd.with.overflow.i32(i32, i32)
+declare i64 @checked_add(i64, i64)
+declare i32 @clamped_sub(i32, i32)
+declare i64 @checked_mul(i64, i64)
+declare i32 @checked_mul32(i32, i32)
+declare i32 @stored_flag(i32, i32, ptr)
+}
+g = import generic
+func @checked_add {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %pair:llvm<{ i64, i1 }>, %2:state = g.builtin_call [callee_name="llvm.sadd.with.overflow.i64", function_type=llvm<"{ i64, i1 } (i64, i64)">] %a, %b, %1
+    %bad:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %abort:llvm<ptr> = g.global [@abort]
+    %sum:llvm<i64> = g.extract_value [indices=(0)] %pair
+    g.br [probabilities=(0x00000000, 0x80000000)] %bad
+    > ^trap %0
+    > ^ok %0
+  ^trap(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %abort, %3
+    g.unreachable %4
+  ^ok(%5:state):
+    g.return
+    > ^exit %5, %sum
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// checked_add:
+// 	.cfi_startproc
+// 	adds	x0, x0, x1
+// 	b.vs	.LBB0_2
+// 	ret
+// .LBB0_2:
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	abort
+// 	.cfi_endproc
+// ```
+func @clamped_sub {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %pair:llvm<{ i32, i1 }>, %2:state = g.builtin_call [callee_name="llvm.usub.with.overflow.i32", function_type=llvm<"{ i32, i1 } (i32, i32)">] %a, %b, %1
+    %bad:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %3:llvm<i32> = g.iconst [0]
+    %diff:llvm<i32> = g.extract_value [indices=(0)] %pair
+    %r:llvm<i32> = g.select %bad, %3, %diff
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// clamped_sub:
+// 	.cfi_startproc
+// 	subs	w0, w0, w1
+// 	csel	w0, wzr, w0, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @checked_mul {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %pair:llvm<{ i64, i1 }>, %2:state = g.builtin_call [callee_name="llvm.umul.with.overflow.i64", function_type=llvm<"{ i64, i1 } (i64, i64)">] %a, %b, %1
+    %bad:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %abort:llvm<ptr> = g.global [@abort]
+    %p:llvm<i64> = g.extract_value [indices=(0)] %pair
+    g.br [probabilities=(0x00000000, 0x80000000)] %bad
+    > ^trap %0
+    > ^ok %0
+  ^trap(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %abort, %3
+    g.unreachable %4
+  ^ok(%5:state):
+    g.return
+    > ^exit %5, %p
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// checked_mul:
+// 	.cfi_startproc
+// 	umulh	x2, x0, x1
+// 	cbnz	x2, .LBB2_2
+// 	madd	x0, x0, x1, xzr
+// 	ret
+// .LBB2_2:
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	abort
+// 	.cfi_endproc
+// ```
+func @checked_mul32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %pair:llvm<{ i32, i1 }>, %2:state = g.builtin_call [callee_name="llvm.smul.with.overflow.i32", function_type=llvm<"{ i32, i1 } (i32, i32)">] %a, %b, %1
+    %bad:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %abort:llvm<ptr> = g.global [@abort]
+    %p:llvm<i32> = g.extract_value [indices=(0)] %pair
+    g.br [probabilities=(0x00000000, 0x80000000)] %bad
+    > ^trap %0
+    > ^ok %0
+  ^trap(%3:state):
+    %4:state = g.call [function_type=llvm<"void ()">] %abort, %3
+    g.unreachable %4
+  ^ok(%5:state):
+    g.return
+    > ^exit %5, %p
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// checked_mul32:
+// 	.cfi_startproc
+// 	smaddl	x0, w0, w1, xzr
+// 	cmp	x0, w0, sxtw
+// 	b.ne	.LBB3_2
+// 	ret
+// .LBB3_2:
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	abort
+// 	.cfi_endproc
+// ```
+func @stored_flag {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %flag:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %pair:llvm<{ i32, i1 }>, %2:state = g.builtin_call [callee_name="llvm.uadd.with.overflow.i32", function_type=llvm<"{ i32, i1 } (i32, i32)">] %a, %b, %1
+    %bad:llvm<i1> = g.extract_value [indices=(1)] %pair
+    %byte:llvm<i8> = g.zext %bad
+    %3:state = g.store %byte, %flag, %0
+    %abort:llvm<ptr> = g.global [@abort]
+    %sum:llvm<i32> = g.extract_value [indices=(0)] %pair
+    g.br [probabilities=(0x00000000, 0x80000000)] %bad
+    > ^trap %3
+    > ^ok %3
+  ^trap(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %abort, %4
+    g.unreachable %5
+  ^ok(%6:state):
+    g.return
+    > ^exit %6, %sum
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// stored_flag:
+// 	.cfi_startproc
+// 	adds	w0, w0, w1
+// 	cset	w1, hs
+// 	strb	w1, [x2]
+// 	tbnz	w1, #0, .LBB4_2
+// 	ret
+// .LBB4_2:
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	abort
+// 	.cfi_endproc
+// ```

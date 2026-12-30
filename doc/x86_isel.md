@@ -1389,7 +1389,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_lower_resume` | `I_Resume` | explicit exception/state replacement |
 | `_lower_type_id` | `llvm.eh.typeid.for` prefix | landing-pad type table and constant type info |
 | `_lower_float_pair` | f32/f64/f80 `llvm.modf`, `llvm.sincos`, and `llvm.frexp` with an i32 exponent | libm pair, frame slots and state chain (isel/math_intrinsics.py) |
-| `_widen_overflow_arithmetic` | `llvm.{s,u}{add,sub,mul}.with.overflow.` prefixes | scalar widths without an instruction whose flags report the overflow (not 8, 16, 32 or 64; `smul` of 8, `umul` of 8 and 16): the arithmetic in a wider type, overflow where extending the narrow result again differs |
+| `_widen_overflow_arithmetic` | `llvm.{s,u}{add,sub,mul}.with.overflow.` prefixes | shared `widen_overflow_arithmetic()` of isel/overflow.py; scalar widths without an instruction whose flags report the overflow (not 8, 16, 32 or 64; `smul` of 8, `umul` of 8 and 16): the arithmetic in a wider type, overflow where extending the narrow result again differs |
 | `_lower_frem` | `I_FRem` | float, double or extended precision |
 | [R_SPLIT_ODD_MEMORY](isel.md#odd-width-integer-memory) | `I_Load`, `I_Store` | odd integer accesses |
 
