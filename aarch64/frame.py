@@ -78,7 +78,18 @@ from .calls import TAIL_JUMPS
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import INLINEASM_BR, AsmProperties
-from .instruction_lists import INLINE_ASM, LOADS, OFFSET_FORMS, PAIRED, STORES
+from .instruction_lists import (
+    FP_LOADS,
+    FP_STORES,
+    INLINE_ASM,
+    LOADS,
+    OFFSET_FORMS,
+    PAIRED,
+    STACK_ACCESSES,
+    STACK_LOADS,
+    STACK_STORES,
+    STORES,
+)
 from .operands import ImmediateOperand, MemoryProperties
 from .policy import AArch64Policy
 from .stack import (
@@ -87,8 +98,6 @@ from .stack import (
     LIFETIME_START,
     READ_FP,
     STACK_ADDRESS,
-    STACK_LOAD,
-    STACK_STORE,
     StackProperties,
 )
 
@@ -192,7 +201,7 @@ def _placement(
             if op.name is STACK_ADDRESS:
                 # A derived pointer may outlive the dominated region.
                 return None
-            if op.name in (STACK_LOAD, STACK_STORE):
+            if op.name in STACK_ACCESSES:
                 if op.props(StackProperties).slot is link:
                     continue
             elif (
@@ -223,7 +232,7 @@ def _spill_accesses(function: MIFunction, saved: set[StackObject]) -> list[Stack
     accesses = []
     for block in function.blocks:
         for op in block.operations:
-            if op.name not in (STACK_LOAD, STACK_STORE):
+            if op.name not in STACK_ACCESSES:
                 continue
             slot = op.props(StackProperties).slot
             if (
@@ -234,7 +243,7 @@ def _spill_accesses(function: MIFunction, saved: set[StackObject]) -> list[Stack
                 or slot.outgoing_offset is not None
             ):
                 continue
-            store = op.name is STACK_STORE
+            store = op.name in STACK_STORES
             accesses.append(
                 StackAccess(op, slot, reads=not store, writes=store, full_write=store)
             )
@@ -255,8 +264,7 @@ def _references(function: MIFunction) -> References:
 
 
 _REFERENCES = {
-    STACK_LOAD: Reference.ACCESS,
-    STACK_STORE: Reference.ACCESS,
+    **dict.fromkeys((*STACK_LOADS, *STACK_STORES), Reference.ACCESS),
     STACK_ADDRESS: Reference.ADDRESS,
     LIFETIME_START: Reference.START,
     LIFETIME_END: Reference.END,
@@ -316,9 +324,9 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     reads_fp = False
     for block in function.blocks:
         for op in block.operations:
-            if op.name in (STACK_LOAD, STACK_STORE):
+            if op.name in STACK_ACCESSES:
                 spill = spills.setdefault(op.props(StackProperties).slot, SpillSlot())
-                (spill.loads if op.name is STACK_LOAD else spill.stores).append(op)
+                (spill.loads if op.name in STACK_LOADS else spill.stores).append(op)
             elif op.name is READ_FP:
                 reads_fp = True
             elif _overwrites_link(op):
@@ -492,13 +500,20 @@ def _access(
     scratch: Register | None = None,
 ) -> Operation:
     pair = len(regs) == 2
-    if store is not None:
+    fp = bool(regs[0].register_units & r.FP_UNITS)
+    if fp:
+        assert not pair
+        name = (FP_STORES if store is not None else FP_LOADS)[width][
+            int(-256 <= offset < 0)
+        ]
+    elif store is not None:
         name = i.I_STPXi if pair else STORES[width * 8].scaled
     else:
         name = i.I_LDPXi if pair else LOADS[width * 8].scaled
     if -256 <= offset < 0:
         assert not pair
-        name = (STORES if store is not None else LOADS)[width * 8].unscaled
+        if not fp:
+            name = (STORES if store is not None else LOADS)[width * 8].unscaled
     elif offset < -256 or offset >= width * 4096:
         if scratch is None:
             assert isinstance(block.parent, MIFunction)
@@ -508,7 +523,7 @@ def _access(
         sp = _add(ops, block, sp, scratch, offset)
         offset = 0
     op = Operation(name, block, name.properties_type(offset=offset, align=width))
-    sub = r.AArch64SubReg.sub_32 if width < 8 else None
+    sub = r.AArch64SubReg.sub_32 if width < 8 and not fp else None
     for reg in regs:
         if store is None:
             op.add_result(FixedRegisterResult(reg, sub))
@@ -785,7 +800,7 @@ def _lower(op: Operation, sp: Value, scratch: Register | None, origin: int) -> N
         replace_uses_with(op.results[0], value)
     else:
         store = None
-        if op.name is STACK_STORE:
+        if op.name in STACK_STORES:
             value = op.operands[0].value
             reg = _reg(value)
             store = {reg: value}
@@ -846,6 +861,6 @@ def lower_aarch64_frame(function: MIFunction) -> None:
             for op in list(block.operations):
                 if op.name is FRAME_SETUP:
                     _replace_setup(op, state, frame)
-                elif op.name in (STACK_STORE, STACK_LOAD, STACK_ADDRESS):
+                elif op.name is STACK_ADDRESS or op.name in STACK_ACCESSES:
                     _lower(op, sp, scratch, origin)
     function.add_property(FRAME_LOWERED)

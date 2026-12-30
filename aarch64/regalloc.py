@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import copy
+from dataclasses import dataclass, field
 
 from analysis.register_pressure import PressureBank
 from ir.ir import Operation, Value
@@ -15,6 +16,7 @@ from mir.mifunction import (
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperationName,
     MIOperationProperties,
     RegisterClassOperand,
     RegisterClassResult,
@@ -22,6 +24,7 @@ from mir.mioperation import (
     operand_constraints,
     stand_in_type,
 )
+from mir.mistack import StackObject
 from mir.mistate import type_state
 from mir.registers import RegisterClass, assigned_register
 from passes.refusal import RefusedInputError
@@ -39,7 +42,14 @@ from regalloc.regalloc import allocate_registers
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import AsmProperties
-from .instruction_lists import INLINE_ASM
+from .instruction_lists import (
+    FP_COPIES,
+    FP_SPILLS,
+    INLINE_ASM,
+    STACK_ACCESSES,
+    STACK_LOADS,
+    STACK_STORES,
+)
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .policy import RESERVED, AArch64Policy
 from .stack import (
@@ -52,13 +62,15 @@ from .stack import (
 )
 from .thread_local import TLS_IE, fast_tls
 
+_COPY_CLASSES = (r.CLS_GPR32, r.CLS_GPR64, *FP_COPIES)
+
 
 def _copy_class(value: Value) -> RegisterClass | None:
     typ = value.type
     if isinstance(typ, RegisterClassResult):
         return typ.register_class
     if isinstance(typ, FixedRegisterResult):
-        for cls in (r.CLS_GPR32, r.CLS_GPR64):
+        for cls in _COPY_CLASSES:
             if typ.register in cls:
                 return cls
     return None
@@ -70,6 +82,14 @@ def _copy(before: Operation, value: Value, cls: RegisterClass | None) -> Value:
         cls = r.CLS_GPR32
     elif cls is r.CLS_GPR64sp:
         cls = r.CLS_GPR64
+    if cls is not None and cls in FP_COPIES:
+        opcode = FP_COPIES[cls]
+        op = Operation(opcode, before.block, MIOperationProperties())
+        add_mi_operand(op, RegisterClassOperand(cls), value)
+        if opcode is i.I_ORRv16i8:
+            add_mi_operand(op, RegisterClassOperand(cls), value)
+        before.block.operations.insert(before.block.operations.index(before), op)
+        return op.add_result(RegisterClassResult(cls))
     function = operation_function(before)
     assert function is not None
     zero = next(
@@ -116,9 +136,13 @@ def _copy(before: Operation, value: Value, cls: RegisterClass | None) -> Value:
 
 
 def _transfer(op: Operation) -> Transfer | None:
-    if op.name is STACK_STORE:
+    if op.name in (i.I_FMOVSr, i.I_FMOVDr) or (
+        op.name is i.I_ORRv16i8 and op.operands[0].value is op.operands[1].value
+    ):
+        return Move(((0, 0),))
+    if op.name in STACK_STORES:
         return SlotStore(op.props(StackProperties).slot, 0)
-    if op.name is STACK_LOAD:
+    if op.name in STACK_LOADS:
         slot = op.props(StackProperties).slot
         # The allocator stores nothing to an argument's incoming slot: a load
         # from it recreates the argument, the same slot, the same width.
@@ -164,16 +188,20 @@ def _long_recreation(value: Value) -> bool:
     return value.owner.name in (MOVaddr, MOVi32imm, MOVi64imm, TLS_IE)
 
 
-def _needs_scratch(function: MIFunction, live: LivenessInfo) -> bool:
+def _needs_scratch(function: MIFunction, live: LivenessInfo, fp: bool = False) -> bool:
     """Reserve X16 if a scaled stack access could run out of range.
 
     Count every existing object with padding, both argument areas, twelve
-    saves and rounding of the local and save areas. One eight-byte spill
-    per definition suffices. Each transfer on an edge can also park one
+    integer saves and rounding of the local and save areas. With the FP
+    bank include eight D saves and allow a padded Q spill per definition.
+    Each transfer on an edge can also park one
     register and save one slot to break cycles (regalloc/reconcile.py).
     """
-    width = 8
-    size = 12 * 8 + 2 * 16
+    # With FP, allow D8-D15 saves and a Q spill (including padding)
+    # per definition. Even the smallest S spill must remain in reach.
+    width = 4 if fp else 8
+    bound = 32 if fp else 8
+    size = (20 if fp else 12) * 8 + 2 * 16
     incoming = outgoing = 0
     for slot in function.stack_objects:
         if slot.incoming_offset is not None:
@@ -187,10 +215,10 @@ def _needs_scratch(function: MIFunction, live: LivenessInfo) -> bool:
     size += incoming + outgoing
     for block in function.blocks:
         transfers = len(block.ins) * (len(live[block].live_in) + len(block.arguments))
-        size += 8 * (len(block.arguments) + 2 * transfers)
+        size += bound * (len(block.arguments) + 2 * transfers)
         for op in block:
-            size += 8 * len(op.results)
-            if op.name in (STACK_LOAD, STACK_STORE):
+            size += bound * len(op.results)
+            if op.name in STACK_ACCESSES:
                 width = min(width, op.props(StackProperties).slot.size_bytes)
         if size >= width * 4096:
             return True
@@ -225,6 +253,7 @@ def _policy_units(function: MIFunction) -> int:
     policy = function.policy
     assert isinstance(policy, AArch64Policy)
     if fast_tls(function):
+        units |= r.FP_UNITS
         for reg in _FAST_TLS_SAVED:
             units |= reg.register_units
     if policy.darwin or "reserve-x18" in policy.features:
@@ -232,19 +261,33 @@ def _policy_units(function: MIFunction) -> int:
     return units
 
 
-def _gpr_banks(units: int) -> tuple[PressureBank, ...]:
-    return (
+def _uses_fp(function: MIFunction) -> bool:
+    """The ABI includes D8 in the preserved values for FP users only."""
+    return any(
+        assigned_register(v) is r.R_D8 for v in reversed(function.exit().arguments)
+    )
+
+
+def _banks(units: int, fp: bool) -> tuple[PressureBank, ...]:
+    banks = (
         PressureBank(
             "GPR", tuple(reg for reg in r.CLS_GPR64 if not reg.register_units & units)
         ),
     )
+    if fp:
+        banks += (
+            PressureBank(
+                "FPR",
+                tuple(reg for reg in r.CLS_FPR128 if not reg.register_units & units),
+            ),
+        )
+    return banks
 
 
 def aarch64_pressure_banks(function: MIFunction) -> tuple[PressureBank, ...]:
-    """The allocatable integer registers, W and X views in one slot, for an
-    estimate before allocation: X16, which a large frame keeps for its
-    accesses (_needs_scratch()), counts as allocatable."""
-    return _gpr_banks(_policy_units(function))
+    """Count W/X and S/D/Q as one slot per number in their respective banks.
+    X16 counts as available until _needs_scratch() proves otherwise."""
+    return _banks(_policy_units(function), _uses_fp(function))
 
 
 def _check_asm_registers(function: MIFunction, reserved: int) -> None:
@@ -275,28 +318,55 @@ def _check_asm_registers(function: MIFunction, reserved: int) -> None:
                 )
 
 
+@dataclass(slots=True)
+class _Spills:
+    """Remember the register file until reload. D and X slots have equal size."""
+
+    forms: dict[StackObject, tuple[MIOperationName, MIOperationName]] = field(
+        default_factory=dict
+    )
+
+    def slot(self, value: Value) -> StackObject:
+        cls = _copy_class(value)
+        if cls is None or cls not in FP_SPILLS:
+            return make_spill_slot(value)
+        slot = make_spill_slot(value, cls.size_bits // 8)
+        self.forms[slot] = FP_SPILLS[cls]
+        return slot
+
+    def store(self, before: Operation, value: Value, slot: StackObject) -> Value:
+        return spill(
+            before, value, slot, self.forms.get(slot, (STACK_LOAD, STACK_STORE))[1]
+        )
+
+    def load(self, before: Operation, slot: StackObject) -> Value:
+        return reload(before, slot, self.forms.get(slot, (STACK_LOAD, STACK_STORE))[0])
+
+
 def aarch64_allocate_registers(
     function: MIFunction, experiments: frozenset[str] = frozenset()
 ) -> None:
     units = _policy_units(function)
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
+    fp = _uses_fp(function)
+    slots = _Spills() if fp else None
     live = compute_liveness(modeled, function)
-    if function.has_property(DYNAMIC_STACK) or _needs_scratch(function, live):
+    if function.has_property(DYNAMIC_STACK) or _needs_scratch(function, live, fp):
         units |= r.R_X16.register_units
     _check_asm_registers(function, units)
     ctx = RegAllocContext(
         liveness=live,
         unallocatable_units=units,
         unallocatable_modeled=modeled,
-        pressure_banks=_gpr_banks(units),
+        pressure_banks=_banks(units, fp),
         rebuild_loop_invariants=False,
         make_copy=_copy,
         copy_register_class=_copy_class,
         classify=_transfer,
         can_commute=lambda _: (),
-        make_spill_slot=make_spill_slot,
-        spill=spill,
-        reload=reload,
+        make_spill_slot=slots.slot if slots else make_spill_slot,
+        spill=slots.store if slots else spill,
+        reload=slots.load if slots else reload,
         rematerialize=_rematerialize,
         long_recreation=_long_recreation,
         keep_long_recreations=True,

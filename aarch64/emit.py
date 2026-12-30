@@ -377,6 +377,15 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return (
             f"adrp\t{dst}, {page}\n\tldr\t{dst}, [{dst}, {low}]\n\tldr\t{dst}, [{dst}]"
         )
+    if name is i.I_ORRv16i8:
+        dst, left, right = (
+            _destination(op),
+            _input(op, 0).asmname,
+            _input(op, 1).asmname,
+        )
+        if left == right:
+            return f"mov\tv{dst[1:]}.16b, v{left[1:]}.16b"
+        return f"orr\tv{dst[1:]}.16b, v{left[1:]}.16b, v{right[1:]}.16b"
     if name is SAVE_VARARG_Q:
         base = _input(op, 0).asmname
         return "\n\t".join(

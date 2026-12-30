@@ -59,7 +59,15 @@ from .inline_asm import (
     parse_binding,
     restore_ties,
 )
-from .instruction_lists import GUARD_LENGTHS, INLINE_ASM, TLS_LENGTHS
+from .instruction_lists import (
+    FP_SLOT_BYTES,
+    GUARD_LENGTHS,
+    INLINE_ASM,
+    STACK_ACCESSES,
+    STACK_LOADS,
+    STACK_STORES,
+    TLS_LENGTHS,
+)
 from .isel.jump_tables import JUMP_TABLE_DESTS, JumpTableDestProperties
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import (
@@ -79,8 +87,6 @@ from .stack import (
     READ_SP,
     SAVE_VARARG_Q,
     STACK_ADDRESS,
-    STACK_LOAD,
-    STACK_STORE,
     WRITE_SP,
     StackProperties,
 )
@@ -147,10 +153,12 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type:
 
 
 def _resolve_slot(
-    parse: Parser, props: StackProperties, key: str, address: bool
+    parse: Parser, props: StackProperties, key: str, name: OperationName
 ) -> None:
     slot = parse.stack_object_named(key)
-    if slot is None or (not address and slot.size_bytes not in (1, 2, 4, 8)):
+    width = FP_SLOT_BYTES.get(name)
+    sizes = (width,) if width else (1, 2, 4, 8)
+    if slot is None or (name in STACK_ACCESSES and slot.size_bytes not in sizes):
         raise parse.fail(f"invalid stack slot {key}")
     props.slot = slot
 
@@ -202,7 +210,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
                 parse,
                 props,
                 key,
-                name in (STACK_ADDRESS, LIFETIME_START, LIFETIME_END),
+                name,
             )
         )
         return props
@@ -348,7 +356,7 @@ def parse_context() -> ParseContext:
                 BLR.name: BLR,
                 TCRETURNdi.name: TCRETURNdi,
                 TCRETURNri.name: TCRETURNri,
-                STACK_LOAD.name: STACK_LOAD,
+                **{name.name: name for name in (*STACK_LOADS, *STACK_STORES)},
                 MOVaddr.name: MOVaddr,
                 MOVi32imm.name: MOVi32imm,
                 MOVi64imm.name: MOVi64imm,
@@ -358,7 +366,6 @@ def parse_context() -> ParseContext:
                 WRITE_SP.name: WRITE_SP,
                 SAVE_VARARG_Q.name: SAVE_VARARG_Q,
                 STACK_ADDRESS.name: STACK_ADDRESS,
-                STACK_STORE.name: STACK_STORE,
                 LIFETIME_START.name: LIFETIME_START,
                 LIFETIME_END.name: LIFETIME_END,
                 **{name.name: name for name in JUMP_TABLE_DESTS},

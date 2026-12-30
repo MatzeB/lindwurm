@@ -53,6 +53,7 @@ from ir.ir import OperationName
 from mir.mioperation import MIOperationName
 
 from .gen import instructions
+from .gen import registers as r
 from .gen.instructions import (
     I_ADRP,
     I_CBNZW,
@@ -256,7 +257,18 @@ from .gen.instructions import (
 )
 from .inline_asm import INLINEASM, INLINEASM_BR
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
-from .stack import GUARD_DIRECT, GUARD_GOT
+from .stack import (
+    GUARD_DIRECT,
+    GUARD_GOT,
+    STACK_LOAD,
+    STACK_LOAD_D,
+    STACK_LOAD_Q,
+    STACK_LOAD_S,
+    STACK_STORE,
+    STACK_STORE_D,
+    STACK_STORE_Q,
+    STACK_STORE_S,
+)
 from .thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
 
 INLINE_ASM = frozenset((INLINEASM, INLINEASM_BR))
@@ -408,6 +420,43 @@ UNORDERED_LOADS = frozenset(
     and re.fullmatch(r"LD(R|UR|P)[A-Z]*(ui|i|roW|roX)", name.name)
 )
 
+STACK_LOADS = (STACK_LOAD, STACK_LOAD_S, STACK_LOAD_D, STACK_LOAD_Q)
+STACK_STORES = (STACK_STORE, STACK_STORE_S, STACK_STORE_D, STACK_STORE_Q)
+STACK_ACCESSES = frozenset((*STACK_LOADS, *STACK_STORES))
+
+FP_COPIES = frozendict(
+    {
+        r.CLS_FPR32: instructions.I_FMOVSr,
+        r.CLS_FPR64: instructions.I_FMOVDr,
+        r.CLS_FPR128: instructions.I_ORRv16i8,
+    }
+)
+FP_SPILLS = frozendict(
+    {
+        r.CLS_FPR32: (STACK_LOAD_S, STACK_STORE_S),
+        r.CLS_FPR64: (STACK_LOAD_D, STACK_STORE_D),
+        r.CLS_FPR128: (STACK_LOAD_Q, STACK_STORE_Q),
+    }
+)
+FP_SLOT_BYTES = frozendict(
+    {op: cls.size_bits // 8 for cls, ops in FP_SPILLS.items() for op in ops}
+)
+# Scaled and unscaled frame accesses by size in bytes.
+FP_LOADS = frozendict(
+    {
+        4: (instructions.I_LDRSui, instructions.I_LDURSi),
+        8: (instructions.I_LDRDui, instructions.I_LDURDi),
+        16: (instructions.I_LDRQui, instructions.I_LDURQi),
+    }
+)
+FP_STORES = frozendict(
+    {
+        4: (instructions.I_STRSui, instructions.I_STURSi),
+        8: (instructions.I_STRDui, instructions.I_STURDi),
+        16: (instructions.I_STRQui, instructions.I_STURQi),
+    }
+)
+
 # Write-back forms the prologue and epilogue move SP with: the base moves
 # by the offset, before the access (pre-indexed) or after it
 # (post-indexed, which reads the base itself).
@@ -421,6 +470,7 @@ FRAME_WRITEBACK = (*FRAME_PUSHES, *FRAME_POPS)
 # through any other pointer they write no tracked location.
 FRAME_STORES: Mapping[OperationName, int] = frozendict(
     {
+        **{name: width for width, names in FP_STORES.items() for name in names},
         I_STPXi: 16,
         I_STPWi: 8,
         I_STPXpre: 16,

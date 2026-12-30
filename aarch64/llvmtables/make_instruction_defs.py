@@ -41,6 +41,16 @@ _WRITEBACK = tuple(
     for when in ("pre", "post")
 )
 _MEMORY_OPCODES = (
+    *(
+        prefix + kind + suffix
+        for kind in "SDQ"
+        for prefix, suffix in (
+            ("STR", "ui"),
+            ("LDR", "ui"),
+            ("STUR", "i"),
+            ("LDUR", "i"),
+        )
+    ),
     "STPXi",
     "LDPXi",
     "STPWi",
@@ -87,6 +97,9 @@ ATOMIC_OPCODES = (*_ORDERED, *_LSE)
 PREFETCH_OPCODES = ("PRFMui", "PRFUMi", "PRFMroW", "PRFMroX")
 
 OPCODES = (
+    "FMOVSr",
+    "FMOVDr",
+    "ORRv16i8",
     *PREFETCH_OPCODES,
     *_MEMORY_OPCODES,
     *ATOMIC_OPCODES,
@@ -321,9 +334,15 @@ def write_instruction(
             specs.append(f"OP_{key}=ImmediateOperand({key!r},7,{step},signed=True)")
             fields.append(key)
             continue
-        if kind == "simm9" or kind in ("uimm12s1", "uimm12s2", "uimm12s4", "uimm12s8"):
+        if kind == "simm9" or kind in (
+            "uimm12s1",
+            "uimm12s2",
+            "uimm12s4",
+            "uimm12s8",
+            "uimm12s16",
+        ):
             bits = 9 if kind == "simm9" else 12
-            step = 1 if bits == 9 else int(kind[-1])
+            step = 1 if bits == 9 else int(kind.removeprefix("uimm12s"))
             operand = "ImmediateOperand"
             if bits == 12:
                 operand = "LowOperand"

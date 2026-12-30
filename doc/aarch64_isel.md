@@ -79,6 +79,20 @@ classes exclude both. A copy uses ORR with a zero first input and no
 shift, or ADD with immediate zero if either register is SP. A single
 instruction cannot copy between SP and the zero register.
 
+The FP bank has one slot per V number. B, H, S and D share the low
+64-bit register unit. Q adds a second unit. Reserve the third for Z above
+Q. A scalar write clears the rest of the vector, including the SVE part,
+so an upper part never has an independent live range. A lane insertion
+must read the old vector. The low views use `bsub`, `hsub`, `ssub` and
+`dsub`, for example `a.fpr128<dsub>[a.q8]`.
+
+Ordinary calls preserve just the low units of V8 through V15. The mask
+is the same on an invoke, including a second return. A live S or D may
+move to one of those registers. A live Q needs a full 16-byte slot even
+in Q8. The allocator uses FMOV for S and D and ORR of two equal sources
+for Q. The stack operations carry their width and class through MIR text.
+Integer-only functions omit the FP bank and its incoming values.
+
 A shifted register contributes one register use and an integer property
 with the shift kind in bits 7:6 and amount in bits 5:0. Only the logical
 forms allow rotate right. An extended register reads W. Bit 5 selects

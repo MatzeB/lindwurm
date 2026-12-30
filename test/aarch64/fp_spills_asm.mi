@@ -1,0 +1,114 @@
+// RUN: --start-before=aarch64.regalloc.aarch64_allocate_registers --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @copies()
+declare void @work()
+declare void @single()
+declare void @double()
+declare void @vector()
+}
+g = import generic
+a = import aarch64
+func @single scheduled {
+  ^entry(%s:state, %x:a.s0, %fp:a.fp, %lr:a.lr, %sp:a.sp, %zr:a.xzr, %d8:a.d8, %d9:a.d9, %d10:a.d10, %d11:a.d11, %d12:a.d12, %d13:a.d13, %d14:a.d14, %d15:a.d15):
+    %setup:state = g.frame_setup %s:state
+    %save:state = a.stack_store [stack] %lr:a.lr, %setup:state
+    %called:state, %link:a.lr = a.BL [@work] %save:state
+    %restored:a.lr, %end:state = a.stack_load [stack] %called:state
+    a.RET %restored:a.lr
+    > ^exit %end, %x, %fp, %restored, %sp, %d8, %d9, %d10, %d11, %d12, %d13, %d14, %d15
+  ^exit(%exit:state, %out:a.s1, %fp2:a.fp, %lr2:a.lr, %sp2:a.sp, %outd8:a.d8, %outd9:a.d9, %outd10:a.d10, %outd11:a.d11, %outd12:a.d12, %outd13:a.d13, %outd14:a.d14, %outd15:a.d15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// single:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	s0, [sp, #16]
+// 	bl	work
+// 	ldr	s1, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @double scheduled {
+  ^entry(%s:state, %x:a.d0, %fp:a.fp, %lr:a.lr, %sp:a.sp, %zr:a.xzr, %d8:a.d8, %d9:a.d9, %d10:a.d10, %d11:a.d11, %d12:a.d12, %d13:a.d13, %d14:a.d14, %d15:a.d15):
+    %setup:state = g.frame_setup %s:state
+    %save:state = a.stack_store [stack] %lr:a.lr, %setup:state
+    %called:state, %link:a.lr = a.BL [@work] %save:state
+    %restored:a.lr, %end:state = a.stack_load [stack] %called:state
+    a.RET %restored:a.lr
+    > ^exit %end, %x, %fp, %restored, %sp, %d8, %d9, %d10, %d11, %d12, %d13, %d14, %d15
+  ^exit(%exit:state, %out:a.d1, %fp2:a.fp, %lr2:a.lr, %sp2:a.sp, %outd8:a.d8, %outd9:a.d9, %outd10:a.d10, %outd11:a.d11, %outd12:a.d12, %outd13:a.d13, %outd14:a.d14, %outd15:a.d15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// double:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	d0, [sp, #16]
+// 	bl	work
+// 	ldr	d1, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @vector scheduled {
+  ^entry(%s:state, %x:a.q0, %fp:a.fp, %lr:a.lr, %sp:a.sp, %zr:a.xzr, %d8:a.d8, %d9:a.d9, %d10:a.d10, %d11:a.d11, %d12:a.d12, %d13:a.d13, %d14:a.d14, %d15:a.d15):
+    %setup:state = g.frame_setup %s:state
+    %save:state = a.stack_store [stack] %lr:a.lr, %setup:state
+    %called:state, %link:a.lr = a.BL [@work] %save:state
+    %restored:a.lr, %end:state = a.stack_load [stack] %called:state
+    a.RET %restored:a.lr
+    > ^exit %end, %x, %fp, %restored, %sp, %d8, %d9, %d10, %d11, %d12, %d13, %d14, %d15
+  ^exit(%exit:state, %out:a.q1, %fp2:a.fp, %lr2:a.lr, %sp2:a.sp, %outd8:a.d8, %outd9:a.d9, %outd10:a.d10, %outd11:a.d11, %outd12:a.d12, %outd13:a.d13, %outd14:a.d14, %outd15:a.d15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// vector:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	q0, [sp, #16]
+// 	bl	work
+// 	ldr	q1, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+
+// A call-free exit still needs to put each width into a different register.
+func @copies scheduled {
+  ^entry(%s:state, %a:a.s1, %b:a.d2, %c:a.q3, %lr:a.lr, %sp:a.sp, %zr:a.xzr, %d8:a.d8):
+    %setup:state = g.frame_setup %s:state
+    a.RET %lr:a.lr
+    > ^exit %setup, %a, %b, %c, %lr, %sp, %d8
+  ^exit(%exit:state, %a0:a.s4, %b0:a.d5, %c0:a.q6, %lr2:a.lr, %sp2:a.sp, %outd8:a.d8):
+}
+// ```output
+// copies:
+// 	.cfi_startproc
+// 	fmov	s4, s1
+// 	fmov	d5, d2
+// 	mov	v6.16b, v3.16b
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -1,4 +1,4 @@
-"""The AArch64 integer subset and the two supported CPU spellings."""
+"""The AArch64 generated tables and the two supported CPU spellings."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from io import StringIO
 
 import pytest
 
+from aarch64.calls import CallProperties
 from aarch64.copies import copy_form
 from aarch64.gen import instructions as i
 from aarch64.gen import registers as r
@@ -18,6 +19,7 @@ from aarch64.policy import (
 )
 from llvm_parse.parser import parse
 from mir.mioperation import ControlFlowShape, ReadRegister, WriteRegister
+from mir.registers import get_recursive_sub_register
 
 
 def test_registers() -> None:
@@ -110,7 +112,11 @@ def test_target_attributes() -> None:
 
 @pytest.mark.parametrize(
     "attribute",
-    ['"zero-call-used-regs"="used-gpr"', '"probe-stack"="inline-asm"'],
+    [
+        '"zero-call-used-regs"="used-gpr"',
+        '"zero-call-used-regs"="all"',
+        '"probe-stack"="inline-asm"',
+    ],
 )
 def test_unsupported_protection(attribute: str) -> None:
     module = parse(StringIO(f"define void @f() {attribute} {{ ret void }}"))
@@ -129,3 +135,22 @@ def test_unsupported_register_feature(feature: str) -> None:
     assert module is not None
     with pytest.raises(UnsupportedAttributeError, match=feature):
         aarch64_policy(module.functions[0])
+
+
+def test_fp_units_and_call_survival() -> None:
+    assert not r.FP_UNITS & r.CLS_GPR64.register_units
+    mask = CallProperties().clobbers
+    units = r.FP_UNITS
+    for index, q in enumerate(r.CLS_FPR128):
+        d = r.CLS_FPR64.members[index]
+        assert get_recursive_sub_register(q, r.AArch64SubReg.dsub) is d
+        for sub in (r.AArch64SubReg.bsub, r.AArch64SubReg.hsub, r.AArch64SubReg.ssub):
+            low = get_recursive_sub_register(q, sub)
+            assert low and low.register_units == d.register_units
+        assert q.register_units == 3 * d.register_units
+        all_views = 7 * d.register_units
+        assert all_views & units == all_views
+        units ^= all_views
+        preserved = d.register_units if 8 <= index < 16 else 0
+        assert all_views & ~mask == preserved
+    assert not units

@@ -680,3 +680,22 @@ def test_vector_minmax_skips_scalar_expansion() -> None:
   ret void
 }
 declare <2 x i32> @llvm.smin.v2i32(<2 x i32>, <2 x i32>)""")
+
+
+@pytest.mark.parametrize(
+    "cc",
+    [
+        "aarch64_vector_pcs",
+        "aarch64_sve_vector_pcs",
+        "preserve_allcc",
+        "preserve_mostcc",
+    ],
+)
+def test_unsupported_fp_preservation(cc: str) -> None:
+    with pytest.raises(RefusedInputError, match=cc):
+        compile_leaf(f"define {cc} void @f() {{ ret void }}")
+    with pytest.raises(RefusedInputError, match=cc):
+        compile_leaf(
+            f"define void @f() {{ call {cc} void @g() ret void }}\n"
+            f"declare {cc} void @g()"
+        )
