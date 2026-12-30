@@ -12,14 +12,18 @@ use llparse::mir::{GenericOp, Module};
 const SOURCE: &str = include_str!("../fixtures/memory_disambiguate.ll");
 
 fn module() -> Module {
+    at_stage(SOURCE, "x86.isel.lower_generic.lower_x86_mir")
+}
+
+fn at_stage(source: &str, stage: &str) -> Module {
     let options = Options {
         selection: Selection {
-            stop_after: Some("x86.isel.lower_generic.lower_x86_mir".into()),
+            stop_after: Some(stage.into()),
             ..Selection::default()
         },
         ..Options::default()
     };
-    let text = driver::compile_llvm(SOURCE, &options)
+    let text = driver::compile_llvm(source, &options)
         .unwrap()
         .into_utf8()
         .unwrap();
@@ -193,4 +197,58 @@ fn sinking_keeps_selected_writers_of_the_bytes() {
     // The store in between is a user of the load's output: selected, it already reads that
     // state.
     assert!(!sink(&mut module, index, load, last, &[first]));
+}
+
+#[test]
+fn objects_through_block_arguments() {
+    use llparse::isel::memory_disambiguate::accesses_disjoint;
+    use llparse::isel::rewrite::matchers;
+    use llparse::mir::LlvmType;
+
+    let mut module = at_stage(
+        include_str!("../../python/test/x86/memory/block_objects.ll"),
+        "isel.llvm2mir.llvm2mir",
+    );
+    for (name, expected) in [
+        ("two_allocations", true),
+        ("earlier_round", false),
+        ("same_allocation", false),
+        ("noalias_plain", true),
+        ("noalias_based", false),
+        ("two_seeds", false),
+        ("loaded_seed", false),
+        ("alloca_lifetimes", true),
+        ("select_one_object", true),
+        ("select_two_objects", false),
+        ("after_landing_pads", true),
+    ] {
+        let index = module
+            .functions
+            .iter()
+            .position(|f| f.name == name)
+            .unwrap();
+        let function = &module.functions[index];
+        let cx = RewriteContext::new(&mut module.contexts[index], function, &mut module.data, ());
+        let c = &*cx.context;
+        let mut ops = function
+            .blocks(c)
+            .iter()
+            .flat_map(|&b| c.block(b).operations().iter().copied());
+        let load = ops
+            .clone()
+            .find(|&op| {
+                c.opcode(op) == GenericOp::Load.id()
+                    && cx.value_type(cx.result(op)) == LlvmType::Integer(32)
+            })
+            .unwrap();
+        let store = ops
+            .find(|&op| c.opcode(op) == GenericOp::Store.id())
+            .unwrap();
+        let input = |op, n: usize| matchers::operand_value(c, c.operation(op).operands()[n]);
+        assert_eq!(
+            accesses_disjoint(&cx, input(load, 0), 4, input(store, 1), 4, None),
+            expected,
+            "{name}"
+        );
+    }
 }

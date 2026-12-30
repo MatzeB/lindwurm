@@ -9,7 +9,8 @@
 //! `accesses_disjoint` is the one alias query: two byte ranges are disjoint when the same base
 //! gives them a known distance that keeps them apart, or when their bases are different objects in
 //! LLVM's sense (BasicAA's isIdentifiedObject): allocas, globals other than aliases, results of
-//! `noalias` calls and `noalias` or `byval` arguments of the function. Each of these cannot be
+//! `noalias` calls and `noalias` or `byval` arguments of the function, including through block
+//! arguments and selects based on one object. Each of these cannot be
 //! reached from another, and none of the function's own objects can be reached from a plain
 //! argument. No object bounds or capture facts are used; anything else may alias.
 //!
@@ -550,6 +551,72 @@ pub(super) fn has_underlying_object(cx: &impl MemoryCx, base: ValueId) -> bool {
 /// The kind and identity of the object an address base points into, if LLVM's alias rules name
 /// one; none for a pointer from anywhere (Python `underlying_object`).
 fn underlying_object(cx: &impl MemoryCx, base: ValueId) -> Option<(ObjectKind, ObjectId)> {
+    direct_object(cx, base).or_else(|| {
+        if joins(cx, base) {
+            joined_object(cx, base)
+        } else {
+            None
+        }
+    })
+}
+
+const OBJECT_WORK: usize = 32;
+
+fn joins(cx: &impl MemoryCx, value: ValueId) -> bool {
+    let c = cx.context();
+    match c.value(value).owner {
+        ValueProducer::Block(b) => !c.block(b).incoming().is_empty(),
+        ValueProducer::Operation(op) => c.opcode(op) == GenericOp::Select.id(),
+    }
+}
+
+/// All seeds must name the same object. A cycle alone proves nothing, and
+/// a landing pad's incoming operands are never transferred to its arguments.
+/// Identity here says nothing about offsets or distinct iterations of a loop.
+fn joined_object(cx: &impl MemoryCx, value: ValueId) -> Option<(ObjectKind, ObjectId)> {
+    let c = cx.context();
+    let mut found = None;
+    let mut pending = vec![value];
+    let mut seen = HashSet::default();
+    seen.insert(value);
+    let mut work = OBJECT_WORK;
+    while let Some(mut value) = pending.pop() {
+        work = work.checked_sub(1)?;
+        while matchers::matches(c, value, &[GenericOp::PtrAdd, GenericOp::Gep]) {
+            value = cx.input(value, 0);
+        }
+        let mut add = |input| {
+            if seen.insert(input) {
+                pending.push(input);
+            }
+        };
+        match c.value(value).owner {
+            ValueProducer::Block(b) if !c.block(b).incoming().is_empty() => {
+                if c.block(b).properties.landing_pad {
+                    return None;
+                }
+                let number = c.value(value).number();
+                for &edge in c.block(b).incoming() {
+                    add(matchers::operand_value(c, c.edge(edge).operands()[number]));
+                }
+            }
+            ValueProducer::Operation(op) if c.opcode(op) == GenericOp::Select.id() => {
+                add(cx.input(value, 1));
+                add(cx.input(value, 2));
+            }
+            _ => {
+                let seed = direct_object(cx, value)?;
+                if found.as_ref().is_some_and(|previous| previous != &seed) {
+                    return None;
+                }
+                found = Some(seed);
+            }
+        }
+    }
+    found
+}
+
+fn direct_object(cx: &impl MemoryCx, base: ValueId) -> Option<(ObjectKind, ObjectId)> {
     let owner = match cx.context().value(base).owner {
         ValueProducer::Block(_) => {
             let names = argument_attribute_names(cx, base)?;
@@ -807,6 +874,12 @@ pub fn never_escapes(cx: &impl MemoryCx, base: ValueId) -> bool {
     true
 }
 
+/// Only the object itself shows all its uses. A join can hide an escape.
+fn unescaped_local(cx: &impl MemoryCx, base: ValueId) -> bool {
+    direct_object(cx, base).is_some_and(|(kind, _)| kind == ObjectKind::Local)
+        && never_escapes(cx, base)
+}
+
 fn local_object(cx: &impl MemoryCx, base: ValueId) -> bool {
     underlying_object(cx, base).is_some_and(|(kind, _)| kind == ObjectKind::Local)
 }
@@ -872,7 +945,7 @@ pub fn call_may_modify(cx: &impl MemoryCx, call: OperationId, pointer: ValueId, 
         let reaches = match *location {
             "argmem" => argument_reaches(cx, call, base),
             "errnomem" => size <= cx.policy().errno_bytes && !local_object(cx, base),
-            _ => !(local_object(cx, base) && never_escapes(cx, base)),
+            _ => !unescaped_local(cx, base),
         };
         if reaches {
             return true;
