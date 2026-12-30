@@ -28,4 +28,5 @@ pub mod x86;
 /// jemalloc as the global allocator, with the `jemalloc` feature (on by default).
 #[cfg(feature = "jemalloc")]
 mod allocator;
+pub mod regalloc;
 pub mod scheduler;

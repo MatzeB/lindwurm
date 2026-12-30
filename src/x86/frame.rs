@@ -8,7 +8,6 @@
 
 use crate::hash::{HashMap, HashSet};
 
-use crate::graph::dominance::DominatorTree;
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
@@ -128,20 +127,7 @@ pub fn flags_live_into(cx: &Context, function: &MIFunction) -> HashSet<BlockId> 
         .collect()
 }
 
-/// The blocks `block` dominates, in function order.
-pub fn dominated(
-    cx: &Context,
-    function: &MIFunction,
-    dominators: &DominatorTree<BlockId>,
-    block: BlockId,
-) -> Vec<BlockId> {
-    function
-        .blocks(cx)
-        .iter()
-        .copied()
-        .filter(|&other| dominators.is_reachable(other) && dominators.dominates(block, other))
-        .collect()
-}
+use crate::regalloc::frame_placement::dominated;
 
 /// Where to set the frame up instead of the entry, or None for the entry.
 ///
