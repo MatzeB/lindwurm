@@ -17,8 +17,7 @@ use crate::hash::HashMap;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use crate::graph::dfs::postorder;
-use crate::ir::{BlockId, IdMap, OperationId, Trait, ValueId};
+use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 use crate::x86::access::operand_value;
@@ -32,71 +31,11 @@ use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
 use crate::x86::schedule::normal::clobbered_register_units;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CfiKind {
-    /// CFA = register + offset.
-    DefCfa,
-    /// CFA = the CFA's register + offset.
-    DefCfaOffset,
-    /// CFA = register + the CFA's offset.
-    DefCfaRegister,
-    /// The caller's value of register is at CFA + offset.
-    Offset,
-    /// The caller's value of register is in register `other`.
-    Register,
-    /// The caller's value of register is in itself, the CIE's rule.
-    Restore,
-    /// The caller's value of register is lost.
-    Undefined,
-}
+use crate::asm_emit::cfi::{CfiDirective, CfiKind, CfiRows};
+use crate::asm_emit::unwind_rows::{Order, solve};
 
-impl CfiKind {
-    fn name(self) -> &'static str {
-        match self {
-            Self::DefCfa => "def_cfa",
-            Self::DefCfaOffset => "def_cfa_offset",
-            Self::DefCfaRegister => "def_cfa_register",
-            Self::Offset => "offset",
-            Self::Register => "register",
-            Self::Restore => "restore",
-            Self::Undefined => "undefined",
-        }
-    }
-    fn has_offset(self) -> bool {
-        matches!(self, Self::DefCfa | Self::DefCfaOffset | Self::Offset)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CfiDirective {
-    pub kind: CfiKind,
-    pub register: Option<Register>,
-    pub offset: i64,
-    pub other: Option<Register>,
-}
-
-impl CfiDirective {
-    /// The directive as the assembler reads it, e.g. `.cfi_def_cfa_offset 16`, without
-    /// indentation.
-    pub fn assembly(&self) -> String {
-        let mut arguments: Vec<String> = [self.register, self.other]
-            .into_iter()
-            .flatten()
-            .map(|register| format!("%{}", register.info().asm_name))
-            .collect();
-        if self.kind.has_offset() {
-            arguments.push(self.offset.to_string());
-        }
-        format!(".cfi_{} {}", self.kind.name(), arguments.join(", "))
-    }
-}
-
-/// The directives at the top of blocks and after operations (only blocks and operations of the
-/// laid-out function that are emitted, and only where a row changes).
-#[derive(Debug, Default)]
-pub struct CfiRows {
-    pub at_top: HashMap<BlockId, Vec<CfiDirective>>,
-    pub after: HashMap<OperationId, Vec<CfiDirective>>,
+pub(super) fn register_name(register: Register) -> String {
+    format!("%{}", register.info().asm_name)
 }
 
 /// Whether the function has unwind tables (Python `X86Policy.unwind_table`): not naked, and
@@ -523,55 +462,6 @@ fn step(effect: &Step, before: &Held) -> Held {
     locations.map_or_else(|| Rc::clone(before), Rc::new)
 }
 
-/// Both fixed points visit reachable blocks in reverse postorder. The
-/// emitted layout can have a different order and include unreachable blocks.
-struct Order {
-    blocks: Vec<BlockId>,
-    index: IdMap<BlockId, usize>,
-}
-
-impl Order {
-    fn new(cx: &Context, entry: BlockId) -> Self {
-        let mut blocks = postorder([entry], |b| cx.successors_iter(b));
-        blocks.reverse();
-        let index = blocks.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-        Self { blocks, index }
-    }
-}
-
-/// Start optimistically from what the first path brings. None means no
-/// path has reached this block yet, distinct from a frame of unknown offsets.
-fn solve<T: Clone + PartialEq>(
-    cx: &Context,
-    order: &Order,
-    entry: T,
-    step: impl Fn(usize, &T) -> T,
-    meet: impl Fn(&T, &T) -> T,
-) -> Vec<Option<T>> {
-    let mut at_entry = vec![None; order.blocks.len()];
-    at_entry[0] = Some(entry);
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (i, &block) in order.blocks.iter().enumerate() {
-            let Some(value) = &at_entry[i] else { continue };
-            let value = step(i, value);
-            for successor in cx.successors_iter(block) {
-                let slot = &mut at_entry[order.index[&successor]];
-                let merged = match slot.as_ref() {
-                    None => value.clone(),
-                    Some(known) => meet(known, &value),
-                };
-                if slot.as_ref() != Some(&merged) {
-                    *slot = Some(merged);
-                    changed = true;
-                }
-            }
-        }
-    }
-    at_entry
-}
-
 fn instructions(cx: &Context, block: BlockId) -> impl Iterator<Item = OperationId> + '_ {
     cx.block(block)
         .operations()
@@ -944,12 +834,15 @@ pub fn cfi_notes(cx: &Context, function: &MIFunction) -> Result<Notes, String> {
     let rows = cfi_rows(cx, function, &tails.layout)?;
     for (&block, directives) in &rows.at_top {
         for directive in directives {
-            notes.add(NoteItem::Block(block), directive.assembly());
+            notes.add(NoteItem::Block(block), directive.assembly(register_name));
         }
     }
     for (&operation, directives) in &rows.after {
         for directive in directives {
-            notes.add(NoteItem::Operation(operation), directive.assembly());
+            notes.add(
+                NoteItem::Operation(operation),
+                directive.assembly(register_name),
+            );
         }
     }
     Ok(notes)
