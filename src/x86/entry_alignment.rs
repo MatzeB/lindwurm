@@ -31,10 +31,9 @@ fn emitted_instructions(cx: &Context, block: BlockId, next_block: Option<BlockId
     let mut count = 0;
     for &operation in cx.block(block).operations() {
         let Some(opcode) = opcode_of(cx, operation) else {
-            // Python counts the generic operations that are MIR operations too, unless they emit
-            // nothing: `arbitrary_state`, which has no NO_CODE there, counts (TODO_PYTHON.md).
             if let Some(generic) = GenericOp::from_id(cx.opcode(operation))
                 && generic.has_trait(GenericTrait::MiOperation)
+                && generic != GenericOp::ArbitraryState
                 && !generic.has_trait(GenericTrait::NoCode)
             {
                 count += 1;
