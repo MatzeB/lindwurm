@@ -49,6 +49,13 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-30 — Carrying AArch64 loop invariants
+
+On 3c9ef6049, carrying without cloning saved 892,808,929 instructions
+across the 71 integer programs under QEMU. Charging two entry weights
+to displace a caller's untouched register saved another 81,710,487,
+of which 81,710,063 came from queens alone. Leave that charge out.
+
 ## 2026-12-30 — AArch64 conditional compares across blocks
 
 Same 71 Linux programs and QEMU instruction counters as on December 29.

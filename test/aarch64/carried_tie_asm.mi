@@ -27,13 +27,16 @@ func @same {
 // ```output
 // same:
 // 	.cfi_startproc
+// 	mov	x2, x1
+// 	mov	x1, x0
+// 	mov	x0, x2
 // 	b	.LBB0_2
 // .LBB0_1:
-// 	mov	x1, x2
+// 	mov	x0, x2
 // .LBB0_2:
-// 	mov	x2, x1
-// 	casal	x2, x1, [x0]
-// 	cmp	x2, x1
+// 	mov	x2, x0
+// 	casal	x2, x0, [x1]
+// 	cmp	x2, x0
 // 	b.ne	.LBB0_1
 // 	mov	x0, x2
 // 	ret
@@ -65,16 +68,18 @@ func @alternate {
 // ```output
 // alternate:
 // 	.cfi_startproc
-// .LBB1_1:
 // 	mov	x4, x2
-// 	casal	x2, x3, [x0]
-// 	cmp	x2, x4
+// 	mov	x2, x0
+// 	mov	x0, x4
+// .LBB1_1:
+// 	mov	x4, x0
+// 	casal	x0, x3, [x2]
+// 	cmp	x0, x4
 // 	b.ne	.LBB1_1
-// 	mov	x2, x4
-// 	casal	x2, x3, [x1]
-// 	cmp	x2, x4
+// 	mov	x0, x4
+// 	casal	x0, x3, [x1]
+// 	cmp	x0, x4
 // 	b.ne	.LBB1_1
-// 	mov	x0, x2
 // 	ret
 // 	.cfi_endproc
 // ```

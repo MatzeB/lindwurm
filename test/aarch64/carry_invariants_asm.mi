@@ -1,0 +1,70 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+// Use the same string base through both paths of the loop. The call
+// clobbers X0, so keep the pointer in a preserved register.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @consume(i32)
+declare void @walk(ptr, i64)
+}
+g = import generic
+func @walk {
+  ^entry(%0:state, %key:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i8> = g.iconst [0]
+    %consume:llvm<ptr> = g.global [@consume]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [0]
+    g.br
+    > ^loop %0, %n
+  ^loop(%4:state, %i:llvm<i64>):
+    %p:llvm<ptr> = g.ptr_add %key, %i
+    %b:llvm<i8>, %5:state = g.load %p, %4
+    %skip:llvm<i1> = g.icmp [pred=$g.eq] %b, %1
+    g.br [probabilities=(0x2aaaaaab, 0x55555555), profiled=true] %skip
+    > ^join %5
+    > ^call %5
+  ^call(%6:state):
+    %v:llvm<i32> = g.zext %b
+    %7:state = g.call [function_type=llvm<"void (i32)">] %consume, %v, %6
+    g.br
+    > ^join %7
+  ^join(%8:state):
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %next, %3
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %8, %next
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// walk:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	stp	x27, x28, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w28, -8
+// 	.cfi_offset w27, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	mov	x28, x1
+// 	mov	x27, x0
+// 	b	.LBB0_2
+// .LBB0_1:
+// 	sub	x28, x28, #1
+// 	cbz	x28, .LBB0_4
+// .LBB0_2:
+// 	ldrb	w0, [x27, x28]
+// 	and	w1, w0, #0xff
+// 	cbz	w1, .LBB0_1
+// 	bl	consume
+// 	b	.LBB0_1
+// .LBB0_4:
+// 	ldp	x27, x28, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```

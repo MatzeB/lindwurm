@@ -140,6 +140,8 @@ def carry_loop_invariants(
     rematerialize: Callable[[Operation, Value], Value],
     is_constant_pool_load: Callable[[Operation], bool],
     fold_constant: Callable[[Operation, int, Value], object | None] | None = None,
+    *,
+    rebuild: bool = True,
 ) -> tuple[dict[Value, CarriedValue], set[Block]]:
     """Split chosen invariants at their loop headers. Return the new header
     arguments and blocks whose instructions or arguments changed.
@@ -154,7 +156,8 @@ def carry_loop_invariants(
     `register_class` says where a copy of a value may live, None for
     nowhere, and `stand_in` the type of a header argument for it there.
 
-    A value the allocator rebuilds from its definition, carried only through
+    With rebuild=False, leave rematerializable values to allocation.
+    By default a value rebuilt from its definition, carried only through
     loops that clobber no register of its class (no calls), gets no header
     argument,
     which could only be stored once evicted: `rematerialize` clones its
@@ -239,6 +242,8 @@ def carry_loop_invariants(
             if value in outer or is_arbitrary(value):
                 continue
             recipe = rematerializable(value)
+            if recipe and not rebuild:
+                continue
             if (
                 recipe
                 and enclosing is not None

@@ -93,7 +93,7 @@ def test_recurrences_before_transfer() -> None:
     nodes, rest = assembly.split("column:\n")
     column, repeat = rest.split("repeat:\n")
     assert "\tadd\tx1, x1, #24\n\tcmp\tx1, #2408" in nodes
-    assert "\tldr\tw3, [x0, x2, lsl #2]\n\tldr\tw4, [x1, x2, lsl #2]" in column
+    assert "\tldr\tw3, [x2, x0, lsl #2]\n\tldr\tw4, [x1, x0, lsl #2]" in column
     assert "\tstr\tw1, [x2, #4]\n\tsub\tw0, w0, #1\n\tcbnz\tw0," in repeat
 
 

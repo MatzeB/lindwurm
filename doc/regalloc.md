@@ -1928,6 +1928,11 @@ Restores belong at those reads, rather than on fast backedges that do not
 read the invariant. The shared-slot policy still fills its slot outside the
 loop; a surviving register remains preferable when one is available.
 
+With `carry_loop_invariants` enabled, a target can still turn off
+`rebuild_loop_invariants`. Then the pass skips rematerializable values
+entirely, leaving the allocator free to keep the original through a loop
+nest. Both options default to true.
+
 A rematerializable value gets no header argument: a phi of a constant loses
 the recipe, and evicting it inside the loop would need a store. Its definition
 is cloned at the end of the block entering the loop instead, and the loop

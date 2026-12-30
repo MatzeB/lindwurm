@@ -557,6 +557,8 @@ class RegAllocContext:
     pressure_banks: tuple[PressureBank, ...] = ()
     # Whether to split invariants at their loop headers at all.
     carry_loop_invariants: bool = True
+    # Whether to clone rematerializable invariants on entry to the loop.
+    rebuild_loop_invariants: bool = True
     # Each loop's peak demand per pressure bank, its nested loops included,
     # measured before allocation starts (libfirm's beloopana).
     loop_pressure: dict[Loop[Block], dict[str, int]] = field(

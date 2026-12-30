@@ -77,32 +77,31 @@ func @run {
 // 	mov	x6, xzr
 // 	mov	x7, x0
 // 	mov	x9, x6
-// 	mov	x8, x0
+// 	mov	x8, x1
 // 	mov	x10, x6
-// 	mov	x0, x1
 // 	b	.LBB0_2
 // .LBA3_run_1:
 // 	ldrb	w0, [x7, #2]
 // 	ldr	x4, [x5, x0, lsl #3]
 // 	ldrb	w0, [x7, #1]
-// 	add	x10, x9, x0
-// 	add	x7, x7, #2
-// 	mov	x9, x10
-// 	mov	x8, x7
-// 	mov	x0, x1
+// 	add	x6, x9, x0
+// 	add	x0, x7, #2
+// 	mov	x7, x0
+// 	mov	x9, x6
+// 	mov	x8, x1
 // .LBB0_2:
 // 	br	x4
 // .LBA3_run_2:
-// 	cmp	x0, #0
+// 	cmp	x8, #0
 // 	csel	x4, x2, x3, eq
-// 	ldrb	w1, [x8, #1]
+// 	ldrb	w1, [x0, #1]
 // 	sub	x1, xzr, x1
-// 	add	x7, x8, x1
-// 	sub	x1, x0, #1
-// 	mov	x9, x10
-// 	mov	x8, x6
-// 	mov	x0, x6
-// 	mov	x10, x6
+// 	add	x7, x0, x1
+// 	sub	x1, x8, #1
+// 	mov	x9, x6
+// 	mov	x0, x10
+// 	mov	x8, x10
+// 	mov	x6, x10
 // 	b	.LBB0_2
 // .LBA3_run_3:
 // 	mov	x0, x9

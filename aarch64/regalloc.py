@@ -218,7 +218,7 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
         unallocatable_units=units,
         unallocatable_modeled=modeled,
         pressure_banks=_gpr_banks(units),
-        carry_loop_invariants=False,
+        rebuild_loop_invariants=False,
         make_copy=_copy,
         copy_register_class=_copy_class,
         classify=_transfer,

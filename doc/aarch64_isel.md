@@ -742,7 +742,11 @@ and volatility in its instruction fields. State edges order the accesses.
 Measure pressure in one bank of allocatable X registers. Each W view
 counts against the same slot as its X register. Filter reserved registers
 by the same unit mask as allocation. Use the bank for entry budgets and
-pressure costs, leaving loop invariants in their original SSA form.
+pressure costs. Carry frequently read invariants at loop headers so a
+pointer can stay in a preserved register across a call on one path.
+Disable `rebuild_loop_invariants` (doc/regalloc.md). Cloning a MOVaddr
+on entry to an inner loop can repeat ADRP and ADD on every outer round.
+Leave these addresses and constants to the allocator instead.
 Enable `release_sparse_recipes` (doc/regalloc.md). A switch with many
 arms can have a different MOVZ in each one. Holding all those constants
 through the loop can force the accumulator into memory on every round.

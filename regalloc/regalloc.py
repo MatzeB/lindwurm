@@ -577,6 +577,7 @@ def allocate_registers(
             ctx.rematerialize,
             ctx.is_constant_pool_load,
             ctx.fold_constant,
+            rebuild=ctx.rebuild_loop_invariants,
         )
         if changed:
             updated = compute_liveness(ctx.unallocatable_modeled, function)
