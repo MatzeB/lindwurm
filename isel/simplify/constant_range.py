@@ -357,12 +357,12 @@ def parse_range(text: str) -> tuple[int, int, int] | None:
     """The width and bounds of a `range(iN lower, upper)` attribute."""
     try:
         typ, bounds = text.split(None, 1)
+        if not typ.startswith("i"):
+            return None
         lower, upper = (int(part) for part in bounds.split(","))
+        return int(typ[1:]), lower, upper
     except ValueError:
         return None
-    if not typ.startswith("i"):
-        return None
-    return int(typ[1:]), lower, upper
 
 
 def _attribute_range(attributes: tuple, bits: int) -> ConstantRange | None:
