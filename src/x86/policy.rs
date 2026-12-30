@@ -528,6 +528,22 @@ fn size_push_share(optsize: bool, cold: bool, profiled: bool) -> Option<f64> {
     }
 }
 
+/// LLVM's CodeModel numbers. Only the small code model is generated.
+fn check_code_model(
+    name: impl std::fmt::Display,
+    data: &crate::llvm_ir::Module,
+) -> Result<(), String> {
+    let spelling = match module_flag(data, b"Code Model") {
+        None | Some(1) => return Ok(()),
+        Some(0) => "tiny",
+        Some(2) => "kernel",
+        Some(3) => "medium",
+        Some(4) => "large",
+        Some(other) => return Err(format!("@{name}: unsupported Code Model: {other}")),
+    };
+    Err(format!("@{name}: unsupported Code Model: {spelling}"))
+}
+
 impl X86Policy {
     /// The policy of a function with these attributes (`MIFunction::attributes`).
     pub fn from_attributes(attributes: Option<&str>) -> Result<Self, String> {
@@ -1455,6 +1471,7 @@ impl X86Policy {
                     functions[index].name.escaped()
                 ));
             }
+            check_code_model(functions[index].name.escaped(), data)?;
             policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");
             policy.rtlib_use_got = flag(b"RtLibUseGOT");
         }
@@ -1716,6 +1733,23 @@ mod tests {
             "",
             &format!("!llvm.module.flags = !{{!0}}\n!0 = !{{i32 8, !\"{name}\", i32 {value}}}\n"),
         )
+    }
+
+    #[test]
+    fn only_the_small_code_model_is_supported() {
+        flag_policy("Code Model", 1).unwrap();
+        for (number, model) in [
+            (0, "tiny"),
+            (2, "kernel"),
+            (3, "medium"),
+            (4, "large"),
+            (42, "42"),
+        ] {
+            assert_eq!(
+                flag_policy("Code Model", number).unwrap_err(),
+                format!("@f: unsupported Code Model: {model}")
+            );
+        }
     }
 
     #[test]
