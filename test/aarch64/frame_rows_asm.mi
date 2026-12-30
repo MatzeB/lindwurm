@@ -1,0 +1,81 @@
+// RUN: --start-before=aarch64.emit.aarch64_emit_function --asm=body --verify-each
+// Place an early return between frame setup and the block with the call.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @bar(i64)
+declare i64 @foo(i64) uwtable "frame-pointer"="non-leaf"
+}
+a = import aarch64
+func @foo scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable "frame-pointer"="non-leaf"
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %19:a.gpr64[a.x1] = a.ORRXrs [0] %15:a.xzr, %15:a.xzr
+    %20:a.gpr64[a.x2], %21:a.nzcv = a.SUBSXri [0, 0] %1:a.gpr64sp
+    a.Bcc [0] %21:a.nzcv
+    > ^done %0
+    > ^slow %0
+  ^slow(%save:state):
+    %16:a.sp = a.SUBXri [32, 0] %14:a.sp
+    %17:state = a.STPXi [16, align 8] %12:a.fp, %13:a.lr, %16:a.sp, %save:state
+    %18:a.fp = a.ADDXri [16, 0] %16:a.sp
+    a.B
+    > ^body %17
+  ^done(%34:state):
+    %35:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %19:a.gpr64
+    a.RET %13:a.lr
+    > ^exit %34, %35, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^body(%22:state):
+    %23:state = a.STRXui [0, align 8] %1:a.x0, %16:a.sp, %17:state
+    %24:state, %25:a.lr, %26:a.x0 = a.BL [@bar] %22:state, %1:a.x0
+    %27:a.x1, %28:state = a.LDRXui [0, align 8] %16:a.sp, %17:state
+    %29:a.gpr64[a.x0] = a.ADDXrs [0] %26:a.gpr64, %27:a.gpr64
+    %30:a.fp, %31:a.lr, %32:state = a.LDPXi [16, align 8] %16:a.sp, %24:state
+    %33:a.sp = a.ADDXri [32, 0] %16:a.sp
+    a.RET %31:a.lr
+    > ^exit %32, %29, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %30, %31, %33
+  ^exit(%40:state, %41:a.x0, %42:a.x19, %43:a.x20, %44:a.x21, %45:a.x22, %46:a.x23, %47:a.x24, %48:a.x25, %49:a.x26, %50:a.x27, %51:a.x28, %52:a.fp, %53:a.lr, %54:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=0
+    stack.1: size=8, align=8, does_not_escape=true, offset=16, pushed=$a.fp
+    size=32
+  }
+}
+// ```output
+// foo:
+// 	.cfi_startproc
+// 	mov	x1, xzr
+// 	cmp	x0, #0
+// 	b.eq	.LBB0_2
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	stp	x29, x30, [sp, #16]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	b	.LBB0_3
+// .LBB0_2:
+// 	.cfi_def_cfa wsp, 0
+// 	.cfi_restore w30
+// 	.cfi_restore w29
+// 	mov	x0, x1
+// 	ret
+// .LBB0_3:
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	x0, [sp]
+// 	bl	bar
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	.cfi_def_cfa wsp, 32
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #32
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```

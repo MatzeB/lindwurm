@@ -1,4 +1,4 @@
-"""CFI for fixed frames. Only the prologue and returns can change SP.
+"""CFI for fixed frames. The prologue and each teardown fit in one block.
 
 The frame table names each register saved by the prologue and the offset
 of its slot from the body's SP. Match those accesses by their CFA-relative
@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import cast
 
 from asm_emit.cfi import CFIDirective, CFIKind, CFIRows
-from ir.ir import Operation
+from ir.ir import Block, Operation
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, ReadRegister
 from mir.registers import Register, assigned_register
@@ -31,6 +31,33 @@ def _amount(op: Operation) -> int:
     )
     assert isinstance(props.imm, int)
     return props.imm << props.shift
+
+
+def _entry_depths(function: MIFunction) -> dict[Block, int]:
+    """A block starts with either the whole frame or none of it.
+
+    A jump can leave the frame. Blocks adjacent in the assembly need
+    not be adjacent on any path through the function.
+    """
+    depths = {function.entry(): 0}
+    pending = [function.entry()]
+    while pending:
+        block = pending.pop()
+        depth = depths[block]
+        for op in block:
+            if (
+                op.name in (i.I_SUBXri, i.I_ADDXri)
+                and assigned_register(op.results[0]) is r.R_SP
+            ):
+                depth += _amount(op) * (1 if op.name is i.I_SUBXri else -1)
+        assert depth in (0, function.frame_size)
+        for edge in block.outs:
+            if edge.dest in depths:
+                assert depths[edge.dest] == depth, "inconsistent stack depth at join"
+            else:
+                depths[edge.dest] = depth
+                pending.append(edge.dest)
+    return depths
 
 
 def cfi_rows(function: MIFunction) -> CFIRows:
@@ -55,19 +82,21 @@ def cfi_rows(function: MIFunction) -> CFIRows:
         CFIDirective(CFIKind.OFFSET, reg, offset)
         for reg, offset in sorted(saved.items(), key=lambda item: -item[1])
     )
-    restore = False
+    caller = [CFIDirective(CFIKind.DEF_CFA, r.R_SP, 0)]
+    caller.extend(CFIDirective(CFIKind.RESTORE, reg) for reg in saved)
+    depths = _entry_depths(function)
+    previous = 0
     for block in function.blocks[:-1]:
-        if restore:
-            rows.at_top[block] = body
-        restore = False
-        entering = block is function.entry()
-        depth = 0 if entering else size
+        depth = depths[block]
+        if previous != depth:
+            rows.at_top[block] = body if depth else caller
+            if not policy.async_unwind:
+                # All calls see the same frame. A body block can appear
+                # before the prologue in assembly order.
+                return rows
+        entering = depth == 0
         using_fp = fp and not entering
         remaining = len(saved) if entering else 0
-        if not entering and (
-            not policy.async_unwind or block.terminator().name is not i.I_RET
-        ):
-            continue
         for op in block:
             changes: list[CFIDirective] = []
             if op.name in (i.I_SUBXri, i.I_ADDXri):
@@ -121,6 +150,6 @@ def cfi_rows(function: MIFunction) -> CFIRows:
                     rows.after[op] = body
                     return rows
             if not entering and depth == 0:
-                restore = True
                 break
+        previous = depth
     return rows

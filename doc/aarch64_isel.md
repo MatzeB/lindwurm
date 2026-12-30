@@ -373,9 +373,12 @@ Lower each symbolic operation before block layout and branch relaxation.
 
 The frame table records where each saved register lives. Follow changes
 of SP and FP and match saves by offset from the incoming SP. Synchronous
-unwind tables describe the body after the prologue. Asynchronous tables
-also describe each adjustment, save and restore. The block after a return
-starts with the body rules again. The Mach-O assembler can use compact
+unwind tables describe the common frame at calls. Asynchronous tables
+also describe each adjustment, save and restore. Propagate stack depth
+along CFG edges and check that all predecessors agree. In layout order
+reset the row at a block boundary whenever the preceding code ends at a
+different depth, including after a jump teardown or a nonreturning call.
+The Mach-O assembler can use compact
 unwind for an encodable frame and DWARF otherwise.
 
 ## Integer calls
