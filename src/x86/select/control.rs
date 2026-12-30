@@ -654,7 +654,7 @@ impl Selector<'_> {
             unsupported.push("byval");
         }
         let memory_attribute = |names: &[crate::mir::DataValue]| {
-            crate::x86::abi::data_names(names)
+            crate::isel::call_signature::data_names(names)
                 .iter()
                 .any(|(name, _)| unsupported.contains(&name.as_str()))
         };

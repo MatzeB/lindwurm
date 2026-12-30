@@ -1032,30 +1032,7 @@ impl Selector<'_> {
     }
 }
 
-/// The types a call passes its arguments as. An operand has its type but for an extended narrow
-/// integer, which is 32 bits wide by then: that one has its parameter's type, as preserve_none
-/// chooses registers by width.
-fn call_argument_types(
-    cx: &crate::mir::Context,
-    call: OperationId,
-    view: &matchers::CallView<'_>,
-) -> Vec<LlvmType> {
-    let mut types: Vec<LlvmType> = matchers::call_arguments(cx, call)
-        .iter()
-        .map(|&argument| matchers::value_type(cx, argument))
-        .collect();
-    if let Type::Llvm(text) = view.function_type
-        && let LlvmType::Function { parameters, .. } = LlvmType::from_mir_text(text)
-    {
-        // A variadic call has more arguments than parameters.
-        for (ty, parameter) in types.iter_mut().zip(parameters) {
-            if matches!(parameter, LlvmType::Integer(..32)) && matches!(ty, LlvmType::Integer(_)) {
-                *ty = parameter;
-            }
-        }
-    }
-    types
-}
+use crate::isel::call_signature::call_argument_types;
 
 /// The calling convention selection decides from a call's types where the ABI plan has none
 /// (Python `_call_convention` without a plan); with `tail` one that returns in RAX what a call

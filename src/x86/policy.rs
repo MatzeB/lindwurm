@@ -1275,7 +1275,7 @@ pub fn check_mir_parameters(module: &crate::mir::Module, index: usize) -> Result
             };
             let sysv_inreg = sysv_target && ignores_inreg(view.calling_convention);
             let check = |ty: &dyn Fn() -> LlvmType, attributes: &[_], kind| {
-                let names = crate::x86::abi::data_names(attributes);
+                let names = crate::isel::call_signature::data_names(attributes);
                 let keywords = names.iter().filter(|(_, string)| !string);
                 let keywords = keywords.map(|(name, _)| name.as_str());
                 check_abi_attributes(&function.name, ty, keywords, sysv_inreg, kind)

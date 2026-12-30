@@ -64,7 +64,7 @@ fn call_arguments_with<'a>(
     (0..matchers::call_arguments(cx, call).len()).map(move |index| {
         let own = view.argument_attributes.get(index);
         own.is_some_and(|own| {
-            crate::x86::abi::data_names(own)
+            crate::isel::call_signature::data_names(own)
                 .iter()
                 .any(|(name, string)| !string && name == kind.as_str())
         }) || declared

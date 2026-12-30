@@ -11,7 +11,7 @@
 //! that: they are planned and inserted for every call, invoke and return, whatever its locations,
 //! since LLVM compiles the other side to rely on them. An `i16 signext` -5 arrives as the 32 bits
 //! 0xfffffffb in a register and in a stack slot alike.
-use crate::bytes::ByteStrExt;
+
 use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::aggregates::{aggregate_leaves, leaves};
@@ -19,7 +19,7 @@ use crate::isel::generic_build::Construction;
 use crate::isel::legalize::extend_before;
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::TailCallKind;
-use crate::mir::{Constraint, Context, DataValue, Extension, GenericOp, LlvmType, Module, Type};
+use crate::mir::{Constraint, Context, Extension, GenericOp, LlvmType, Module, Type};
 
 const GR_PARAMETERS: [&str; 6] = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"];
 
@@ -786,44 +786,14 @@ const UNSUPPORTED_ATTRIBUTES: [&str; 10] = [
     "returned",
 ];
 
-/// The name and whether it is a string attribute, of each attribute.
-type Names = Vec<(String, bool)>;
+use crate::isel::call_signature::{
+    Names, call_argument_attributes, call_return_attributes, llvm_names,
+};
 
 fn supported_attributes(attributes: &Names) -> bool {
     !attributes
         .iter()
         .any(|(name, string)| !string && UNSUPPORTED_ATTRIBUTES.contains(&name.as_str()))
-}
-
-fn llvm_names(attributes: &[crate::llvm_ir::Attribute]) -> Names {
-    attributes
-        .iter()
-        .map(|a| match a {
-            crate::llvm_ir::Attribute::String { name, .. } => (name.to_text(), true),
-            other => (
-                other.kind().map(|k| k.to_string()).unwrap_or_default(),
-                false,
-            ),
-        })
-        .collect()
-}
-
-/// The names of a call's attributes.
-pub(super) fn data_names(attributes: &[DataValue]) -> Names {
-    attributes
-        .iter()
-        .filter_map(|attribute| {
-            let DataValue::Constructor(_, fields) = attribute else {
-                return None;
-            };
-            let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
-            let Some(DataValue::String(name)) = field("name") else {
-                return None;
-            };
-            let string = field("is_string") == Some(&DataValue::Bool(true));
-            Some((name.to_text(), string))
-        })
-        .collect()
 }
 
 /// What `signext`/`zeroext` promise of an integer: the extension to 32 bits, none for wider ones.
@@ -1108,19 +1078,10 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
             let callee_function = callee.as_deref().and_then(|n| declared(module, n));
             let mut argument_attribute_names: Vec<Names> = Vec::new();
             for index in 0..arguments.len() {
-                let mut names = view
-                    .argument_attributes
-                    .get(index)
-                    .map_or(Vec::new(), |a| data_names(a));
-                if let Some(f) = callee_function {
-                    names.extend(llvm_names(f.argument_attributes(index).unwrap_or(&[])));
-                }
+                let names = call_argument_attributes(&view, callee_function, index);
                 argument_attribute_names.push(names);
             }
-            let mut return_attribute_names = data_names(view.return_attributes);
-            if let Some(f) = callee_function {
-                return_attribute_names.extend(llvm_names(f.return_attributes()));
-            }
+            let return_attribute_names = call_return_attributes(&view, callee_function);
             let argument_types: Vec<LlvmType> = arguments
                 .iter()
                 .map(|&a| matchers::value_type(context, a))
