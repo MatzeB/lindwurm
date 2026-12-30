@@ -176,7 +176,7 @@ def _disjoint(op: Operation, first: _Access, second: _Access) -> bool:
 
 
 def _state_ancestors(
-    value: Value, positions: dict[Operation, int], low: int
+    value: Value, positions: dict[Operation, float], low: float
 ) -> set[Operation]:
     """The operations after position `low` whose state `value` follows."""
     found: set[Operation] = set()
@@ -197,7 +197,7 @@ def _state_ancestors(
 def _unordered_load(
     op: Operation,
     first: _Access,
-    positions: dict[Operation, int],
+    positions: dict[Operation, float],
     before_second: set[Operation],
 ) -> bool:
     """Whether load `op` between two paired loads keeps no order with them:
@@ -214,7 +214,7 @@ def _memory_allows(
     between: list[Operation],
     first: _Access,
     second: _Access,
-    positions: dict[Operation, int],
+    positions: dict[Operation, float],
 ) -> bool:
     before_second: set[Operation] | None = None
     for op in between:
@@ -237,7 +237,7 @@ def _memory_allows(
     return True
 
 
-def _position(block: Block, positions: dict[Operation, int], value: Value) -> int:
+def _position(block: Block, positions: dict[Operation, float], value: Value) -> float:
     """Where `value` is defined in `block`, -1 before its first operation."""
     owner = value.owner
     if isinstance(owner, Operation) and owner.block is block:
@@ -246,7 +246,11 @@ def _position(block: Block, positions: dict[Operation, int], value: Value) -> in
 
 
 def _used_between(
-    value: Value, block: Block, positions: dict[Operation, int], start: int, end: int
+    value: Value,
+    block: Block,
+    positions: dict[Operation, float],
+    start: float,
+    end: float,
 ) -> bool:
     return any(
         isinstance(use, OpOperand)
@@ -258,7 +262,7 @@ def _used_between(
 
 def _placement(
     block: Block,
-    positions: dict[Operation, int],
+    positions: dict[Operation, float],
     between: list[Operation],
     first: _Access,
     second: _Access,
@@ -286,7 +290,24 @@ def _placement(
     return second if ok else None
 
 
-def _join(block: Block, states: tuple[Value, ...], before: Operation) -> Value:
+def _insert(
+    block: Block, positions: dict[Operation, float], op: Operation, before: Operation
+) -> None:
+    """Put `op` right before `before`, with a position between its
+    neighbours', so that the positions of the block stay ordered."""
+    operations = block.operations
+    index = operations.index(before)
+    above = positions[operations[index - 1]] if index else positions[before] - 1
+    positions[op] = (above + positions[before]) / 2
+    operations.insert(index, op)
+
+
+def _join(
+    block: Block,
+    positions: dict[Operation, float],
+    states: tuple[Value, ...],
+    before: Operation,
+) -> Value:
     """One state after all of `states`, placed right before `before`."""
     unique = tuple(dict.fromkeys(states))
     if len(unique) == 1:
@@ -294,13 +315,13 @@ def _join(block: Block, states: tuple[Value, ...], before: Operation) -> Value:
     join = Operation(STATE_JOIN, block, MIOperationProperties())
     for state in unique:
         add_mi_operand(join, type_state, state)
-    block.operations.insert(block.operations.index(before), join)
+    _insert(block, positions, join, before)
     return join.add_result(type_state)
 
 
 def _pair(
     block: Block,
-    positions: dict[Operation, int],
+    positions: dict[Operation, float],
     first: _Access,
     second: _Access,
     at: _Access,
@@ -336,7 +357,9 @@ def _pair(
                 and start < positions.get(use.owner, -1) <= end
             ):
                 use.set(first.state_in)
-        state_in = _join(block, (first.state_in, _state_operand(second.op)), second.op)
+        state_in = _join(
+            block, positions, (first.state_in, _state_operand(second.op)), second.op
+        )
     add_mi_operand(pair, type_state, state_in)
     if first.load:
         for access in (low, high):
@@ -346,11 +369,11 @@ def _pair(
                 access.data, pair.add_result(FixedRegisterResult(register, sub))
             )
     state = pair.add_result(type_state)
-    block.operations.insert(block.operations.index(at.op), pair)
+    _insert(block, positions, pair, at.op)
     replace_uses_with(first.state_out, state)
     after = state
     if at is first and second.state_in not in (first.state_in, first.state_out):
-        after = _join(block, (state, second.state_in), second.op)
+        after = _join(block, positions, (state, second.state_in), second.op)
     replace_uses_with(second.state_out, after)
     for access in (first, second):
         invalidate_operation(access.op)
@@ -371,13 +394,14 @@ def _in_reach(first: _Access, second: _Access) -> bool:
 def _pair_block(block: Block, saves: set[tuple[int, int]]) -> int:
     formed = 0
     k = 0
+    # Pairs keep these ordered as they replace accesses (_insert()).
+    positions: dict[Operation, float] = {op: n for n, op in enumerate(block.operations)}
     while k < len(block.operations):
         operations = block.operations
         first = _access(operations[k], saves)
         if first is None:
             k += 1
             continue
-        positions = {op: n for n, op in enumerate(operations)}
         paired = False
         for n in range(k + 1, min(k + 1 + SEARCH_LIMIT, len(operations))):
             second = _access(operations[n], saves)
