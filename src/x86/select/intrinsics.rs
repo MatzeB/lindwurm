@@ -31,6 +31,13 @@ fn rounding_immediate(base: &str) -> Option<i128> {
 }
 
 impl Selector<'_> {
+    fn unsupported_intrinsic(&self, name: &str) -> ! {
+        crate::raise::raise(crate::raise::Raised::RefusedInput(format!(
+            "@{}: unsupported x86 intrinsic {name}",
+            self.source.name.escaped()
+        )))
+    }
+
     fn call_bits(&self, call: OperationId, name: &str) -> Result<u32> {
         let result = matchers::result_value(self.cx, call);
         match matchers::value_type(self.cx, result) {
@@ -476,7 +483,7 @@ impl Selector<'_> {
             if super::rules::is_discarded_intrinsic(&name) {
                 return Ok((self.builtin_state(call)?, None));
             }
-            return Err(format!("intrinsic {name} is not selected yet"));
+            self.unsupported_intrinsic(&name);
         };
         if let Some(&state) = self.state_map.get(&call) {
             return Ok((state, self.value_map.get(&result).copied()));
@@ -657,7 +664,7 @@ impl Selector<'_> {
                 let block = self.parent(call);
                 self.undef_value(CLS_GR64, block)
             }
-            _ => return Err(format!("intrinsic {name} is not selected yet")),
+            _ => self.unsupported_intrinsic(&name),
         };
         self.map_value(result, value);
         let state = self.builtin_state(call)?;

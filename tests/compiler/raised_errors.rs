@@ -355,3 +355,17 @@ define void @f({[2 x %Pair]} %v) {
         )
     );
 }
+
+#[test]
+fn unsupported_x86_intrinsic_names_the_function() {
+    let run = Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .arg("python/test/x86/isel/unsupported_intrinsic_reject.ll")
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1));
+    assert!(run.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(run.stderr).unwrap(),
+        "error: @scaled_product: unsupported x86 intrinsic llvm.smul.fix.i32\n"
+    );
+}
