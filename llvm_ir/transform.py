@@ -3,12 +3,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from llvm_ir.identity import identity_key
-from llvm_ir.names import format_name
+from llvm_ir.names import Namer, format_name
 
 from .basic_block import BasicBlock, Instruction
 from .constants import BlockAddress, BlockLabel
 from .function import Function
-from .instructions import Call, CallBase, DbgRecord, MetadataAsValue
+from .instructions import Br, Call, CallBase, DbgRecord, MetadataAsValue, Phi
 from .metadata_kinds import MD_DBG
 from .module import Module
 from .types import typ_label, typ_void
@@ -229,3 +229,42 @@ def erase_instructions(
             operand.operands.clear()
     for value in described:
         value.uses[:] = [use for use in value.uses if use.user not in wrappers]
+
+
+def split_after(
+    function: Function, call: CallBase, namer: Namer, suffix: str
+) -> BasicBlock:
+    """Move what follows `call` in its block into a new block behind it, and
+    end the call's block with a branch there; the new block."""
+    block = call.parent
+    rest = BasicBlock()
+    rest.name = namer(f"{block.name or 'bb'}.{suffix}")
+    rest._parent = function
+    function.basic_blocks.insert(function.basic_blocks.index(block) + 1, rest)
+    index = block.instructions.index(call) + 1
+    moved = block.instructions[index:]
+    del block.instructions[index:]
+    for instruction in moved:
+        instruction._parent = rest
+        rest.instructions.append(instruction)
+    # The successors' phis now come from `rest`.
+    for successor in dict.fromkeys(_successors(rest)):
+        for phi in successor.instructions:
+            if not isinstance(phi, Phi):
+                break
+            for operand_index in range(1, len(phi.operands), 2):
+                if phi.operands[operand_index] is block:
+                    set_operand(phi, operand_index, rest)
+    branch = Br(None, (rest,))
+    branch._parent = block
+    block.instructions.append(branch)
+    return rest
+
+
+def _successors(block: BasicBlock) -> list[BasicBlock]:
+    if not block.instructions:
+        return []
+    terminator = block.instructions[-1]
+    return [
+        operand for operand in terminator.operands if isinstance(operand, BasicBlock)
+    ]

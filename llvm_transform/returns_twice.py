@@ -50,7 +50,7 @@ from llvm_ir.transform import (
     erase_instruction,
     insert_before,
     replace_all_uses_with,
-    set_operand,
+    split_after,
 )
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 
@@ -130,7 +130,7 @@ def _lower_builtin_setjmp(
     module = function._parent
     assert module is not None
     block = call.parent
-    arrival = _split_after(function, call, namer, "arrival")
+    arrival = split_after(function, call, namer, "arrival")
     receiver = BasicBlock()
     receiver.name = namer(f"{block.name or 'bb'}.receiver")
     receiver._parent = function
@@ -160,42 +160,3 @@ def _lower_builtin_setjmp(
     replace_all_uses_with(call, phi)
     erase_instruction(call)
     return receiver
-
-
-def _split_after(
-    function: Function, call: CallBase, namer: Namer, suffix: str
-) -> BasicBlock:
-    """Move what follows `call` in its block into a new block behind it, and
-    end the call's block with a branch there; the new block."""
-    block = call.parent
-    rest = BasicBlock()
-    rest.name = namer(f"{block.name or 'bb'}.{suffix}")
-    rest._parent = function
-    function.basic_blocks.insert(function.basic_blocks.index(block) + 1, rest)
-    index = block.instructions.index(call) + 1
-    moved = block.instructions[index:]
-    del block.instructions[index:]
-    for instruction in moved:
-        instruction._parent = rest
-        rest.instructions.append(instruction)
-    # The successors' phis now come from `rest`.
-    for successor in dict.fromkeys(_successors(rest)):
-        for phi in successor.instructions:
-            if not isinstance(phi, Phi):
-                break
-            for operand_index in range(1, len(phi.operands), 2):
-                if phi.operands[operand_index] is block:
-                    set_operand(phi, operand_index, rest)
-    branch = Br(None, (rest,))
-    branch._parent = block
-    block.instructions.append(branch)
-    return rest
-
-
-def _successors(block: BasicBlock) -> list[BasicBlock]:
-    if not block.instructions:
-        return []
-    terminator = block.instructions[-1]
-    return [
-        operand for operand in terminator.operands if isinstance(operand, BasicBlock)
-    ]
