@@ -45,12 +45,10 @@ func @copy {
 // 	sub	sp, sp, #48
 // 	stp	x29, x30, [sp, #32]
 // 	add	x29, sp, #32
-// 	str	x2, [sp, #16]
-// 	str	x1, [sp, #8]
+// 	stp	x1, x2, [sp, #8]
 // 	str	x0, [sp]
 // 	bl	memcpy
-// 	ldr	x0, [sp, #8]
-// 	ldr	x1, [sp]
+// 	ldp	x1, x0, [sp]
 // 	ldr	x2, [sp, #16]
 // 	bl	memmove
 // 	ldr	x0, [sp]
@@ -94,12 +92,10 @@ func @volatile {
 // 	sub	sp, sp, #32
 // 	stp	x29, x30, [sp, #16]
 // 	add	x29, sp, #16
-// 	str	x2, [sp, #8]
-// 	str	x0, [sp]
+// 	stp	x0, x2, [sp]
 // 	bl	memcpy
 // 	movz	w1, #1
-// 	ldr	x0, [sp]
-// 	ldr	x2, [sp, #8]
+// 	ldp	x0, x2, [sp]
 // 	bl	memset
 // 	ldp	x29, x30, [sp, #16]
 // 	add	sp, sp, #32

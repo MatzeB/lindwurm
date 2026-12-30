@@ -1,0 +1,209 @@
+// RUN: --run-pass=aarch64.pairs.pair_aarch64_accesses
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @copy(ptr, ptr)
+declare i32 @words(ptr)
+declare i64 @below(ptr)
+declare i64 @volatile(ptr)
+declare i64 @aliased(ptr, ptr)
+declare i64 @disjoint(ptr)
+declare i64 @reach(ptr)
+declare i64 @far(ptr)
+declare i64 @mixed(ptr)
+}
+g = import generic
+a = import aarch64
+func @copy scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+    %17:a.gpr64[a.x2], %18:state = a.LDRXui [0, align 8] %2:a.gpr64sp, %0:state
+    %19:a.gpr64[a.x1], %20:state = a.LDRXui [8, align 8] %2:a.gpr64sp, %0:state
+    %21:state = g.state_join %18:state, %20:state
+    %22:state = a.STRXui [0, align 8] %17:a.gpr64, %1:a.gpr64sp, %21:state
+    %23:state = a.STRXui [8, align 8] %19:a.gpr64, %1:a.gpr64sp, %22:state
+    a.RET %14:a.lr
+    > ^exit %23, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15
+  ^exit(%24:state, %25:a.x19, %26:a.x20, %27:a.x21, %28:a.x22, %29:a.x23, %30:a.x24, %31:a.x25, %32:a.x26, %33:a.x27, %34:a.x28, %35:a.fp, %36:a.lr, %37:a.sp):
+}
+// ```output
+// func @copy scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+//     %17:a.x2, %18:a.x1, %19:state = a.LDPXi [0, align 8] %2:a.x1, %0:state
+//     %20:state = g.state_join %19:state, %19:state
+//     %21:state = a.STPXi [0, align 8] %17:a.x2, %18:a.x1, %1:a.x0, %20:state
+//     a.RET %14:a.lr
+//     > ^exit %21, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15
+//   ^exit(%22:state, %23:a.x19, %24:a.x20, %25:a.x21, %26:a.x22, %27:a.x23, %28:a.x24, %29:a.x25, %30:a.x26, %31:a.x27, %32:a.x28, %33:a.fp, %34:a.lr, %35:a.sp):
+// }
+// ```
+func @words scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:a.gpr64<sub_32>[a.x1], %17:state = a.LDRWui [16, align 4] %1:a.gpr64sp, %0:state
+    %18:a.gpr64<sub_32>[a.x0], %19:state = a.LDRWui [20, align 4] %1:a.gpr64sp, %0:state
+    %20:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %16:a.gpr64<sub_32>, %18:a.gpr64<sub_32>
+    %21:state = g.state_join %17:state, %19:state
+    a.RET %13:a.lr
+    > ^exit %21, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^exit(%22:state, %23:a.x0<sub_32>, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+}
+// ```output
+// func @words scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:a.x1<sub_32>, %17:a.x0<sub_32>, %18:state = a.LDPWi [16, align 4] %1:a.x0, %0:state
+//     %19:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %16:a.gpr64<sub_32>, %17:a.gpr64<sub_32>
+//     %20:state = g.state_join %18:state, %18:state
+//     a.RET %13:a.lr
+//     > ^exit %20, %19, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%21:state, %22:a.x0<sub_32>, %23:a.x19, %24:a.x20, %25:a.x21, %26:a.x22, %27:a.x23, %28:a.x24, %29:a.x25, %30:a.x26, %31:a.x27, %32:a.x28, %33:a.fp, %34:a.lr, %35:a.sp):
+// }
+// ```
+func @below scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:a.gpr64[a.x1], %17:state = a.LDURXi [-16, align 8] %1:a.gpr64sp, %0:state
+    %18:a.gpr64[a.x0], %19:state = a.LDURXi [-8, align 8] %1:a.gpr64sp, %0:state
+    %20:a.gpr64[a.x0] = a.SUBXrs [0] %16:a.gpr64, %18:a.gpr64
+    %21:state = g.state_join %17:state, %19:state
+    a.RET %13:a.lr
+    > ^exit %21, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+}
+// ```output
+// func @below scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:a.x1, %17:a.x0, %18:state = a.LDPXi [-16, align 8] %1:a.x0, %0:state
+//     %19:a.gpr64[a.x0] = a.SUBXrs [0] %16:a.gpr64, %17:a.gpr64
+//     %20:state = g.state_join %18:state, %18:state
+//     a.RET %13:a.lr
+//     > ^exit %20, %19, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%21:state, %22:a.x0, %23:a.x19, %24:a.x20, %25:a.x21, %26:a.x22, %27:a.x23, %28:a.x24, %29:a.x25, %30:a.x26, %31:a.x27, %32:a.x28, %33:a.fp, %34:a.lr, %35:a.sp):
+// }
+// ```
+func @volatile scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:a.gpr64[a.x1], %17:state = a.LDRXui [0, align 8, volatile] %1:a.gpr64sp, %0:state
+    %18:a.gpr64[a.x0], %19:state = a.LDRXui [8, align 8, volatile] %1:a.gpr64sp, %17:state
+    %20:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %18:a.gpr64
+    a.RET %13:a.lr
+    > ^exit %19, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^exit(%21:state, %22:a.x0, %23:a.x19, %24:a.x20, %25:a.x21, %26:a.x22, %27:a.x23, %28:a.x24, %29:a.x25, %30:a.x26, %31:a.x27, %32:a.x28, %33:a.fp, %34:a.lr, %35:a.sp):
+}
+// ```output
+// func @volatile scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:a.gpr64[a.x1], %17:state = a.LDRXui [0, align 8, volatile] %1:a.gpr64sp, %0:state
+//     %18:a.gpr64[a.x0], %19:state = a.LDRXui [8, align 8, volatile] %1:a.gpr64sp, %17:state
+//     %20:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %18:a.gpr64
+//     a.RET %13:a.lr
+//     > ^exit %19, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%21:state, %22:a.x0, %23:a.x19, %24:a.x20, %25:a.x21, %26:a.x22, %27:a.x23, %28:a.x24, %29:a.x25, %30:a.x26, %31:a.x27, %32:a.x28, %33:a.fp, %34:a.lr, %35:a.sp):
+// }
+// ```
+func @aliased scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+    %17:a.gpr64[a.x2], %18:state = a.LDRXui [0, align 8] %1:a.gpr64sp, %0:state
+    %19:state = a.STRXui [0, align 8] %16:a.xzr, %2:a.gpr64sp, %18:state
+    %20:a.gpr64[a.x0], %21:state = a.LDRXui [8, align 8] %1:a.gpr64sp, %19:state
+    %22:a.gpr64[a.x0] = a.ADDXrs [0] %17:a.gpr64, %20:a.gpr64
+    a.RET %14:a.lr
+    > ^exit %21, %22, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15
+  ^exit(%23:state, %24:a.x0, %25:a.x19, %26:a.x20, %27:a.x21, %28:a.x22, %29:a.x23, %30:a.x24, %31:a.x25, %32:a.x26, %33:a.x27, %34:a.x28, %35:a.fp, %36:a.lr, %37:a.sp):
+}
+// ```output
+// func @aliased scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+//     %17:a.gpr64[a.x2], %18:state = a.LDRXui [0, align 8] %1:a.gpr64sp, %0:state
+//     %19:state = a.STRXui [0, align 8] %16:a.xzr, %2:a.gpr64sp, %18:state
+//     %20:a.gpr64[a.x0], %21:state = a.LDRXui [8, align 8] %1:a.gpr64sp, %19:state
+//     %22:a.gpr64[a.x0] = a.ADDXrs [0] %17:a.gpr64, %20:a.gpr64
+//     a.RET %14:a.lr
+//     > ^exit %21, %22, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15
+//   ^exit(%23:state, %24:a.x0, %25:a.x19, %26:a.x20, %27:a.x21, %28:a.x22, %29:a.x23, %30:a.x24, %31:a.x25, %32:a.x26, %33:a.x27, %34:a.x28, %35:a.fp, %36:a.lr, %37:a.sp):
+// }
+// ```
+func @disjoint scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:a.gpr64[a.x1], %17:state = a.LDRXui [0, align 8] %1:a.gpr64sp, %0:state
+    %18:state = a.STRXui [32, align 8] %15:a.xzr, %1:a.gpr64sp, %17:state
+    %19:a.gpr64[a.x0], %20:state = a.LDRXui [8, align 8] %1:a.gpr64sp, %18:state
+    %21:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %19:a.gpr64
+    a.RET %13:a.lr
+    > ^exit %20, %21, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+}
+// ```output
+// func @disjoint scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:state = a.STRXui [32, align 8] %15:a.xzr, %1:a.gpr64sp, %0:state
+//     %17:state = g.state_join %0:state, %16:state
+//     %18:a.x1, %19:a.x0, %20:state = a.LDPXi [0, align 8] %1:a.x0, %17:state
+//     %21:a.gpr64[a.x0] = a.ADDXrs [0] %18:a.gpr64, %19:a.gpr64
+//     a.RET %13:a.lr
+//     > ^exit %20, %21, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+// }
+// ```
+func @reach scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:a.gpr64[a.x1], %17:state = a.LDRXui [504, align 8] %1:a.gpr64sp, %0:state
+    %18:a.gpr64[a.x0], %19:state = a.LDRXui [512, align 8] %1:a.gpr64sp, %0:state
+    %20:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %18:a.gpr64
+    %21:state = g.state_join %17:state, %19:state
+    a.RET %13:a.lr
+    > ^exit %21, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+}
+// ```output
+// func @reach scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:a.x1, %17:a.x0, %18:state = a.LDPXi [504, align 8] %1:a.x0, %0:state
+//     %19:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %17:a.gpr64
+//     %20:state = g.state_join %18:state, %18:state
+//     a.RET %13:a.lr
+//     > ^exit %20, %19, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%21:state, %22:a.x0, %23:a.x19, %24:a.x20, %25:a.x21, %26:a.x22, %27:a.x23, %28:a.x24, %29:a.x25, %30:a.x26, %31:a.x27, %32:a.x28, %33:a.fp, %34:a.lr, %35:a.sp):
+// }
+// ```
+func @far scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:a.gpr64[a.x1], %17:state = a.LDRXui [512, align 8] %1:a.gpr64sp, %0:state
+    %18:a.gpr64[a.x0], %19:state = a.LDRXui [520, align 8] %1:a.gpr64sp, %0:state
+    %20:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %18:a.gpr64
+    %21:state = g.state_join %17:state, %19:state
+    a.RET %13:a.lr
+    > ^exit %21, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+}
+// ```output
+// func @far scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:a.gpr64[a.x1], %17:state = a.LDRXui [512, align 8] %1:a.gpr64sp, %0:state
+//     %18:a.gpr64[a.x0], %19:state = a.LDRXui [520, align 8] %1:a.gpr64sp, %0:state
+//     %20:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %18:a.gpr64
+//     %21:state = g.state_join %17:state, %19:state
+//     a.RET %13:a.lr
+//     > ^exit %21, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+// }
+// ```
+func @mixed scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:a.gpr64[a.x1], %17:state = a.LDRXui [0, align 8] %1:a.gpr64sp, %0:state
+    %18:a.gpr64<sub_32>[a.x0], %19:state = a.LDRWui [8, align 4] %1:a.gpr64sp, %0:state
+    %20:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %18:a.gpr64
+    %21:state = g.state_join %17:state, %19:state
+    a.RET %13:a.lr
+    > ^exit %21, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+  ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+}
+// ```output
+// func @mixed scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:a.gpr64[a.x1], %17:state = a.LDRXui [0, align 8] %1:a.gpr64sp, %0:state
+//     %18:a.gpr64<sub_32>[a.x0], %19:state = a.LDRWui [8, align 4] %1:a.gpr64sp, %0:state
+//     %20:a.gpr64[a.x0] = a.ADDXrs [0] %16:a.gpr64, %18:a.gpr64
+//     %21:state = g.state_join %17:state, %19:state
+//     a.RET %13:a.lr
+//     > ^exit %21, %20, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
+// }
+// ```

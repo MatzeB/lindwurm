@@ -207,10 +207,10 @@ def _memory(
             else f"#{offset}"
         )
     registers = data.asmname
-    if name is i.I_STPXi:
+    if name in (i.I_STPXi, i.I_STPWi):
         registers += f", {_input(op, 1).asmname}"
-    elif name is i.I_LDPXi:
-        second = assigned_register(op.results[1])
+    elif name in (i.I_LDPXi, i.I_LDPWi):
+        second = encoded_register(op.results[1].type, assigned_register(op.results[1]))
         assert second is not None
         registers += f", {second.asmname}"
     return f"{mnemonic}\t{registers}, [{', '.join(args)}]"

@@ -70,6 +70,7 @@ _DARWIN_RED_ZONE = 128
 # through any other pointer they write no tracked location.
 _STORES = {
     i.I_STPXi: 16,
+    i.I_STPWi: 8,
     i.I_STPXpre: 16,
     i.I_STRXpre: 8,
     i.I_STRXui: 8,

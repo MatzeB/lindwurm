@@ -616,6 +616,8 @@ it back (post-indexed), with a separate adjustment for the rest. The
 adjustments in shifted and unshifted parts.
 Reserve X16 to form a base for slots beyond the scaled load/store range.
 Lower each symbolic operation before block layout and branch relaxation.
+Then `aarch64/pairs.py` joins adjacent loads and stores into LDP and STP
+(doc/aarch64_pairs.md).
 
 The rows come from the shared solver (`asm_emit/unwind_rows.py`,
 doc/unwind_rows.md) with the classifiers of `aarch64/unwind.py`: ADDXri

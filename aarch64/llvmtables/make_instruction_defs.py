@@ -40,6 +40,8 @@ _WRITEBACK = ("STPXpre", "LDPXpost", "STRXpre", "LDRXpost")
 _MEMORY_OPCODES = (
     "STPXi",
     "LDPXi",
+    "STPWi",
+    "LDPWi",
     *_WRITEBACK,
     *tuple(
         opcode
@@ -277,8 +279,9 @@ def write_instruction(
             fields.append(key)
             types[key] = "PageReference"
             continue
-        if kind == "simm7s8":
-            specs.append(f"OP_{key}=ImmediateOperand({key!r},7,8,signed=True)")
+        if kind in ("simm7s4", "simm7s8"):
+            step = int(kind[-1])
+            specs.append(f"OP_{key}=ImmediateOperand({key!r},7,{step},signed=True)")
             fields.append(key)
             continue
         if kind == "simm9" or kind in ("uimm12s1", "uimm12s2", "uimm12s4", "uimm12s8"):

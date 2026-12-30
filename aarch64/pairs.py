@@ -1,0 +1,362 @@
+"""Pair adjacent loads and stores into LDP and STP after frame lowering.
+
+Two LDR or two STR of the same width (W or X), off the same base value at
+adjacent offsets that a pair instruction reaches, become one pair at the
+place of the first or the second; both search directions stop after
+`SEARCH_LIMIT` instructions, as llc's. Neither may be volatile, atomic
+accesses are other instructions, and a pair of loads needs two different
+registers. Between the two, no access that may alias (a load between two
+loads never does; the same base at disjoint offsets never does), and no
+write of a moved operand's register or read or write of a moved result's
+register. The state operands order the pair with what came before either
+access. Saves and restores of frame lowering stay as they are: the unwind
+rows describe them. doc/aarch64_pairs.md has the reasoning.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ir.ir import Block, Operation, OpOperand, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from mir.mifunction import MIFunction
+from mir.mioperation import (
+    MI_CLOBBERS,
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationName,
+    MIOperationProperties,
+    add_mi_operand,
+    clobbered_register_units,
+)
+from mir.mistate import STATE_JOIN, StateType, type_state
+from mir.registers import assigned_register
+
+from .gen import instructions as i
+from .gen import registers as r
+from .operands import MemoryProperties
+
+# llc's aarch64-load-store-scan-limit.
+SEARCH_LIMIT = 20
+
+# name: (is a load, bytes)
+_SINGLES = {
+    i.I_LDRXui: (True, 8),
+    i.I_LDURXi: (True, 8),
+    i.I_LDRWui: (True, 4),
+    i.I_LDURWi: (True, 4),
+    i.I_STRXui: (False, 8),
+    i.I_STURXi: (False, 8),
+    i.I_STRWui: (False, 4),
+    i.I_STURWi: (False, 4),
+}
+_PAIRS = {
+    (True, 8): i.I_LDPXi,
+    (True, 4): i.I_LDPWi,
+    (False, 8): i.I_STPXi,
+    (False, 4): i.I_STPWi,
+}
+# Plain accesses whose address is a base and an immediate: what may lie
+# between two paired ones when the base is the same and the bytes differ.
+_PLAIN = {
+    **{name: size for name, (_, size) in _SINGLES.items()},
+    i.I_LDRHHui: 2,
+    i.I_LDURHHi: 2,
+    i.I_LDRBBui: 1,
+    i.I_LDURBBi: 1,
+    i.I_STRHHui: 2,
+    i.I_STURHHi: 2,
+    i.I_STRBBui: 1,
+    i.I_STURBBi: 1,
+    i.I_LDPXi: 16,
+    i.I_STPXi: 16,
+    i.I_LDPWi: 8,
+    i.I_STPWi: 8,
+}
+_LOADS = frozenset(name for name in _PLAIN if name.name.startswith("LD"))
+
+
+@dataclass(slots=True)
+class _Access:
+    op: Operation
+    load: bool
+    size: int
+    base: Value
+    offset: int
+    data: Value
+    state_in: Value
+    state_out: Value
+
+
+def _memory(op: Operation) -> MemoryProperties:
+    name = op.name
+    assert isinstance(name, MIOperationName)
+    props = op.props(name.properties_type)
+    assert isinstance(props, MemoryProperties)
+    return props
+
+
+def _plain_offset(op: Operation) -> int | None:
+    offset = getattr(_memory(op), "offset", None)
+    return offset if isinstance(offset, int) else None
+
+
+def _base(op: Operation) -> Value:
+    rn = op.name.OP_Rn  # ty: ignore[unresolved-attribute]
+    return op.operands[rn.operand_index].value
+
+
+def _state_operand(op: Operation) -> Value:
+    return next(o.value for o in op.operands if isinstance(o.value.type, StateType))
+
+
+def _state_result(op: Operation) -> Value:
+    return next(v for v in op.results if isinstance(v.type, StateType))
+
+
+def _access(op: Operation, saves: set[tuple[int, int]]) -> _Access | None:
+    kind = _SINGLES.get(op.name)
+    if kind is None:
+        return None
+    offset = _plain_offset(op)
+    if _memory(op).volatile or offset is None:
+        return None
+    load, size = kind
+    base = _base(op)
+    if assigned_register(base) is r.R_SP and any(
+        offset < end and start < offset + size for start, end in saves
+    ):
+        return None
+    data = op.results[0] if load else op.operands[0].value
+    return _Access(
+        op, load, size, base, offset, data, _state_operand(op), _state_result(op)
+    )
+
+
+def _units(value: Value) -> int:
+    register = assigned_register(value)
+    return 0 if register is None else register.register_units
+
+
+def _reads(op: Operation) -> int:
+    units = 0
+    for operand in op.operands:
+        units |= _units(operand.value)
+    return units
+
+
+def _writes(op: Operation) -> int:
+    units = 0
+    for result in op.results:
+        units |= _units(result)
+    if op.has_trait(MI_CLOBBERS):
+        units |= clobbered_register_units(op)
+    return units
+
+
+def _disjoint(op: Operation, first: _Access, second: _Access) -> bool:
+    """Whether `op`, a memory access, stays apart from both."""
+    size = _PLAIN.get(op.name)
+    if size is None:
+        return False
+    offset = _plain_offset(op)
+    if offset is None or _base(op) is not first.base:
+        return False
+    low = min(first.offset, second.offset)
+    return offset + size <= low or low + first.size * 2 <= offset
+
+
+def _memory_allows(between: list[Operation], first: _Access, second: _Access) -> bool:
+    for op in between:
+        if not any(isinstance(v.type, StateType) for v in op.results) and not any(
+            isinstance(o.value.type, StateType) for o in op.operands
+        ):
+            continue
+        if op.name is STATE_JOIN:
+            continue
+        if first.load and op.name in _LOADS:
+            continue
+        if not _disjoint(op, first, second):
+            return False
+    return True
+
+
+def _position(block: Block, positions: dict[Operation, int], value: Value) -> int:
+    """Where `value` is defined in `block`, -1 before its first operation."""
+    owner = value.owner
+    if isinstance(owner, Operation) and owner.block is block:
+        return positions[owner]
+    return -1
+
+
+def _used_between(
+    value: Value, block: Block, positions: dict[Operation, int], start: int, end: int
+) -> bool:
+    return any(
+        isinstance(use, OpOperand)
+        and use.owner.block is block
+        and start < positions[use.owner] < end
+        for use in value.uses
+    )
+
+
+def _placement(
+    block: Block,
+    positions: dict[Operation, int],
+    between: list[Operation],
+    first: _Access,
+    second: _Access,
+) -> _Access | None:
+    """The access whose place the pair takes, if either will do."""
+    start, end = positions[first.op], positions[second.op]
+    reads = writes = 0
+    for op in between:
+        reads |= _reads(op)
+        writes |= _writes(op)
+    # The second moves up to the first.
+    if second.load:
+        ok = not (_units(second.data) & (reads | writes))
+    else:
+        ok = _position(block, positions, second.data) < start
+    if ok:
+        return first
+    # The first moves down to the second.
+    if first.load:
+        ok = not _used_between(first.data, block, positions, start, end) and not (
+            _units(first.data) & (reads | writes)
+        )
+    else:
+        ok = not (_units(first.data) & writes)
+    return second if ok else None
+
+
+def _join(block: Block, states: tuple[Value, ...], before: Operation) -> Value:
+    """One state after all of `states`, placed right before `before`."""
+    unique = tuple(dict.fromkeys(states))
+    if len(unique) == 1:
+        return unique[0]
+    join = Operation(STATE_JOIN, block, MIOperationProperties())
+    for state in unique:
+        add_mi_operand(join, type_state, state)
+    block.operations.insert(block.operations.index(before), join)
+    return join.add_result(type_state)
+
+
+def _pair(
+    block: Block,
+    positions: dict[Operation, int],
+    first: _Access,
+    second: _Access,
+    at: _Access,
+) -> Operation:
+    low, high = (first, second) if first.offset < second.offset else (second, first)
+    name = _PAIRS[first.load, first.size]
+    pair = Operation(
+        name,
+        block,
+        name.properties_type(offset=low.offset, align=_memory(low.op).align),
+    )
+    sub = r.AArch64SubReg.sub_32 if first.size == 4 else None
+    if not first.load:
+        for access in (low, high):
+            register = assigned_register(access.data)
+            assert register is not None
+            add_mi_operand(pair, FixedRegisterOperand(register, sub), access.data)
+    base = assigned_register(first.base)
+    assert base is not None
+    add_mi_operand(pair, FixedRegisterOperand(base), first.base)
+    if at is first:
+        # What lay between in the state chain now follows the pair; the
+        # second's readers follow both.
+        state_in = first.state_in
+    else:
+        # What read the first's state up to the second, the second too,
+        # no longer follows it; what reads it later follows the pair.
+        start, end = positions[first.op], positions[second.op]
+        for use in list(first.state_out.uses):
+            if (
+                isinstance(use, OpOperand)
+                and use.owner.block is block
+                and start < positions.get(use.owner, -1) <= end
+            ):
+                use.set(first.state_in)
+        state_in = _join(block, (first.state_in, _state_operand(second.op)), second.op)
+    add_mi_operand(pair, type_state, state_in)
+    if first.load:
+        for access in (low, high):
+            register = assigned_register(access.data)
+            assert register is not None
+            replace_uses_with(
+                access.data, pair.add_result(FixedRegisterResult(register, sub))
+            )
+    state = pair.add_result(type_state)
+    block.operations.insert(block.operations.index(at.op), pair)
+    replace_uses_with(first.state_out, state)
+    after = state
+    if at is first and second.state_in not in (first.state_in, first.state_out):
+        after = _join(block, (state, second.state_in), second.op)
+    replace_uses_with(second.state_out, after)
+    for access in (first, second):
+        invalidate_operation(access.op)
+    return pair
+
+
+def _in_reach(first: _Access, second: _Access) -> bool:
+    if first.load != second.load or first.size != second.size:
+        return False
+    if first.base is not second.base:
+        return False
+    if abs(first.offset - second.offset) != first.size:
+        return False
+    low = min(first.offset, second.offset)
+    return low % first.size == 0 and -64 * first.size <= low < 64 * first.size
+
+
+def _pair_block(block: Block, saves: set[tuple[int, int]]) -> int:
+    formed = 0
+    k = 0
+    while k < len(block.operations):
+        operations = block.operations
+        first = _access(operations[k], saves)
+        if first is None:
+            k += 1
+            continue
+        positions = {op: n for n, op in enumerate(operations)}
+        paired = False
+        for n in range(k + 1, min(k + 1 + SEARCH_LIMIT, len(operations))):
+            second = _access(operations[n], saves)
+            if second is None or not _in_reach(first, second):
+                continue
+            if first.load and assigned_register(first.data) is assigned_register(
+                second.data
+            ):
+                continue
+            between = operations[k + 1 : n]
+            if not _memory_allows(between, first, second):
+                continue
+            at = _placement(block, positions, between, first, second)
+            if at is None:
+                continue
+            _pair(block, positions, first, second, at)
+            formed += 1
+            paired = True
+            break
+        # After a pair, look again at what now stands at `k`.
+        k += 0 if paired else 1
+    return formed
+
+
+def _save_slots(function: MIFunction) -> set[tuple[int, int]]:
+    """The SP-relative bytes of the save area, which only saves and
+    restores access."""
+    return {
+        (slot.offset, slot.offset + 8)
+        for slot in function.stack_objects
+        if slot.pushed is not None and slot.offset is not None
+    }
+
+
+def pair_aarch64_accesses(function: MIFunction) -> None:
+    saves = _save_slots(function)
+    for block in function.blocks:
+        _pair_block(block, saves)

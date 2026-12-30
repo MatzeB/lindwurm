@@ -1,0 +1,61 @@
+# AArch64 load and store pairs
+
+`aarch64/pairs.py` joins two LDR or two STR into one LDP or STP. It runs
+after frame lowering and before block merging, like llc's load and store
+optimizer, which also runs after allocation; llc's scheduler only brings
+candidates together.
+
+## Why after frame lowering
+
+Every offset is final there: spill slots, locals, outgoing arguments and
+memory reached through a pointer go through the same code. The state
+operands are still in the MIR, so whether an access between the two may
+alias is as easy to ask as before allocation, and allocation has already
+decided the registers, so a pair never constrains it. What the pass cannot
+reach is two candidates the scheduler placed too far apart or across an
+access that may alias; bringing those together would be a scheduler hook,
+shared code and a separate decision.
+
+## Candidates
+
+Two loads or two stores of four or eight bytes (LDR, LDUR, STR, STUR of W
+or X), off the same base value, at adjacent offsets whose lower one the
+pair reaches: a signed seven-bit multiple of the width, -512 to 504 bytes
+for X, -256 to 252 for W. The same base value means the base register is
+not written between them. Neither may be volatile; atomic accesses are
+other instructions and never candidates. A pair of loads needs two
+different registers. The search from each access looks at most 20
+instructions ahead, llc's default.
+
+Saves and restores of frame lowering are left alone: they touch the save
+area, which nothing else accesses, so an access overlapping a slot of the
+save area off SP is no candidate. Their pairs and write-back forms are
+already what llc writes, and the unwind rows describe them.
+
+## Between the two
+
+The pair takes the place of the first access, with the second moved up,
+or of the second, with the first moved down.
+
+- Memory: every access between must stay apart from both. A load never
+  conflicts with two loads; an access off the same base at other bytes
+  never conflicts; anything else with a state operand or result (a call,
+  a barrier, an access through another pointer) ends the search for that
+  pair.
+- Registers: a load moved up must find its result register neither read
+  nor written between, and a load moved down must have no reader between
+  and its register untouched as well. A store moved up needs its data
+  defined before the first; a store moved down needs its data register
+  not written between.
+- State: moved up, the pair takes the first's state; what read the
+  first's state follows the pair, and the second's readers follow the
+  pair joined with the second's own state, which keeps whatever lay
+  between ordered before them. Moved down, readers of the first's state
+  up to the second take the first's input instead, and the pair takes the
+  join of both inputs.
+
+## Left out
+
+Pairs of 16-byte vector registers and struct copies wait for vector
+registers. LDPSW, sign-extending pairs, and pairs whose candidates lie
+beyond the search distance or across an aliasing access are not formed.

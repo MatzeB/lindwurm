@@ -62,8 +62,7 @@ func @second {
 }
 // ```output
 // _second:
-// 	ldr	x0, [sp]
-// 	ldr	x1, [sp, #8]
+// 	ldp	x0, x1, [sp]
 // 	add	x0, x0, x1
 // 	ret
 // ```
@@ -133,14 +132,12 @@ func @calls {
 // 	str	x0, [sp, #56]
 // 	mov	x3, x0
 // 	movz	w0, #1
-// 	str	x1, [sp, #24]
+// 	stp	x1, x2, [sp, #24]
 // 	mov	x1, x3
-// 	str	x2, [sp, #32]
 // 	ldr	x2, [sp, #24]
 // 	bl	_wide
-// 	str	x0, [sp, #40]
+// 	stp	x0, x1, [sp, #40]
 // 	movz	w0, #2
-// 	str	x1, [sp, #48]
 // 	movz	w1, #3
 // 	movz	w2, #4
 // 	movz	w3, #5
@@ -148,18 +145,16 @@ func @calls {
 // 	blr	x6
 // 	ldr	x0, [sp, #40]
 // 	add	x19, x0, x1
-// 	ldr	x1, [sp, #48]
+// 	ldp	x1, x4, [sp, #48]
 // 	add	x1, x1, x2
 // 	cmp	x19, x0
 // 	csinc	x0, x1, x1, hs
 // 	movz	w5, #6
 // 	movz	w6, #7
 // 	movz	w3, #9
-// 	ldr	x4, [sp, #56]
 // 	str	x4, [sp]
 // 	ldr	x4, [sp, #24]
-// 	str	x4, [sp, #8]
-// 	str	x3, [sp, #16]
+// 	stp	x4, x3, [sp, #8]
 // 	str	x0, [sp, #24]
 // 	movz	w0, #1
 // 	movz	w1, #2
@@ -168,9 +163,8 @@ func @calls {
 // 	movz	w4, #5
 // 	bl	_late
 // 	movz	w0, #8
-// 	str	x0, [sp]
 // 	movz	w1, #9
-// 	str	x1, [sp, #8]
+// 	stp	x0, x1, [sp]
 // 	movz	w2, #10
 // 	str	x2, [sp, #16]
 // 	movz	w0, #1
@@ -182,9 +176,8 @@ func @calls {
 // 	movz	w6, #7
 // 	bl	_block
 // 	movz	w0, #9
-// 	str	x0, [sp]
 // 	movz	w1, #10
-// 	str	x1, [sp, #8]
+// 	stp	x0, x1, [sp]
 // 	movz	w0, #1
 // 	movz	w1, #2
 // 	movz	w2, #3
