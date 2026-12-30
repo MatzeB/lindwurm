@@ -164,7 +164,25 @@ Selection recovers the assignment from a standalone function too. Transfers and 
 return edge request their data operands on one worklist. Select each
 demanded value once. Reject unsupported operations even when unused.
 
-The generic scheduler and allocator run on the selected instructions.
+After selection and critical edge splitting, run the shared placement
+pass with CSE and equal block argument elimination (doc/placement.md).
+Keep NZCV unspillable. Count SDIV and UDIV as long latency when choosing
+between equally frequent blocks. Neither traps on this target.
+
+The CSE policy in `aarch64/placement.py` lists pure register calculations.
+Its key includes the result class and subregister along with the opcode,
+properties and inputs. Keep comparisons and flag readers separate so that
+each NZCV definition still has one local use. Exclude all memory accesses,
+even invariant loads, and all calls, even speculatable ones. ADRP may
+merge for equal page references including the addend. The allocator
+can recreate a page address across a call without a spill slot.
+
+An ORR of two zero registers is eligible too. Its inputs keep the shared
+pass from treating it as an operand-free constant. Sharing one across a
+call can require an earlier callee save and cost an early return its
+frameless path. See the AArch64 placement entry in doc/benchmark_log.md.
+
+The generic scheduler and allocator run on the placed instructions.
 Copies use ORR with the zero register, available as a fixed entry value.
 Frame slots remain symbolic until frame lowering. The
 emitter writes the allocated instructions between the common function

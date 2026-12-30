@@ -66,15 +66,13 @@ func @unsigned_true {
 // ```output
 // unsigned_true:
 // 	.cfi_startproc
-// 	movz	w1, #11
-// 	movz	w2, #22
 // 	and	w0, w0, #0x1
 // 	cmp	w0, #1
 // 	b.lo	.LBB2_2
-// 	mov	w0, w2
+// 	movz	w0, #22
 // 	ret
 // .LBB2_2:
-// 	mov	w0, w1
+// 	movz	w0, #11
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -28,12 +28,12 @@ func @divblock {
 }
 // ```output
 // divblock:
-// 	movz	w2, #2
 // 	tst	w1, #0x1
 // 	b.ne	.LBB0_2
 // 	ret
 // .LBB0_2:
-// 	sdiv	w0, w0, w2
+// 	movz	w1, #2
+// 	sdiv	w0, w0, w1
 // 	ret
 // ```
 func @pureblock {

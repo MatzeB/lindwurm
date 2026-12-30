@@ -1,0 +1,162 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @work(i64) nounwind willreturn speculatable memory(none)
+declare i64 @same(i64, i64)
+declare i64 @widths(i64)
+declare i64 @arms(i64, i1, i1)
+declare i64 @flags(i64, i64)
+declare i64 @separate(i64, i64, i1)
+}
+g = import generic
+func @same {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [12345]
+    %a:llvm<i64> = g.add %x, %1
+    %b:llvm<i64> = g.add %y, %1
+    %r:llvm<i64> = g.xor %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// same:
+// 	.cfi_startproc
+// 	movz	w2, #12345
+// 	add	x0, x0, x2
+// 	add	x1, x1, x2
+// 	eor	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @widths {
+  ^entry(%0:state, %x:llvm<i64>):
+    %w:llvm<i32> = g.trunc %x
+    %1:llvm<i32> = g.iconst [3]
+    %a:llvm<i32> = g.lshr %w, %1
+    %e:llvm<i64> = g.zext %a
+    %2:llvm<i64> = g.iconst [3]
+    %b:llvm<i64> = g.lshr %x, %2
+    %r:llvm<i64> = g.xor %e, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// widths:
+// 	.cfi_startproc
+// 	ubfm	w1, w0, #3, #31
+// 	eor	x0, x1, x0, lsr #3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @arms {
+  ^entry(%0:state, %x:llvm<i64>, %c:llvm<i1>, %d:llvm<i1>):
+    %1:llvm<i64> = g.iconst [77]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^test %0
+    > ^leave %0
+  ^leave(%2:state):
+    g.return
+    > ^exit %2, %x
+  ^test(%3:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %d
+    > ^left %3
+    > ^right %3
+  ^left(%4:state):
+    %a:llvm<i64> = g.add %x, %1
+    g.br
+    > ^join %4, %a
+  ^right(%5:state):
+    %b:llvm<i64> = g.add %x, %1
+    g.br
+    > ^join %5, %b
+  ^join(%6:state, %r:llvm<i64>):
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// arms:
+// 	.cfi_startproc
+// 	tst	w1, #0x1
+// 	b.ne	.LBB2_2
+// 	ret
+// .LBB2_2:
+// 	add	x0, x0, #77
+// 	tst	w2, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @flags {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %b:llvm<i1> = g.icmp [pred=$g.slt] %x, %1
+    %2:state = g.arbitrary_state
+    %work:llvm<ptr> = g.global [@work]
+    %a:llvm<i1> = g.icmp [pred=$g.slt] %x, %1
+    %first:llvm<i64> = g.select %a, %x, %y
+    %t:llvm<i64>, %3:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="memory", argument="none", is_string=false)), function_type=llvm<"i64 (i64)">] %work, %first, %2
+    %u:llvm<i64>, %4:state = g.call [attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="willreturn", argument=null, is_string=false), Attribute(name="speculatable", argument=null, is_string=false), Attribute(name="memory", argument="none", is_string=false)), function_type=llvm<"i64 (i64)">] %work, %first, %2
+    %r:llvm<i64> = g.select %b, %t, %u
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// flags:
+// 	.cfi_startproc
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #16]
+// 	str	x19, [sp, #32]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	cmp	x0, #3
+// 	csel	x19, x0, x1, lt
+// 	str	x0, [sp]
+// 	mov	x0, x19
+// 	bl	work
+// 	str	x0, [sp, #8]
+// 	mov	x0, x19
+// 	bl	work
+// 	ldr	x1, [sp]
+// 	cmp	x1, #3
+// 	ldr	x1, [sp, #8]
+// 	csel	x0, x1, x0, lt
+// 	ldr	x19, [sp, #32]
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #48
+// 	ret
+// 	.cfi_endproc
+// ```
+func @separate {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %c:llvm<i1>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^slow %0
+    > ^fast %0
+  ^slow(%1:state):
+    %r:llvm<i64>, %2:state = g.udiv %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^fast(%3:state):
+    %b:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %3, %b
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// separate:
+// 	.cfi_startproc
+// 	tst	w2, #0x1
+// 	b.ne	.LBB4_2
+// 	add	x0, x0, x1
+// 	ret
+// .LBB4_2:
+// 	udiv	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```

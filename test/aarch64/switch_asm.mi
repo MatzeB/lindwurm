@@ -38,27 +38,23 @@ func @choices {
 }
 // ```output
 // choices:
-// 	movz	w1, #71
-// 	movz	w2, #17
-// 	movz	w3, #200
-// 	movz	w4, #55
 // 	and	w0, w0, #0xff
-// 	sub	w5, w0, #3
-// 	cmp	w5, #1
+// 	sub	w1, w0, #3
+// 	cmp	w1, #1
 // 	b.ls	.LBB0_4
 // 	cmp	w0, #255
 // 	b.eq	.LBB0_5
 // 	cmp	w0, #31
 // 	b.eq	.LBB0_6
-// 	mov	w0, w4
+// 	movz	w0, #55
 // 	ret
 // .LBB0_4:
-// 	mov	w0, w2
+// 	movz	w0, #17
 // 	ret
 // .LBB0_5:
-// 	mov	w0, w1
+// 	movz	w0, #71
 // 	ret
 // .LBB0_6:
-// 	mov	w0, w3
+// 	movz	w0, #200
 // 	ret
 // ```

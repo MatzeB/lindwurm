@@ -40,8 +40,6 @@ func @pair {
 // ```output
 // _pair:
 // 	.cfi_startproc
-// 	mov	x1, xzr
-// 	movz	w2, #1
 // 	cmp	x0, #0
 // 	b.eq	LBB0_6
 // 	sub	sp, sp, #48
@@ -56,19 +54,18 @@ func @pair {
 // 	.cfi_offset w20, -32
 // 	.cfi_offset w27, -40
 // 	.cfi_offset w28, -48
+// 	mov	x19, xzr
 // 	mov	x28, x0
-// 	mov	x27, x1
 // 	b	LBB0_3
 // LBB0_2:
-// 	mov	x28, x19
+// 	sub	x28, x28, #1
 // LBB0_3:
 // 	sub	x0, x28, #2
-// 	sub	x19, x28, #1
 // 	bl	_inc
-// 	add	x27, x0, x27
+// 	add	x19, x0, x19
 // 	cmp	x28, #3
 // 	b.hs	LBB0_2
-// 	add	x0, x27, #1
+// 	add	x0, x19, #1
 // 	ldp	x29, x30, [sp, #32]
 // 	ldp	x20, x19, [sp, #16]
 // 	ldp	x28, x27, [sp]
@@ -76,7 +73,7 @@ func @pair {
 // LBB0_5:
 // 	ret
 // LBB0_6:
-// 	mov	w0, w2
+// 	movz	w0, #1
 // 	b	LBB0_5
 // 	.cfi_endproc
 // ```
@@ -108,10 +105,9 @@ func @async {
 // 	.cfi_offset w30, -8
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
-// 	mov	x1, xzr
 // 	cmp	x0, #0
 // 	b.ne	LBB1_2
-// 	mov	x0, x1
+// 	mov	x0, xzr
 // 	b	LBB1_3
 // LBB1_2:
 // 	bl	_inc

@@ -1,0 +1,54 @@
+// RUN: --start-before=aarch64.placement.aarch64_place_operations --asm=body --check-regalloc --verify-each
+// Two equal page addresses can merge. Recompute across BL under pressure.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@g = hidden global i64 5
+declare void @update()
+declare i64 @pages()
+}
+g = import generic
+a = import aarch64
+func @pages {
+  ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+    %15:state = g.frame_setup %0:state
+    %16:state = a.stack_store [stack] %12:a.lr, %15:state
+    %17:a.gpr64 = a.ADRP [@g]
+    %19:a.gpr64, %20:state = a.LDRXui [@g, align 8, volatile] %17:a.gpr64sp, %16:state
+    %21:state = g.state_join %20:state, %16:state
+    %22:state, %23:a.lr = a.BL [@update] %21:state
+    %page:a.gpr64 = a.ADRP [@g]
+    %24:a.gpr64, %25:state = a.LDRXui [@g, align 8, volatile] %page:a.gpr64sp, %22:state
+    %26:state = g.state_join %25:state, %22:state
+    %27:a.lr, %28:state = a.stack_load [stack] %26:state
+    %29:a.gpr64 = a.ADDXrs [0] %19:a.gpr64, %24:a.gpr64
+    a.RET %27:a.lr
+    > ^exit %28, %29, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %27, %13
+  ^exit(%30:state, %31:a.x0, %32:a.x19, %33:a.x20, %34:a.x21, %35:a.x22, %36:a.x23, %37:a.x24, %38:a.x25, %39:a.x26, %40:a.x27, %41:a.x28, %42:a.fp, %43:a.lr, %44:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// pages:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp]
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	adrp	x0, g
+// 	ldr	x19, [x0, :lo12:g]
+// 	bl	update
+// 	adrp	x0, g
+// 	ldr	x0, [x0, :lo12:g]
+// 	add	x0, x19, x0
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```

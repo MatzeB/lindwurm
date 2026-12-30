@@ -49,6 +49,25 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-29: AArch64 placement and CSE
+
+Linux integer corpus, Clang 23.1 at -O2 for Neoverse V2 without loop or
+SLP vectorization. Static counts across 69 programs, with the frame
+placement of 607b78a5f as baseline. Adding placement, structural CSE of
+integer calculations and equal argument elimination reduced ordinary
+spill stores from 5,701 to 3,884 and reloads from 9,418 to 7,294.
+Entry frames fell from 845 to 821. Of 100 shrink-wrapped functions,
+one no longer needed a frame, one lost the bypass and 25 others gained
+one, leaving 123 shrink-wrapped functions.
+
+The lost bypass was vspand in unix-tbl. Sharing a zero across a call
+put it in W19 before the early return. The function went from 94 to 67
+instructions and from 16 spill accesses to 7, but now always sets up
+the frame. Excluding zero materializations from CSE restored the bypass
+at 86 instructions and 8 spill accesses. Across the corpus that variant
+lost three other bypasses and added 73 spill accesses and 197 static
+instructions, so keep zero materializations eligible.
+
 ## 2026-12-29 — Lone returns copied after layout in functions compiled for size (3de1d7a53)
 
 Functions compiled for size had copied no returns since b6c465ca3, also

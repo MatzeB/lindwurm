@@ -50,6 +50,7 @@ from .gen import instructions as i
 from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
 from .memory_calls import lower_aarch64_memory_calls
+from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers
 from .select import aarch64_select_instructions, check_aarch64_leaf
@@ -213,6 +214,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(simplify_legalized_mir, StageContext.mir, lambda _: (CARRIERS,)),
         select_stage(aarch64_select_instructions, _policy),
         Stage(aarch64_split_critical_edges, StageContext.mir),
+        Stage(aarch64_place_operations, StageContext.mir),
         Stage(
             schedule_function,
             StageContext.mir,
