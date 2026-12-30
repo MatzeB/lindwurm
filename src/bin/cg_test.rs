@@ -53,7 +53,15 @@ fn parse_arguments(
     let mut rewrite_limits = Vec::new();
     let mut selection_args = Vec::new();
     let mut iter = args.into_iter();
-    while let Some(arg) = iter.next() {
+    while let Some(mut arg) = iter.next() {
+        // argparse accepts an unambiguous prefix, including --sched.
+        let option = arg.split('=').next().unwrap();
+        for full in ["--scheduler", "--relocation-model"] {
+            if option.len() >= 5 && full.starts_with(option) && option != full {
+                arg.replace_range(..option.len(), full);
+                break;
+            }
+        }
         let (name, inline) = match arg.split_once('=') {
             Some((name, value)) if name.starts_with("--") => {
                 (name.to_string(), Some(value.to_string()))
@@ -94,7 +102,9 @@ fn parse_arguments(
                         .into(),
                 );
             }
-            "--stop-before"
+            "--reparse-after"
+            | "--relocation-model"
+            | "--stop-before"
             | "--stop-after"
             | "--start-before"
             | "--start-after"
@@ -137,7 +147,8 @@ fn parse_arguments(
     // The header's options first, so that explicit ones replace them.
     let header = driver::header_options(&text_of(&input)).map_err(|e| e.to_string())?;
     let mut selection = driver::Selection::default();
-    let leftover = driver::parse_selection(&header, &mut selection).map_err(|e| e.to_string())?;
+    let leftover =
+        driver::parse_driver_options(&header, &mut selection).map_err(|e| e.to_string())?;
     // Header `--function=NAME` options select functions like explicit ones; explicit ones win.
     let (header_functions, leftover): (Vec<String>, Vec<String>) = leftover
         .into_iter()
@@ -154,7 +165,7 @@ fn parse_arguments(
     }
     let explicit = driver::Selection::default();
     let mut explicit_selection = explicit;
-    let unknown = driver::parse_selection(&selection_args, &mut explicit_selection)
+    let unknown = driver::parse_driver_options(&selection_args, &mut explicit_selection)
         .map_err(|e| e.to_string())?;
     if let Some(name) = unknown.first() {
         return Err(format!("unknown option {name}"));
@@ -395,6 +406,12 @@ fn main() {
         eprintln!("cg_test: error: {error}");
         std::process::exit(1);
     }
+    let selection = &arguments.options.selection;
+    if selection.stop_before.as_deref() == Some("*") || selection.stop_after.as_deref() == Some("*")
+    {
+        eprintln!("cg_test: error: '*' is only supported by the print options");
+        std::process::exit(2);
+    }
     let text = match std::fs::read(&arguments.input) {
         Ok(text) => text,
         Err(error) => {
@@ -457,6 +474,10 @@ fn main() {
                 | driver::DriverError::SelectionCheck(_)
                 | driver::DriverError::ValueFlow(_) => {
                     eprintln!("{error}")
+                }
+                driver::DriverError::PipelineOption(_) => {
+                    eprintln!("cg_test: error: {error}");
+                    std::process::exit(2)
                 }
                 driver::DriverError::RefusedInput(_) => eprintln!("error: {error}"),
                 driver::DriverError::Message(_) => eprintln!("cg_test: {error}"),

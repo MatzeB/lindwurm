@@ -25,7 +25,7 @@ def generate(python_root, extensions=False, refinements=None):
     from isel.preparation import lower_geps
     from llvm_transform.lsr_formula import Registers
     from llvm_print.print import print_context,print_type
-    from x86.emit_data import DEFAULT_DATA_LAYOUT
+    from x86.target_info import DEFAULT_DATA_LAYOUT
     lines=[]
     hashes={}
     for fixture in [*FIXTURES, *(["lsr_extensions.ll"] if extensions else [])]:

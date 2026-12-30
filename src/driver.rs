@@ -77,6 +77,7 @@ const DEFAULT_DATA_LAYOUT: &str =
 #[derive(Debug)]
 pub enum DriverError {
     RefusedInput(String),
+    PipelineOption(String),
     /// The input reader has already supplied the diagnostic's location.
     InputDiagnostic(String),
     Message(String),
@@ -89,7 +90,8 @@ use DriverError::Message;
 impl std::fmt::Display for DriverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InputDiagnostic(text)
+            Self::PipelineOption(text)
+            | Self::InputDiagnostic(text)
             | Self::RefusedInput(text)
             | Self::ValueFlow(text)
             | Message(text) => f.write_str(text),
@@ -195,7 +197,7 @@ impl Selection {
     }
 }
 
-/// LLVM's backend switches beyond the section layout (Python `x86/codegen_options.py`), in
+/// LLVM's backend switches beyond the section layout (Python `x86/options.py`), in
 /// LLVM's spelling: `-addrsig`, `-use-ctors`, `-stack-size-section`, `-trap-unreachable`,
 /// `-align-loops=N`,
 /// `-stack-usage-file=PATH` and `-function-splitting=none` are taken (with
@@ -335,20 +337,132 @@ pub struct Options {
 
 /// The qualified name for a pass written as its qualified name or its unique leaf.
 pub fn resolve_stage(name: &str) -> Result<&'static str> {
-    if let Some(stage) = STAGES.iter().find(|s| **s == name) {
-        return Ok(stage);
-    }
-    let leaf: Vec<_> = STAGES
+    let name = match name {
+        "combine" => "x86_combine",
+        "placement" => "x86_place_operations",
+        "schedule" => "x86_schedule",
+        "critical-edges" => "x86_split_critical_edges",
+        "regalloc" => "x86_allocate_registers",
+        "frame" => "x86_layout_frame",
+        other => other,
+    };
+    let mut found = STAGES
         .iter()
-        .filter(|s| s.rsplit('.').next() == Some(name))
-        .collect();
-    match leaf.as_slice() {
-        [only] => Ok(only),
-        _ => fail(format!(
-            "unknown pass '{name}' (this driver runs {}; the later passes are not ported)",
-            STAGES.join(", ")
-        )),
+        .copied()
+        .filter(|s| *s == name || s.rsplit('.').next() == Some(name));
+    match (found.next(), found.next()) {
+        (Some(stage), None) => Ok(stage),
+        _ => fail(format!("unknown pass '{name}' (use --list-passes)")),
     }
+}
+
+fn resolve_pipeline_options(selection: &mut Selection) -> Result<()> {
+    use DriverError::PipelineOption;
+    let pass = |name: &mut String, option: &str| -> Result<()> {
+        let error = |text| PipelineOption(format!("argument --{option}: {text}"));
+        let stop = option.starts_with("stop-");
+        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+            if !stop {
+                return Err(error("expected a pass name".into()));
+            }
+            if let Ok(index) = name.parse::<usize>()
+                && let Some(stage) = STAGES.get(index)
+            {
+                *name = stage.to_string();
+            }
+            return Ok(());
+        }
+        let (base, occurrence) = match name.split_once('@') {
+            Some((base, n)) if !stop => (base, Some(n)),
+            _ => (name.as_str(), None),
+        };
+        if base == "*" {
+            return Err(error("expected a pass name".into()));
+        }
+        let stage = resolve_stage(base).map_err(|e| error(e.to_string()))?;
+        if let Some(n) = occurrence {
+            let mut matches = STAGES.iter().filter(|s| s.split('@').next() == Some(stage));
+            let count = matches.clone().count();
+            let Some(item) = n
+                .parse::<usize>()
+                .ok()
+                .filter(|&i| i > 0 && i <= count)
+                .and_then(|i| matches.nth(i - 1))
+            else {
+                return Err(error(format!(
+                    "invalid occurrence '{n}' for '{stage}' (expected 1..{count})"
+                )));
+            };
+            *name = item.to_string();
+        } else {
+            *name = stage.to_string();
+        }
+        Ok(())
+    };
+    for name in selection.run_pass.iter_mut().flatten() {
+        pass(name, "run-pass")?;
+    }
+    if let Some(names) = &mut selection.reparse_after
+        && names.as_slice() != ["all"]
+    {
+        for name in names {
+            pass(name, "reparse-after")?;
+        }
+    }
+    for analysis in &selection.analyses {
+        if !ANALYSES.contains(&analysis.as_str()) {
+            return Err(PipelineOption(format!(
+                "argument --print-analysis: unknown analysis '{analysis}' (known: {})",
+                ANALYSES.join(", ")
+            )));
+        }
+    }
+    for (option, name) in [
+        ("start-before", &mut selection.start_before),
+        ("start-after", &mut selection.start_after),
+        ("stop-after", &mut selection.stop_after),
+        ("stop-before", &mut selection.stop_before),
+    ] {
+        if let Some(name) = name {
+            pass(name, option)?;
+        }
+    }
+    Ok(())
+}
+
+fn pipeline_selection(input: &Selection) -> Result<std::borrow::Cow<'_, Selection>> {
+    use std::borrow::Cow;
+    if input.run_pass.is_none()
+        && input.reparse_after.is_none()
+        && input.analyses.is_empty()
+        && input.start_before.is_none()
+        && input.start_after.is_none()
+        && input.stop_before.is_none()
+        && input.stop_after.is_none()
+    {
+        return Ok(Cow::Borrowed(input));
+    }
+    let mut selection = input.clone();
+    resolve_pipeline_options(&mut selection)?;
+    if selection.run_pass.is_some()
+        && (selection.start_before.is_some() || selection.start_after.is_some())
+    {
+        return Err(DriverError::PipelineOption(
+            "--run-pass cannot be combined with --start-before/--start-after".into(),
+        ));
+    }
+    Ok(Cow::Owned(selection))
+}
+
+fn needs_abi_plan(first: usize) -> bool {
+    let index = |name| {
+        STAGES
+            .iter()
+            .position(|s| *s == name)
+            .expect("ABI pipeline stage")
+    };
+    first > index("x86.isel.abi_phases.plan_x86_abi")
+        && first <= index("x86.isel.x86_select_instructions")
 }
 
 /// Parse the options of a `// RUN:` header line, which are never a shell command.
@@ -372,6 +486,16 @@ pub const SINGLE_DASH_VALUES: [&str; 6] = [
 
 /// Fill `selection` from `--name=value` style arguments; other arguments are returned.
 pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Result<Vec<String>> {
+    let rest = parse_driver_options(arguments, selection)?;
+    resolve_pipeline_options(selection)?;
+    Ok(rest)
+}
+
+/// Keep the pipeline names until the input has selected its target.
+pub fn parse_driver_options(
+    arguments: &[String],
+    selection: &mut Selection,
+) -> Result<Vec<String>> {
     let mut rest = Vec::new();
     let mut iter = arguments.iter();
     while let Some(argument) = iter.next() {
@@ -391,49 +515,22 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--keep-value-names" | "--discard-value-names" if inline.is_none() => {
                 selection.keep_value_names = Some(name == "--keep-value-names");
             }
-            "--reparse-after" => {
-                let list = value(&mut iter)?;
-                selection.reparse_after = Some(if list == "all" {
-                    vec!["all".to_string()]
-                } else {
-                    list.split(',')
-                        .filter(|p| !p.is_empty())
-                        .map(|p| resolve_stage(p).map(str::to_string))
-                        .collect::<Result<Vec<_>>>()?
-                });
-            }
-            "--stop-before" => {
-                selection.stop_before = Some(resolve_stage(&value(&mut iter)?)?.into())
-            }
-            "--stop-after" => {
-                selection.stop_after = Some(resolve_stage(&value(&mut iter)?)?.into())
-            }
-            "--start-before" => {
-                selection.start_before = Some(resolve_stage(&value(&mut iter)?)?.into())
-            }
-            "--start-after" => {
-                selection.start_after = Some(resolve_stage(&value(&mut iter)?)?.into())
-            }
-            "--run-pass" => {
-                let list = value(&mut iter)?;
-                let passes = list
+            "--reparse-after" | "--run-pass" | "--print-analysis" => {
+                let names = value(&mut iter)?
                     .split(',')
-                    .filter(|p| !p.is_empty())
-                    .map(|p| resolve_stage(p).map(str::to_string))
-                    .collect::<Result<Vec<_>>>()?;
-                selection.run_pass = Some(passes);
-            }
-            "--print-analysis" => {
-                for analysis in value(&mut iter)?.split(',').filter(|a| !a.is_empty()) {
-                    if !ANALYSES.contains(&analysis) {
-                        return fail(format!(
-                            "unknown analysis '{analysis}' (known: {})",
-                            ANALYSES.join(", ")
-                        ));
-                    }
-                    selection.analyses.push(analysis.to_string());
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                match name {
+                    "--reparse-after" => selection.reparse_after = Some(names),
+                    "--run-pass" => selection.run_pass = Some(names),
+                    _ => selection.analyses.extend(names),
                 }
             }
+            "--stop-before" => selection.stop_before = Some(value(&mut iter)?),
+            "--stop-after" => selection.stop_after = Some(value(&mut iter)?),
+            "--start-before" => selection.start_before = Some(value(&mut iter)?),
+            "--start-after" => selection.start_after = Some(value(&mut iter)?),
             "--check-regalloc" => selection.policy.check_regalloc = true,
             "--emit" | "--emit-cost" => {}
             "--asm" => {
@@ -689,23 +786,6 @@ fn compile_llvm_marked(
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let selection = &options.selection;
-    if selection.run_pass.is_some() {
-        return fail("--run-pass takes MIR input");
-    }
-    let index = |name: &Option<String>| {
-        name.as_deref()
-            .and_then(|n| STAGES.iter().position(|s| *s == n))
-    };
-    // The stages that run: [first, last).
-    let first = index(&selection.start_before)
-        .or_else(|| index(&selection.start_after).map(|i| i + 1))
-        .unwrap_or(0);
-    let last = index(&selection.stop_before)
-        .or_else(|| index(&selection.stop_after).map(|i| i + 1))
-        .unwrap_or(STAGES.len());
-    if first > 0 {
-        return fail("starting in the middle of the pipeline takes MIR input");
-    }
     let mut llvm = timing::time("(parse LLVM)", || {
         llvm_parse::parse_module_with_resolver(
             (*text).as_ref(),
@@ -722,6 +802,23 @@ fn compile_llvm_marked(
     })
     .map_err(parse_error)?;
     drop(text);
+    let selection = pipeline_selection(selection)?;
+    if selection.run_pass.is_some() {
+        return fail("--run-pass takes MIR input");
+    }
+    let index = |name: &Option<String>| {
+        name.as_deref()
+            .and_then(|n| STAGES.iter().position(|s| *s == n))
+    };
+    // The stages that run: [first, last).
+    let last = index(&selection.stop_before)
+        .or_else(|| index(&selection.stop_after).map(|i| i + 1))
+        .unwrap_or(STAGES.len());
+    if selection.start_before.is_some() || selection.start_after.is_some() {
+        return Err(DriverError::PipelineOption(
+            "--start-before/--start-after require MIR input".into(),
+        ));
+    }
     timing::time("(shrink LLVM tables)", || llvm.shrink_tables());
     if selection.strip_debug_info {
         crate::isel::debug_records::strip_debug_info(&mut llvm).ctx()?;
@@ -934,7 +1031,7 @@ fn compile_llvm_marked(
         &mut module,
         3..last,
         extra,
-        &options.selection,
+        &selection,
         false,
         numbers,
         Some(&mut transfer),
@@ -1167,16 +1264,7 @@ fn write_functions(
     writer.asm_body = asm_body && !selection.dwarf_dump;
     writer.fp80_stack_regions = selection.policy.fp80_stack_regions.unwrap_or(true);
     writer.numbers = numbers;
-    // MIR that starts after the ABI planning stage but is still generic gets its plan first.
-    let plan_stage = STAGES
-        .iter()
-        .position(|s| *s == "x86.isel.abi_phases.plan_x86_abi");
-    let plan_first = from_mir
-        && stages
-            .clone()
-            .next()
-            .zip(plan_stage)
-            .is_some_and(|(first, plan)| first > plan);
+    let plan_first = from_mir && stages.clone().next().is_some_and(needs_abi_plan);
     let count = match &transfer {
         Some(transfer) => transfer.targets.len(),
         None => module.functions.len(),
@@ -1185,19 +1273,8 @@ fn write_functions(
         if let Some(transfer) = transfer.as_deref_mut() {
             timing::time(STAGES[3], || transfer.next(module, index))?;
         }
-        if plan_first && module.functions[index].abi_plan.is_none() {
-            let function = &module.functions[index];
-            let context = &module.contexts[index];
-            let generic = function.blocks(context).iter().any(|&b| {
-                context
-                    .block(b)
-                    .operations()
-                    .iter()
-                    .any(|&o| mir::GenericOp::from_id(context.operation(o).name).is_some())
-            });
-            if generic {
-                crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
-            }
+        if plan_first {
+            crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
         }
         // Refuse unsupported attributes when deciding the policy, before the first pass.
         if module.functions[index].policy.is_none() {
@@ -1721,27 +1798,10 @@ fn maybe_reparse(module: &mut mir::Module, index: usize, stage: usize) -> Result
     module.functions[index] = function;
     module.contexts[index] = context;
     module.functions[index].policy = policy;
-    // A function read back after the ABI plan that still has generic operations is planned
-    // anew: the plan is not part of its text.
-    let plan_stage = STAGES
-        .iter()
-        .position(|s| *s == "x86.isel.abi_phases.plan_x86_abi")
-        .expect("the ABI planning stage");
-    if stage >= plan_stage {
-        let context = &module.contexts[index];
-        let generic = module.functions[index]
-            .blocks(context)
-            .iter()
-            .any(|&block| {
-                context
-                    .block(block)
-                    .operations()
-                    .iter()
-                    .any(|&o| mir::GenericOp::from_id(context.operation(o).name).is_some())
-            });
-        if generic {
-            crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
-        }
+    // Selected MIR can still have generic state joins. Only the stage
+    // position tells us whether the next pass needs the discarded plan.
+    if needs_abi_plan(stage + 1) {
+        crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
     }
     Ok(())
 }
@@ -2499,6 +2559,16 @@ fn run_mir_marked(
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     let selection = &options.selection;
+    let mut module =
+        crate::mir_parse::parse_with_target((*text).as_ref(), true).map_err(|error| {
+            if error.column != 0 {
+                return Message(format!("{error:?}"));
+            }
+            let prefix = path.map_or_else(String::new, |p| format!("{p}: "));
+            DriverError::InputDiagnostic(format!("{prefix}line {}: {}", error.line, error.message))
+        })?;
+    drop(text);
+    let selection = pipeline_selection(selection)?;
     let index = |name: &Option<String>| {
         name.as_deref()
             .and_then(|n| STAGES.iter().position(|s| *s == n))
@@ -2520,15 +2590,6 @@ fn run_mir_marked(
     if stages.iter().any(|&stage| stage < 4) {
         return fail("the passes before llvm2mir take LLVM input");
     }
-    let mut module =
-        crate::mir_parse::parse_with_target((*text).as_ref(), true).map_err(|error| {
-            if error.column != 0 {
-                return Message(format!("{error:?}"));
-            }
-            let prefix = path.map_or_else(String::new, |p| format!("{p}: "));
-            DriverError::InputDiagnostic(format!("{prefix}line {}: {}", error.line, error.message))
-        })?;
-    drop(text);
     if (selection.start_before.is_some() || selection.start_after.is_some())
         && let Some(&first) = stages.first()
     {
@@ -2630,7 +2691,7 @@ fn run_mir_marked(
         &mut module,
         stages.into_iter(),
         extra,
-        &options.selection,
+        &selection,
         true,
         numbers,
         None,

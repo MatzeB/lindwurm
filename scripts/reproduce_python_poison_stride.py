@@ -22,7 +22,7 @@ def main():
     from llvm_ir.instructions import Add, Sub, Phi, Call
     from llvm_ir.data_layout import DataLayout
     from llvm_print.print import print_context, print_module
-    from x86.emit_data import DEFAULT_DATA_LAYOUT
+    from x86.target_info import DEFAULT_DATA_LAYOUT
     from x86.policy import x86_policy
     from x86.strength_reduction import x86_strength_reduce
     source = (Path(__file__).resolve().parent.parent / "tests/fixtures/lsr_poison_exit.ll").read_text()

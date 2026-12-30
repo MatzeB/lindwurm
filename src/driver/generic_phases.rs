@@ -219,3 +219,24 @@ fn verification_zero_skips_the_walk_but_not_the_phase_order() {
             .contains("requires phase SCALAR_CARRIERS")
     );
 }
+
+#[test]
+fn reparse_only_restores_the_plan_between_planning_and_selection() {
+    let plan = stage("plan_x86_abi");
+    let select = stage("x86_select_instructions");
+    for index in 0..STAGES.len() {
+        assert_eq!(needs_abi_plan(index + 1), (plan..select).contains(&index));
+    }
+    // Selected MIR can still have generic state joins.
+    let source = "define i64 @f(ptr %p, ptr %q) {
+      %a = load i64, ptr %p
+      %b = load i64, ptr %q
+      %s = add i64 %a, %b
+      ret i64 %s
+    }";
+    let mut options = Options::default();
+    options.selection.reparse_after = Some(vec!["all".into()]);
+    options.selection.stop_after = Some("x86_select_instructions".into());
+    let text = compile_llvm(source, &options).unwrap().into_utf8().unwrap();
+    assert!(text.contains("g.state_join"), "{text}");
+}

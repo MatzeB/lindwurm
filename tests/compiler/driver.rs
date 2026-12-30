@@ -13,7 +13,7 @@ fn passes_resolve_by_qualified_name_or_unique_leaf() {
         "x86.strength_reduction.x86_strength_reduce"
     );
     let error = driver::resolve_stage("no_such_pass").unwrap_err();
-    assert!(error.to_string().contains("not ported"), "{error}");
+    assert!(error.to_string().contains("use --list-passes"), "{error}");
 }
 
 #[test]
@@ -1140,5 +1140,24 @@ fn indirect_dispatch_keeps_invoke_results_off_unwind_paths() {
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn parse_errors_precede_target_pipeline_errors() {
+    let mut options = Options::default();
+    options.selection.stop_after = Some("bad_pass".into());
+    options.selection.analyses.push("bad_analysis".into());
+    let error = |input: &str| {
+        driver::compile_llvm(input, &options)
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(!error("define bad").contains("argument --"));
+    assert!(error(ABS).starts_with("argument --print-analysis: unknown analysis"));
+    options.selection.analyses.clear();
+    assert_eq!(
+        driver::compile_llvm(ABS, &options).unwrap_err().to_string(),
+        "argument --stop-after: unknown pass 'bad_pass' (use --list-passes)"
     );
 }

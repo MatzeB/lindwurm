@@ -24,7 +24,7 @@ def generate(python_root: Path, extended: bool = False):
     from llvm_ir.data_layout import DataLayout
     from llvm_parse.parser import parse
     from isel.preparation import lower_geps
-    from x86.emit_data import DEFAULT_DATA_LAYOUT
+    from x86.target_info import DEFAULT_DATA_LAYOUT
 
     lines = []
     hashes = {}

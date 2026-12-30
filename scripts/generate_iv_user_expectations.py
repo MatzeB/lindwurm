@@ -31,7 +31,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
     from types import SimpleNamespace, MethodType
     from x86.strength_reduction import X86StrengthReductionPolicy
     from x86.gen.features import X86Feature
-    from x86.emit_data import DEFAULT_DATA_LAYOUT
+    from x86.target_info import DEFAULT_DATA_LAYOUT
     lines = []
     hashes = {}
     role_refinements = []
