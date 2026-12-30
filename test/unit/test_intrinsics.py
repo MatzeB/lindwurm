@@ -117,3 +117,25 @@ def test_state_planning_reads_intrinsic_attributes() -> None:
     assert not _state_free_call(calls["z"])
     # Declared attributes win, as clang writes those LLVM assigned.
     assert not _state_free_call(calls["n"])
+
+
+def test_implicit_unary_overloads_follow_the_call_type() -> None:
+    module = parse(
+        StringIO("""
+        define i16 @swap(i16 %x) {
+          %a = call i32 @llvm.bswap.i16(i32 1)
+          %b = call i16 @llvm.bswap.i32(i16 %x)
+          ret i16 %b
+        }
+        define <2 x float> @abs(<2 x float> %x) {
+          %a = call <2 x float> @llvm.fabs.f64(<2 x float> %x)
+          ret <2 x float> %a
+        }
+    """)
+    )
+    assert module is not None
+    out = StringIO()
+    print_module(print_context(out, module), module)
+    assert "call i32 @llvm.bswap.i32(" in out.getvalue()
+    assert "call i16 @llvm.bswap.i16(" in out.getvalue()
+    assert "call <2 x float> @llvm.fabs.v2f32(" in out.getvalue()

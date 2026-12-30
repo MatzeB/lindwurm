@@ -4389,7 +4389,8 @@ class Parser:
     def _declare_intrinsic(self, placeholder: UnresolvedGlobal) -> None:
         """Declare an `llvm.` function that is called without a declaration.
 
-        The assembler does the same. Called with several signatures, one name
+        For fabs and bswap check the unary signature and derive the name
+        from its type even for one call. For other intrinsics one name
         stands for several overloads; each gets a declaration of its own, named
         after its first overloaded type the way `llvm.umax.i32` is, in place
         of any suffix the name was written with: `llvm.umax.i32` called on
@@ -4409,12 +4410,35 @@ class Parser:
 
         name = placeholder.name
         del self._unresolved_globals[name]
-        base = name
-        if len(call_sites) > 1:
-            base = lookup_intrinsic(name) or name
+        base = lookup_intrinsic(name) or name
         for function_type, uses in call_sites.items():
             overload_name = name
-            if len(call_sites) > 1:
+            if base in ("llvm.fabs", "llvm.bswap"):
+                # Both overload on T and take exactly one argument of T.
+                result = function_type.return_type
+                element = _scalar_type(result)
+                valid = (
+                    is_floating_point_type(element)
+                    if base == "llvm.fabs"
+                    else isinstance(element, IntegerType) and element.bits % 16 == 0
+                )
+                if (
+                    not valid
+                    or function_type.variable_arguments
+                    or tuple(function_type.parameter_types) != (result,)
+                ):
+                    self._error(
+                        f"Invalid signature for @{name}, expected "
+                        + (
+                            "T (T) with floating-point elements"
+                            if base == "llvm.fabs"
+                            else "T (T) with integer width divisible by 16"
+                        ),
+                        at_token=False,
+                    )
+                    continue
+                overload_name = f"{base}.{_mangled_type(result)}"
+            elif len(call_sites) > 1:
                 overload_name = (
                     f"{base}.{_mangled_type(_overloaded_type(function_type))}"
                 )
@@ -4438,7 +4462,9 @@ class Parser:
                     _parent=self._module,
                 )
                 function.declared_implicitly = True
-                self._register_global(function)
+                # The canonical name may itself have pending calls with a
+                # different signature. Resolve each spelling independently.
+                self._module.add_global(function)
             for use in uses:
                 use.user.operands[use.index] = function
                 function.uses.append(use)

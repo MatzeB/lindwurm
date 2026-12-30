@@ -15,7 +15,9 @@ test/llvm_parse/parser.globals.t.
 
 The generated intrinsic table supplies names, overload markers and
 function attributes. For implicit declarations the reader infers an
-overload from the call sites. This can disagree with the assembler.
+overload from the call sites. For `llvm.fabs` and `llvm.bswap` it checks
+the unary signature and derives the overload suffix from the return type.
+Other overloads can disagree with the assembler.
 The table lacks the type descriptors needed for full validation.
 
 Use scripts/parser_fidelity.py to compare both modules through LLVM's

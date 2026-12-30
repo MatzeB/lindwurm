@@ -239,3 +239,19 @@ def test_nan_payload_must_fit(
     assert errors == (
         [] if valid else ["line 1: Floating-point constant invalid for type"]
     )
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "i32 @llvm.fabs.f32(i32 1)",
+        "float @llvm.fabs.f32(double 1.0)",
+        "i8 @llvm.bswap.i32(i8 1)",
+    ],
+)
+def test_invalid_implicit_unary_intrinsic(
+    call: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    errors = _errors(f"define void @f() {{ call {call} ret void }}", capsys)
+    assert len(errors) == 1
+    assert "Invalid signature for @llvm." in errors[0]
