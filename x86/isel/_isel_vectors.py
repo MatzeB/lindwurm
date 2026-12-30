@@ -30,6 +30,7 @@ from isel.half_bits import HALF_TYPES
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
+from isel.pool_entries import vector_pool_entry
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -114,7 +115,6 @@ from .integer_minmax import (
 )
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
-from .legalize import vector_pool_entry
 from .mask_groups import (
     cast_lanes,
     cast_of,

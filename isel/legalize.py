@@ -534,6 +534,12 @@ class ScalarLegalizationPolicy:
     def memory_bits(self, source_bits: int) -> int | None:
         raise NotImplementedError
 
+    def float_immediate(self, typ: LLVMType, bits: int) -> bool:
+        """Whether a float constant of `typ` with these bits is selected
+        directly rather than loaded from the constant pool
+        (isel/pool_entries.py)."""
+        return False
+
 
 def legalize_operation(
     function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy

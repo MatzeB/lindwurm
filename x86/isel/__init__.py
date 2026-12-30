@@ -103,6 +103,7 @@ from isel.mir_state import (
     standing_states,
 )
 from isel.phases import GenericPhase
+from isel.pool_entries import pool_name_prefix
 from isel.tail_calls import (
     is_musttail,
     last_call,
@@ -206,11 +207,7 @@ from x86.division import (
     I_IDIV64r_GUARDED,
 )
 from x86.isel.abi_phases import ABIPlan
-from x86.isel.legalize import (
-    EXTENDING_LOAD_FORMS,
-    pool_name_prefix,
-    prune_constant_pool,
-)
+from x86.isel.legalize import EXTENDING_LOAD_FORMS, prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
 
 from .. import vex

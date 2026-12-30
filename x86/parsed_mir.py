@@ -10,6 +10,7 @@ frame pointer of a selected function decided from its code.
 from __future__ import annotations
 
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
+from isel.pool_entries import pool_name_prefix
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Argument, Function
 from llvm_ir.globals import GlobalValue
@@ -19,7 +20,6 @@ from llvm_ir.types import FunctionType, PointerType, Type, typ_void
 from mir.mifunction import MIFunction
 from mir.mioperation import is_mi_operation
 from mir.mistate import StateType
-from x86.isel.legalize import pool_name_prefix
 from x86.policy import decide_frame_pointer, mir_policy
 
 

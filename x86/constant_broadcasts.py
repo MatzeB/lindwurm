@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ir.ir import Operation
+from isel.pool_entries import float_pool_entry, vector_pool_entry
 from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.types import IntegerType, typ_double, typ_float
@@ -15,7 +16,7 @@ from mir.symbol import SymbolName
 
 from .gen import instructions as ins
 from .gen.features import X86Feature
-from .isel.legalize import float_pool_entry, prune_constant_pool, vector_pool_entry
+from .isel.legalize import prune_constant_pool
 from .operands import AddressOperand, AddressProperties, ConstantAddress, RelocationType
 from .policy import X86Policy
 

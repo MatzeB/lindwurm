@@ -17,6 +17,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import CompareProperties
 from isel.isel import Forward, isel_parent
+from isel.pool_entries import float_pool_entry, vector_pool_entry
 from llvm_ir.float_format import DOUBLE, SINGLE, X87_EXTENDED, convert
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
@@ -42,7 +43,6 @@ from x86.gen.features import X86Feature
 from x86.gen.registers import R_ST0, R_ST1
 from x86.isel import _isel_vectors as vectors
 from x86.isel.isel_context import X86ISel
-from x86.isel.legalize import float_pool_entry, vector_pool_entry
 from x86.operands import (
     ConstantAddress,
     RelocationType,

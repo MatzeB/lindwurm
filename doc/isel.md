@@ -787,7 +787,9 @@ The operation legalizers are rewrite rules (isel/rewrite.py), exported as
 operations, comparisons, loads and stores, together
 `SCALAR_LEGALIZATION_RULES`. `ScalarLegalizationPolicy` builds its registry
 from the rules it is given, by default those; x86's policy adds
-`R_POOL_FLOAT_CONSTANTS` (`X86_SCALAR_RULES`), and a policy that wants a
+`R_POOL_FLOAT_CONSTANTS` (`X86_SCALAR_RULES`), which loads a float or
+double constant from the function's constant pool (isel/pool_entries.py)
+unless the policy's `float_immediate()` selects it directly, and a policy that wants a
 rule of its own ahead of or instead of a generic one passes that list. The
 rules take a `ScalarLegalizationContext`, the function with the policy whose
 width choices they ask, and `legalize_scalar_operations()` is one scan of
