@@ -487,12 +487,15 @@ reads through the `.dwo` sections and the skeleton
 - each subprogram's code range lies within its section and its unit's
   range or range list, and no two subprograms overlap.
 
+The ELF reader selects relocations by machine, including AArch64
+ABS32 and ABS64 in debug sections.
+
 ### Differential check against llc
 
 `scripts/dwarf_compare.py --llvm-bin DIR [--debugify] FILE.ll...` checks,
 for each input:
 1. that our code does not change with debug info (below);
-2. that GNU as and LLVM's assembler take our output, and that our
+2. that LLVM's assembler (also GNU as on x86) takes our output and our
    verifier and `llvm-dwarfdump --verify` find no error;
 3. that our DIE tree matches llc's (`-O3 -relocation-model=pic`). Both
    objects are read with our reader and reduced to what milestone 1
@@ -534,7 +537,7 @@ Inputs: no test input or suite IR carried debug info except
 calls, `!dbg` attachments and `!llvm.dbg.cu`). The assembly with and
 without it must be identical once `.file`, `.loc`, the `.Lfunc_beginN`
 labels and the `.debug_*` sections at the end are left out
-(`code_lines()` in `x86/debug_info.py`); any other difference is a bug.
+(`code_lines()` in `debuginfo/verify.py`); any other difference is a bug.
 The differential script checks this on every input (for `--debugify`
 against opt's output stripped, as opt's printing alone may change what we
 compile), and also against our code for `opt --strip-debug`'s output: our

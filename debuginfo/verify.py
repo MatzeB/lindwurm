@@ -275,3 +275,20 @@ def dump_object(data: bytes) -> str:
     lines = dump_units(obj, units)
     lines.extend(f"error: {problem}" for problem in verify_units(obj, units))
     return "".join(f"{line}\n" for line in lines)
+
+
+def code_lines(assembly: str) -> list[str]:
+    """The lines of `assembly` that debug information must not change:
+    all but `.file`, `.loc`, the function begin labels and the debug
+    sections, which the module writer puts last (doc/debug_info.md, "Debug
+    info must not change code")."""
+    lines = []
+    for line in assembly.splitlines():
+        if line.startswith(".section\t.debug_"):
+            break
+        if line.startswith(("\t.file\t", "\t.loc\t")):
+            continue
+        if line.startswith(".Lfunc_begin") and line.endswith(":"):
+            continue
+        lines.append(line)
+    return lines

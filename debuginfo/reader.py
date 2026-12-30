@@ -2,7 +2,7 @@
 the verifier (doc/debug_info.md, "Testing").
 
 `read_object()` reads the sections, symbols and `RELA` relocations of an
-x86-64 ELF object and applies the relocations of the debug sections, so
+x86-64 or AArch64 ELF object and applies the relocations of the debug sections, so
 that offsets into other debug sections become plain numbers and addresses
 keep the section and offset they point to. `read_units()` parses
 `.debug_info` with `.debug_abbrev`, `.debug_str` (and, as llc writes them,
@@ -22,6 +22,7 @@ Nothing here depends on an external tool.
 from __future__ import annotations
 
 import importlib
+import re
 import struct
 import zlib
 from dataclasses import dataclass, field
@@ -30,6 +31,10 @@ from .dwarf import AT, FORM, UT
 
 SHT_SYMTAB = 2
 SHT_RELA = 4
+EM_X86_64 = 62
+EM_AARCH64 = 183
+R_AARCH64_ABS64 = 257
+R_AARCH64_ABS32 = 258
 R_X86_64_64 = 1
 R_X86_64_32 = 10
 R_X86_64_DTPOFF64 = 17
@@ -134,6 +139,13 @@ class ElfObject:
 def read_object(data: bytes) -> ElfObject:
     if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
         raise DwarfError("not a little-endian ELF64 object")
+    (machine,) = struct.unpack_from("<H", data, 0x12)
+    if machine == EM_AARCH64:
+        abs64, abs32 = R_AARCH64_ABS64, R_AARCH64_ABS32
+    elif machine == EM_X86_64:
+        abs64, abs32 = R_X86_64_64, R_X86_64_32
+    else:
+        raise DwarfError(f"unsupported ELF machine {machine}")
     (shoff,) = struct.unpack_from("<Q", data, 0x28)
     shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 0x3A)
     headers = []
@@ -178,7 +190,15 @@ def read_object(data: bytes) -> ElfObject:
             if kind == 3 and section is not None:  # STT_SECTION
                 symbol_name = section
             symbols.append(Symbol(symbol_name, value, size, section, kind))
+    # Mapping symbols mark code/data transitions, not the object at that
+    # address. Keep the complete list for RELA symbol indices below.
     obj.symbols = symbols
+    if machine == EM_AARCH64:
+        obj.symbols = [
+            s
+            for s in symbols
+            if not (s.kind == 0 and re.fullmatch(r"\$[xd](?:\.[0-9]+)?", s.name))
+        ]
     for header in headers:
         if header[1] != SHT_RELA:
             continue
@@ -194,15 +214,15 @@ def read_object(data: bytes) -> ElfObject:
             symbol = symbols[info >> 32]
             kind = info & 0xFFFFFFFF
             value = symbol.value + addend
-            if kind == R_X86_64_64:
+            if kind == abs64:
                 struct.pack_into("<Q", contents, place, value % (1 << 64))
-            elif kind == R_X86_64_32:
+            elif kind == abs32:
                 struct.pack_into("<I", contents, place, value % (1 << 32))
-            elif kind == R_X86_64_DTPOFF64:
+            elif machine == EM_X86_64 and kind == R_X86_64_DTPOFF64:
                 struct.pack_into("<Q", contents, place, 0)
                 places[place] = Target(symbol.section or "", value, tls=symbol.name)
                 continue
-            elif kind == R_X86_64_DTPOFF32:
+            elif machine == EM_X86_64 and kind == R_X86_64_DTPOFF32:
                 struct.pack_into("<I", contents, place, 0)
                 places[place] = Target(symbol.section or "", value, tls=symbol.name)
                 continue

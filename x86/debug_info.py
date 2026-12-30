@@ -26,20 +26,3 @@ class X86DebugTarget(ELFDebugTarget):
 
     def thread_local_offset(self, symbol: str) -> str | None:
         return f".quad\t{symbol}@DTPOFF"
-
-
-def code_lines(assembly: str) -> list[str]:
-    """The lines of x86 `assembly` that debug information must not change:
-    all but `.file`, `.loc`, the function begin labels and the debug
-    sections, which the module writer puts last (doc/debug_info.md, "Debug
-    info must not change code")."""
-    lines = []
-    for line in assembly.splitlines():
-        if line.startswith(".section\t.debug_"):
-            break
-        if line.startswith(("\t.file\t", "\t.loc\t")):
-            continue
-        if line.startswith(".Lfunc_begin") and line.endswith(":"):
-            continue
-        lines.append(line)
-    return lines

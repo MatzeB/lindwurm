@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from debuginfo.verify import code_lines
 from llvm_ir.instructions import MetadataAsValue
 from llvm_ir.transform import drop_debug_instructions
 from llvm_parse.parser import parse
-from x86.debug_info import code_lines
 
 ROOT = Path(__file__).resolve().parents[2]
 DEBUG_INPUTS = ROOT / "test" / "debuginfo"

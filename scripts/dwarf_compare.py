@@ -56,9 +56,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from debuginfo.dump import UnitContext, format_value, unit_context
 from debuginfo.dwarf import AT, OP, TAG
 from debuginfo.reader import DIE, DwarfError, ElfObject, read_object, read_units
-from debuginfo.verify import verify_units
+from debuginfo.verify import code_lines, verify_units
 from passes.version import IDENT
-from x86.debug_info import code_lines
 
 ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT = 600
@@ -460,11 +459,21 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
             )
         )
         return "code changed against opt's stripping", diff[:40]
+    # opt has normalized the input header even for handwritten IR.
+    header = re.search(
+        rb'^target triple = "([^"]+)"', opt_stripped.read_bytes(), re.MULTILINE
+    )
+    triple = header[1].decode() if header else "x86_64-unknown-linux-gnu"
+    arm = triple.startswith(("aarch64-", "arm64-"))
+    mc = [str(llvm / "llvm-mc"), "-filetype=obj", f"-triple={triple}"]
+    if arm:
+        mc.append("-mattr=+v9a")
+    assemble = mc if arm else [str(llvm / "clang"), "-c", "-x", "assembler"]
     if ".subsections_via_symbols" in ours.read_text():
         # Mach-O output has no debug info yet; its code was checked.
         return "same code (Mach-O, no DWARF yet)", []
     gas = shutil.which("as")
-    if gas is not None:
+    if gas is not None and not arm:
         result = _run([gas, "--64", "-o", str(work / "gas.o"), str(ours)])
         if result.returncode != 0:
             return "GNU as failed", _errors(result)
@@ -476,9 +485,7 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
         if errors:
             return "verifier (GNU as)", errors[:10]
     our_object = work / "ours.o"
-    result = _run(
-        [str(llvm / "clang"), "-c", "-x", "assembler", str(ours), "-o", str(our_object)]
-    )
+    result = _run([*assemble, str(ours), "-o", str(our_object)])
     if result.returncode != 0:
         return "LLVM assembler failed", _errors(result)
     result = _run([str(llvm / "llvm-dwarfdump"), "--verify", str(our_object)])
@@ -486,7 +493,7 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
         errors = [line for line in result.stdout.splitlines() if "error" in line]
         return "llvm-dwarfdump --verify", errors[:10]
     if args.split_dwarf:
-        failure = _check_dwo_file(llvm, ours, work)
+        failure = _check_dwo_file(llvm, ours, work, mc)
         if failure is not None:
             return failure
     llc_assembly = work / "llc.s"
@@ -509,10 +516,7 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
     llc_object = work / "llc.o"
     result = _run(
         [
-            str(llvm / "clang"),
-            "-c",
-            "-x",
-            "assembler",
+            *assemble,
             str(llc_assembly),
             "-o",
             str(llc_object),
@@ -535,7 +539,7 @@ _DWO_NAME = "out.dwo"
 
 
 def _check_dwo_file(
-    llvm: Path, assembly: Path, work: Path
+    llvm: Path, assembly: Path, work: Path, mc: list[str]
 ) -> tuple[str, list[str]] | None:
     """Have LLVM's assembler write the `.dwo` file as clang's
     `-gsplit-dwarf` does: both files must verify, the object must keep no
@@ -543,9 +547,7 @@ def _check_dwo_file(
     obj, dwo = work / "split.o", work / "split.dwo"
     result = _run(
         [
-            str(llvm / "llvm-mc"),
-            "-filetype=obj",
-            "-triple=x86_64-unknown-linux-gnu",
+            *mc,
             f"-split-dwarf-file={dwo}",
             str(assembly),
             "-o",
