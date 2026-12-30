@@ -1,0 +1,60 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @commuted(ptr, ptr, ptr)
+declare void @literal(ptr, ptr, ptr)
+}
+g = import generic
+func @commuted {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %m:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<4 x i32>>, %3:state = g.load [align=1] %m, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %n:llvm<<4 x i32>> = g.xor %c, %5
+    %v:llvm<<4 x i32>> = g.and %b, %n
+    %u:llvm<<4 x i32>> = g.and %a, %c
+    %r:llvm<<4 x i32>> = g.or %v, %u
+    %6:state = g.store [align=1] %r, %p, %4
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// commuted:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	ldr	q2, [x2]
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	str	q2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @literal {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %m:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 42, i32 42, i32 42, i32 42>"]
+    %r:llvm<<4 x i32>> = g.select %c, %4, %a
+    %5:state = g.store [align=1] %r, %m, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// literal:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	cmgt	v1.4s, v1.4s, v0.4s
+// 	movi	v2.4s, #42
+// 	bsl	v1.16b, v2.16b, v0.16b
+// 	str	q1, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -874,8 +874,6 @@ CRC32: Mapping[str, MIOperationName] = frozendict(
     }
 )
 
-# No ordinary loads, stores, calls or implicit flag traffic. TLS_IE
-# reads only a fixed offset in the GOT.
 # Bitwise instructions always use the byte arrangement.
 VECTOR_ALU = {
     ("xtn", 64, 8): I_XTNv8i8,
@@ -1163,6 +1161,8 @@ VECTOR_IMMEDIATES = {
 VECTOR_MOVE = {form: name for name, form in VECTOR_IMMEDIATES.items()}
 
 
+# No ordinary loads, stores, calls or implicit flag traffic. TLS_IE
+# reads only a fixed offset in the GOT.
 PURE = frozenset(
     (
         *CRC32.values(),

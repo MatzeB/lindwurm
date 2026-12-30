@@ -112,17 +112,27 @@ def blend(ctx: Context, op: Operation) -> Value | None:
     size = vector_width(lhs)
     if not (g.matches(lhs, I_And) and g.matches(rhs, I_And)):
         return None
-    mask, a = g.data_inputs(g.operation(lhs))
-    other, b = g.data_inputs(g.operation(rhs))
-    if not g.matches(other, I_Xor):
-        return None
-    source, ones = g.data_inputs(g.operation(other))
-    if (
-        source is not mask
-        or not g.matches(ones, I_Constant)
-        or _bits(ctx.source, ones) != (1 << size) - 1
-    ):
-        return None
+    for direct, inverted in ((lhs, rhs), (rhs, lhs)):
+        x, y = g.data_inputs(g.operation(direct))
+        for index, other in enumerate(g.data_inputs(g.operation(inverted))):
+            if not g.matches(other, I_Xor):
+                continue
+            source, ones = g.data_inputs(g.operation(other))
+            if not g.matches(ones, I_Constant):
+                source, ones = ones, source
+            if (
+                source not in (x, y)
+                or not g.matches(ones, I_Constant)
+                or _bits(ctx.source, ones) != (1 << size) - 1
+            ):
+                continue
+            a = y if x is source else x
+            b = g.input_value(inverted, 1 - index)
+            return _blend(ctx, source, a, b, size)
+    return None
+
+
+def _blend(ctx: Context, mask: Value, a: Value, b: Value, size: int) -> Value:
     if len(mask.uses) > 2:
         if len(a.uses) == 1:
             return _instruction(ctx, VECTOR_ALU["bif", size, 8], a, b, mask)
