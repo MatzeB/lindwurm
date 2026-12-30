@@ -21,6 +21,8 @@ from mir.verify import MIVerifyContext
 from passes.driver import CGContext, TargetDriver, mark_output
 from passes.refusal import RefusedInputError
 from passes.stages import AnyStageContext
+from regalloc.check import observe_value_flow
+from scheduler.edge_moves import hoist_edge_moves
 
 from .dialect import AARCH64_DIALECT
 from .emit import aarch64_emit_function
@@ -35,6 +37,7 @@ from .policy import (
     policy_from_attributes,
 )
 from .print import print_context
+from .regalloc import VALUE_FLOW, aarch64_allocate_registers
 from .target import resolve_target
 
 if TYPE_CHECKING:
@@ -115,6 +118,19 @@ def _emit_module(
     )
 
 
+def _observe(ctx: CGContext) -> None:
+    options = ctx.options
+    assert isinstance(options, AArch64Options)
+    if options.check_regalloc:
+        observe_value_flow(
+            ctx.pass_context,
+            options,
+            VALUE_FLOW,
+            aarch64_allocate_registers,
+            hoist_edge_moves,
+        )
+
+
 AARCH64_DRIVER = TargetDriver(
     name="aarch64",
     options=lambda args, _: AArch64Options(
@@ -133,7 +149,7 @@ AARCH64_DRIVER = TargetDriver(
     naked=lambda _: False,
     plan_abi=plan_aarch64_abi,
     verify_context=_verify_context,
-    observe=lambda _: None,
+    observe=_observe,
     emit_function=_emit_function,
     emit_module=_emit_module,
     capture_arguments=lambda _: [],

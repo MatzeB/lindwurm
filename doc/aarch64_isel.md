@@ -186,6 +186,14 @@ frameless path. See the AArch64 placement entry in doc/benchmark_log.md.
 
 The generic scheduler and allocator run on the placed instructions.
 Copies use ORR with the zero register, available as a fixed entry value.
+Before frame lowering, run the shared edge-move pass (doc/block_layout.md).
+Keep a compare and its adjacent B.cond together for fusion. Hoist copies
+above the pair if they leave its inputs and results alone. A W write also
+overwrites the corresponding X register on sibling paths. The register
+unit checks cover both widths. The driver's `--check-regalloc` checks
+value flow after allocation and again after edge moves, with the same
+rules for incoming arguments (doc/regalloc_check.md).
+
 Frame slots remain symbolic until frame lowering. The
 emitter writes the allocated instructions between the common function
 header and the object format's size and footer directives.

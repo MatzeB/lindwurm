@@ -24,8 +24,6 @@ from regalloc.check import (
     SlotStore,
     Transfer,
     ValueFlowHooks,
-    check_value_flow,
-    snapshot_value_flow,
 )
 from regalloc.context import NoRegisterError, RegAllocContext
 from regalloc.liveness import compute_liveness
@@ -141,8 +139,7 @@ def _rematerialize(before: Operation, value: Value) -> Value:
     return result
 
 
-def aarch64_allocate_registers(function: MIFunction, *, check: bool = False) -> None:
-    snapshot = snapshot_value_flow(function, VALUE_FLOW) if check else None
+def aarch64_allocate_registers(function: MIFunction) -> None:
     units = 0
     for reg in RESERVED:
         units |= reg.register_units
@@ -167,7 +164,3 @@ def aarch64_allocate_registers(function: MIFunction, *, check: bool = False) -> 
             f"@{function.name}: {error.operation.name.name}: {error}"
         ) from None
     function.add_property(REGISTERS_ASSIGNED)
-    if snapshot is not None and (
-        errors := check_value_flow(function, snapshot, VALUE_FLOW)
-    ):
-        raise ValueError(f"@{function.name}: value flow check failed: {errors}")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ir.ir import Operation
 from isel import generic_ops as ops
@@ -41,7 +41,9 @@ from passes.stages import (
     select_stage,
     transfer_stage,
 )
+from regalloc.check import ValueFlowSnapshot
 from scheduler.block_layout import layout_blocks
+from scheduler.edge_moves import hoist_edge_moves
 from scheduler.schedule import schedule_function
 
 from .boundary import split_aarch64_boundaries
@@ -61,6 +63,7 @@ from .select import aarch64_select_instructions, check_aarch64_leaf
 class AArch64Options:
     check_regalloc: bool = False
     strip_definitions: bool = False
+    value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
 
 
 type State = StageContext[AArch64Options, AArch64Policy]
@@ -179,6 +182,11 @@ def aarch64_split_critical_edges(function: MIFunction) -> None:
         new_mi_operation(i.I_B, block)
 
 
+def _compare_branch(_producer: Operation, branch: Operation) -> bool:
+    # The sole operand of Bcc is the NZCV definition.
+    return branch.name is i.I_Bcc
+
+
 def pipeline_stages() -> tuple[Stage[State], ...]:
     return _PIPELINE
 
@@ -226,9 +234,13 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(
             aarch64_allocate_registers,
             StageContext.mir,
-            keywords=lambda state: {"check": state.options.check_regalloc},
             role=StageRole.CLASSES_FINAL,
             full_after=True,
+        ),
+        Stage(
+            hoist_edge_moves,
+            StageContext.mir,
+            keywords=lambda _: {"should_schedule_adjacent": _compare_branch},
         ),
         Stage(lower_aarch64_frame, StageContext.mir, full_after=True),
         Stage(layout_blocks, StageContext.mir, full_after=True),
