@@ -31,6 +31,7 @@ from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
 from isel.runtime_calls import I128_DIVISION, lower_i128_division
 from isel.switch import SwitchLoweringPolicy
+from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import (
     WideIntegerPolicy,
     expand_i128_bit_intrinsic,
@@ -313,6 +314,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(lower_switches, StageContext.mir, lambda _: (_SWITCH_POLICY,)),
         Stage(lower_aarch64_memory_calls, StageContext.mir),
         Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
+        Stage(remove_unread_loads, StageContext.mir),
         Stage(cse_constants, StageContext.mir),
         Stage(
             lower_wide_integers,

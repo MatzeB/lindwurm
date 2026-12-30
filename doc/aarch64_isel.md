@@ -175,8 +175,12 @@ values in several registers, aggregate splitting and expansion of address
 calculations and integer intrinsics, the target check refuses unsupported
 types and control flow; integers wider than 64 bits pass, which wide
 integer lowering takes apart, and selection checks again. This establishes
-the vector phase. The ordinary constant, wide-integer and scalar stages
-can then use the same phase checks as other targets.
+the vector phase. Unread-load removal follows, as after vector
+legalization on x86 (doc/vector_legalization.md): the members of a split
+aggregate load that nothing reads, and loads left unread by the
+expansions, go before wide integer lowering doubles them into limbs. The
+ordinary constant, wide-integer and scalar stages can then use the same
+phase checks as other targets.
 
 The first eight integer and pointer arguments occupy W0 through W7 or their X registers,
 and a result uses W0 or X0, one in several parts X0 onwards. The ABI stage marks the boundary arguments.

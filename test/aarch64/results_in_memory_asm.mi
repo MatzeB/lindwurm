@@ -233,11 +233,8 @@ func @sum_nine {
 // 	blr	x1
 // 	add	x0, sp, #8
 // 	ldp	x1, x2, [x0]
-// 	ldp	x3, x4, [x0, #16]
-// 	ldr	x4, [x0, #32]
-// 	ldr	x4, [x0, #40]
-// 	ldr	x4, [x0, #48]
-// 	ldp	x4, x0, [x0, #56]
+// 	ldr	x3, [x0, #16]
+// 	ldr	x0, [x0, #64]
 // 	add	x1, x1, x2
 // 	add	x1, x1, x3
 // 	add	x0, x1, x0
@@ -357,9 +354,7 @@ func @sum_mixed {
 // 	ldrsb	x1, [x0]
 // 	ldrsh	x2, [x0, #2]
 // 	ldrsw	x3, [x0, #4]
-// 	ldr	x4, [x0, #8]
 // 	ldrb	w4, [x0, #16]
-// 	ldr	x5, [x0, #24]
 // 	ldrsw	x5, [x0, #32]
 // 	ldrh	w6, [x0, #36]
 // 	ldrb	w7, [x0, #38]

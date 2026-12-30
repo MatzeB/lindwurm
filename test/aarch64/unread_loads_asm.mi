@@ -1,0 +1,42 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// Unread-load removal after aggregate splitting: of a three-member load
+// only the member read stays, and of an i128 only the high limb.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @member(ptr)
+declare i64 @low_limb(ptr)
+}
+g = import generic
+func @member {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<{ i64, i64, i64 }>, %1:state = g.load %p, %0
+    %a:llvm<i64> = g.extract_value [indices=(1)] %v
+    g.return
+    > ^exit %1, %a
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// member:
+// 	.cfi_startproc
+// 	ldr	x0, [x0, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @low_limb {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i128>, %1:state = g.load %p, %0
+    %2:llvm<i128> = g.iconst [64]
+    %s:llvm<i128> = g.lshr %v, %2
+    %t:llvm<i64> = g.trunc %s
+    g.return
+    > ^exit %1, %t
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// low_limb:
+// 	.cfi_startproc
+// 	ldr	x0, [x0, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
