@@ -6,6 +6,8 @@ target triple = "aarch64-unknown-linux-gnu"
 
 declare void @scribble(ptr, i64)
 declare i64 @read_first(ptr)
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
 
 ; 2017 * %seed, through 512 bytes of its own frame.
 define i64 @fill(i64 %seed) {
@@ -76,5 +78,28 @@ define i64 @kept(i64 %x) {
   %a = alloca i64, align 8
   store i64 %x, ptr %a
   %r = tail call i64 @read_first(ptr %a)
+  ret i64 %r
+}
+
+; The lifetime end between the call and the return goes with the frame.
+define i64 @ended(i64 %x) {
+  %a = alloca [32 x i64], align 8
+  call void @llvm.lifetime.start.p0(ptr %a)
+  call void @scribble(ptr %a, i64 32)
+  %p = getelementptr i64, ptr %a, i64 9
+  %v = load i64, ptr %p
+  %y = add i64 %x, %v
+  %r = tail call i64 @fill(i64 %y)
+  call void @llvm.lifetime.end.p0(ptr %a)
+  ret i64 %r
+}
+
+; This callee reads the alloca whose lifetime ends after it: a call.
+define i64 @ended_kept(i64 %x) {
+  %a = alloca i64, align 8
+  call void @llvm.lifetime.start.p0(ptr %a)
+  store i64 %x, ptr %a
+  %r = tail call i64 @read_first(ptr %a)
+  call void @llvm.lifetime.end.p0(ptr %a)
   ret i64 %r
 }

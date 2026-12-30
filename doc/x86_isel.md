@@ -3272,6 +3272,9 @@ this hook.
   byte callers may trust; an i8 or i16 one jumps whatever its callee
   promises, where llc calls, because x86 callers, ours, llc's and GCC's,
   extend such a result again after the call, and GCC jumps as well.
+  A lifetime end between the call and the return is passed over, as in
+  llc: it stays where it is, emits nothing and ends a frame the jump ends
+  anyway; a call that may reach its alloca stays a call by the rule above.
   The call has to be in the returning block;
   `duplicate_returns_for_tail_calls()` (isel/tail_returns.py), CodeGenPrepare's
   `dupRetToEnableTailCallOpts`, copies a block that only returns its

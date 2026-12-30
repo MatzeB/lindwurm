@@ -2,7 +2,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i6
 target triple = "aarch64-unknown-linux-gnu"
 
 ; Calls the functions of tail_marker_frames.ll, whose `tail` calls jump
-; with allocas in the caller, and reports a wrong result by name.
+; with allocas in the caller, also past a lifetime end, and reports a
+; wrong result by name.
 
 declare i32 @puts(ptr)
 declare i64 @fill(i64)
@@ -10,6 +11,8 @@ declare i64 @local(i64)
 declare i64 @dynamic(i64, i64)
 declare i64 @aligned(i64)
 declare i64 @kept(i64)
+declare i64 @ended(i64)
+declare i64 @ended_kept(i64)
 
 @aligned_low = external global i64
 
@@ -17,6 +20,8 @@ declare i64 @kept(i64)
 @n_dynamic = private constant [8 x i8] c"dynamic\00"
 @n_aligned = private constant [8 x i8] c"aligned\00"
 @n_kept = private constant [5 x i8] c"kept\00"
+@n_ended = private constant [6 x i8] c"ended\00"
+@n_ended_kept = private constant [11 x i8] c"ended_kept\00"
 
 ; p[i] = 3 * i + 1
 define void @scribble(ptr %p, i64 %n) {
@@ -80,10 +85,18 @@ loop:
   %c3 = add i32 %c3.0, %c3.1
   %a4 = call i64 @kept(i64 %x)
   %c4 = call i32 @check(i64 %a4, i64 %x, ptr @n_kept)
+  %a5 = call i64 @ended(i64 %x)
+  %w5.0 = add i64 %x, 28
+  %w5 = mul i64 %w5.0, 2017
+  %c5 = call i32 @check(i64 %a5, i64 %w5, ptr @n_ended)
+  %a6 = call i64 @ended_kept(i64 %x)
+  %c6 = call i32 @check(i64 %a6, i64 %x, ptr @n_ended_kept)
   %bad1 = add i32 %bad, %c1
   %bad2 = add i32 %bad1, %c2
   %bad3 = add i32 %bad2, %c3
-  %bad4 = add i32 %bad3, %c4
+  %bad4.0 = add i32 %bad3, %c4
+  %bad4.1 = add i32 %bad4.0, %c5
+  %bad4 = add i32 %bad4.1, %c6
   %x.next = add i64 %x, 3
   %again = icmp slt i64 %x.next, 20
   br i1 %again, label %loop, label %out

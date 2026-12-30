@@ -13,6 +13,7 @@ builds the jump in place of the call and its return (doc/x86_isel.md,
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TypeGuard
 
 from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops
@@ -26,7 +27,7 @@ from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from mir.arbitrary import is_arbitrary_instance
 from mir.mifunction import MIFunction
-from mir.mistate import state_result
+from mir.mistate import state_operand, state_result
 
 # What a callee's result extension must give for the caller's promise.
 _EXTENSIONS = ("zeroext", "signext")
@@ -52,13 +53,29 @@ _PASS_ADDRESS = frozenset(
 _ARGUMENT_WORK = 64
 
 
+def _ends_lifetime(owner: object) -> TypeGuard[Operation]:
+    return (
+        isinstance(owner, Operation)
+        and owner.name is generic_ops.I_BuiltinCall
+        and owner.props(generic_ops.BuiltinCallProperties).callee_name.startswith(
+            "llvm.lifetime.end"
+        )
+    )
+
+
 def last_call(block: Block) -> Operation | None:
     """The call that can be the last thing the returning `block` does: the
     one its last state comes from, or the one whose value it returns if
     nothing waits for that call's state, as with a libcall on the arbitrary
-    state. The state edges say so, not the operation list."""
+    state. The state edges say so, not the operation list. Lifetime ends
+    after the call are passed over, as llc does: the frame they end goes
+    with the jump; a call that might reach their alloca stays a call
+    (`tail_call_obstacle()`)."""
     edge = block.outs[0]
-    call = edge.operands[0].value.owner
+    state = edge.operands[0].value
+    while _ends_lifetime(state.owner):
+        state = state_operand(state.owner).value
+    call = state.owner
     if isinstance(call, Operation) and call.name is generic_ops.I_Call:
         return call
     values = edge.operands[1:]
