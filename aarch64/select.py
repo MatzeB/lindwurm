@@ -804,6 +804,16 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
                 return True
     if number != 0:
         return False
+    if g.matches(lhs, ops.I_ZExt) and len(lhs.uses) == 1:
+        (test,) = g.data_inputs(g.operation(lhs))
+        if (
+            g.matches(test, ops.I_ICmp)
+            and len(test.uses) == 1
+            and g.operation(test).block is op.block
+        ):
+            flags, cond = _icmp(ctx, g.operation(test))
+            _flag_branch(ctx, flags, cond if nonzero else cond ^ 1)
+            return True
     width = _width(lhs)
     if bits < width:
         lhs = _extend(ctx, lhs, bits, width, False)
@@ -824,9 +834,12 @@ def _branch(ctx: Context, value: Value, source: Block) -> None:
     ):
         _test_bit(ctx, value, 0, True)
     elif not _compare_branch(ctx, g.operation(value)):
-        flags, cond = _icmp(ctx, g.operation(value))
-        branch = new_mi_operation(i.I_Bcc, ctx.block, i.BccProperties(cond))
-        add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
+        _flag_branch(ctx, *_icmp(ctx, g.operation(value)))
+
+
+def _flag_branch(ctx: Context, flags: Value, cond: int) -> None:
+    branch = new_mi_operation(i.I_Bcc, ctx.block, i.BccProperties(cond))
+    add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
 
 
 def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:

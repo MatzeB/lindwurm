@@ -388,6 +388,10 @@ with zero and uses TST on bit zero for other i1 inputs. No NZCV lifetime
 needs to cross a block boundary. The scheduler and verifier treat the
 register as unspillable.
 
+When a branch compares a zero-extended comparison with zero for equality
+or inequality, branch on the original condition or its inverse. Require
+single uses of the comparison and extension and keep NZCV local.
+
 Branches on zero use CBZ or CBNZ after clearing any undefined high bits.
 Use TBZ or TBNZ for an i1, a test of one masked bit or a sign test. Read
 the original sign bit even for narrow types. A truncation needs no code
