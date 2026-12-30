@@ -603,3 +603,11 @@ def test_guard_threshold(typ: str, attribute: str, linux: bool, darwin: bool) ->
         text = compile_leaf(body, triple)
         assert ("__stack_chk_fail" in text) == enabled
         assert text.count("__stack_chk_guard") == (4 if enabled else 0)
+
+
+def test_linux_va_arg_needs_frontend_expansion() -> None:
+    with pytest.raises(RefusedInputError, match="va_arg"):
+        compile_leaf("""define ptr @read(ptr %ap) {
+          %v = va_arg ptr %ap, ptr
+          ret ptr %v
+        }""")

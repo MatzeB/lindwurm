@@ -27,6 +27,7 @@ from mir.mioperation import (
     FixedRegisterResult,
     RegisterClassOperand,
     RegisterClassResult,
+    WriteRegister,
     add_mi_operand,
     new_mi_operation,
 )
@@ -44,10 +45,8 @@ from ..gen.instructions import (
     I_RET,
     I_ADDXri,
     I_ADDXrs,
-    I_LDRXui,
-    LDRXuiProperties,
 )
-from ..instruction_lists import STORES
+from ..instruction_lists import LOADS, STORES
 from ..operands import PageReference
 from ..policy import AArch64Policy
 from ..stack import (
@@ -66,6 +65,7 @@ from .context import (
     _inputs,
     _instruction,
     _materialize,
+    _result,
 )
 from .dynamic_stack import adjust_call, argument_bytes
 from .leaf import (
@@ -368,6 +368,32 @@ def _va_start(ctx: Context, op: Operation, state: Value) -> Value:
     return state
 
 
+def _va_load(
+    ctx: Context, state: Value, base: Value, offset: int, width: int
+) -> tuple[Value, Value]:
+    name = LOADS[width].scaled
+    load = new_mi_operation(
+        name, ctx.block, name.properties_type(offset=offset, align=8)
+    )
+    _inputs(ctx, load, (base,))
+    add_mi_operand(load, type_state, state)
+    rt = name.RES_Rt
+    assert isinstance(rt, WriteRegister)
+    return _result(load, rt), load.add_result(type_state)
+
+
+def _va_arg(ctx: Context, op: Operation, state: Value) -> Value:
+    """Darwin LP64: advance the cursor before reading the old slot.
+    Narrow integer arguments are promoted to at least a word."""
+    dest = op.operands[0].value
+    cursor, state = _va_load(ctx, state, dest, 0, 64)
+    after = _instruction(ctx, I_ADDXri, cursor, imm=8, shift=0)
+    state = _store_at(ctx, state, dest, 0, after)
+    value = op.results[0]
+    ctx.value_map[value], state = _va_load(ctx, state, cursor, 0, _width(value))
+    return state
+
+
 def _va_copy(ctx: Context, op: Operation, state: Value) -> Value:
     """Copy the cursor. Both lists refer to the same register save areas."""
     policy = ctx.function.policy
@@ -375,11 +401,8 @@ def _va_copy(ctx: Context, op: Operation, state: Value) -> Value:
     dest, source = g.call_arguments(op)
     words = []
     for offset in range(0, 8 if policy.darwin else 32, 8):
-        load = new_mi_operation(I_LDRXui, ctx.block, LDRXuiProperties(offset, align=8))
-        _inputs(ctx, load, (source,))
-        add_mi_operand(load, type_state, state)
-        words.append(load.add_result(RegisterClassResult(r.CLS_GPR64)))
-        state = load.add_result(type_state)
+        word, state = _va_load(ctx, state, source, offset, 64)
+        words.append(word)
     for index, word in enumerate(words):
         state = _store_at(ctx, state, dest, index * 8, word)
     return state

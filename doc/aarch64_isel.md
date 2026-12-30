@@ -1137,9 +1137,11 @@ the ends of both areas, and their negative byte sizes as two i32 offsets.
 An empty area has offset zero and its end pointer stays untouched.
 `va_copy` reads the entire cursor before writing it (four words on Linux,
 one on Darwin). The copies share the saved arguments. `va_end` passes
-state through. Clang expands argument retrieval into ordinary IR. Direct
-`va_arg` remains unsupported, as does forwarding unnamed registers by
-`musttail`.
+state through. On Darwin `va_arg` reads the current pointer, advances
+the cursor by eight bytes, then loads the old slot as W or X. Smaller
+integers use a word, as in LLVM's `LowerVAARG`. Linux requires Clang's
+expanded IR for argument retrieval. Forwarding unnamed registers by
+`musttail` is still unsupported.
 
 On both systems LLVM transfers i1 and i8 as bytes and i16 as a halfword.
 Other integers up to 32 bits use a word and wider ones a doubleword.

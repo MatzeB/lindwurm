@@ -1,0 +1,61 @@
+// RUN: --start-after=llvm2mir --asm=full --verify-each --check-regalloc --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @pair(ptr)
+declare ptr @skip(ptr)
+}
+g = import generic
+func @pair {
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.va_arg %ap, %0
+    %b:llvm<i64>, %2:state = g.va_arg %ap, %1
+    %x:llvm<i64> = g.sext %a
+    %r:llvm<i64> = g.add %x, %b
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	_pair
+// .p2align	2
+// _pair:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	add	x2, x1, #8
+// 	str	x2, [x0]
+// 	ldr	w1, [x1]
+// 	ldr	x2, [x0]
+// 	add	x3, x2, #8
+// 	str	x3, [x0]
+// 	ldr	x2, [x2]
+// 	add	x0, x2, w1, sxtw
+// 	ret
+// 	.cfi_endproc
+// ```
+func @skip {
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.va_arg %ap, %0
+    %p:llvm<ptr>, %2:state = g.va_arg %ap, %1
+    g.return
+    > ^exit %2, %p
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+// ```output
+// .text
+// .globl	_skip
+// .p2align	2
+// _skip:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	add	x2, x1, #8
+// 	str	x2, [x0]
+// 	ldr	w1, [x1]
+// 	ldr	x1, [x0]
+// 	add	x2, x1, #8
+// 	str	x2, [x0]
+// 	ldr	x0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```

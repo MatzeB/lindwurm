@@ -64,6 +64,7 @@ from isel.generic_ops import (
     I_Trunc,
     I_UndefValue,
     I_Unreachable,
+    I_VAArg,
     I_ZExt,
     IndicesProperties,
     MemoryAccessProperties,
@@ -149,6 +150,7 @@ from .calls import (
     _thread_local,
     _tls_call,
     _trap,
+    _va_arg,
     _va_copy,
     _va_start,
     trap_immediate,
@@ -255,6 +257,15 @@ def _check_operation(
     ):
         # The parts of an i128 that arrives in registers, which wide integer
         # lowering passes to its users.
+        return
+    if op.name is I_VAArg:
+        policy = function.policy
+        assert isinstance(policy, AArch64Policy)
+        if not policy.darwin or _bits(op.results[0]) > 64:
+            typ = g.value_type(op.results[0])
+            raise RefusedInputError(
+                f"@{function.name}: unsupported AArch64 va_arg {typ}"
+            )
         return
     if op.name in (I_Load, I_Store):
         access = op.props(MemoryAccessProperties)
@@ -464,6 +475,8 @@ def _effects(
             state = join_states(ctx.block, (states[o.value] for o in op.operands))
         elif op.name is ARBITRARY_STATE:
             state = arbitrary_state(ctx.function)
+        elif op.name is I_VAArg:
+            state = _va_arg(ctx, op, states[input_state(op)])
         elif op.name in (I_Load, I_Store):
             state = _transfer(ctx, op, states[input_state(op)])
         elif op.name is I_Fence:
