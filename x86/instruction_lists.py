@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from typing import cast
 
+from ir.frozendict_compat import frozendict
 from ir.ir import Operation
 from mir.mioperation import MIOperationName, ReadRegister
 
-from .frozendict_compat import frozendict
 from .gen import instructions as ins
 from .gen.instructions import (
     FMA_231_MEMORY_FORMS as _FMA_231_MEMORY_FORMS,

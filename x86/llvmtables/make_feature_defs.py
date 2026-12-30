@@ -142,7 +142,7 @@ def generate(data: dict[str, Record]) -> str:
         "from __future__ import annotations",
         "",
         "from enum import IntFlag, auto",
-        "from x86.frozendict_compat import frozendict",
+        "from ir.frozendict_compat import frozendict",
         "",
         "",
         "class X86Feature(IntFlag):",

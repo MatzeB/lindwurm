@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 
+from ir.frozendict_compat import frozendict
 from ir.ir import Operation
 from x86.division import (
     I_DIV64r_FAST32,
@@ -11,7 +12,6 @@ from x86.division import (
     I_DIV64r_SHORT_DIVIDEND,
     I_IDIV64r_GUARDED,
 )
-from x86.frozendict_compat import frozendict
 from x86.gen.instructions import (
     CARRY_FLAG_USERS,
     FMA_COMMUTED,

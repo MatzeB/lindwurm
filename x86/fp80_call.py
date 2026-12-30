@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import field, fields, make_dataclass
 
+from ir.frozendict_compat import frozendict
 from ir.ir import TERMINATOR
 from mir.mioperation import (
     MIOperandSpec,
@@ -20,7 +21,6 @@ from mir.mioperation import (
     WriteRegister,
     mioperation_name,
 )
-from x86.frozendict_compat import frozendict
 from x86.gen.instructions import (
     X87_CALL_NAMES,
     I_CALL64m,

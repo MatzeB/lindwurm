@@ -8,10 +8,10 @@ no selected instruction here gains a false-dependency breaker later.
 
 from __future__ import annotations
 
+from ir.frozendict_compat import frozendict
 from ir.ir import Block
 from mir.mioperation import MIOperationName
 from mir.traits import NO_CODE
-from x86.frozendict_compat import frozendict
 from x86.gen.instructions import (
     I_JCC_1,
     I_JCC_2,

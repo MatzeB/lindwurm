@@ -1319,7 +1319,7 @@ from x86.operands import (
 )
 from x86.gen import registers
 from x86.gen.features import X86Feature
-from x86.frozendict_compat import frozendict
+from ir.frozendict_compat import frozendict
 
 
 """
