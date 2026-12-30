@@ -46,7 +46,7 @@ from isel.expand import (
     expand_narrow_umul_overflow,
     expand_non_native_funnel_shift,
     expand_odd_bit_count,
-    expand_odd_bitreverse,
+    expand_odd_reversal,
     expand_saturating_conversion,
     expand_shift_saturating,
     expand_three_way_compare,
@@ -561,9 +561,9 @@ R_EXPAND_ODD_BIT_COUNT = RewriteRule(
     partial(_expand_intrinsic, expand=expand_odd_bit_count),
     callee_prefixes=("llvm.ctlz.", "llvm.cttz."),
 )
-R_EXPAND_BITREVERSE = RewriteRule(
-    partial(_expand_intrinsic, expand=expand_odd_bitreverse),
-    callee_prefixes=("llvm.bitreverse.",),
+R_EXPAND_ODD_REVERSAL = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_odd_reversal),
+    callee_prefixes=("llvm.bitreverse.", "llvm.bswap."),
 )
 _SATURATING = ("llvm.uadd.sat.", "llvm.usub.sat.", "llvm.sadd.sat.", "llvm.ssub.sat.")
 R_EXPAND_WIDE_SATURATING = RewriteRule(
@@ -1433,7 +1433,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
             partial(_lower_deposit_extract, policy=policy),
             callee_prefixes=("llvm.pdep.", "llvm.pext."),
         ),
-        R_EXPAND_BITREVERSE,
+        R_EXPAND_ODD_REVERSAL,
         R_EXPAND_SATURATING,
         R_EXPAND_ABS,
         R_EXPAND_THREE_WAY_COMPARE,

@@ -1385,7 +1385,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_lower_fmuladd` | scalar and vector `llvm.fmuladd` | extended precision or no FMA3, no bundles |
 | `_lower_minmax` | `llvm.smin.`, `llvm.smax.`, `llvm.umin.`, `llvm.umax.` | vectors shed call state; scalar widths 1-64; no bundles |
 | `_lower_ctpop` | `llvm.ctpop.` | POPCNT keeps native scalar counts; no bundles |
-| `_expand_intrinsic` | `llvm.bitreverse.`, the `.sat.` adds and subtracts, `llvm.abs.`, `llvm.scmp./ucmp.`, exact `llvm.fshl/fshr.i8`, exact `llvm.is.fpclass.f32/f64`, exact `llvm.{max,min}{num,imum,imumnum}.f32/f64`, each with its expander | the expander's own matching, no bundles |
+| `_expand_intrinsic` | `llvm.bitreverse.`, `llvm.bswap.`, the `.sat.` adds and subtracts, `llvm.abs.`, `llvm.scmp./ucmp.`, exact `llvm.fshl/fshr.i8`, exact `llvm.is.fpclass.f32/f64`, exact `llvm.{max,min}{num,imum,imumnum}.f32/f64`, each with its expander | the expander's own matching, no bundles |
 | `rewrite_atomic_bit_test`, `rewrite_atomic_flag_test`, `rewrite_atomic_sign_xor` (x86/isel/atomic_rewrites.py) | `I_AtomicRMW` | a single-bit `or`/`and`/`xor` read only for that bit; a result read only by conditions of the LOCK form's flags; a sign-bit `xor`, in that order before the expansion |
 | `atomic_pair_rules()` (x86/isel/atomic_pairs.py) | `I_AtomicCmpXchg`, `I_Load`, `I_Store` | i128 compare-exchange and atomic load and store; CX16 and 16-byte alignment, else they raise |
 | `expand_atomic_rmw` | `I_AtomicRMW` | not one `native_atomic_rmw()` selects; integer of a LOCK CMPXCHG width (128 with CX16), or half/bfloat/float/double (isel/atomic_expand.py) |
@@ -1956,8 +1956,9 @@ for one variable, which it does, where llc calls again.
   SSSE3 can still handle reordered bytes by shuffling the original
   vector (see [vector selection](x86_vectors.md)).
   `llvm.bitreverse` uses GFNI or SSSE3 when available (doc/x86_vectors.md).
-  Odd scalar widths from 1 through 63 are zero-extended to the next supported
-  width (8, 16, 32 or 64) in `isel/expand.py`. Reversing that value places
+  Its odd scalar widths up to 127, and those of `llvm.bswap` (Clang forms i48
+  for a six-byte network number), are zero-extended to the next supported
+  width (8, 16, 32, 64 or 128) in `isel/expand.py`. Reversing that value places
   the original bits at the top, so a logical right shift by the added width
   precedes truncation back to the original type. The widened intrinsic
   remains available for GFNI or SSSE3 selection.

@@ -3,7 +3,8 @@
 `demanded_low_bits()` follows a value's users in generic MIR through
 arithmetic and logic whose low result bits depend on the low operand bits
 alone, up to a mask, a truncation or a constant shift that bounds the input
-bits, as a narrow form of LLVM's SimplifyDemandedBits. Rewrites use it
+bits, as a narrow form of LLVM's SimplifyDemandedBits. A byte swap or bit
+reversal shifted right reads no more than the low bits the shift keeps. Rewrites use it
 to choose cheaper operations that agree on those bits: a multiplication by
 255 of which only 8 bits are read is one by -1 (`signed_low_bits()`).
 
@@ -58,6 +59,36 @@ def _constant(value: Value) -> int | None:
     return 0 if g.is_undef_or_poison(value) else g.int_constant(value)
 
 
+def _reverses(operation: Operation) -> bool:
+    """A scalar byte swap or bit reversal: the low bits of its result are
+    the high bits of its operand."""
+    if operation.name is ops.I_BSwap:
+        return True
+    return operation.name is ops.I_BuiltinCall and operation.props(
+        ops.BuiltinCallProperties
+    ).callee_name.startswith(("llvm.bswap.i", "llvm.bitreverse.i"))
+
+
+def _discarded_low_bits(value: Value) -> int:
+    """How many low bits of `value`, in whole bytes, every user shifts out
+    to the right."""
+    width = value_bits(value)
+    discarded = width
+    for use in value.uses:
+        if (
+            not isinstance(use, OpOperand)
+            or use.number != 0
+            or use.owner.name is not ops.I_LShr
+            or use.owner.props(ops.BinOpProperties).flags & POISON_FLAGS
+        ):
+            return 0
+        count = _constant(g.data_inputs(use.owner)[1])
+        if count is None or not 0 <= count < width:
+            return 0
+        discarded = min(discarded, count & ~7)
+    return discarded
+
+
 def demanded_low_bits(
     value: Value, depth: int = DEMAND_DEPTH, flagged: list[Operation] | None = None
 ) -> int:
@@ -104,6 +135,8 @@ def demanded_low_bits(
                 if name is ops.I_Shl
                 else min(width, output + count)
             )
+        elif _reverses(user):
+            read = width - _discarded_low_bits(user.results[0])
         else:
             return width
         demanded = max(demanded, read)

@@ -107,35 +107,42 @@ def expand_odd_bit_count(operation: Operation) -> Value | None:
     return build_value(block, generic_ops.I_Trunc, typ, (counted,), CastProperties())
 
 
-def expand_odd_bitreverse(value: Operation) -> Value | None:
-    """Reverse an odd-width scalar through the next supported byte width.
+def expand_odd_reversal(value: Operation) -> Value | None:
+    """Reverse the bits or bytes of an odd-width integer of up to 128 bits
+    through the next supported width, as llc promotes them.
 
     Zero-extension puts the input in the low bits. Reversal moves it to the
     high bits, so shift right by the added width before truncation. Keep the
-    widened intrinsic intact for target-specific bitreverse selection.
+    widened intrinsic intact for target-specific selection.
     """
     block = value.block
     function = function_of(block)
     signature = g.call_properties(value).function_type
     typ = signature.return_type
-    if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
+    widths = (8, 16, 32, 64, 128)
+    if not isinstance(typ, IntegerType) or typ.bits in widths:
         return None
     name = value.props(BuiltinCallProperties).callee_name
-    if name != f"llvm.bitreverse.i{typ.bits}":
+    stem = name.rsplit(".", 1)[0]
+    if (
+        stem not in ("llvm.bitreverse", "llvm.bswap")
+        or name != f"{stem}.i{typ.bits}"
+        or typ.bits > widths[-1]
+    ):
         return None
     arguments = g.call_arguments(value)
     if (
-        not 1 <= typ.bits <= 64
-        or len(arguments) != 1
+        len(arguments) != 1
         or g.value_type(arguments[0]) != typ
         or signature.variable_arguments
+        or (stem == "llvm.bswap" and typ.bits % 16)
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
-    width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
+    width = next(bits for bits in widths if bits >= typ.bits)
     wide = IntegerType(width)
     operand = build_value(block, generic_ops.I_ZExt, wide, arguments, CastProperties())
     signature = FunctionType(wide, (wide,), False)
-    callee = declare_function(function, f"llvm.bitreverse.i{width}", signature)
+    callee = declare_function(function, f"{stem}.i{width}", signature)
     reversed_ = build_call(
         block,
         wide,

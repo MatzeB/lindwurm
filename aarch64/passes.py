@@ -20,6 +20,7 @@ from isel.expand import (
     expand_funnel_shift,
     expand_integer_intrinsic,
     expand_minmax,
+    expand_odd_reversal,
     expand_shift_saturating,
     expand_three_way_compare,
 )
@@ -291,7 +292,7 @@ def _wide_bit_intrinsic(ctx: GenericRewriteContext, op: Operation) -> bool:
         return R_ABS.callback(ctx, op)
     if g.call_properties(op).bundles:
         return False
-    replacement = expand_i128_bit_intrinsic(op)
+    replacement = expand_i128_bit_intrinsic(op) or expand_odd_reversal(op)
     if replacement is None:
         return False
     replace_pure(op, replacement)
