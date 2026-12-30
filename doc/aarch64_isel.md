@@ -958,10 +958,12 @@ instruction and does not qualify.
 
 ## Frame lowering and unwind rows
 
-After allocation recognize spills of incoming X19 to X28 by following
+After allocation recognize spills of incoming X19 to X28 and D8 to D15 by following
 whole-register copies, block arguments and reloads. Replace these
 transfers with prologue saves and restores on leaving the frame.
-A pair instruction reads or writes two independent X values.
+A write to S8 or Q8 owes the caller D8. The same applies on paths with
+no return, where calls may still unwind. Group X and D saves separately.
+A pair instruction reads or writes two independent registers of one bank.
 Linux puts the FP/LR record below the other saves. Darwin puts it above
 them and saves adjacent pairs in descending order for compact unwind.
 
@@ -1025,12 +1027,14 @@ frame lists of `aarch64/instruction_lists.py`: ADDXri
 and SUBXri move SP and FP, and so do the write-back forms, by their
 offset (FP, when loaded, loses its distance from the CFA); STR, STUR and
 STP relative to SP or the frame
-pointer store into the frame, whole X moves, stores and reloads (pairs
-too) transfer a caller's value. X19 to X28, FP and LR are tracked; BL
-and BLR write LR, so at a call LR needs a slot. Synchronous tables, every
-macOS function, get rows at calls and the body row behind the first
+pointer store into the frame. Whole X and D moves, stores and reloads
+(pairs too) transfer a caller's value. Track X19 to X28, FP, LR and,
+when used, D8 to D15. BL and BLR write LR, so at a call LR needs a slot.
+Synchronous tables get rows at calls and the body row behind the first
 prologue, also in a leaf: the Mach-O assembler derives the compact unwind
 encoding from them, and uses DWARF where the frame is not encodable.
+For a D save in a volatile D register, emit the full rows on Darwin so
+even a leaf gets the DWARF register rule (B8 is DWARF register 72).
 Darwin has a 128-byte red zone, so the saves of a frame stay named until
 SP moves more than that past them; Linux has none. Directives are ordered
 as llc writes them.
@@ -1433,6 +1437,9 @@ clobbers have their ordinary MIR meaning. Even an empty template keeps
 its state, register operands and clobber mask. An assembly operation has
 `MI_CLOBBERS` without `IS_CALL`. It has no implicit call ABI.
 
+- A clobber of B, H, S, D, Q or V kills all three units. Include the
+  incoming D8 to D15 even when only an asm uses this bank. Refuse FP
+  clobbers without FP support and in a Darwin fast TLS wrapper.
 - `r` takes a general register for an integer or pointer up to 64 bits.
   Fixed X and W names denote the same allocation. Clang's `{sp}` input
   with an undefined value reads SP where the template runs. Order the

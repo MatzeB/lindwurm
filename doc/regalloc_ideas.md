@@ -1568,6 +1568,10 @@ the entry weighs it against the surviving registers and turns out only
 as many unread live-ins as calls are short, each only if it pays for
 itself at those calls' frequency (`_make_call_room()`).
 
+AArch64 counts Q registers for the FP bank, so `_make_call_room()`
+conservatively reserves no room there. Measure S and D demand separately
+when floating-point selection is available.
+
 **Static weights.** In richards' `schedule`, a call on the tracing path,
 which never runs, gets half the loop's frequency from the static
 estimate. Turning out a caller's entry value for it leaves the cheapest

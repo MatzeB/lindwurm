@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import TERMINATOR, OperationName
+from mir.mifunction import MIFunction
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
@@ -19,6 +20,7 @@ from mir.mioperation import (
     WriteState,
     mioperation_name,
 )
+from mir.registers import assigned_register
 from mir.symbol import SymbolName
 from mir.traits import NO_CODE
 
@@ -156,3 +158,10 @@ TRAP = mioperation_name(
     OP_state=ReadState(None, 0),
     RES_state=WriteState(None, 0),
 )
+
+
+def uses_fp(function: MIFunction) -> bool:
+    """The ABI includes D8 in the preserved values for FP users only."""
+    return any(
+        assigned_register(v) is r.R_D8 for v in reversed(function.exit().arguments)
+    )

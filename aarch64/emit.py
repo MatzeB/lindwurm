@@ -303,9 +303,9 @@ def _memory(
             if isinstance(offset, PageReference)
             else f"#{offset}"
         )
-    if name in (i.I_STPXi, i.I_STPWi):
+    if name in (i.I_STPDi, i.I_STPXi, i.I_STPWi):
         registers += f", {_input(op, 1).asmname}"
-    elif name in (i.I_LDPXi, i.I_LDPWi, i.I_LDPSWi):
+    elif name in (i.I_LDPDi, i.I_LDPXi, i.I_LDPWi, i.I_LDPSWi):
         second = encoded_register(op.results[1].type, assigned_register(op.results[1]))
         assert second is not None
         registers += f", {second.asmname}"

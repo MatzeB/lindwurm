@@ -109,7 +109,7 @@ from mir.mistate import (
 from mir.returns_twice import ABNORMAL_DISPATCH
 from passes.refusal import RefusedInputError
 
-from ..calls import TRAP, UNREACHABLE
+from ..calls import SAVED_D, TRAP, UNREACHABLE
 from ..gen import registers as r
 from ..gen.instructions import (
     I_B,
@@ -230,14 +230,20 @@ def _variadic(function: MIFunction) -> bool:
     )
 
 
-def _check_leaf(function: MIFunction, *, before_legalization: bool) -> None:
+def _check_leaf(function: MIFunction, *, before_legalization: bool) -> int:
     """Reject unsupported consumers before their address or global operands.
-    A standalone selection may have skipped the earlier check."""
+    Collect asm clobbers for the ABI while checking constraints. A
+    standalone selection may have skipped the earlier check."""
     check_leaf_types(function, wide=before_legalization)
     order = definition_order(function.blocks)
+    clobbers = 0
     for block in function.blocks[:-1]:
         for op in reversed(order[block]):
-            _check_operation(function, op, before_legalization)
+            if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
+                clobbers |= constraints(op).clobbers
+            else:
+                _check_operation(function, op, before_legalization)
+    return clobbers
 
 
 def _check_operation(
@@ -289,9 +295,6 @@ def _check_operation(
             )
         if access.ordering is not None:
             _check_atomic_alignment(function, op, access.align, bits)
-        return
-    if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
-        constraints(op)
         return
     if op.name is I_ExtractValue and g.matches(
         op.operands[0].value, I_InlineAsmCall, I_InlineAsmCallBr
@@ -659,12 +662,17 @@ def aarch64_select_instructions(
 ) -> MIFunction:
     """Preserve the incoming dependencies of ordinary integer transfers."""
     GenericPhase.SCALAR_CARRIERS.require(source, "aarch64_select_instructions")
-    _check_leaf(source, before_legalization=False)
+    clobbers = _check_leaf(source, before_legalization=False)
     if source.data_layout.index_size_bits() != 64:
         raise RefusedInputError(
             f"@{source.name}: AArch64 addresses need 64-bit indices"
         )
-    ctx = isel_begin_function(Context, leaf_convention(source), source)
+    convention = leaf_convention(source)
+    if clobbers & r.FP_UNITS:
+        if "fp-armv8" not in policy.features:
+            raise RefusedInputError(f"@{source.name}: FP clobber without fp-armv8")
+        convention.callee_saves.extend(SAVED_D)
+    ctx = isel_begin_function(Context, convention, source)
     ctx.function.policy = policy
     ctx.function.exceptions = function_exceptions(source)
     if ctx.function.exceptions is None and any(
@@ -697,14 +705,14 @@ def aarch64_select_instructions(
     sink_definitions(source, resolvers)
     ctx.tail_calls = find_tail_calls(source, policy)
     jumps = set(ctx.tail_calls.values())
-    if resolvers or any(
-        (op.name in (I_Call, I_Invoke) and op not in jumps)
-        or (
-            op.name in (I_InlineAsmCall, I_InlineAsmCallBr)
-            and constraints(op).clobbers & r.R_LR.register_units
+    if (
+        resolvers
+        or clobbers & r.R_LR.register_units
+        or any(
+            op.name in (I_Call, I_Invoke) and op not in jumps
+            for b in source.blocks
+            for op in b
         )
-        for b in source.blocks
-        for op in b
     ):
         _save_link(ctx)
     if (

@@ -4,18 +4,19 @@ The rows come from the shared solver of asm_emit/unwind_rows.py; this
 module says what AArch64 instructions do to the frame: immediate additions
 and subtractions on SP and FP move them, other writes leave them unknown;
 STR, STUR and STP relative to SP or the frame pointer store bytes of the
-frame; whole X moves, stores and reloads (pairs too) transfer a caller's
+frame; whole X and D moves, stores and reloads (pairs too) transfer a caller's
 value. Register-offset accesses never reach a slot holding one.
 
-The tracked registers are X19 to X28, FP and LR. The CIE names X30 as the
-return column, so LR's caller's value is the return address; BL and BLR
-write LR, so at a call it needs a slot or a register the call keeps, which
-the solver checks against the state after the call.
+The tracked registers are X19 to X28, FP, LR and, for FP users, D8 to D15.
+The CIE names X30 as the return column, so LR's incoming value is the
+return address. BL and BLR write LR. At a call it needs a slot or a
+register the call keeps, which the solver checks after the call.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import cast
 
 from asm_emit import unwind_rows
@@ -39,6 +40,7 @@ from mir.mioperation import (
 )
 from mir.registers import Register, assigned_register
 
+from .calls import SAVED_D, uses_fp
 from .gen import instructions as i
 from .gen import registers as r
 from .instruction_lists import (
@@ -66,6 +68,7 @@ _TRACKED = (
     r.R_FP,
     r.R_LR,
 )
+_WITH_D = (*_TRACKED, *SAVED_D)
 _SLOT = 8
 # Darwin keeps signal handlers out of the 128 bytes below SP; AAPCS64 on
 # Linux promises nothing there.
@@ -73,6 +76,8 @@ _DARWIN_RED_ZONE = 128
 
 
 def register_name(reg: Register) -> str:
+    if reg in r.CLS_FPR64:
+        return "b" + reg.asmname[1:]
     return reg.sub_registers[r.AArch64SubReg.sub_32].asmname
 
 
@@ -149,25 +154,25 @@ def _stores(operation: Operation, frame: Frame) -> Ranges:
 
 
 def _whole(value: Value) -> Register | None:
-    """The full X register `value` is in, if it is in one."""
+    """The full X or D register `value` is in, if it is in one."""
     constraint = value.type
     if not isinstance(constraint, (FixedRegisterResult, RegisterClassResult)):
         return None
     if constraint.subregister_index is not None:
         return None
     register = assigned_register(value)
-    return register if register in r.CLS_GPR64 else None
+    return register if register in r.CLS_GPR64 or register in r.CLS_FPR64 else None
 
 
 def _copies(operation: Operation, frame: Frame, ranges: Ranges) -> Copies:
     name = operation.name
-    if name is i.I_ORRXrs:
-        if (
+    if name in (i.I_ORRXrs, i.I_FMOVDr):
+        if name is i.I_ORRXrs and (
             assigned_register(operation.operands[0].value) is not r.R_XZR
             or operation.props(i.ORRXrsProperties).shift
         ):
             return ()
-        source = _whole(operation.operands[1].value)
+        source = _whole(operation.operands[1 if name is i.I_ORRXrs else 0].value)
         destination = _whole(operation.results[0])
         if source is None or destination is None:
             return ()
@@ -207,7 +212,7 @@ def _red_zone(function: MIFunction) -> int:
 
 def _kept(function: MIFunction) -> frozenset[Register]:
     kept = {assigned_register(argument) for argument in function.exit().arguments}
-    return frozenset(register for register in _TRACKED if register in kept)
+    return frozenset(register for register in _WITH_D if register in kept)
 
 
 def _uses_frame_pointer(function: MIFunction) -> bool:
@@ -218,7 +223,17 @@ def _uses_frame_pointer(function: MIFunction) -> bool:
 def _synchronous(function: MIFunction) -> bool:
     policy = function.policy
     assert isinstance(policy, AArch64Policy)
-    return not policy.async_unwind
+    if policy.async_unwind:
+        return False
+    # Compact unwind has no register-to-register save. Even a leaf with
+    # one asm between the two FMOVs needs the actual register rule so
+    # the Darwin assembler selects DWARF mode.
+    if policy.darwin and uses_fp(function):
+        for block in function.blocks:
+            for op in block:
+                if op.name is i.I_FMOVDr and _whole(op.operands[0].value) in SAVED_D:
+                    return False
+    return True
 
 
 AARCH64_UNWIND = UnwindTarget(
@@ -239,20 +254,30 @@ AARCH64_UNWIND = UnwindTarget(
 )
 
 
+_FP_UNWIND = replace(AARCH64_UNWIND, tracked=_WITH_D)
+
+
+def _target(function: MIFunction) -> UnwindTarget:
+    # Avoid carrying eight more locations through every integer instruction.
+    return _FP_UNWIND if uses_fp(function) else AARCH64_UNWIND
+
+
 def cfi_rows(function: MIFunction, layout: list[Block]) -> CFIRows:
     """The rows of a laid-out AArch64 function (asm_emit/unwind_rows.py)."""
-    return unwind_rows.cfi_rows(AARCH64_UNWIND, function, layout)
+    return unwind_rows.cfi_rows(_target(function), function, layout)
 
 
 def unwind_entry_states(function: MIFunction) -> dict[Block, object]:
     """`unwind_entry_states()` of asm_emit/unwind_rows.py for AArch64: what
     block merging compares, so that blocks under different frames or save
     states are never taken for one another."""
-    return unwind_rows.unwind_entry_states(AARCH64_UNWIND, function)
+    return unwind_rows.unwind_entry_states(_target(function), function)
 
 
 def unwind_state_after(
     function: MIFunction, state: object, operations: Iterable[Operation]
 ) -> object:
     """`unwind_state_after()` of asm_emit/unwind_rows.py for AArch64."""
-    return unwind_rows.unwind_state_after(AARCH64_UNWIND, function, state, operations)
+    return unwind_rows.unwind_state_after(
+        _target(function), function, state, operations
+    )

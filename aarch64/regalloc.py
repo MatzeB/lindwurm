@@ -39,6 +39,7 @@ from regalloc.context import NoRegisterError, RegAllocContext
 from regalloc.liveness import LivenessInfo, compute_liveness
 from regalloc.regalloc import allocate_registers
 
+from .calls import uses_fp
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import AsmProperties
@@ -261,13 +262,6 @@ def _policy_units(function: MIFunction) -> int:
     return units
 
 
-def _uses_fp(function: MIFunction) -> bool:
-    """The ABI includes D8 in the preserved values for FP users only."""
-    return any(
-        assigned_register(v) is r.R_D8 for v in reversed(function.exit().arguments)
-    )
-
-
 def _banks(units: int, fp: bool) -> tuple[PressureBank, ...]:
     banks = (
         PressureBank(
@@ -287,7 +281,7 @@ def _banks(units: int, fp: bool) -> tuple[PressureBank, ...]:
 def aarch64_pressure_banks(function: MIFunction) -> tuple[PressureBank, ...]:
     """Count W/X and S/D/Q as one slot per number in their respective banks.
     X16 counts as available until _needs_scratch() proves otherwise."""
-    return _banks(_policy_units(function), _uses_fp(function))
+    return _banks(_policy_units(function), uses_fp(function))
 
 
 def _check_asm_registers(function: MIFunction, reserved: int) -> None:
@@ -307,6 +301,10 @@ def _check_asm_registers(function: MIFunction, reserved: int) -> None:
                     fixed |= result.type.register.register_units
             clobbers = op.props(AsmProperties).clobbers
             touched = reserved & (fixed | (clobbers & ~r.R_X16.register_units))
+            if touched & r.FP_UNITS:
+                raise RefusedInputError(
+                    f"@{function.name}: FP clobber in cxx_fast_tlscc"
+                )
             for reg in (r.R_X16, r.R_X18, r.R_FP, *_FAST_TLS_SAVED):
                 if touched & reg.register_units:
                     raise RefusedInputError(
@@ -348,7 +346,7 @@ def aarch64_allocate_registers(
 ) -> None:
     units = _policy_units(function)
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
-    fp = _uses_fp(function)
+    fp = uses_fp(function)
     slots = _Spills() if fp else None
     live = compute_liveness(modeled, function)
     if function.has_property(DYNAMIC_STACK) or _needs_scratch(function, live, fp):

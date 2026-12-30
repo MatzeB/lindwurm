@@ -79,6 +79,11 @@ def _clobber(name: str) -> int:
         return 0
     if name in ("cc", "nzcv"):
         return r.R_NZCV.register_units
+    if len(name) in (2, 3) and name[0].lower() in "vbhsdq" and name[1:].isdecimal():
+        index = int(name[1:])
+        if index < 32 and name[1:] == str(index):
+            # All spellings kill V and its extension through Z.
+            return 0b111 * r.CLS_FPR64.members[index].register_units
     reg = _register(name)
     if reg is r.R_SP:
         raise RefusedInputError("inline asm clobber of sp")

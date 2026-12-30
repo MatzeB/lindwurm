@@ -537,6 +537,11 @@ def test_darwin_comdat_refused() -> None:
 @pytest.mark.parametrize(
     ("body", "message"),
     [
+        (
+            'define cxx_fast_tlscc void @f() { call void asm sideeffect "", '
+            '"~{d8}"() ret void }',
+            "FP clobber in cxx_fast_tlscc",
+        ),
         ("define cxx_fast_tlscc void @f(i32 %x) { ret void }", "signature"),
         ("define cxx_fast_tlscc void @f(...) { ret void }", "signature"),
         ("define cxx_fast_tlscc i64 @f() { ret i64 0 }", "signature"),
@@ -699,3 +704,38 @@ def test_unsupported_fp_preservation(cc: str) -> None:
             f"define void @f() {{ call {cc} void @g() ret void }}\n"
             f"declare {cc} void @g()"
         )
+
+
+def test_asm_fp_clobber_without_fp() -> None:
+    with pytest.raises(RefusedInputError, match="FP clobber without fp-armv8"):
+        compile_leaf(
+            'define void @f() "target-features"="-fp-armv8" { '
+            'call void asm sideeffect "", "~{d8}"() ret void }'
+        )
+
+
+def test_fp_abnormal_paths() -> None:
+    again = compile_leaf(
+        """define i32 @again(ptr %buf) uwtable sspreq {
+  call void asm sideeffect "", "~{v8}"()
+  %r = call i32 @setjmp(ptr %buf) returns_twice
+  ret i32 %r
+}
+declare i32 @setjmp(ptr) returns_twice"""
+    )
+    pad = compile_leaf(
+        """define void @pad() uwtable personality ptr @__gxx_personality_v0 {
+  call void asm sideeffect "", "~{q9}"()
+  invoke void @work() to label %done unwind label %cleanup
+cleanup:
+  %e = landingpad {ptr,i32} cleanup
+  resume {ptr,i32} %e
+done:
+  ret void
+}
+declare void @work()
+declare i32 @__gxx_personality_v0(...)"""
+    )
+    assert ".cfi_offset b8" in again and "bl\tsetjmp" in again
+    assert "bl\t__stack_chk_fail" in again
+    assert ".cfi_offset b9" in pad and "bl\t_Unwind_Resume" in pad

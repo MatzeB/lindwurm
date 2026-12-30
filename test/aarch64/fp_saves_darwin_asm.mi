@@ -1,0 +1,116 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @fatal() noreturn
+declare void @work()
+declare void @only() uwtable(sync)
+declare void @single() uwtable(sync)
+declare void @mixed() uwtable(sync)
+declare void @never() uwtable(sync)
+}
+g = import generic
+func @only {
+  attributes uwtable(sync)
+  ^entry(%0:state):
+    %1:state = g.inline_asm_call [asm_string=b"", constraints=b"~{v8},~{d14},~{q15}", function_type=llvm<"void ()">, side_effects=true] %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// _only:
+// 	.cfi_startproc
+// 	fmov	d0, d8
+// 	fmov	d1, d14
+// 	fmov	d2, d15
+// 	.cfi_register b8, b0
+// 	.cfi_register b14, b1
+// 	.cfi_register b15, b2
+// 	; InlineAsm Start
+// 	; InlineAsm End
+// 	fmov	d8, d0
+// 	.cfi_restore b8
+// 	fmov	d14, d1
+// 	.cfi_restore b14
+// 	fmov	d15, d2
+// 	.cfi_restore b15
+// 	ret
+// 	.cfi_endproc
+// ```
+func @single {
+  attributes uwtable(sync)
+  ^entry(%0:state):
+    %1:state = g.inline_asm_call [asm_string=b"", constraints=b"~{s9},~{v0},~{v1},~{v2},~{v3},~{v4},~{v5},~{v6},~{v7},~{v16},~{v17},~{v18},~{v19},~{v20},~{v21},~{v22},~{v23},~{v24},~{v25},~{v26},~{v27},~{v28},~{v29},~{v30},~{v31}", function_type=llvm<"void ()">, side_effects=true] %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// _single:
+// 	.cfi_startproc
+// 	stp	d9, d8, [sp, #-16]!
+// 	; InlineAsm Start
+// 	; InlineAsm End
+// 	ldp	d9, d8, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed {
+  attributes uwtable(sync)
+  ^entry(%0:state):
+    %1:state = g.inline_asm_call [asm_string=b"", constraints=b"~{h10},~{b15},~{lr},~{v0},~{v1},~{v2},~{v3},~{v4},~{v5},~{v6},~{v7},~{v16},~{v17},~{v18},~{v19},~{v20},~{v21},~{v22},~{v23},~{v24},~{v25},~{v26},~{v27},~{v28},~{v29},~{v30},~{v31}", function_type=llvm<"void ()">, side_effects=true] %0
+    %work:llvm<ptr> = g.global [@work]
+    %2:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.notail] %work, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _mixed:
+// 	.cfi_startproc
+// 	stp	d15, d14, [sp, #-48]!
+// 	stp	d11, d10, [sp, #16]
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	.cfi_offset b10, -24
+// 	.cfi_offset b11, -32
+// 	.cfi_offset b14, -40
+// 	.cfi_offset b15, -48
+// 	; InlineAsm Start
+// 	; InlineAsm End
+// 	bl	_work
+// 	ldp	x29, x30, [sp, #32]
+// 	ldp	d11, d10, [sp, #16]
+// 	ldp	d15, d14, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// ```
+func @never {
+  attributes uwtable(sync)
+  ^entry(%0:state):
+    %1:state = g.inline_asm_call [asm_string=b"", constraints=b"~{d11}", function_type=llvm<"void ()">, side_effects=true] %0
+    %fatal:llvm<ptr> = g.global [@fatal]
+    %2:state = g.call [function_type=llvm<"void ()">] %fatal, %1
+    g.unreachable %2
+  ^exit(%3:state):
+}
+// ```output
+// _never:
+// 	.cfi_startproc
+// 	stp	d11, d10, [sp, #-32]!
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	.cfi_offset b10, -24
+// 	.cfi_offset b11, -32
+// 	; InlineAsm Start
+// 	; InlineAsm End
+// 	bl	_fatal
+// 	.cfi_endproc
+// ```

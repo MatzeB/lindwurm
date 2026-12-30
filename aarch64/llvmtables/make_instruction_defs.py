@@ -35,10 +35,16 @@ _MEMORY = (
     "STRW",
     "STRX",
 )
-_WRITEBACK = tuple(
-    base + when
-    for base in (*_MEMORY, "STPX", "LDPX", "STPW", "LDPW", "LDPSW")
-    for when in ("pre", "post")
+_WRITEBACK = (
+    *(
+        base + when
+        for base in (*_MEMORY, "STPX", "LDPX", "STPW", "LDPW", "LDPSW")
+        for when in ("pre", "post")
+    ),
+    "LDPDpost",
+    "STPDpre",
+    "LDRDpost",
+    "STRDpre",
 )
 _MEMORY_OPCODES = (
     *(
@@ -51,6 +57,8 @@ _MEMORY_OPCODES = (
             ("LDUR", "i"),
         )
     ),
+    "STPDi",
+    "LDPDi",
     "STPXi",
     "LDPXi",
     "STPWi",

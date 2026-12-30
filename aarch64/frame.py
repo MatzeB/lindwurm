@@ -74,7 +74,7 @@ from regalloc.stack_ssa import (
     remove_stack_contents,
 )
 
-from .calls import TAIL_JUMPS
+from .calls import SAVED_D, TAIL_JUMPS
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import INLINEASM_BR, AsmProperties
@@ -115,7 +115,12 @@ _ORDER = (
 )
 
 
+_PRESERVED = (*_ORDER, *SAVED_D)
+
+
 def _copy_source(op: Operation) -> Value | None:
+    if op.name is i.I_FMOVDr:
+        return op.operands[0].value
     if (
         op.name is i.I_ORRXrs
         and assigned_register(op.operands[0].value) is r.R_XZR
@@ -134,7 +139,7 @@ def _whole(value: Value) -> bool:
 
 
 _HOOKS = CalleeSaveHooks(
-    order=(*_ORDER, r.R_LR),
+    order=(*_PRESERVED, r.R_LR),
     whole_register=_whole,
     copy_source=_copy_source,
     stored_value=lambda op: op.operands[0].value,
@@ -194,6 +199,7 @@ def _placement(
     link = slots.get(r.R_LR)
     # Include allocator spills even when replaced by a pair. A register
     # argument is a join, so count the writes on its incoming paths.
+    saved_units = sum(reg.register_units for reg in slots)
     users = []
     for block in function.blocks[:-1]:
         needed = False
@@ -207,7 +213,11 @@ def _placement(
             elif (
                 not op.has_trait(IS_CALL)
                 and op.name not in INLINE_ASM
-                and not any(assigned_register(v) in slots for v in op.results)
+                and not any(
+                    (dest := assigned_register(v)) is not None
+                    and dest.register_units & saved_units
+                    for v in op.results
+                )
             ):
                 continue
             needed = True
@@ -355,23 +365,28 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
                 if op.name in INLINE_ASM:
                     written.update(
                         reg
-                        for reg in _ORDER
+                        for reg in _PRESERVED
                         if reg.register_units & op.props(AsmProperties).clobbers
                     )
                 for result in op.results:
-                    if (reg := assigned_register(result)) is not None and reg in _ORDER:
-                        written.add(reg)
+                    if (dest := assigned_register(result)) is not None:
+                        written.update(
+                            reg
+                            for reg in _PRESERVED
+                            if reg.register_units & dest.register_units
+                        )
     # A frame record always has FP first. Darwin saves complete adjacent
     # pairs for compact unwind, even if only one register of a pair is used.
     groups: list[tuple[Register, ...]] = []
     if policy.darwin:
-        for a, b in zip(_ORDER[::2], _ORDER[1::2], strict=True):
+        for a, b in zip(_PRESERVED[::2], _PRESERVED[1::2], strict=True):
             if a in written or b in written:
                 groups.append((b, a))
         groups.reverse()
     else:
-        used = [reg for reg in _ORDER if reg in written]
-        groups = [tuple(used[k : k + 2]) for k in range(0, len(used), 2)]
+        for bank in (_ORDER, SAVED_D[::-1]):
+            used = [reg for reg in bank if reg in written]
+            groups.extend(tuple(used[k : k + 2]) for k in range(0, len(used), 2))
     if fp or calls:
         record = (r.R_FP, r.R_LR) if fp else (r.R_LR,)
         groups.insert(len(groups) if policy.darwin else 0, record)
@@ -501,8 +516,9 @@ def _access(
 ) -> Operation:
     pair = len(regs) == 2
     fp = bool(regs[0].register_units & r.FP_UNITS)
-    if fp:
-        assert not pair
+    if fp and pair:
+        name = i.I_STPDi if store is not None else i.I_LDPDi
+    elif fp:
         name = (FP_STORES if store is not None else FP_LOADS)[width][
             int(-256 <= offset < 0)
         ]
@@ -548,7 +564,12 @@ def _writeback(
     """Save `regs` at the new SP while moving SP by `amount` (pre-indexed),
     or restore them from SP and then move it (post-indexed)."""
     pair = len(regs) == 2
-    if store is not None:
+    if regs[0].register_units & r.FP_UNITS:
+        if store is not None:
+            name = i.I_STPDpre if pair else i.I_STRDpre
+        else:
+            name = i.I_LDPDpost if pair else i.I_LDRDpost
+    elif store is not None:
         name = i.I_STPXpre if pair else i.I_STRXpre
     else:
         name = i.I_LDPXpost if pair else i.I_LDRXpost

@@ -106,6 +106,8 @@ from .gen.instructions import (
     I_EORXrs,
     I_EXTRWrri,
     I_EXTRXrri,
+    I_LDPDi,
+    I_LDPDpost,
     I_LDPSWi,
     I_LDPSWpost,
     I_LDPSWpre,
@@ -120,6 +122,7 @@ from .gen.instructions import (
     I_LDRBBroW,
     I_LDRBBroX,
     I_LDRBBui,
+    I_LDRDpost,
     I_LDRHHpost,
     I_LDRHHpre,
     I_LDRHHroW,
@@ -206,6 +209,8 @@ from .gen.instructions import (
     I_SDIVXr,
     I_SMADDLrrr,
     I_SMULHrr,
+    I_STPDi,
+    I_STPDpre,
     I_STPWi,
     I_STPWpost,
     I_STPWpre,
@@ -217,6 +222,7 @@ from .gen.instructions import (
     I_STRBBroW,
     I_STRBBroX,
     I_STRBBui,
+    I_STRDpre,
     I_STRHHpost,
     I_STRHHpre,
     I_STRHHroW,
@@ -343,7 +349,10 @@ WRITEBACK_FORMS: Mapping[OperationName, tuple[MIOperationName, MIOperationName]]
         }
     )
 )
-POST_INDEXED = frozenset(post for _, post in WRITEBACK_FORMS.values())
+POST_INDEXED = frozenset(post for _, post in WRITEBACK_FORMS.values()) | {
+    I_LDPDpost,
+    I_LDRDpost,
+}
 
 # Assembly prints the shift in bits, the instruction stores one scale bit.
 INDEX_SHIFT: Mapping[OperationName, int] = frozendict(
@@ -460,8 +469,8 @@ FP_STORES = frozendict(
 # Write-back forms the prologue and epilogue move SP with: the base moves
 # by the offset, before the access (pre-indexed) or after it
 # (post-indexed, which reads the base itself).
-FRAME_PUSHES = (I_STPXpre, I_STRXpre)
-FRAME_POPS = (I_LDPXpost, I_LDRXpost)
+FRAME_PUSHES = (I_STPDpre, I_STRDpre, I_STPXpre, I_STRXpre)
+FRAME_POPS = (I_LDPDpost, I_LDRDpost, I_LDPXpost, I_LDRXpost)
 FRAME_WRITEBACK = (*FRAME_PUSHES, *FRAME_POPS)
 # The bytes each store writes at its address. Stores with a register
 # offset go into arrays and never reach a tracked slot. Atomic stores and
@@ -473,6 +482,9 @@ FRAME_STORES: Mapping[OperationName, int] = frozendict(
         **{name: width for width, names in FP_STORES.items() for name in names},
         I_STPXi: 16,
         I_STPWi: 8,
+        I_STPDpre: 16,
+        I_STRDpre: 8,
+        I_STPDi: 16,
         I_STPXpre: 16,
         I_STRXpre: 8,
         **{
@@ -483,9 +495,32 @@ FRAME_STORES: Mapping[OperationName, int] = frozendict(
     }
 )
 # Transfers of whole X registers, to a slot and back.
-WHOLE_STORES = (STORES[64].scaled, STORES[64].unscaled, I_STPXi, *FRAME_PUSHES)
-WHOLE_LOADS = (LOADS[64].scaled, LOADS[64].unscaled, I_LDPXi, *FRAME_POPS)
-WHOLE_PAIRS = (I_STPXi, I_STPXpre, I_LDPXi, I_LDPXpost)
+WHOLE_STORES = (
+    *FP_STORES[8],
+    I_STPDi,
+    STORES[64].scaled,
+    STORES[64].unscaled,
+    I_STPXi,
+    *FRAME_PUSHES,
+)
+WHOLE_LOADS = (
+    *FP_LOADS[8],
+    I_LDPDi,
+    LOADS[64].scaled,
+    LOADS[64].unscaled,
+    I_LDPXi,
+    *FRAME_POPS,
+)
+WHOLE_PAIRS = (
+    I_STPDi,
+    I_STPDpre,
+    I_LDPDi,
+    I_LDPDpost,
+    I_STPXi,
+    I_STPXpre,
+    I_LDPXi,
+    I_LDPXpost,
+)
 
 DIVISIONS = (I_SDIVWr, I_SDIVXr, I_UDIVWr, I_UDIVXr)
 GUARD_LENGTHS: Mapping[OperationName, int] = frozendict({GUARD_DIRECT: 2, GUARD_GOT: 3})

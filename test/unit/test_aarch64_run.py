@@ -384,3 +384,28 @@ def test_pattern(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, [source], program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_fp_registers(tmp_path: Path) -> None:
+    """Q8 must spill in full and the incoming D8 must survive its use."""
+    output = tmp_path / "fp.s"
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "cg_test.py"),
+            "--start-before=aarch64.regalloc.aarch64_allocate_registers",
+            "--asm=full",
+            "--check-regalloc",
+            "--verify-each",
+            "--reparse-after=all",
+            str(ROOT / "test/aarch64/fp_spills_asm.mi"),
+            "-o",
+            str(output),
+        ],
+        check=True,
+    )
+    program = tmp_path / "fp"
+    aarch64_run.link(TOOLS, [output, INPUTS / "fp_registers_check.ll"], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()
