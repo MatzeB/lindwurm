@@ -468,6 +468,12 @@ def _capture_arguments(ctx: CGContext) -> list[str]:
     return [*flags, *options.section_options.arguments()]
 
 
+def _debug_target(
+    symbol: Callable[[str], str], format: ObjectFormat
+) -> X86DebugTarget | None:
+    return X86DebugTarget(symbol) if format is ObjectFormat.ELF else None
+
+
 # Analyses `--print-analysis` runs on MIR it prints, by name.
 ANALYSES: dict[str, Analysis] = {
     "x86.unwind.cfi_rows": cfi_notes,
@@ -497,7 +503,7 @@ X86_DRIVER = TargetDriver(
     name="x86",
     options=options_from_arguments,
     symbol_names=_symbol_names,
-    debug_target=X86DebugTarget,
+    debug_target=_debug_target,
     # The record holds the stages with x86's options and policy erased.
     pipeline=pipeline_stages,  # ty: ignore[invalid-argument-type]
     print_context=print_context,

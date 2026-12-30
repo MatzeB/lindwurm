@@ -75,7 +75,10 @@ class TargetDriver:
     # What debug information needs of the target, given the assembly name
     # of a symbol; None while the target cannot write it, which refuses
     # input with a compile unit to emit.
-    debug_target: Callable[[Callable[[str], str]], DebugTarget] | None
+    # A factory may also leave an object format without debug sections.
+    debug_target: (
+        Callable[[Callable[[str], str], ObjectFormat], DebugTarget | None] | None
+    )
     # The numbered stages of the whole pipeline.
     pipeline: Callable[[], Stages]
     print_context: Callable[[TextIO], PrintContext]

@@ -4,9 +4,10 @@ The module writer makes one for a module with compile units, lets each
 function's emission write its line-table row, records the emitted
 functions, and asks for the debug sections at the end (doc/debug_info.md):
 
-    debug = ModuleDebug.create(module, target)   # None without debug info
+    units = emitted_units(module)   # skip the writer if empty
+    debug = ModuleDebug(module, target, units)
     # split DWARF: a skeleton unit here, the rest in `.dwo` sections
-    debug = ModuleDebug.create(module, target, split_dwarf_file=b"a.dwo")
+    debug = ModuleDebug(module, target, units, split_dwarf_file=b"a.dwo")
     debug.begin_function(out, subprogram)        # .file, .loc at the entry
     debug.add_function(DebugFunction(...))
     debug.finish(out)                            # .debug_* sections
@@ -31,7 +32,7 @@ from .builder import DebugFunction, UnitBuilder, expression_operations, is_const
 from .die import Address, Constant, Die, Length, SectionOffset, String
 from .dwarf import AT, FORM, LNCT, TAG
 from .emit import SplitUnit, asm_string, ranges_label, write_split_units, write_units
-from .metadata import DI, dwarf_version, emitted_units, is_kind
+from .metadata import DI, dwarf_version, is_kind
 from .target import DebugTarget
 
 
@@ -80,16 +81,6 @@ class ModuleDebug:
             and all(_md5(DI(unit).node("file")) is not None for unit in units)
             and files_have_md5
         )
-
-    @classmethod
-    def create(
-        cls,
-        module: Module,
-        target: DebugTarget,
-        split_dwarf_file: bytes | None = None,
-    ) -> ModuleDebug | None:
-        units = emitted_units(module)
-        return cls(module, target, units, split_dwarf_file) if units else None
 
     # ------------------------------------------------------------ files
 

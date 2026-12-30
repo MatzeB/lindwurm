@@ -2,8 +2,9 @@
 its object format (doc/debug_info.md, "Target hooks").
 
 The writer produces assembler directives; a target says how to spell
-sections, private labels, addresses and the symbols of LLVM globals. x86
-implements it in `x86/debug_info.py`:
+sections, private labels, addresses and the symbols of LLVM globals. The target
+driver chooses the implementation for the module's object format
+(`x86/debug_info.py` or `aarch64/debug_info.py`). For example on x86 ELF:
 
     target = X86DebugTarget(symbol)   # symbol: LLVM name -> assembly
     target.section("debug_info")   # '.section\\t.debug_info,"",@progbits'

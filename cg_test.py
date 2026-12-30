@@ -944,25 +944,29 @@ def main(argv: list[str] | None = None) -> None:
             target=driver,
             options=driver.options(args, section_options),
         )
-        if driver.debug_target is None:
-            if emitted_units(llvm_module):
+        if units := emitted_units(llvm_module):
+            if driver.debug_target is None:
                 raise RefusedInputError(
                     f"{llvm_ir}: the {driver.name} backend cannot write debug "
                     "information yet"
                 )
-        elif object_format is ObjectFormat.ELF:
-            try:
-                cg_context.debug = ModuleDebug.create(
-                    llvm_module,
-                    driver.debug_target(partial(_debug_symbol, symbol_names)),
-                    split_dwarf_file=(
-                        os.fsencode(args.split_dwarf_file)
-                        if args.split_dwarf_file is not None
-                        else None
-                    ),
-                )
-            except UnsupportedDebugInfoError as error:
-                parser.error(str(error))
+            debug_target = driver.debug_target(
+                partial(_debug_symbol, symbol_names), object_format
+            )
+            if debug_target is not None:
+                try:
+                    cg_context.debug = ModuleDebug(
+                        llvm_module,
+                        debug_target,
+                        units,
+                        split_dwarf_file=(
+                            os.fsencode(args.split_dwarf_file)
+                            if args.split_dwarf_file is not None
+                            else None
+                        ),
+                    )
+                except UnsupportedDebugInfoError as error:
+                    parser.error(str(error))
         if mir_module is not None:
             # Reparse moves each processed function to its own module.
             # The footer still needs the original set of definitions.
