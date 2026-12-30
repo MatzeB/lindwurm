@@ -55,6 +55,7 @@ from .gen import instructions as i
 from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
 from .memory_calls import lower_aarch64_memory_calls
+from .merging import merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
@@ -250,6 +251,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         ),
         Stage(expand_aarch64_moves, StageContext.mir),
         Stage(lower_aarch64_frame, StageContext.mir, full_after=True),
+        Stage(merge_aarch64_blocks, StageContext.mir),
         Stage(layout_blocks, StageContext.mir, full_after=True),
         emit_stage(aarch64_emit_function),
     )

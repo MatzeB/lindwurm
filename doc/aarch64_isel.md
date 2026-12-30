@@ -708,3 +708,21 @@ On such a path there is no return edge to keep incoming register values
 live. An unwinder can still need them. When unwind tables are enabled,
 include the callee-saved registers written on these paths in the frame
 even if the allocator never spilled their incoming values.
+
+## Block merging
+
+After frame lowering and before block layout, blocks that emit the same
+instructions merge, and rarely run blocks that only end alike share those
+ends, with x86's limits: three instructions, the branch included, for
+blocks run at most 0.05 times per call (doc/block_merging.md,
+aarch64/merging.py). Blocks merge only when the unwinder sees the same
+frame at their tops (`unwind_entry_states()` of aarch64/unwind.py), and a
+shared end starts only where the frame is the same in front of it
+(`unwind_state_after()`). Copying return blocks into their predecessors in
+front of it, as x86 does, adds more instructions than merging then saves.
+
+Lead: cases of a switch that end with the same effect, such as a store to
+one global, schedule it at different places among their other
+instructions, so their ends differ and nothing is shared. llc puts the
+store last in each case and shares it with the address load and the
+return.

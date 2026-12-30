@@ -80,10 +80,9 @@ func @arms {
 // ```output
 // arms:
 // 	.cfi_startproc
-// 	tbnz	w1, #0, .LBB2_2
-// 	ret
-// .LBB2_2:
+// 	tbz	w1, #0, .LBB2_2
 // 	add	x0, x0, #77
+// .LBB2_2:
 // 	ret
 // 	.cfi_endproc
 // ```

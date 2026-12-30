@@ -92,11 +92,12 @@ locations. There is no slot renumbering or frame compaction in this pass.
 What the instructions do not show has to agree as well, and the target says
 what that is (`entry_states`). On x86 it is the unwinder's description
 (`unwind_entry_states()` of x86/unwind.py): the distance of RSP and RBP from
-the CFA, and where the callers' values of the callee-saved registers are.
-Two traps behind different saves emit the same call, but one row of call
-frame information cannot describe both. Blocks that end in a return undo
-the frame with their own instructions and differ there if their frames do;
-the check matters for blocks that never get that far.
+the CFA, and where the callers' values of the callee-saved registers are;
+AArch64's is in doc/aarch64_isel.md, "Block merging". Two traps behind
+different saves emit the same call, but one row of call frame information
+cannot describe both. Blocks that end in a return undo the frame with
+their own instructions and differ there if their frames do; the check
+matters for blocks that never get that far.
 
 The trap behind the never-taken exit of an infinite loop
 ([infinite loops](infinite_loops.md)) stays the block of its own that the
