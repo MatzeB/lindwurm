@@ -17,7 +17,7 @@ from isel.legalize import (
     ScalarLegalizationPolicy,
 )
 from llvm_ir.attributes import Attribute
-from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES
+from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, FAST, C
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
@@ -150,7 +150,7 @@ def _locations(
     attributes: list[tuple[Attribute, ...]],
     fixed: int | None = None,
 ) -> list[Register | StackBlock]:
-    if convention:
+    if convention not in (C, FAST):
         name = CALLING_CONVENTION_NAMES.get(convention, str(convention))
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 calling convention {name}"

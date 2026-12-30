@@ -1,0 +1,66 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare fastcc i64 @outside(i64, i64, i64, i64, i64, i64, i64, i64, i8 signext, i64)
+declare i64 @send(i64) nounwind
+declare fastcc i64 @recv(i64, i64, i64, i64, i64, i64, i64, i64, i8 signext, i64) nounwind
+}
+g = import generic
+func @send {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>):
+    %outside:llvm<ptr> = g.global [@outside]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [5]
+    %5:llvm<i64> = g.iconst [6]
+    %6:llvm<i64> = g.iconst [7]
+    %7:llvm<i64> = g.iconst [8]
+    %b:llvm<i8> = g.trunc %x
+    %8:llvm<i64> = g.iconst [99]
+    %r:llvm<i64>, %9:state = g.call [argument_attributes=((), (), (), (), (), (), (), (), (Attribute(name="signext", argument=null, is_string=false)), ()), calling_convention=8, function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64, i8, i64)">] %outside, %x, %1, %2, %3, %4, %5, %6, %7, %b, %8, %0
+    g.return
+    > ^exit %9, %r
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// send:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	movz	w1, #2
+// 	movz	w2, #3
+// 	movz	w3, #4
+// 	movz	w4, #5
+// 	movz	w5, #6
+// 	movz	w6, #7
+// 	movz	w7, #8
+// 	strb	w0, [sp]
+// 	movz	w8, #99
+// 	str	x8, [sp, #8]
+// 	bl	outside
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// ```
+func @recv {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>, %i:llvm<i8>, %j:llvm<i64>):
+    %z:llvm<i64> = g.sext %i
+    %a:llvm<i64> = g.add %z, %x
+    %r:llvm<i64> = g.add %a, %j
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// recv:
+// 	ldrb	w1, [sp]
+// 	sbfm	x1, x1, #0, #7
+// 	add	x1, x1, x0
+// 	ldr	x0, [sp, #8]
+// 	add	x0, x1, x0
+// 	ret
+// ```

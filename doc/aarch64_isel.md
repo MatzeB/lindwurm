@@ -338,6 +338,9 @@ unwind for an encodable frame and DWARF otherwise.
 
 ## Integer calls
 
+For integer and pointer arguments and results, `fastcc` uses the same
+locations as the C convention on both systems.
+
 BL names a symbol and BLR takes a register. Both carry the call state,
 a fixed LR definition and a clobber mask for X0 through X17 and NZCV.
 Fixed register operands carry the arguments and a fixed result carries
