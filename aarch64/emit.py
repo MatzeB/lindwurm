@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from functools import partial
 from typing import Protocol, TextIO, cast
 
+from asm_emit.elf_sections import ELFSections, SectionKind, section_symbol
 from asm_emit.format import (
     ELF,
     AssemblyFormat,
@@ -377,6 +378,7 @@ def aarch64_emit_function(
     *,
     unwind_table: bool,
     module: ModuleExceptions,
+    sections: ELFSections | None,
     symbols: Mapping[str, str],
     footer: bool = True,
 ) -> None:
@@ -401,10 +403,36 @@ def aarch64_emit_function(
         raise RefusedInputError(f"@{function.name}: unsupported Darwin landing pad")
     linkage = decl.linkage if decl else Linkage.EXTERNAL
     name = format.symbol_name(function.name, linkage)
+    tables = {
+        block: (format.private_label(f"JTI{function_number}_{n}"), table)
+        for n, (block, table) in enumerate(jump_tables(function))
+    }
     text_section = ".text"
     table_section = format.constant_section
     lsda_section = _ELF_LSDA.section
-    if decl is not None and (group := function_comdat_group(decl)) is not None:
+    if sections is not None and decl is not None:
+        separate = sections.options.functions
+        text_section = sections.for_symbol(
+            SectionKind(".text", "ax"),
+            decl,
+            separate=separate,
+            comdat=decl.comdat,
+            prefix=function.section_prefix,
+        )
+        if tables:
+            table_section = sections.for_symbol(
+                SectionKind(".rodata", "a"),
+                decl,
+                separate=separate,
+                comdat=decl.comdat,
+                retain=False,
+            )
+        if plan is not None and (separate or decl.comdat is not None):
+            suffix = "." + section_symbol(decl) if sections.options.unique_names else ""
+            lsda_section = sections.directive(
+                SectionKind(".gcc_except_table" + suffix, "a"), comdat=decl.comdat
+            )
+    elif decl is not None and (group := function_comdat_group(decl)) is not None:
         text_section, table_section, lsda_section = comdat_sections(
             function.name, f"{quoted(group)},comdat"
         )
@@ -443,10 +471,6 @@ def aarch64_emit_function(
         and not any(emits_instruction(op) for op in block.operations[:-1])
     }
     targets = {branch.target for group in branches.values() for branch in group}
-    tables = {
-        block: (format.private_label(f"JTI{function_number}_{n}"), table)
-        for n, (block, table) in enumerate(jump_tables(function))
-    }
     if plan is not None:
         targets.update(landing_block(pad) for pad in plan.pads)
     for block in tables:

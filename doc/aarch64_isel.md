@@ -919,6 +919,15 @@ the frame record takes over, remove both transfers, including the old
 reload's state dependency. A tail hint still emits a call and a return.
 Refuse `musttail` and unsupported conventions.
 
+## ELF section layout
+
+With `-function-sections`, use the shared text prefix from attributes
+and profile data. Jump tables and LSDAs use the function suffix without
+that prefix. All three sections belong to the same group for COMDAT
+functions. With `-data-sections`, the shared global writer chooses the
+section of each definition. These options require ELF. Mach-O uses
+`.subsections_via_symbols`.
+
 ## Linux exception handling
 
 An invoke with a landing pad has a normal continuation and an exceptional

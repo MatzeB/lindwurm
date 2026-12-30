@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 
+from asm_emit.elf_sections import function_section_prefix
 from asm_emit.lsda import ModuleExceptions
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
@@ -89,6 +90,7 @@ from .strength_reduction import aarch64_strength_reduce
 class AArch64Options:
     check_regalloc: bool = False
     strip_definitions: bool = False
+    section_layout: bool = False
     module_exceptions: ModuleExceptions = field(default_factory=ModuleExceptions)
     value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
 
@@ -331,7 +333,12 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             arguments=lambda state: (state.metadata_index,),
         ),
         transfer_stage(
-            lambda _: {"simplify": True},
+            lambda state: {
+                "simplify": True,
+                "section_prefix": function_section_prefix
+                if state.options.section_layout
+                else None,
+            },
             lambda _, p: p,
             lambda: PHASE_STAGES,
             lambda state: state.options.strip_definitions,

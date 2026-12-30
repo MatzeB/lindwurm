@@ -99,6 +99,7 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
         footer=state.footer,
         module=ctx.options.module_exceptions,
         symbols=ctx.symbol_names,
+        sections=ctx.elf_sections,
     )
     state.emitted = ctx.emitted = True
 
@@ -125,6 +126,7 @@ def _emit_module(
         global_symbol_names(module.globals, format),
         format=format,
         data_layout=module.data_layout,
+        sections=ctx.elf_sections,
         module=module,
         declarations=(f for f in module.functions if f.name not in defined),
     )
@@ -145,8 +147,10 @@ def _observe(ctx: CGContext) -> None:
 
 AARCH64_DRIVER = TargetDriver(
     name="aarch64",
-    options=lambda args, _: AArch64Options(
-        check_regalloc=args.check_regalloc, strip_definitions=True
+    options=lambda args, sections: AArch64Options(
+        check_regalloc=args.check_regalloc,
+        strip_definitions=True,
+        section_layout=sections.enabled,
     ),
     symbol_names=lambda globals_, fmt: global_symbol_names(
         globals_, MACHO if fmt is ObjectFormat.MACHO else ELF
@@ -164,7 +168,9 @@ AARCH64_DRIVER = TargetDriver(
     observe=_observe,
     emit_function=_emit_function,
     emit_module=_emit_module,
-    capture_arguments=lambda _: [],
+    capture_arguments=lambda ctx: (
+        ctx.elf_sections.options.arguments() if ctx.elf_sections else []
+    ),
     pass_aliases={},
     analyses={"aarch64.lsda.exception_table": exception_table_notes},
 )
