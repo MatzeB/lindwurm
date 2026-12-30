@@ -1,0 +1,178 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @byte_zero(ptr, i32, i32, i8) nounwind
+declare i32 @half_zero(ptr, i32, i32, i16) nounwind
+declare i32 @byte_unsigned(ptr, i32, i32, i8) nounwind
+declare i32 @half_rhs(ptr, i32, i32, i16) nounwind
+declare i32 @signed_byte(ptr, i32, i32, i8) nounwind
+declare i32 @partial(ptr, i32, i32, i7) nounwind
+}
+g = import generic
+func @byte_zero {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %y:llvm<i32>, %v:llvm<i8>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %n:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %n
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %1
+    > ^f %1
+  ^t(%2:state):
+    g.return
+    > ^exit %2, %x
+  ^f(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// byte_zero:
+// 	ldrb	w0, [x0]
+// 	cbz	w0, .LBB0_2
+// 	mov	w0, w2
+// 	ret
+// .LBB0_2:
+// 	mov	w0, w1
+// 	ret
+// ```
+func @half_zero {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %y:llvm<i32>, %v:llvm<i16>):
+    %a:llvm<i16>, %1:state = g.load %p, %0
+    %n:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %a, %n
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %1
+    > ^f %1
+  ^t(%2:state):
+    g.return
+    > ^exit %2, %x
+  ^f(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// half_zero:
+// 	ldrh	w0, [x0]
+// 	cbnz	w0, .LBB1_2
+// 	mov	w0, w2
+// 	ret
+// .LBB1_2:
+// 	mov	w0, w1
+// 	ret
+// ```
+func @byte_unsigned {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %y:llvm<i32>, %v:llvm<i8>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %n:llvm<i8> = g.iconst [42]
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %n
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %1
+    > ^f %1
+  ^t(%2:state):
+    g.return
+    > ^exit %2, %x
+  ^f(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// byte_unsigned:
+// 	ldrb	w0, [x0]
+// 	cmp	w0, #42
+// 	b.lo	.LBB2_2
+// 	mov	w0, w2
+// 	ret
+// .LBB2_2:
+// 	mov	w0, w1
+// 	ret
+// ```
+func @half_rhs {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %y:llvm<i32>, %v:llvm<i16>):
+    %a:llvm<i16>, %1:state = g.load %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %v, %a
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %1
+    > ^f %1
+  ^t(%2:state):
+    g.return
+    > ^exit %2, %x
+  ^f(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// half_rhs:
+// 	ldrh	w0, [x0]
+// 	cmp	w0, w3, uxth
+// 	b.lo	.LBB3_2
+// 	mov	w0, w2
+// 	ret
+// .LBB3_2:
+// 	mov	w0, w1
+// 	ret
+// ```
+func @signed_byte {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %y:llvm<i32>, %v:llvm<i8>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %n:llvm<i8> = g.iconst [3]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %a, %n
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %1
+    > ^f %1
+  ^t(%2:state):
+    g.return
+    > ^exit %2, %x
+  ^f(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// signed_byte:
+// 	ldrb	w0, [x0]
+// 	sbfm	w0, w0, #0, #7
+// 	cmp	w0, #3
+// 	b.gt	.LBB4_2
+// 	mov	w0, w2
+// 	ret
+// .LBB4_2:
+// 	mov	w0, w1
+// 	ret
+// ```
+func @partial {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %y:llvm<i32>, %v:llvm<i7>):
+    %a:llvm<i7>, %1:state = g.load %p, %0
+    %n:llvm<i7> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %n
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %1
+    > ^f %1
+  ^t(%2:state):
+    g.return
+    > ^exit %2, %x
+  ^f(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// partial:
+// 	ldrb	w0, [x0]
+// 	and	w0, w0, #0x7f
+// 	cbz	w0, .LBB5_2
+// 	mov	w0, w2
+// 	ret
+// .LBB5_2:
+// 	mov	w0, w1
+// 	ret
+// ```

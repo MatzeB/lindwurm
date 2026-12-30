@@ -916,6 +916,23 @@ def _compare_imm(ctx: Context, lhs: Value, number: int, width: int) -> Value | N
     return _flags(_instruction(ctx, name, lhs, imm=magnitude >> shift, shift=shift))
 
 
+def _zero_filled_load(value: Value) -> bool:
+    """A direct LDRB or LDRH defines the whole W register. A rounded
+    load such as i7 can still have padding inside the byte."""
+    if not g.matches(value, ops.I_Load) or _bits(value) not in (8, 16):
+        return False
+    access = g.operation(value).props(ops.LoadProperties)
+    return access.extension is not ExtensionKind.SIGN and (
+        access.memory_bits or _bits(value)
+    ) <= _bits(value)
+
+
+def _compare_operand(ctx: Context, value: Value, signed: bool) -> Value:
+    if not signed and _zero_filled_load(value):
+        return value
+    return _extend(ctx, value, _bits(value), _width(value), signed)
+
+
 def _compare_inputs(op: Operation) -> tuple[Predicate, Value, Value, bool, int | None]:
     """Put constants on the right and extend them as the predicate requires."""
     pred = op.props(ops.CompareProperties).pred
@@ -939,12 +956,17 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     bits = _bits(lhs)
     extended = None
     if bits < width:
-        lhs = _extend(ctx, lhs, bits, width, signed)
+        # CMP can extend its right operand for free. Keep the load on
+        # the left when the other operand needs that extension.
+        if not signed and _zero_filled_load(rhs) and not _zero_filled_load(lhs):
+            lhs, rhs = rhs, lhs
+            pred = swapped(pred)
+        lhs = _compare_operand(ctx, lhs, signed)
         if number is None:
             if bits in (8, 16):
                 extended = rhs, _extension(bits, signed)
             else:
-                rhs = _extend(ctx, rhs, bits, width, signed)
+                rhs = _compare_operand(ctx, rhs, signed)
     elif number is None:
         extended = _extended(rhs)
         if extended is None and (extended := _extended(lhs)) is not None:
@@ -1041,7 +1063,7 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
             return True
     width = _width(lhs)
     if bits < width:
-        lhs = _extend(ctx, lhs, bits, width, False)
+        lhs = _compare_operand(ctx, lhs, False)
     if width == 32:
         name = i.I_CBNZW if nonzero else i.I_CBZW
     else:
@@ -1093,10 +1115,10 @@ def _conditional_compare(
     result = _CONDITIONS[pred]
     fallback = _TRUE_FLAGS[result if either else result ^ 1]
     if bits < width:
-        lhs = _extend(ctx, lhs, bits, width, signed)
+        lhs = _compare_operand(ctx, lhs, signed)
     if number is None:
         if bits < width:
-            rhs = _extend(ctx, rhs, bits, width, signed)
+            rhs = _compare_operand(ctx, rhs, signed)
         name = i.I_CCMPWr if width == 32 else i.I_CCMPXr
         props = name.properties_type(nzcv=fallback, cond=cond ^ either)
         inputs = (lhs, rhs, flags)

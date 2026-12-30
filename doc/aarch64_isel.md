@@ -308,6 +308,12 @@ rotation is R minus L modulo the register width. The highest source bit
 is the logical sign bit minus L, even for a narrow value. If L exceeds
 R, the field starts above zero low bits.
 
+Before CMP, CCMP or a zero branch, a byte or halfword load already
+clears the upper bits of W. For equality and unsigned comparisons,
+keep the load on the left so CMP can extend the other operand. Signed
+ordering still needs sign extension. Keep masks on narrower fields
+within a loaded byte or halfword.
+
 Omit zero extension of a logical right shift. Its constant form extracts
 only source bits and its variable form clears input padding first.
 AND with a nonnegative mask within the logical width also clears
