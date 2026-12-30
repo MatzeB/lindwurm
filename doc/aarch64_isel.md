@@ -266,6 +266,11 @@ low bits or twelve bits shifted left by twelve. Negating a constant can
 exchange ADD and SUB. Prefer the cheaper materialization, with addition
 winning ties.
 
+Fold a single-use product of two variables into MADD on either side of
+an addition, including pointer addition. MSUB subtracts the product
+from its accumulator, so only the right operand can fold. The low bits
+of the result suffice at narrower widths too.
+
 Read multiplication by a power of two as a left shift, including scales
 introduced by GEP. This lets arithmetic, bit-field operations and indexed
 loads and stores absorb the same scales. A standalone negative power of

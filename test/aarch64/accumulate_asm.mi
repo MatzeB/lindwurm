@@ -1,0 +1,108 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @sum(i64, i64, i64)
+declare i32 @difference(i32, i32, i32)
+declare i64 @other_side(i64, i64, i64)
+declare i8 @constant_addend(i8, i8)
+declare ptr @element(i64, i64, ptr)
+declare i64 @shared(i64, i64, i64)
+}
+g = import generic
+func @sum {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %p:llvm<i64> = g.mul %a, %b
+    %v:llvm<i64> = g.add %p, %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sum:
+// 	.cfi_startproc
+// 	madd	x0, x0, x1, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @difference {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>):
+    %p:llvm<i32> = g.mul %a, %b
+    %v:llvm<i32> = g.sub %c, %p
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// difference:
+// 	.cfi_startproc
+// 	msub	w0, w0, w1, w2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @other_side {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %p:llvm<i64> = g.mul %a, %b
+    %v:llvm<i64> = g.sub %p, %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// other_side:
+// 	.cfi_startproc
+// 	madd	x0, x0, x1, xzr
+// 	sub	x0, x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @constant_addend {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %p:llvm<i8> = g.mul %a, %b
+    %1:llvm<i8> = g.iconst [7]
+    %v:llvm<i8> = g.add %p, %1
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// constant_addend:
+// 	.cfi_startproc
+// 	movz	w2, #7
+// 	madd	w0, w0, w1, w2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @element {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<ptr>):
+    %p:llvm<i64> = g.mul %a, %b
+    %v:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %c, %p
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// element:
+// 	.cfi_startproc
+// 	madd	x0, x0, x1, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shared {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %p:llvm<i64> = g.mul %a, %b
+    %v:llvm<i64> = g.add %p, %c
+    %r:llvm<i64> = g.xor %p, %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	madd	x0, x0, x1, xzr
+// 	add	x2, x0, x2
+// 	eor	x0, x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```

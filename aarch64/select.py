@@ -464,6 +464,22 @@ def _extended(value: Value) -> tuple[Value, int] | None:
     return source, _extension(bits, name is ops.I_SExt) | shift
 
 
+def _accumulate(
+    ctx: Context, accumulator: Value, product: Value, subtract: bool
+) -> Value | None:
+    if not g.matches(product, ops.I_Mul) or len(product.uses) != 1:
+        return None
+    lhs, rhs = g.data_inputs(g.operation(product))
+    if g.int_constant(lhs) is not None or g.int_constant(rhs) is not None:
+        return None
+    if subtract:
+        name = i.I_MSUBWrrr if _width(product) == 32 else i.I_MSUBXrrr
+    else:
+        name = i.I_MADDWrrr if _width(product) == 32 else i.I_MADDXrrr
+    addend = None if g.int_constant(accumulator) == 0 else accumulator
+    return _instruction(ctx, name, lhs, rhs, addend)
+
+
 def _binary(ctx: Context, op: Operation) -> Value:
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair
@@ -475,6 +491,12 @@ def _binary(ctx: Context, op: Operation) -> Value:
     width = _width(lhs)
     x = int(width == 64)
     kind = ops.I_Add if op.name is I_PtrAdd else op.name
+    if kind in (ops.I_Add, ops.I_Sub):
+        combined = _accumulate(ctx, lhs, rhs, kind is ops.I_Sub)
+        if combined is None and kind is ops.I_Add:
+            combined = _accumulate(ctx, rhs, lhs, False)
+        if combined is not None:
+            return combined
     if kind is not ops.I_Sub and g.int_constant(lhs) is not None:
         lhs, rhs = rhs, lhs
     if (number := g.int_constant(rhs)) is not None:
