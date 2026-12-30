@@ -53,8 +53,9 @@ arguments our callers passed by call, extension, place and kind of value.
 
 ## Results
 
-- A **refusal**, a compile that ends in a `ValueError` or
-  `NotImplementedError` or a message that says TODO or unsupported, is no
+- A **refusal**, a compile that ends in a `ValueError`,
+  `NotImplementedError` or `RefusedInputError` or a message that says TODO
+  or unsupported, is no
   error; the report counts refusals by message. They limit what a run
   covers: a case refused on one side is linked in two ways instead of four.
 - Any other failure to compile, a wrong value, and a crash of the program
@@ -68,6 +69,21 @@ reduced case, not its number, belongs into a test.
 `--compiler COMMAND` tests another compiler that takes `INPUT.ll -o OUT.s`
 in place of ours, and `--emit-only --keep DIR` writes the modules alone.
 
+## AArch64
+
+`--cpu neoverse-v2` makes AArch64 Linux cases, run under QEMU with the
+cross tools of `scripts/aarch64_run.py`, inside the flake's `aarch64`
+shell, and never by default:
+
+    nix develop .#aarch64 -c python scripts/abi_fuzz.py --cpu neoverse-v2 \
+        --cases 1000 --jobs 8 --llc LLC_23
+
+Their types are those the target compiles: integers to 64 bits and odd
+ones among them, i128, pointers, and structs and arrays of these, and an
+`sret` struct; C and fastcc; direct calls, calls through a pointer and tail
+calls. There are no variadic cases until Linux `va_start` exists, no
+x87 check and no registers to clobber.
+
 `test/unit/test_abi_fuzz.py` runs a few fixed cases; longer runs are made by
 hand after a change to a calling convention, to call lowering or to
 argument legalization. preserve_none is not stable between versions of LLVM
@@ -78,4 +94,4 @@ argument legalization. preserve_none is not stable between versions of LLVM
 - Unwinding through a frame, only invokes that return.
 - Values a variadic callee reads beyond the scalars `va_arg` gives.
 - Swift, GHC, Windows and the other conventions we refuse.
-- Darwin, whose narrow results differ.
+- Darwin, whose narrow results differ, and which QEMU does not run.

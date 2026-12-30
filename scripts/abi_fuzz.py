@@ -13,8 +13,9 @@ and checks the result, values live across the call, the memory it passed
 linked in all four ways; llc with llc is the control, and a case that fails
 there says nothing about us. Every case runs in a process of its own.
 
-A compile that ends in a ValueError, a NotImplementedError or an exception
-that says TODO is a refusal, counted by its message; any other failure to
+A compile that ends in a ValueError, a NotImplementedError, a
+RefusedInputError or an exception that says TODO is a refusal, counted by
+its message; any other failure to
 compile is an error of the compiler, like a wrong value or a crash of the
 program. The exit status is 1 if there was an error.
 
@@ -22,6 +23,8 @@ A case follows from its seed, its number and the CPU alone, so `--case N`
 repeats one; `--keep DIR` keeps the modules of the cases that failed, or of
 all with `--emit-only`, which writes them without compiling. `--compiler`
 runs another compiler instead of this one, as `COMMAND INPUT.ll -o OUT.s`.
+`--cpu neoverse-v2` makes AArch64 Linux cases of integer types, run under
+QEMU inside the flake's `aarch64` shell (scripts/aarch64_run.py).
 doc/abi_fuzz.md describes the cases and what they do not cover.
 """
 
@@ -62,6 +65,25 @@ CPUS: dict[str, tuple[int, str]] = {
     "skylake-avx512": (512, "avx512vl"),
     "znver5": (512, "avx512_vp2intersect"),
 }
+# AArch64 CPUs and their triples, whose code QEMU runs
+# (scripts/aarch64_run.py): integer types and the C conventions only.
+AARCH64_CPUS: dict[str, str] = {"neoverse-v2": "aarch64-unknown-linux-gnu"}
+AARCH64_LAYOUT = (
+    "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128"
+    "-n32:64-S128-Fn32"
+)
+
+
+def header(cpu: str) -> str:
+    """The target lines of a module for `cpu`."""
+    if cpu not in AARCH64_CPUS:
+        return HEADER
+    return (
+        f'target datalayout = "{AARCH64_LAYOUT}"\n'
+        f'target triple = "{AARCH64_CPUS[cpu]}"\n'
+    )
+
+
 COMPILE_SECONDS = 120
 RUN_SECONDS = 20
 
@@ -369,6 +391,8 @@ def make_case(seed: int, number: int, cpu: str) -> Case:
     """The case `number` of `seed`. Its signature is the same for every CPU
     but for the width of its vectors."""
     rng = random.Random(f"{seed}/{number}")  # noqa: S311
+    if cpu in AARCH64_CPUS:
+        return make_aarch64_case(rng, number, cpu)
     limit = CPUS[cpu][0]
     family = rng.random()
     narrow, members = family < 0.25, 0.25 <= family < 0.45
@@ -459,6 +483,64 @@ def make_case(seed: int, number: int, cpu: str) -> Case:
         rng.random() < 0.5,
         rng.random() < 0.5,
         f'noinline "target-cpu"="{cpu}"{width}',
+        rng.getrandbits(32),
+    )
+
+
+AARCH64_SCALARS = (
+    *(integer(n) for n in (1, 8, 16, 32, 64, 32, 64)),
+    *(integer(n) for n in (2, 7, 9, 17, 24, 31, 33, 48, 63)),
+    integer(128),
+    integer(128),
+    POINTER,
+)
+
+
+def aarch64_type(rng: random.Random) -> Type:
+    """A scalar, an i128 or a struct or array of them."""
+    kind = rng.random()
+    if kind < 0.55:
+        return rng.choice(AARCH64_SCALARS)
+    if kind < 0.75:
+        return array(rng.randint(1, 4), rng.choice(AARCH64_SCALARS[:-3]))
+    return struct([rng.choice(AARCH64_SCALARS) for _ in range(rng.randint(1, 4))])
+
+
+def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
+    """A case of the integer subset the AArch64 target compiles."""
+    convention = rng.choice(("ccc", "ccc", "ccc", "fastcc"))
+    arguments = []
+    for index in range(rng.choice((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14))):
+        argument = make_argument(rng, f"a{index}", aarch64_type(rng))
+        arguments.append(argument)
+    result = None
+    if rng.random() < 0.1:
+        memory = struct(
+            [rng.choice(AARCH64_SCALARS[:7]) for _ in range(rng.randint(1, 6))]
+        )
+        result_memory = make_argument(rng, "sret", memory)
+        result_memory.role, result_memory.attributes = "sret", ""
+        result_memory.align = 8
+        arguments.insert(0, result_memory)
+    elif rng.random() < 0.85:
+        result = make_argument(rng, "result", aarch64_type(rng))
+    call = rng.choice(("direct", "direct", "pointer", "tail"))
+    live = [
+        make_argument(rng, f"live{i}", integer(64))
+        for i in range(rng.choice((0, 2, 5, 9)))
+    ]
+    return Case(
+        number,
+        cpu,
+        convention,
+        result,
+        arguments,
+        call,
+        convention if rng.random() < 0.5 else "ccc",
+        live,
+        False,
+        False,
+        f'noinline "target-cpu"="{cpu}"',
         rng.getrandbits(32),
     )
 
@@ -754,7 +836,7 @@ def callee_module(case: Case) -> str:
         w.emit(f"ret {case.result.typ.text} {operand}")
     body = "\n".join(w.lines)
     return (
-        f"; {case.describe()}\n{HEADER}\n{RUNTIME_DECLARATIONS}\n"
+        f"; {case.describe()}\n{header(case.cpu)}\n{RUNTIME_DECLARATIONS}\n"
         + "\n".join(w.globals)
         + f"\n\ndefine {case.convention} {result_type(case, attributes=True)} "
         f"@f{number}({definition_parameters(case)}) #0 {{\n{body}\n}}\n\n"
@@ -849,11 +931,12 @@ def caller_module(case: Case) -> str:
         check_value(w, argument, operand, where)
     for argument, slot in memory:
         check_value(w, argument, slot, where)
-    w.emit(f"call void @abi_x87(ptr {w.text_global(where + ' x87 stack')})")
+    if case.cpu not in AARCH64_CPUS:
+        w.emit(f"call void @abi_x87(ptr {w.text_global(where + ' x87 stack')})")
     w.emit("ret void")
     body = "\n".join(w.lines)
     return (
-        f"; {case.describe()}\n{HEADER}\n{RUNTIME_DECLARATIONS}"
+        f"; {case.describe()}\n{header(case.cpu)}\n{RUNTIME_DECLARATIONS}"
         "declare i32 @__gcc_personality_v0(...)\n"
         f"declare {case.convention} {result_type(case, attributes=True)} "
         f"@f{number}({declaration_parameters(case)}) #0\n\n"
@@ -863,9 +946,7 @@ def caller_module(case: Case) -> str:
     )
 
 
-RUNTIME = (
-    HEADER
-    + r"""
+RUNTIME_CHECKS = r"""
 @abi_failures = internal global i32 0
 @wrong = private constant [38 x i8] c"%s lane %d: got 0x%llx, want 0x%llx\0A\00\00"
 @unaligned = private constant [24 x i8] c"%s: misaligned, at %p\0A\00\00"
@@ -910,7 +991,8 @@ differs:
 done:
   ret void
 }
-
+"""
+RUNTIME_X87 = r"""
 ; A call leaves the x87 stack empty.
 define void @abi_x87(ptr %name) {
   %state = alloca [28 x i8], align 16
@@ -931,17 +1013,18 @@ done:
   ret void
 }
 """
-)
+RUNTIME = HEADER + RUNTIME_CHECKS + RUNTIME_X87
 
 
-def main_module(numbers: Sequence[int]) -> str:
+def main_module(numbers: Sequence[int], cpu: str = "x86-64") -> str:
     """`main N` runs case N and returns whether a check failed."""
     declarations = "".join(f"declare extern_weak void @t{n}()\n" for n in numbers)
     cases = "\n".join(f"    i32 {n}, label %c{n}" for n in numbers)
     blocks = "".join(
         f"c{n}:\n  call void @t{n}()\n  br label %done\n\n" for n in numbers
     )
-    return f"""{RUNTIME}
+    runtime = header(cpu) + RUNTIME_CHECKS if cpu in AARCH64_CPUS else RUNTIME
+    return f"""{runtime}
 {declarations}
 define i32 @main(i32 %argc, ptr %argv) {{
   %address = getelementptr ptr, ptr %argv, i64 1
@@ -1066,7 +1149,9 @@ def compile_other(command: str, source: Path, output: Path) -> str | None:
 
 def is_refusal(error: str) -> bool:
     """Whether the compiler declined the input, rather than failed on it."""
-    return re.search(r"TODO|No ISEL pattern|[Uu]nsupported", error) is not None or (
+    return re.search(
+        r"TODO|No ISEL pattern|[Uu]nsupported|RefusedInputError", error
+    ) is not None or (
         error.startswith(("ValueError", "NotImplementedError", "error: "))
     )
 
@@ -1080,9 +1165,24 @@ def reason(error: str) -> str:
     return re.sub(r"(?<![a-zA-Z])\d+", "N", error)[:160]
 
 
-def assemble(tools: Tools, source: Path) -> str | None:
+def aarch64_tools():  # noqa: ANN201 - aarch64_run.Tools, imported late
+    """The cross tools of scripts/aarch64_run.py, or None outside the flake's
+    `aarch64` shell."""
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import aarch64_run  # noqa: PLC0415 - only for AArch64 CPUs
+
+    return aarch64_run.tools()
+
+
+def assemble(tools: Tools, source: Path, cpu: str = "x86-64") -> str | None:
+    cc = tools.cc
+    if cpu in AARCH64_CPUS:
+        cross = aarch64_tools()
+        assert cross is not None
+        cc = cross.cc
     run = subprocess.run(
-        [tools.cc, "-w", "-c", source.name, "-o", source.stem + ".o"],
+        [cc, "-w", "-c", source.name, "-o", source.stem + ".o"],
         cwd=source.parent,
         capture_output=True,
         text=True,
@@ -1123,7 +1223,7 @@ def run_batch(
     with tempfile.TemporaryDirectory(prefix="abi_fuzz.") as name:
         directory = Path(name)
         cases = {n: make_case(seed, n, cpu) for n in numbers}
-        (directory / "main.ll").write_text(main_module(numbers))
+        (directory / "main.ll").write_text(main_module(numbers, cpu))
         if error := run_llc(tools, directory / "main.ll", directory / "main.o"):
             raise RuntimeError(f"the runtime does not compile: {error}")
         for number, case in cases.items():
@@ -1145,7 +1245,7 @@ def run_batch(
                 if error is not None:
                     kind = "refused" if is_refusal(error) else "compiler error"
                     findings.append(found(kind, error))
-                elif error := assemble(tools, ours):
+                elif error := assemble(tools, ours, cpu):
                     findings.append(found("compiler error", f"assembler: {error}"))
         failed_control: set[int] = set()
         for caller, callee in (
@@ -1207,8 +1307,17 @@ def run_pair(
     program = directory / f"{caller}_{callee}"
     objects = [f"{caller}_caller{n}.o" for n in numbers]
     objects += [f"{callee}_callee{n}.o" for n in numbers]
+    cpu = cases[numbers[0]].cpu
+    command = [tools.cc, "-w", "main.o", *objects, "-lgcc_s", "-lm"]
+    run_prefix: list[str] = []
+    if cpu in AARCH64_CPUS:
+        cross = aarch64_tools()
+        assert cross is not None
+        command = [cross.cc, "-static", f"-L{cross.static_libraries}", "main.o"]
+        command += objects
+        run_prefix = [cross.qemu]
     link = subprocess.run(
-        [tools.cc, "-w", "main.o", *objects, "-lgcc_s", "-lm", "-o", program.name],
+        [*command, "-o", program.name],
         cwd=directory,
         capture_output=True,
         text=True,
@@ -1222,7 +1331,7 @@ def run_pair(
         found = PartialFinding(seed, cases[number], where)
         try:
             run = subprocess.run(
-                [str(program), str(number)],
+                [*run_prefix, str(program), str(number)],
                 capture_output=True,
                 text=True,
                 errors="replace",
@@ -1262,7 +1371,9 @@ def keep_failures(
             ours = directory / f"our_{side}{number}.s"
             if ours.exists():
                 shutil.copy(ours, target)
-        (target / f"main{number}.ll").write_text(main_module([number]))
+        (target / f"main{number}.ll").write_text(
+            main_module([number], cases[number].cpu)
+        )
 
 
 def supported_cpus() -> list[str]:
@@ -1272,7 +1383,10 @@ def supported_cpus() -> list[str]:
     except OSError:
         return []
     flags = set(re.search(r"^flags\s*:(.*)$", text, re.MULTILINE)[1].split())  # ty: ignore[not-subscriptable]
-    return [cpu for cpu, (_, flag) in CPUS.items() if flag in flags]
+    cpus = [cpu for cpu, (_, flag) in CPUS.items() if flag in flags]
+    if aarch64_tools() is not None:
+        cpus += list(AARCH64_CPUS)
+    return cpus
 
 
 def combinations(case: Case) -> Iterator[str]:
@@ -1319,7 +1433,7 @@ def emit_modules(
     for cpu in cpus:
         target = keep / cpu
         target.mkdir(parents=True, exist_ok=True)
-        (target / "main.ll").write_text(main_module(numbers))
+        (target / "main.ll").write_text(main_module(numbers, cpu))
         for number in numbers:
             case = make_case(seed, number, cpu)
             (target / f"callee{number}.ll").write_text(callee_module(case))
@@ -1353,7 +1467,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--cases", type=int, default=100)
     parser.add_argument("--case", type=int, action="append", help="run this case only")
-    parser.add_argument("--cpu", action="append", choices=list(CPUS))
+    parser.add_argument(
+        "--cpu",
+        action="append",
+        choices=[*CPUS, *AARCH64_CPUS],
+        help="x86 CPUs by default; neoverse-v2 for AArch64 Linux under QEMU",
+    )
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--batch", type=int, default=25, help="cases linked together")
     parser.add_argument("--llc", default="llc")
