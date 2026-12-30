@@ -732,6 +732,21 @@ def check_hardening(name: str, features: X86Feature, module: Module | None) -> N
             )
 
 
+# LLVM's CodeModel numbers, as the "Code Model" module flag holds them.
+_CODE_MODELS = {0: "tiny", 1: "small", 2: "kernel", 3: "medium", 4: "large"}
+
+
+def check_code_model(name: str, module: Module | None) -> None:
+    """Refuse function `name` if `module` asks for a code model other than
+    small, the only one we generate: kernel moves absolute addresses to the
+    top 2 GiB, medium and large reach data beyond 2 GiB, and x86 has no tiny
+    model. Without the flag, the model is small."""
+    model = None if module is None else module.module_flag("Code Model")
+    if model not in (None, 1):
+        spelling = _CODE_MODELS.get(model, str(model))
+        raise RefusedInputError(f"@{name}: unsupported Code Model: {spelling}")
+
+
 def _is_fuchsia(triple: bytes) -> bool:
     return any(c.startswith(b"fuchsia") for c in triple.lower().split(b"-"))
 
@@ -1054,6 +1069,7 @@ def policy_from_attributes(
         tune_cpu = "generic" if target_cpu == "x86-64" else target_cpu
     features = subtarget_features(target_cpu, tune_cpu, feature_string)
     check_hardening(name, features, module)
+    check_code_model(name, module)
     function_alignment, loop_alignment = _ALIGNMENT_BY_CPU.get(
         tune_cpu, _DEFAULT_ALIGNMENT
     )

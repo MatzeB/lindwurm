@@ -6,6 +6,7 @@ import pytest
 
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
+from passes.refusal import RefusedInputError
 from x86.gen.features import X86Feature
 from x86.isel.vector import zmm_registers
 from x86.policy import (
@@ -99,6 +100,22 @@ def test_hardening_module_flags_are_refused(flag: str) -> None:
     with pytest.raises(UnsupportedAttributeError, match=message):
         x86_policy(_function("", flags.format(flag, 1)))
     x86_policy(_function("", flags.format(flag, 0)))
+
+
+@pytest.mark.parametrize("model", ["tiny", "small", "kernel", "medium", "large"])
+def test_code_model_other_than_small_is_refused(model: str) -> None:
+    """As -mcmodel; llc's x86 small model is the only one generated."""
+    number = ("tiny", "small", "kernel", "medium", "large").index(model)
+    flags = (
+        f'!llvm.module.flags = !{{!0}}\n!0 = !{{i32 1, !"Code Model", i32 {number}}}\n'
+    )
+    if model == "small":
+        assert x86_policy(_function("", flags)) == x86_policy(_function(""))
+    else:
+        with pytest.raises(
+            RefusedInputError, match=f"@f: unsupported Code Model: {model}"
+        ):
+            x86_policy(_function("", flags))
 
 
 def test_control_flow_protection_is_ignored() -> None:

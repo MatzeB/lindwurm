@@ -23,7 +23,8 @@ The IR's `"warn-stack-size"` attribute compares the fixed frame against its
 byte limit. A frame above the limit produces an LLVM-style warning on
 stderr and still emits assembly successfully.
 
-- `-mcmodel=small` is the supported code model.
+- `-mcmodel=small` is the supported code model; a `"Code Model"` module flag
+  other than small is refused as well, also in IR compiled with `cg_test.py`.
 - `-mrelocation-model=static` enables small-model absolute addressing on
   ELF. Link that assembly into a non-PIE executable.
   `-mrelocation-model=pic` uses position-independent addressing for both
