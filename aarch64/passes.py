@@ -23,7 +23,7 @@ from isel.expand import (
     expand_shift_saturating,
     expand_three_way_compare,
 )
-from isel.generic_build import build_constant, build_value
+from isel.generic_build import build_constant, build_iconst, build_value, function_of
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_rewrite import (
     R_ABS,
@@ -53,6 +53,7 @@ from isel.wide_integers import (
     lower_wide_integers,
 )
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr, PtrAddConstantExpr
+from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType
 from mir.critical_edges import split_critical_edges, split_edges
 from mir.mifunction import MIFunction, is_landing_pad
@@ -186,6 +187,60 @@ def lower_aarch64_remainders(function: MIFunction) -> None:
 _SATURATING = ("llvm.sadd.sat.", "llvm.ssub.sat.", "llvm.uadd.sat.", "llvm.usub.sat.")
 
 
+_SIGNED_SATURATING = ("llvm.sadd.sat.", "llvm.ssub.sat.")
+
+
+def _promoted_saturating(op: Operation, typ: IntegerType) -> Value:
+    """`sadd.sat` or `ssub.sat` narrower than a word, in 32 bits: the
+    operands sign-extended (SXTH folds into the ADD), the exact sum or
+    difference, which overflowed where it differs from its own truncation
+    sign-extended (one CMP with SXTH), and then the bound on its side,
+    `(s >> 31) ^ MAX`."""
+    block = op.block
+    function = function_of(block)
+    word = IntegerType(32)
+    bits = typ.bits
+    adding = op.props(ops.BuiltinCallProperties).callee_name.startswith("llvm.sadd")
+    lhs, rhs = (
+        build_value(block, ops.I_SExt, word, (value,), ops.CastProperties())
+        for value in g.call_arguments(op)
+    )
+    exact = build_value(
+        block,
+        ops.I_Add if adding else ops.I_Sub,
+        word,
+        (lhs, rhs),
+        ops.BinOpProperties(),
+    )
+    narrow = build_value(block, ops.I_Trunc, typ, (exact,), ops.CastProperties())
+    fits = build_value(block, ops.I_SExt, word, (narrow,), ops.CastProperties())
+    overflow = build_value(
+        block,
+        ops.I_ICmp,
+        IntegerType(1),
+        (exact, fits),
+        ops.CompareProperties(pred=Predicate.NE),
+    )
+    sign = build_value(
+        block,
+        ops.I_AShr,
+        word,
+        (exact, build_iconst(function, word, 31)),
+        ops.BinOpProperties(),
+    )
+    bound = build_value(
+        block,
+        ops.I_Xor,
+        word,
+        (sign, build_iconst(function, word, (1 << (bits - 1)) - 1)),
+        ops.BinOpProperties(),
+    )
+    chosen = build_value(
+        block, ops.I_Select, word, (overflow, bound, exact), ops.SelectProperties()
+    )
+    return build_value(block, ops.I_Trunc, typ, (chosen,), ops.CastProperties())
+
+
 def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
     if g.call_properties(op).bundles:
         return False
@@ -203,6 +258,12 @@ def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
         replacement = expand_wide_population_count(op)
     elif wide and name.startswith(_SATURATING):
         replacement = expand_wide_saturating(op)
+    elif name.startswith(_SIGNED_SATURATING) and isinstance(typ, IntegerType):
+        if typ.bits < 32:
+            replacement = _promoted_saturating(op, typ)
+        else:
+            # ADDS or SUBS and CSEL on V, as LLVM's expandAddSubSat().
+            replacement = expand_integer_intrinsic(op, use_signed_overflow=True)
     else:
         replacement = expand_minmax(op) or expand_integer_intrinsic(
             op, use_signed_overflow=False

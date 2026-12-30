@@ -173,6 +173,13 @@ def test_jump_table_range(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_saturating(tmp_path: Path) -> None:
+    """Signed saturating sums and differences, narrow ones promoted to 32
+    bits and wide ones on the overflow flag, give llc's values."""
+    _against_llc(tmp_path, "saturating")
+
+
+@needs_tools
 def test_wide_carry(tmp_path: Path) -> None:
     """i128 sums, differences, compares, a counted borrow and the overflow
     bits, on carry chains of ADDS and ADCS, SUBS and SBCS, give llc's

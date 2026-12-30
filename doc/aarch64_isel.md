@@ -379,9 +379,15 @@ Three-way compares and saturating left shifts take the shared expansions
 (`expand_three_way_compare()`, `expand_shift_saturating()`), at every
 width.
 
-Compute signed saturation from operand and result signs, and unsigned
-saturation from a comparison. Later selection can use flag-setting
-ADDS or SUBS with CSINV or CSEL for saturation.
+Compute unsigned saturation from a comparison. Signed saturation of 32
+or 64 bits is ADDS or SUBS and a CSEL on V of the bound, the result's
+sign flipped by the minimum, as LLVM's expandAddSubSat(). A narrower one
+is computed in 32 bits, where it cannot overflow: the sign-extended
+operands (SXTH or SXTB folds into the ADD or SUB), the exact result, which
+overflowed where it differs from its own truncation sign-extended (CMP
+with SXTH or SXTB), and `(s >> 31) ^ MAX` as the bound. That is two
+instructions fewer than llc, which clamps against both bounds with a
+CMP and CSEL each.
 
 Take `llvm.{s,u}{add,sub,mul}.with.overflow` apart where `extractvalue`
 reads it (aarch64/isel/overflow.py). Of 32 or 64 bits the result becomes the
