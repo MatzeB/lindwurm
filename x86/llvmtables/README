@@ -17,7 +17,7 @@ so formatting the tree never changes them.
 
 The generated feature tables and EVEX_FORMS use Python 3.15's builtin
 frozendict, with dict compatibility for older supported interpreters from
-x86/frozendict_compat.py.
+ir/frozendict_compat.py.
 EVEX_FORMS maps opcode objects to (EVEX opcode, required X86Feature members),
 after both opcodes have been defined. Only predicates the EVEX consumer
 supports (AVX-512F, VL, BW and DQ) are admitted; other predicates, including
