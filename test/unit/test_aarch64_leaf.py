@@ -72,6 +72,22 @@ def test_unsupported_operation() -> None:
 }""")
 
 
+def test_no_split_volatile_load() -> None:
+    with pytest.raises(RefusedInputError, match="@f: cannot split volatile i24 load"):
+        compile_leaf("""define i24 @f(ptr %p) {
+  %r = load volatile i24, ptr %p, align 1
+  ret i24 %r
+}""")
+
+
+def test_no_split_atomic_store() -> None:
+    with pytest.raises(RefusedInputError, match="@f: cannot split atomic i40 store"):
+        compile_leaf("""define void @f(ptr %p, i40 %v) {
+  store atomic i40 %v, ptr %p release, align 8
+  ret void
+}""")
+
+
 def test_musttail_refused() -> None:
     with pytest.raises(RefusedInputError, match=r"@f: .*musttail"):
         compile_leaf("""define i32 @f(i32 %v) {

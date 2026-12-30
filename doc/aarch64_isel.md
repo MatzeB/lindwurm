@@ -233,10 +233,15 @@ example for division by a nonzero constant. Carry parallel loads, joins
 and volatile ordering through scheduling. Ordered divisions pass state
 through. An unordered division has no state result to select.
 Accept byte, halfword, word and doubleword transfers, including pointers
-in the default address space. Legalize i1 to a byte transfer. Mask the
-stored byte and consume only the low bit of the loaded value.
-Refuse atomics and unaligned transfers
-under strict alignment. No addressing mode writes back the base yet.
+in the default address space. Refuse atomics and, under strict alignment,
+unaligned transfers. No addressing mode writes back the base yet.
+
+Round integer memory widths up to whole bytes. A single transfer uses
+the shared scalar legalizer, which clears padding bits on stores. Loads
+keep the declared width for subsequent extensions. For three, five, six
+or seven bytes, apply the [shared little-endian split](isel.md#odd-width-integer-memory)
+before scalar legalization. Refuse volatile accesses that need splitting
+so that a single volatile operation stays a single transfer.
 
 The generic scalar legalizer can form a shared extending load. Fold a
 single extension at selection too. Keep both views of the result, since

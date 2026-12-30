@@ -1,0 +1,92 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @load7(ptr) nounwind
+declare void @store7(ptr, i64) nounwind
+declare void @store19(ptr, i64) nounwind
+declare i64 @load51(ptr) nounwind
+declare void @store61(ptr) nounwind
+}
+g = import generic
+func @load7 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<i7>, %1:state = g.load [align=1] %p, %0
+    %z:llvm<i64> = g.zext %a
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load7:
+// 	ldrb	w0, [x0]
+// 	and	x0, x0, #0x7f
+// 	ret
+// ```
+func @store7 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %a:llvm<i7> = g.trunc %v
+    %1:state = g.store [align=1, volatile=true] %a, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store7:
+// 	and	w1, w1, #0x7f
+// 	strb	w1, [x0]
+// 	ret
+// ```
+func @store19 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %a:llvm<i19> = g.trunc %v
+    %1:state = g.store [align=1] %a, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store19:
+// 	and	w1, w1, #0x7ffff
+// 	strh	w1, [x0]
+// 	ubfm	w1, w1, #16, #23
+// 	strb	w1, [x0, #2]
+// 	ret
+// ```
+func @load51 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<i51>, %1:state = g.load [align=1] %p, %0
+    %z:llvm<i64> = g.sext %a
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load51:
+// 	ldr	w1, [x0]
+// 	ldrh	w2, [x0, #4]
+// 	orr	x1, x1, x2, lsl #32
+// 	ldrb	w0, [x0, #6]
+// 	orr	x1, x1, x0, lsl #48
+// 	sbfm	x0, x1, #0, #50
+// 	ret
+// ```
+func @store61 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i61> = g.iconst [-1]
+    %2:state = g.store [align=1] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store61:
+// 	movn	x1, #57344, lsl #48
+// 	str	x1, [x0]
+// 	ret
+// ```

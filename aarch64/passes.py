@@ -21,16 +21,19 @@ from isel.generic_rewrite import R_GEP, R_RELATIVE_LOAD, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
+from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.phases import GenericPhase
 from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
 from isel.switch import SwitchLoweringPolicy
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr
+from llvm_ir.types import IntegerType
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
 from mir.mioperation import new_mi_operation
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
+from passes.refusal import RefusedInputError
 from passes.stages import (
     StageContext,
     detach_stage,
@@ -81,8 +84,31 @@ def _constant_expression(ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+def _split_memory(ctx: GenericRewriteContext, op: Operation) -> bool:
+    data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
+    typ = g.value_type(data)
+    if (
+        not isinstance(typ, IntegerType)
+        or typ.bits > 64
+        or CARRIERS.memory_bits(typ.bits) is not None
+    ):
+        return False
+    access = op.props(ops.MemoryAccessProperties)
+    if access.volatile or access.ordering is not None:
+        kind = "atomic" if access.ordering is not None else "volatile"
+        raise RefusedInputError(
+            f"@{ctx.function.name}: cannot split {kind} i{typ.bits} {op.name.name}"
+        )
+    return R_SPLIT_ODD_MEMORY.callback(ctx, op)
+
+
 R_CONSTANT_EXPRESSION = RewriteRule(_constant_expression, operations=(ops.I_Constant,))
-_ADDRESSES = rewrites_of(R_CONSTANT_EXPRESSION, R_GEP, R_RELATIVE_LOAD)
+_ADDRESSES = rewrites_of(
+    R_CONSTANT_EXPRESSION,
+    R_GEP,
+    R_RELATIVE_LOAD,
+    RewriteRule(_split_memory, operations=(ops.I_Load, ops.I_Store)),
+)
 
 
 def lower_aarch64_addresses(function: MIFunction) -> None:
