@@ -77,9 +77,10 @@ from .atomics import (
     atomic_opcode,
     releases,
 )
-from .context import Context, _direct_page, _inputs, _instruction, _materialize, _result
+from .context import Context, _inputs, _instruction, _materialize, _result
 from .jump_tables import JUMP_TABLE_DEST32, JUMP_TABLE_DEST64
 from .matchers import _bits, _width
+from .pages import direct_page
 
 
 def _fixed_slot(function: MIFunction, op: Operation) -> StackObject:
@@ -355,9 +356,10 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     else:
         forms = (LOADS if load else STORES)[bits]
     pointer = op.operands[0 if load else 1].value
-    if ref := _direct_page(ctx, pointer, bits // 8):
+    if pages := direct_page(ctx, pointer, bits // 8, op.block):
+        page, ref = pages
         name = forms.scaled
-        inputs = (_instruction(ctx, I_ADRP, label=ref),)
+        inputs = (_instruction(ctx, I_ADRP, label=page),)
         props = name.properties_type(
             offset=ref, align=alignment, volatile=access.volatile
         )

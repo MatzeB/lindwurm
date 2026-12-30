@@ -5,8 +5,9 @@ references, and the extensions a narrow carrier needs or already holds
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
+from graph.dominance import DominatorTree
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import matchers as g
 from isel.carrier_extensions import carrier_extensions
@@ -14,13 +15,11 @@ from isel.carry_chain import CARRY_OPERATIONS
 from isel.dynamic_stack import StackAccess
 from isel.extensions import Extension, ExtensionKind
 from isel.generic_ext_ops import (
-    I_PtrAdd,
     I_WideCompare,
 )
 from isel.generic_ops import (
     I_And,
     I_AShr,
-    I_Global,
     I_ICmp,
     I_IConst,
     I_Load,
@@ -35,7 +34,6 @@ from isel.isel import (
     isel_set_or_enqueue,
 )
 from isel.legalize import known_extended
-from llvm_ir.data_layout import LayoutError
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.linkage import Linkage
@@ -121,6 +119,8 @@ class Context(ISelContext):
     # What narrow carriers of the source hold above their source bits
     # (isel/carrier_extensions.py), solved at the first question.
     carriers: dict[Value, Extension] | None = field(default=None, repr=False)
+    # The source CFG's dominators, for global addresses (pages.py).
+    source_dominators: DominatorTree[Block] | None = field(default=None, repr=False)
 
 
 def _produced(op: Operation) -> Extension | None:
@@ -271,39 +271,6 @@ def _reference(ctx: Context, source: Operation) -> PageReference:
         got=not local,
         private=symbol.linkage is Linkage.PRIVATE,
     )
-
-
-def _direct_page(ctx: Context, pointer: Value, size: int) -> PageReference | None:
-    if len(pointer.uses) != 1:
-        return None
-    offset = 0
-    if g.matches(pointer, I_PtrAdd):
-        pointer, index = g.data_inputs(g.operation(pointer))
-        constant = g.int_constant(index)
-        if constant is None or not 0 < constant < 1 << 20 or constant % size:
-            return None
-        offset = constant
-    if not g.matches(pointer, I_Global) or len(pointer.uses) != 1:
-        return None
-    source = g.operation(pointer)
-    ref = _reference(ctx, source)
-    symbol = source.props(LLVMSourceProperties).value
-    if ref.got or not isinstance(symbol, GlobalVariable):
-        return None
-    # Like performGlobalAddressCombine, stay within the object's allocation
-    # (one past is allowed) and the portable twenty-bit relocation limit.
-    if offset:
-        try:
-            if offset > ctx.source.data_layout.alloc_size(symbol.value_type):
-                return None
-        except LayoutError:
-            return None
-        ref = replace(ref, addend=offset)
-    # Both symbol and addend must be aligned to the access size.
-    alignment = symbol.alignment or ctx.source.data_layout.abi_alignment(
-        symbol.value_type
-    )
-    return ref if alignment >= size else None
 
 
 def _move_width(number: int, width: int) -> int:

@@ -155,7 +155,6 @@ from .context import (
     Context,
     _clears_high_bits,
     _compare_imm,
-    _direct_page,
     _extend,
     _flags,
     _holds_extension,
@@ -179,6 +178,7 @@ from .matchers import (
     left_shift,
     native_funnel,
 )
+from .pages import direct_page
 
 
 def _global(ctx: Context, source: Operation) -> Value:
@@ -416,7 +416,8 @@ def _binary(ctx: Context, op: Operation) -> Value:
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair
         return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
-    if op.name is I_PtrAdd and (ref := _direct_page(ctx, op.results[0], 1)):
+    if op.name is I_PtrAdd and (pages := direct_page(ctx, op.results[0], 1)):
+        ref = pages[1]
         page = _instruction(ctx, I_ADRP, label=ref)
         return _instruction(ctx, I_ADDXri, page, imm=ref, shift=0)
     lhs, rhs = g.data_inputs(op)

@@ -115,7 +115,7 @@ func @read_byte {
 // ```output
 // read_byte:
 // 	.cfi_startproc
-// 	adrp	x0, .Llocal+1
+// 	adrp	x0, .Llocal
 // 	ldrb	w0, [x0, :lo12:.Llocal+1]
 // 	ret
 // 	.cfi_endproc

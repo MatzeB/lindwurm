@@ -109,7 +109,7 @@ func @read_byte {
 // ```output
 // _read_byte:
 // 	.cfi_startproc
-// 	adrp	x0, llocal@PAGE+1
+// 	adrp	x0, llocal@PAGE
 // 	ldrb	w0, [x0, llocal@PAGEOFF+1]
 // 	ret
 // 	.cfi_endproc

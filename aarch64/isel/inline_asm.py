@@ -13,6 +13,7 @@ from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
+    SPECIAL_CALLS,
     I_ExtractValue,
     I_InlineAsmCallBr,
     I_PoisonValue,
@@ -244,6 +245,31 @@ def constraints(op: Operation) -> Constraints[int]:
     if b"|" not in props.constraints:
         _score(op, column)
     return column
+
+
+def prints_symbol(use: OpOperand) -> bool:
+    """Whether the asm argument of `use` is printed as a symbol (S or i),
+    with no register to hold its address."""
+    op = use.owner
+    offset = 0 if op.name in SPECIAL_CALLS else 1
+    position = use.number - offset
+    try:
+        column = constraints(op)
+    except RefusedInputError:
+        return False
+    arguments = g.call_arguments(op)
+    index = 0
+    for c in column.operands:
+        if c.label or (c.output and not c.indirect):
+            continue
+        if index == position:
+            return (
+                not c.indirect
+                and c.tied is None
+                and _immediate(arguments[index], c.codes) is not None
+            )
+        index += 1
+    return False
 
 
 def _output(op: Operation, c: Constraint[int], bits: int) -> Value:

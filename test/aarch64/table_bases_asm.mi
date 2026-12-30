@@ -192,166 +192,177 @@ func @main {
 // 	adrp	x0, a26
 // 	add	x0, x0, :lo12:a26
 // 	adrp	x1, out
-// 	add	x1, x1, :lo12:out
-// 	str	x0, [x1]
+// 	str	x0, [x1, :lo12:out]
 // 	adrp	x2, a27
 // 	add	x2, x2, :lo12:a27
-// 	str	x2, [x1]
+// 	str	x2, [x1, :lo12:out]
 // 	adrp	x3, a28
 // 	add	x3, x3, :lo12:a28
-// 	str	x3, [x1]
+// 	str	x3, [x1, :lo12:out]
 // 	adrp	x4, a29
 // 	add	x4, x4, :lo12:a29
-// 	str	x4, [x1]
+// 	str	x4, [x1, :lo12:out]
 // 	adrp	x5, a0
 // 	add	x5, x5, :lo12:a0
-// 	str	x5, [x1]
+// 	str	x5, [x1, :lo12:out]
 // 	adrp	x6, a1
 // 	add	x6, x6, :lo12:a1
-// 	str	x6, [x1]
+// 	str	x6, [x1, :lo12:out]
 // 	adrp	x7, a2
 // 	add	x7, x7, :lo12:a2
-// 	str	x7, [x1]
+// 	str	x7, [x1, :lo12:out]
 // 	adrp	x8, a3
 // 	add	x8, x8, :lo12:a3
-// 	str	x8, [x1]
+// 	str	x8, [x1, :lo12:out]
 // 	adrp	x9, a4
 // 	add	x9, x9, :lo12:a4
-// 	str	x9, [x1]
+// 	str	x9, [x1, :lo12:out]
 // 	adrp	x10, a5
 // 	add	x10, x10, :lo12:a5
-// 	str	x10, [x1]
+// 	str	x10, [x1, :lo12:out]
 // 	adrp	x11, a6
 // 	add	x11, x11, :lo12:a6
-// 	str	x11, [x1]
+// 	str	x11, [x1, :lo12:out]
 // 	adrp	x12, a7
 // 	add	x12, x12, :lo12:a7
-// 	str	x12, [x1]
+// 	str	x12, [x1, :lo12:out]
 // 	adrp	x13, a8
 // 	add	x13, x13, :lo12:a8
-// 	str	x13, [x1]
+// 	str	x13, [x1, :lo12:out]
 // 	adrp	x14, a9
 // 	add	x14, x14, :lo12:a9
-// 	str	x14, [x1]
+// 	str	x14, [x1, :lo12:out]
 // 	adrp	x15, a10
 // 	add	x15, x15, :lo12:a10
-// 	str	x15, [x1]
+// 	str	x15, [x1, :lo12:out]
 // 	adrp	x16, a11
 // 	add	x16, x16, :lo12:a11
-// 	str	x16, [x1]
+// 	str	x16, [x1, :lo12:out]
 // 	adrp	x17, a12
 // 	add	x17, x17, :lo12:a12
-// 	str	x17, [x1]
+// 	str	x17, [x1, :lo12:out]
 // 	adrp	x18, a13
 // 	add	x18, x18, :lo12:a13
-// 	str	x18, [x1]
-// 	adrp	x19, a14
-// 	add	x19, x19, :lo12:a14
-// 	str	x19, [x1]
-// 	adrp	x20, a15
-// 	add	x20, x20, :lo12:a15
-// 	str	x20, [x1]
-// 	adrp	x21, a16
-// 	add	x21, x21, :lo12:a16
-// 	str	x21, [x1]
-// 	adrp	x22, a17
-// 	add	x22, x22, :lo12:a17
-// 	str	x22, [x1]
-// 	adrp	x23, a18
-// 	add	x23, x23, :lo12:a18
-// 	str	x23, [x1]
-// 	adrp	x24, a19
-// 	add	x24, x24, :lo12:a19
-// 	str	x24, [x1]
-// 	adrp	x25, a20
-// 	add	x25, x25, :lo12:a20
-// 	str	x25, [x1]
-// 	adrp	x26, a21
-// 	add	x26, x26, :lo12:a21
-// 	str	x26, [x1]
-// 	adrp	x27, a22
-// 	add	x27, x27, :lo12:a22
-// 	str	x27, [x1]
-// 	adrp	x28, a23
-// 	add	x28, x28, :lo12:a23
-// 	str	x28, [x1]
-// 	adrp	x28, a24
-// 	add	x28, x28, :lo12:a24
-// 	str	x28, [x1]
-// 	adrp	x28, a25
-// 	add	x28, x28, :lo12:a25
-// 	str	x28, [x1]
-// 	str	x0, [x1]
-// 	str	x2, [x1]
-// 	str	x3, [x1]
-// 	str	x4, [x1]
-// 	str	x5, [x1]
-// 	str	x6, [x1]
-// 	str	x7, [x1]
-// 	str	x8, [x1]
-// 	str	x9, [x1]
-// 	str	x10, [x1]
-// 	str	x11, [x1]
-// 	str	x12, [x1]
-// 	str	x13, [x1]
-// 	str	x14, [x1]
-// 	str	x15, [x1]
-// 	str	x16, [x1]
-// 	str	x17, [x1]
-// 	str	x18, [x1]
-// 	str	x19, [x1]
-// 	str	x20, [x1]
-// 	str	x21, [x1]
-// 	str	x22, [x1]
-// 	str	x23, [x1]
-// 	str	x24, [x1]
-// 	str	x25, [x1]
-// 	str	x26, [x1]
-// 	str	x27, [x1]
+// 	str	x18, [x1, :lo12:out]
+// 	adrp	x1, a14
+// 	add	x1, x1, :lo12:a14
+// 	adrp	x19, out
+// 	str	x1, [x19, :lo12:out]
+// 	adrp	x19, a15
+// 	add	x19, x19, :lo12:a15
+// 	adrp	x20, out
+// 	str	x19, [x20, :lo12:out]
+// 	adrp	x20, a16
+// 	add	x20, x20, :lo12:a16
+// 	adrp	x21, out
+// 	str	x20, [x21, :lo12:out]
+// 	adrp	x21, a17
+// 	add	x21, x21, :lo12:a17
+// 	adrp	x22, out
+// 	str	x21, [x22, :lo12:out]
+// 	adrp	x22, a18
+// 	add	x22, x22, :lo12:a18
+// 	adrp	x23, out
+// 	str	x22, [x23, :lo12:out]
+// 	adrp	x23, a19
+// 	add	x23, x23, :lo12:a19
+// 	adrp	x24, out
+// 	str	x23, [x24, :lo12:out]
+// 	adrp	x24, a20
+// 	add	x24, x24, :lo12:a20
+// 	adrp	x25, out
+// 	str	x24, [x25, :lo12:out]
+// 	adrp	x25, a21
+// 	add	x25, x25, :lo12:a21
+// 	adrp	x26, out
+// 	str	x25, [x26, :lo12:out]
+// 	adrp	x26, a22
+// 	add	x26, x26, :lo12:a22
+// 	adrp	x27, out
+// 	str	x26, [x27, :lo12:out]
 // 	adrp	x27, a23
 // 	add	x27, x27, :lo12:a23
-// 	str	x27, [x1]
-// 	adrp	x27, a24
-// 	add	x27, x27, :lo12:a24
-// 	str	x27, [x1]
-// 	str	x28, [x1]
-// 	str	x0, [x1]
-// 	str	x2, [x1]
-// 	str	x3, [x1]
-// 	str	x4, [x1]
-// 	str	x5, [x1]
-// 	str	x6, [x1]
-// 	str	x7, [x1]
-// 	str	x8, [x1]
-// 	str	x9, [x1]
-// 	str	x10, [x1]
-// 	str	x11, [x1]
-// 	str	x12, [x1]
-// 	str	x13, [x1]
-// 	str	x14, [x1]
-// 	str	x15, [x1]
-// 	str	x16, [x1]
-// 	str	x17, [x1]
-// 	str	x18, [x1]
-// 	str	x19, [x1]
-// 	str	x20, [x1]
-// 	str	x21, [x1]
-// 	str	x22, [x1]
-// 	str	x23, [x1]
-// 	str	x24, [x1]
-// 	str	x25, [x1]
-// 	str	x26, [x1]
+// 	adrp	x28, out
+// 	str	x27, [x28, :lo12:out]
+// 	adrp	x28, a24
+// 	add	x28, x28, :lo12:a24
+// 	adrp	x27, out
+// 	str	x28, [x27, :lo12:out]
+// 	adrp	x27, a25
+// 	add	x27, x27, :lo12:a25
+// 	adrp	x28, out
+// 	str	x27, [x28, :lo12:out]
+// 	str	x0, [x28, :lo12:out]
+// 	str	x2, [x28, :lo12:out]
+// 	str	x3, [x28, :lo12:out]
+// 	str	x4, [x28, :lo12:out]
+// 	str	x5, [x28, :lo12:out]
+// 	str	x6, [x28, :lo12:out]
+// 	str	x7, [x28, :lo12:out]
+// 	str	x8, [x28, :lo12:out]
+// 	str	x9, [x28, :lo12:out]
+// 	str	x10, [x28, :lo12:out]
+// 	str	x11, [x28, :lo12:out]
+// 	str	x12, [x28, :lo12:out]
+// 	str	x13, [x28, :lo12:out]
+// 	str	x14, [x28, :lo12:out]
+// 	str	x15, [x28, :lo12:out]
+// 	str	x16, [x28, :lo12:out]
+// 	str	x17, [x28, :lo12:out]
+// 	str	x18, [x28, :lo12:out]
+// 	str	x1, [x28, :lo12:out]
+// 	str	x19, [x28, :lo12:out]
+// 	str	x20, [x28, :lo12:out]
+// 	str	x21, [x28, :lo12:out]
+// 	str	x22, [x28, :lo12:out]
+// 	str	x23, [x28, :lo12:out]
+// 	str	x24, [x28, :lo12:out]
+// 	str	x25, [x28, :lo12:out]
+// 	str	x26, [x28, :lo12:out]
+// 	adrp	x26, a23
+// 	add	x26, x26, :lo12:a23
+// 	str	x26, [x28, :lo12:out]
+// 	adrp	x26, a24
+// 	add	x26, x26, :lo12:a24
+// 	str	x26, [x28, :lo12:out]
+// 	str	x27, [x28, :lo12:out]
+// 	str	x0, [x28, :lo12:out]
+// 	str	x2, [x28, :lo12:out]
+// 	str	x3, [x28, :lo12:out]
+// 	str	x4, [x28, :lo12:out]
+// 	str	x5, [x28, :lo12:out]
+// 	str	x6, [x28, :lo12:out]
+// 	str	x7, [x28, :lo12:out]
+// 	str	x8, [x28, :lo12:out]
+// 	str	x9, [x28, :lo12:out]
+// 	str	x10, [x28, :lo12:out]
+// 	str	x11, [x28, :lo12:out]
+// 	str	x12, [x28, :lo12:out]
+// 	str	x13, [x28, :lo12:out]
+// 	str	x14, [x28, :lo12:out]
+// 	str	x15, [x28, :lo12:out]
+// 	str	x16, [x28, :lo12:out]
+// 	str	x17, [x28, :lo12:out]
+// 	str	x18, [x28, :lo12:out]
+// 	str	x1, [x28, :lo12:out]
+// 	str	x19, [x28, :lo12:out]
+// 	str	x20, [x28, :lo12:out]
+// 	str	x21, [x28, :lo12:out]
+// 	str	x22, [x28, :lo12:out]
+// 	str	x23, [x28, :lo12:out]
+// 	str	x24, [x28, :lo12:out]
+// 	str	x25, [x28, :lo12:out]
 // 	adrp	x0, a22
 // 	add	x0, x0, :lo12:a22
-// 	str	x0, [x1]
+// 	str	x0, [x28, :lo12:out]
 // 	adrp	x0, a23
 // 	add	x0, x0, :lo12:a23
-// 	str	x0, [x1]
-// 	str	x27, [x1]
-// 	str	x28, [x1]
-// 	ldr	x1, [x1]
-// 	ldrb	w1, [x1]
-// 	sub	w0, w1, #25
+// 	str	x0, [x28, :lo12:out]
+// 	str	x26, [x28, :lo12:out]
+// 	str	x27, [x28, :lo12:out]
+// 	ldr	x28, [x28, :lo12:out]
+// 	ldrb	w28, [x28]
+// 	sub	w0, w28, #25
 // 	ldp	x27, x28, [sp, #64]
 // 	ldp	x25, x26, [sp, #48]
 // 	ldp	x23, x24, [sp, #32]

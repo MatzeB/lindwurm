@@ -1,0 +1,218 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// A global's accesses take the low part of its address (:lo12:) when one
+// ADRP serves all their offsets: loads on two paths and a store, fields
+// within the alignment. A field beyond the alignment keeps the ADD base
+// for all, and so does a byte-aligned array in word accesses. An indexed
+// read or an inline assembly memory operand needs the full address, and
+// the accesses next to it read it too; a symbol operand of inline
+// assembly prints the name and leaves the access to fold. A symbol
+// through the GOT keeps its loaded address.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@flag = dso_local global i32 0, align 4
+@pair = dso_local global [2 x i32] zeroinitializer, align 8
+@wide = dso_local global [1024 x i32] zeroinitializer, align 4
+@bytes = dso_local global [16 x i8] zeroinitializer, align 1
+@table = dso_local global [64 x i32] zeroinitializer, align 4
+@extern = external global i32, align 4
+declare i32 @two_paths(i1)
+declare i32 @fields()
+declare i32 @far_fields()
+declare i32 @misaligned()
+declare i32 @indexed(i64)
+declare i32 @through_got()
+@inasm = dso_local global i32 0, align 4
+@named = dso_local global i32 0, align 4
+declare i32 @asm_readers()
+}
+g = import generic
+func @two_paths {
+  ^entry(%0:state, %c:llvm<i1>):
+    %flag:llvm<ptr> = g.global [@flag]
+    %1:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%2:state):
+    %x:llvm<i32>, %3:state = g.load [align=4] %flag, %2
+    %y:llvm<i32> = g.add %x, %1
+    g.br
+    > ^join %3, %y
+  ^b(%4:state):
+    %z:llvm<i32>, %5:state = g.load [align=4] %flag, %4
+    g.br
+    > ^join %5, %z
+  ^join(%6:state, %v:llvm<i32>):
+    %7:state = g.store [align=4] %v, %flag, %6
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// two_paths:
+// 	.cfi_startproc
+// 	adrp	x1, flag
+// 	tbz	w0, #0, .LBB0_2
+// 	ldr	w0, [x1, :lo12:flag]
+// 	add	w0, w0, #1
+// 	b	.LBB0_3
+// .LBB0_2:
+// 	ldr	w0, [x1, :lo12:flag]
+// .LBB0_3:
+// 	str	w0, [x1, :lo12:flag]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fields {
+  ^entry(%0:state):
+    %pair:llvm<ptr> = g.global [@pair]
+    %a:llvm<i32>, %1:state = g.load [align=8] %pair, %0
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @pair, i64 4)"]
+    %b:llvm<i32>, %3:state = g.load [align=4, min_object_offset=4] %2, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:state = g.store [align=8] %b, %pair, %4
+    %6:state = g.store [align=4, min_object_offset=4] %a, %2, %5
+    %s:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %6, %s
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// fields:
+// 	.cfi_startproc
+// 	adrp	x0, pair
+// 	ldr	w1, [x0, :lo12:pair+4]
+// 	ldr	w2, [x0, :lo12:pair]
+// 	str	w1, [x0, :lo12:pair]
+// 	str	w2, [x0, :lo12:pair+4]
+// 	add	w0, w2, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @far_fields {
+  ^entry(%0:state):
+    %wide:llvm<ptr> = g.global [@wide]
+    %a:llvm<i32>, %1:state = g.load [align=4] %wide, %0
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @wide, i64 2048)"]
+    %b:llvm<i32>, %3:state = g.load [align=4, min_object_offset=2048] %2, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:state = g.store [align=4, min_object_offset=2048] %a, %2, %4
+    %6:state = g.store [align=4] %b, %wide, %5
+    g.return
+    > ^exit %6, %a
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// far_fields:
+// 	.cfi_startproc
+// 	adrp	x0, wide
+// 	add	x0, x0, :lo12:wide
+// 	ldr	w1, [x0]
+// 	ldr	w2, [x0, #2048]
+// 	str	w1, [x0, #2048]
+// 	str	w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @misaligned {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @bytes, i64 4)"]
+    %a:llvm<i32>, %2:state = g.load [align=1, min_object_offset=4] %1, %0
+    %bytes:llvm<ptr> = g.global [@bytes]
+    %b:llvm<i32>, %3:state = g.load [align=1] %bytes, %0
+    %4:state = g.state_join %2:state, %3:state
+    %s:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// misaligned:
+// 	.cfi_startproc
+// 	adrp	x0, bytes
+// 	add	x0, x0, :lo12:bytes
+// 	ldp	w0, w1, [x0]
+// 	add	w0, w1, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @indexed {
+  ^entry(%0:state, %i:llvm<i64>):
+    %table:llvm<ptr> = g.global [@table]
+    %1:llvm<i64> = g.iconst [0]
+    %p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[64 x i32]>] %table, %1, %i
+    %a:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %b:llvm<i32>, %3:state = g.load [align=4] %table, %0
+    %4:state = g.state_join %2:state, %3:state
+    %s:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// indexed:
+// 	.cfi_startproc
+// 	adrp	x1, table
+// 	add	x1, x1, :lo12:table
+// 	ldr	w0, [x1, x0, lsl #2]
+// 	ldr	w1, [x1]
+// 	add	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @through_got {
+  ^entry(%0:state):
+    %extern:llvm<ptr> = g.global [@extern]
+    %a:llvm<i32>, %1:state = g.load [align=4] %extern, %0
+    %2:llvm<i32> = g.iconst [1]
+    %b:llvm<i32> = g.add %a, %2
+    %3:state = g.store [align=4] %b, %extern, %1
+    g.return
+    > ^exit %3, %a
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// through_got:
+// 	.cfi_startproc
+// 	adrp	x0, :got:extern
+// 	ldr	x0, [x0, :got_lo12:extern]
+// 	ldr	w1, [x0]
+// 	add	w2, w1, #1
+// 	str	w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @asm_readers {
+  ^entry(%0:state):
+    %inasm:llvm<ptr> = g.global [@inasm]
+    %1:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false))), asm_string=b"str wzr, $0", constraints=b"=*m", function_type=llvm<"void (ptr)">, side_effects=true] %inasm, %0
+    %a:llvm<i32>, %2:state = g.load [align=4] %inasm, %1
+    %named:llvm<ptr> = g.global [@named]
+    %3:state = g.inline_asm_call [asm_string=b".quad ${0:c}", constraints=b"S", function_type=llvm<"void (ptr)">, side_effects=true] %named, %2
+    %b:llvm<i32>, %4:state = g.load [align=4] %named, %3
+    %s:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// asm_readers:
+// 	.cfi_startproc
+// 	adrp	x0, inasm
+// 	add	x0, x0, :lo12:inasm
+// 	//APP
+// 	str wzr, [x0]
+// 	//NO_APP
+// 	ldr	w0, [x0]
+// 	adrp	x1, named
+// 	//APP
+// 	.quad named
+// 	//NO_APP
+// 	ldr	w1, [x1, :lo12:named]
+// 	add	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```

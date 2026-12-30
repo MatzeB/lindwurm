@@ -544,10 +544,27 @@ Expand constant GEPs in function bodies into the same generic address
 operations as variable GEPs. Leave initializers for `asm_emit.data`.
 
 Use ADRP for the page. For a local symbol add the low twelve bits with
-ADD. A single load or store can take the low relocation itself if the
-object alignment guarantees the low bits discarded by its scale are zero.
-Otherwise materialize the address before the access. A GOT access instead
+ADD. A load or store can take the low relocation itself if the object
+alignment guarantees the low bits discarded by its scale are zero, and
+then needs only the ADRP (aarch64/isel/pages.py). A GOT access instead
 loads the pointer from its entry, which is invariant during the function.
+
+The accesses of one global decide together, unlike llc, which folds per
+access. They fold when one ADRP serves every offset the function uses:
+an offset whose access ends within the symbol's alignment, up to a page,
+is on the symbol's page and shares its ADRP, which llc does not; an
+offset beyond needs an ADRP of its own. Several pages would each take an
+ADRP and a register over a loop, or be rematerialized at every access,
+where one ADRP and ADD serve all offsets as immediates; a word array read
+at eight neighbouring offsets in a loop took one instruction more per
+round folded. A single access always folds. An access also keeps the
+full address when a reader that needs it (an indexed access, an escaping
+pointer, an inline assembly memory operand) runs in its block or in one
+that dominates it: the ADD is executed anyway, and folding would only add
+an ADRP. A symbol operand of inline assembly prints the name and needs no
+register. Executed-instruction counts decided these rules; they say
+nothing about ADRP and LDR fusion or about the cost of the extra
+registers on real hardware.
 
 Refuse nonzero module flags for branch target enforcement, return address
 signing and the guarded control stack. Zero leaves these protections off.
@@ -562,10 +579,10 @@ whose linkage or visibility implies it. On Mach-O also address strong data
 definitions in the image directly. For nonlocal function addresses use
 the GOT even on Mach-O. A function's body can be absent from a capture.
 
-A single-use global with one constant offset can carry the offset on
-both halves. Keep it positive, below 2^20 and at most the allocation
-size, as in LLVM. A scaled access also needs the addend aligned to its
-size. Keep separate offsets on shared bases and never offset a GOT entry.
+A global with one constant offset can carry the offset on both halves.
+Keep it positive, below 2^20 and at most the allocation size, as in
+LLVM. A scaled access also needs the addend aligned to its size. Never
+offset a GOT entry.
 
 Both halves carry the same symbol reference, printed as `@name`,
 `private @name` or `got @name` in MIR, with an optional `plus N`
