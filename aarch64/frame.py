@@ -30,6 +30,7 @@ from mir.mioperation import (
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import input_state, join_states, state_result, type_state
 from mir.registers import Register, assigned_register
+from mir.stack_model import StackModel
 from passes.analysis import AnalysisManager
 from passes.refusal import RefusedInputError
 from regalloc.callee_saves import (
@@ -43,6 +44,11 @@ from regalloc.callee_saves import (
 )
 from regalloc.frame_placement import RegisterValues, choose_save_point, dominated
 from regalloc.liveness import compute_liveness
+from regalloc.stack_ssa import (
+    StackAccess,
+    reconstruct_stack_contents,
+    remove_stack_contents,
+)
 
 from .gen import instructions as i
 from .gen import registers as r
@@ -162,6 +168,31 @@ def _placement(
     return save
 
 
+def _spill_accesses(function: MIFunction, saved: set[StackObject]) -> list[StackAccess]:
+    """The spills and reloads of the allocator's slots in schedule order,
+    for contents SSA (regalloc/stack_ssa.py): whole slots, read or written
+    by nothing else."""
+    accesses = []
+    for block in function.blocks:
+        for op in block.operations:
+            if op.name not in (STACK_LOAD, STACK_STORE):
+                continue
+            slot = op.props(StackProperties).slot
+            if (
+                slot in saved
+                or slot.model is not StackModel.DIRECT_ACCESSES
+                or not slot.does_not_escape
+                or slot.incoming_offset is not None
+                or slot.outgoing_offset is not None
+            ):
+                continue
+            store = op.name is STACK_STORE
+            accesses.append(
+                StackAccess(op, slot, reads=not store, writes=store, full_write=store)
+            )
+    return accesses
+
+
 def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     spills: dict[StackObject, SpillSlot] = {}
     calls = False
@@ -173,6 +204,10 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             elif op.has_trait(IS_CALL):
                 calls = True
     saves = callee_saves(function, spills, _HOOKS) if spills else []
+    # The save area takes no part: its slots are no spills of the body.
+    reconstruct_stack_contents(
+        function, _spill_accesses(function, {save.slot for save in saves})
+    )
     slots = {save.register: save.slot for save in saves}
     fp = policy.frame_pointer == "all" or (calls and policy.frame_pointer != "none")
     # A non-returning path has no exit edge keeping the caller's values
@@ -478,6 +513,7 @@ def lower_aarch64_frame(function: MIFunction) -> None:
     assert isinstance(policy, AArch64Policy)
     frame = _layout(function, policy)
     function.add_property(FRAME_LAYOUTED)
+    remove_stack_contents(function)
     _remove_lifetimes(function)
     if function.stack_objects:
         if frame.size:
