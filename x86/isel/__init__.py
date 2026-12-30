@@ -37,6 +37,7 @@ from isel.branch_conditions import logical_parts
 from isel.call_signature import call_argument_attributes, call_argument_types
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.calls import callee_name
+from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
 from isel.generic_analysis.bounds import dominated_upper_bound, unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
@@ -1387,24 +1388,6 @@ def _match_or_funnel_shift(
     return None
 
 
-# Intrinsics LLVM's SelectionDAGBuilder discards: optimizer facts and markers
-# without code. `llvm.var.annotation.*` is overloaded on its pointers.
-_DISCARDED_INTRINSICS = frozenset(
-    (
-        "llvm.assume",
-        "llvm.experimental.noalias.scope.decl",
-        "llvm.sideeffect",
-        "llvm.var.annotation",
-    )
-)
-
-
-def _is_discarded_intrinsic(name: str) -> bool:
-    return name in _DISCARDED_INTRINSICS or name.startswith(
-        ("llvm.var.annotation.", "llvm.invariant.end.")
-    )
-
-
 def isel_undef_value(register_class: RegisterClass, block: Block) -> Value:
     """Bits nobody chose, of `register_class`, for reads in `block`: a fresh
     ARBITRARY there (doc/arbitrary_and_undef.md). It stays uncommitted, never
@@ -2265,7 +2248,7 @@ def _isel_builtin(
         isel_map_state(ctx, llvm_call, state)
         return state, address
 
-    if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
+    if is_lifetime_marker(target_name):
         pointer = source_operands[-1]
         # Old captures can contain transparent markers, with no ordering
         # against accesses. Those cannot authorize storage reuse.
@@ -2296,7 +2279,7 @@ def _isel_builtin(
         # Do not materialize a pointer used only by these markers.
         return _isel_builtin_state(ctx, llvm_call), None
 
-    if _is_discarded_intrinsic(target_name):
+    if is_discarded_intrinsic(target_name):
         if g.call_properties(llvm_call).function_type.return_type is not llvm_typ_void:
             raise ValueError(f"Invalid intrinsic {target_name}")
         # Facts for the optimizer and markers without code, as LLVM's
@@ -2474,7 +2457,7 @@ def _isel_call(
     """A call, a tail call, or with `invoke` the call as terminator of its
     block (`x86/isel/_isel_eh.py` adds the edges and maps the result)."""
     if llvm_call.name is generic_ops.I_BuiltinCall:
-        if g.call_properties(llvm_call).bundles and not _is_discarded_intrinsic(
+        if g.call_properties(llvm_call).bundles and not is_discarded_intrinsic(
             llvm_call.props(BuiltinCallProperties).callee_name
         ):
             raise Exception("TODO: Call with operand bundles")
@@ -2494,7 +2477,7 @@ def _isel_call(
     if g.call_properties(llvm_call).bundles and (
         not (
             isinstance(target_payload, LLVMGlobalValue)
-            and _is_discarded_intrinsic(target_payload.name)
+            and is_discarded_intrinsic(target_payload.name)
         )
     ):
         # Their inputs are operands behind the arguments; taking them for
@@ -9745,11 +9728,8 @@ def _select_function(ctx: X86ISel) -> MIFunction:
 
     for block in ctx.source.blocks[:-1]:
         for instruction in block:
-            if (
-                instruction.name is generic_ops.I_BuiltinCall
-                and _is_discarded_intrinsic(
-                    instruction.props(BuiltinCallProperties).callee_name
-                )
+            if instruction.name is generic_ops.I_BuiltinCall and is_discarded_intrinsic(
+                instruction.props(BuiltinCallProperties).callee_name
             ):
                 _isel_builtin(ctx, instruction)
             if instruction.name in (

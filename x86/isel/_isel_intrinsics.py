@@ -32,7 +32,7 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
 - `get.rounding` and `set.rounding` go through the x87 control word and
   MXCSR (`x86/isel/_isel_rounding.py`).
 - `invariant.start` gives an unspecified pointer that only `invariant.end`
-  reads, which is discarded (`_DISCARDED_INTRINSICS`).
+  reads, which is discarded (isel/discarded_intrinsics.py).
 - `prefetch` of data is PREFETCHT0, T1, T2 or NTA by locality, and a write
   prefetch PREFETCHW where the CPU has it, as LLVM's patterns choose; in the
   state chain like a load. An instruction prefetch passes the state on, as
