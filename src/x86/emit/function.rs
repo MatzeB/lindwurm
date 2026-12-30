@@ -1994,6 +1994,8 @@ fn inline_asm_operand(
         }
     } else if let Some(modifier) = modifier {
         register = vector_register_width(register, modifier)?;
+    } else if CLS_VR512.contains(register) {
+        register = selected(register, default_sub_register(cx, operation, entry)?)?;
     }
     if intel {
         return Ok(register.info().asm_name.into());

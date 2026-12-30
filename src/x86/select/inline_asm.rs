@@ -16,20 +16,21 @@ use crate::mir::generic::GenericOp;
 use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
 use crate::x86::available_registers::missing_register_units;
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureEGPR, Features};
+use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureEGPR, FeatureVLX, Features};
 use crate::x86::inline_asm::{
     ColumnError, Constraint, Constraints, GPR_CLASSES, gpr_class, gpr_subregister,
     parse_constraints, permits_memory, permits_reload,
 };
 use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, KMOVDkr, KMOVDrk, KMOVQkr, KMOVQrk, KMOVWkr, KMOVWrk, MOV64toPQIrr,
-    MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode, SHL32ri, SHR32ri,
+    MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode, SHL32ri, SHR32ri, VEXTRACTF32X4Zrri,
+    VEXTRACTF64X4Zrri, VMOV64toPQIZrr, VMOVAPSZrr, VMOVDI2PDIZrr, VMOVPDI2DIZrr, VMOVPQIto64Zrr,
 };
 use crate::x86::operands::{AddressProps, AsmOperand, AsmOperandKind, AsmOperands, PropValue};
 use crate::x86::registers::{
     CLS_GR64, CLS_VK16WM, CLS_VK32WM, CLS_VK64, CLS_VK64WM, CLS_VR128, CLS_VR128X, CLS_VR256,
     CLS_VR256X, CLS_VR512, Register, RegisterClass, RegisterUnits, SubRegIndex, sub_8bit,
-    sub_8bit_hi, sub_16bit, sub_32bit,
+    sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm, sub_ymm,
 };
 
 impl Selector<'_> {
@@ -244,6 +245,7 @@ enum Deferred {
     /// A float or double in a general-purpose register, or an integer in an XMM one, moved there by
     /// the opcode.
     Move(Opcode, ValueId),
+    ThroughZmm(ValueId, RegisterClass),
     /// A byte in a high-byte register, shifted to its place in the enclosing one: transfers to a
     /// fixed register copy all of it, and no `movb` to AH can read a register that needs REX.
     HighByte(ValueId),
@@ -293,11 +295,20 @@ impl RegisterBinding {
         } else if matches!(location, Location::Register(r) if CLS_VR128X.contains(r))
             && !is_vector(ty)
         {
-            Some(if bits == 32 {
-                (MOVDI2PDIrr, MOVPDI2DIrr)
-            } else {
-                (MOV64toPQIrr, MOVPQIto64rr)
-            })
+            // Only EVEX transfers reach high XMM registers, even without VL.
+            Some(
+                if matches!(location, Location::Register(r) if !CLS_VR128.contains(r)) {
+                    if bits == 32 {
+                        (VMOVDI2PDIZrr, VMOVPDI2DIZrr)
+                    } else {
+                        (VMOV64toPQIZrr, VMOVPQIto64Zrr)
+                    }
+                } else if bits == 32 {
+                    (MOVDI2PDIrr, MOVPDI2DIrr)
+                } else {
+                    (MOV64toPQIrr, MOVPQIto64rr)
+                },
+            )
         } else {
             None
         };
@@ -349,6 +360,27 @@ impl RegisterBinding {
         let bits = ctx.asm_bits(ty)?;
         if let Some(register) = constraint.register {
             let (location, part) = fixed(register, ty, bits)?;
+            if is_vector(ty) && !ctx.policy.features.contains(FeatureVLX) {
+                // Without VL, transfer the enclosing ZMM and keep the named view for the template.
+                let (view, extract) =
+                    if CLS_VR128X.contains(location) && !CLS_VR128.contains(location) {
+                        (sub_xmm, VEXTRACTF32X4Zrri)
+                    } else if CLS_VR256X.contains(location) && !CLS_VR256.contains(location) {
+                        (sub_ymm, VEXTRACTF64X4Zrri)
+                    } else {
+                        return Self::new(Location::Register(location), part, ty, bits);
+                    };
+                return Ok(Self {
+                    location: Location::Register(
+                        CLS_VR512.outer_register(location).expect("enclosing ZMM"),
+                    ),
+                    part: Some(view),
+                    ty: ty.clone(),
+                    bits,
+                    read: Some(VMOVAPSZrr),
+                    write: Some(extract),
+                });
+            }
             return Self::new(Location::Register(location), part, ty, bits);
         }
         let class = register_class(constraint, ty, bits)?;
@@ -462,6 +494,14 @@ impl Selector<'_> {
         deferred: &mut Vec<Deferred>,
     ) -> Input {
         deferred.push(match binding.read {
+            Some(VMOVAPSZrr) => Deferred::ThroughZmm(
+                argument,
+                if binding.part == Some(sub_xmm) {
+                    CLS_VR128
+                } else {
+                    CLS_VR256
+                },
+            ),
             Some(SHL32ri) => Deferred::HighByte(argument),
             read if binding.ty == LlvmType::Integer(1) => Deferred::Boolean(argument, read),
             Some(opcode) => Deferred::Move(opcode, argument),
@@ -1210,7 +1250,20 @@ impl Selector<'_> {
         let mut results: Vec<ValueId> = self.cx.operation(built.op).results()[1..].to_vec();
         // Python moves an output out of its register as it adds the result.
         for (index, opcode) in output_moves {
-            results[index] = if opcode == SHR32ri {
+            results[index] = if matches!(opcode, VEXTRACTF32X4Zrri | VEXTRACTF64X4Zrri) {
+                let low = if opcode == VEXTRACTF32X4Zrri {
+                    CLS_VR128
+                } else {
+                    CLS_VR256
+                };
+                self.build(
+                    MachineBuilder::new(opcode, block)
+                        .imm("idx", 0)
+                        .reg("src1", results[index])
+                        .constraint("dst", Type::Class(ClassConstraint::new(low))),
+                )?
+                .result("dst")
+            } else if opcode == SHR32ri {
                 self.shift_high_byte(block, opcode, results[index])?
             } else {
                 self.register_move(block, opcode, results[index])?
@@ -1226,6 +1279,16 @@ impl Selector<'_> {
                         Some(opcode) => self.register_move(block, opcode, extended)?,
                         None => extended,
                     }
+                }
+                Deferred::ThroughZmm(argument, low) => {
+                    let mut source = ClassConstraint::new(low);
+                    source.outer = Some(CLS_VR512);
+                    self.build(
+                        MachineBuilder::new(VMOVAPSZrr, block)
+                            .reg("src", self.input_of(argument))
+                            .constraint("src", Type::Class(source)),
+                    )?
+                    .result("dst")
                 }
                 Deferred::Move(opcode, argument) => self.register_move(block, opcode, argument)?,
                 Deferred::HighByte(argument) => self.shift_high_byte(block, SHL32ri, argument)?,
