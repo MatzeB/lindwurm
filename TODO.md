@@ -475,6 +475,20 @@ See doc/block_layout.md, doc/tail_duplication.md and doc/x86_emit.md.
   four in 13,702 x86 functions, none on AArch64. If it grows, turn such
   a conditional into a jump after forwarding and remove what only it
   read, with `_remove_unread()` of scheduler/block_merging.py shared.
+- A loop-carried copy left alone on a latch edge, because its target
+  register is live into an exit, costs AArch64 one jump per round
+  without a profile (netbench-url `find_destination`): static weights
+  send most header entries to a cold exit, so layout does not put the
+  copy block above the header, and tail duplication copies the header
+  into it, keeping a `b`. With a measured profile layout finds the
+  shape, and on x86 it already does. A step beside `hoist_edge_moves()`
+  would make it independent of the weights: let the header argument
+  arrive in the copy's source register, move the copy to the top of the
+  header, and deliver in that register on the other incoming edges,
+  if it is free there and those edges run less often; the edge block
+  then empties. The allocator cannot do this itself, as it fixes header
+  homes before it reaches the latch value. Only worth it if more
+  programs than this one show the case.
 
 ## Benchmark configurations
 
