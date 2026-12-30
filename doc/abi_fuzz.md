@@ -91,7 +91,9 @@ types added: half of the arguments and results are a float or double, a
 homogeneous aggregate of one to four of them (structs, arrays and nested
 arrays), a struct of five, which is no such aggregate, or a struct mixing
 them with integers; some values the caller keeps across the call are
-doubles. Three in ten C cases are variadic, with `i32`, `i64`, double and
+doubles. The callee checks every argument with a float a second time
+after all other checks: kept across their calls, one that arrived on the
+stack is loaded again from its incoming slot. Three in ten C cases are variadic, with `i32`, `i64`, double and
 pointer arguments after the fixed ones. The callee reads them from an
 AAPCS64 `va_list` as Clang does (`aapcs_va_arg()`): LLVM's own `va_arg`
 takes the list for a pointer. Its `va_list` is 32 bytes. Its cases are

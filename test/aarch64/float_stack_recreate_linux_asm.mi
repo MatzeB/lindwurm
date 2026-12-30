@@ -1,0 +1,70 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @g()
+declare void @h(float)
+declare void @k(double)
+declare float @recreate_float([8 x float], float)
+declare double @recreate_double([8 x double], float, double)
+}
+g = import generic
+// A float argument on the stack, needed after two calls, is loaded again
+// from its incoming slot.
+func @recreate_float {
+  ^entry(%0:state, %x:llvm<[8 x float]>, %s:llvm<float>):
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.call [function_type=llvm<"void ()">] %g, %0
+    %h:llvm<ptr> = g.global [@h]
+    %2:state = g.call [function_type=llvm<"void (float)">] %h, %s, %1
+    %3:state = g.call [function_type=llvm<"void ()">] %g, %2
+    g.return
+    > ^exit %3, %s
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// recreate_float:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	g
+// 	ldr	s0, [sp, #16]
+// 	bl	h
+// 	bl	g
+// 	ldr	s0, [sp, #16]
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+// The same for a double after a float on the stack.
+func @recreate_double {
+  ^entry(%0:state, %x:llvm<[8 x double]>, %f:llvm<float>, %d:llvm<double>):
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.call [function_type=llvm<"void ()">] %g, %0
+    %k:llvm<ptr> = g.global [@k]
+    %2:state = g.call [function_type=llvm<"void (double)">] %k, %d, %1
+    %3:state = g.call [function_type=llvm<"void ()">] %g, %2
+    g.return
+    > ^exit %3, %d
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// recreate_double:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	g
+// 	ldr	d0, [sp, #24]
+// 	bl	k
+// 	bl	g
+// 	ldr	d0, [sp, #24]
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```

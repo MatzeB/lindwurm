@@ -1094,6 +1094,14 @@ def callee_module(case: Case) -> str:
     for argument in fixed:
         if argument.role == "byval" and case.write_byval:
             w.emit(f"store i8 85, ptr %{argument.name}, align 1")
+    if case.cpu in AARCH64_FLOAT_CPUS:
+        # Floats again, live over all the calls above: one that arrived on
+        # the stack is loaded a second time from its incoming slot.
+        for argument in fixed:
+            if argument.role == "value" and any(
+                leaf.scalar.kind == "float" for leaf in leaves(argument.typ)
+            ):
+                check_value(w, argument, f"%{argument.name}", where + " again")
     if case.variadic:
         size = 32 if case.cpu in AARCH64_CPUS else 24
         arguments = w.value(f"alloca [{size} x i8], align 16")
