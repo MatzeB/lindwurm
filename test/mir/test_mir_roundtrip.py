@@ -56,6 +56,8 @@ UNSUPPORTED = frozenset(
         "misc_instructions",
         "newer_llvm",
         "parameter_attributes_reject",
+        # Refused in selection, by design (cg.unsupported_intrinsic.t).
+        "unsupported_intrinsic_reject",
         "queens",
         "vector_ops",
     }
