@@ -1,0 +1,192 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macosx14.0.0"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@labels = internal constant [3 x ptr] [ptr blockaddress(@run, %1), ptr blockaddress(@run, %2), ptr blockaddress(@run, %3)]
+declare i64 @run(ptr, i64) noinline
+declare ptr @next(ptr)
+declare i32 @chain(ptr)
+declare i32 @keep(i32)
+}
+g = import generic
+func @run {
+  attributes noinline
+  block_addresses ["1", "2", "3"]
+  ^entry(%0:state, %code:llvm<ptr>, %count:llvm<i64>):
+    %op0:llvm<i8>, %1:state = g.load %code, %0
+    %labels:llvm<ptr> = g.global [@labels]
+    %2:llvm<i64> = g.iconst [0]
+    %idx0:llvm<i64> = g.zext %op0
+    %slot0:llvm<ptr> = g.gep [source_element_type=llvm<[3 x ptr]>] %labels, %2, %idx0
+    %target0:llvm<ptr>, %3:state = g.load %slot0, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<ptr> = g.constant [constant="ptr blockaddress(@run, %3)"]
+    %8:llvm<ptr> = g.constant [constant="ptr blockaddress(@run, %1)"]
+    %9:llvm<ptr> = g.undef
+    %10:llvm<i64> = g.undef
+    %11:llvm<i64> = g.undef
+    g.br
+    > ^indirectbr.dispatch %4, %target0, %code, %2, %count, %code, %2, %count, %2
+  ^add(%12:state) block_address="1":
+    %argp:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %21, %5
+    %arg:llvm<i8>, %13:state = g.load %argp, %12
+    %pc.n:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %21, %6
+    %op:llvm<i8>, %14:state = g.load %pc.n, %12
+    %idx:llvm<i64> = g.zext %op
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[3 x ptr]>] %labels, %2, %idx
+    %target:llvm<ptr>, %15:state = g.load %slot, %12
+    %16:state = g.state_join %13:state, %14:state, %15:state
+    %arg64:llvm<i64> = g.zext %arg
+    %acc.n:llvm<i64> = g.add %22, %arg64
+    g.br
+    > ^indirectbr.dispatch %16, %target, %pc.n, %acc.n, %23, %pc.n, %acc.n, %23, %acc.n
+  ^loop(%17:state) block_address="2":
+    %backp:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %24, %5
+    %back:llvm<i8>, %18:state = g.load %backp, %17
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %26, %2
+    %dest:llvm<ptr> = g.select [probabilities=(0x30000000, 0x50000000)] %zero, %7, %8
+    %back64:llvm<i64> = g.zext %back
+    %neg:llvm<i64> = g.sub %2, %back64
+    %pc.back:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %24, %neg
+    %cnt.n:llvm<i64> = g.sub %26, %5
+    g.br
+    > ^indirectbr.dispatch %18, %dest, %pc.back, %25, %cnt.n, %9, %10, %11, %25
+  ^indirectbr.dispatch(%19:state, %20:llvm<ptr>, %21:llvm<ptr>, %22:llvm<i64>, %23:llvm<i64>, %24:llvm<ptr>, %25:llvm<i64>, %26:llvm<i64>, %27:llvm<i64>):
+    g.indirect_br [probabilities=(0x4c8cde23, 0x233788ce, 0x103b990f)] %20
+    > ^add %19
+    > ^loop %19
+    > ^stop %19
+  ^stop(%28:state) block_address="3":
+    g.return
+    > ^exit %28, %27
+  ^exit(%29:state, %30:llvm<i64>):
+}
+// ```output
+// _run:
+// 	.cfi_startproc
+// 	adrp	x2, LBA3_run_3@PAGE
+// 	add	x2, x2, LBA3_run_3@PAGEOFF
+// 	adrp	x3, LBA3_run_1@PAGE
+// 	add	x3, x3, LBA3_run_1@PAGEOFF
+// 	ldrb	w4, [x0]
+// 	adrp	x5, _labels@PAGE
+// 	add	x5, x5, _labels@PAGEOFF
+// 	ldr	x4, [x5, x4, lsl #3]
+// 	mov	x6, xzr
+// 	mov	x7, x0
+// 	mov	x9, x6
+// 	mov	x8, x0
+// 	mov	x10, x6
+// 	mov	x0, x1
+// 	b	LBB0_2
+// LBA3_run_1:
+// 	ldrb	w0, [x7, #2]
+// 	ldr	x4, [x5, x0, lsl #3]
+// 	ldrb	w0, [x7, #1]
+// 	add	x10, x9, x0
+// 	add	x7, x7, #2
+// 	mov	x9, x10
+// 	mov	x8, x7
+// 	mov	x0, x1
+// LBB0_2:
+// 	br	x4
+// LBA3_run_2:
+// 	cmp	x0, #0
+// 	csel	x4, x2, x3, eq
+// 	ldrb	w1, [x8, #1]
+// 	sub	x1, xzr, x1
+// 	add	x7, x8, x1
+// 	sub	x1, x0, #1
+// 	mov	x9, x10
+// 	mov	x8, x6
+// 	mov	x0, x6
+// 	mov	x10, x6
+// 	b	LBB0_2
+// LBA3_run_3:
+// 	mov	x0, x9
+// 	ret
+// 	.cfi_endproc
+// ```
+func @chain {
+  block_addresses ["1", "2", "3"]
+  ^entry(%0:state, %p:llvm<ptr>):
+    %next:llvm<ptr> = g.global [@next]
+    %1:llvm<ptr> = g.constant [constant="ptr blockaddress(@chain, %1)"]
+    %first:llvm<ptr>, %2:state = g.call [function_type=llvm<"ptr (ptr)">] %next, %1, %0
+    %3:llvm<ptr> = g.constant [constant="ptr blockaddress(@chain, %2)"]
+    %4:llvm<ptr> = g.constant [constant="ptr blockaddress(@chain, %3)"]
+    %5:llvm<i32> = g.iconst [7]
+    g.br
+    > ^indirectbr.dispatch %2, %first
+  ^one(%6:state) block_address="1":
+    %x:llvm<ptr>, %7:state = g.call [function_type=llvm<"ptr (ptr)">] %next, %3, %6
+    g.br
+    > ^indirectbr.dispatch %7, %x
+  ^two(%8:state) block_address="2":
+    %y:llvm<ptr>, %9:state = g.call [function_type=llvm<"ptr (ptr)">] %next, %4, %8
+    g.br
+    > ^indirectbr.dispatch %9, %y
+  ^indirectbr.dispatch(%10:state, %11:llvm<ptr>):
+    g.indirect_br [probabilities=(0x3eaaaaac, 0x3eaaaaaa, 0x02aaaaaa)] %11
+    > ^one %10
+    > ^two %10
+    > ^done %10
+  ^done(%12:state) block_address="3":
+    g.return
+    > ^exit %12, %5
+  ^exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// _chain:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x20, x19, [sp]
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w19, -24
+// 	.cfi_offset w20, -32
+// 	adrp	x0, LBA5_chain_2@PAGE
+// 	add	x19, x0, LBA5_chain_2@PAGEOFF
+// 	adrp	x0, LBA5_chain_3@PAGE
+// 	add	x20, x0, LBA5_chain_3@PAGEOFF
+// 	adrp	x0, LBA5_chain_1@PAGE
+// 	add	x0, x0, LBA5_chain_1@PAGEOFF
+// 	bl	_next
+// 	b	LBB1_2
+// LBA5_chain_1:
+// 	mov	x0, x19
+// 	bl	_next
+// LBB1_2:
+// 	br	x0
+// LBA5_chain_2:
+// 	mov	x0, x20
+// 	bl	_next
+// 	b	LBB1_2
+// LBA5_chain_3:
+// 	movz	w0, #7
+// 	ldp	x29, x30, [sp, #16]
+// 	ldp	x20, x19, [sp]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @keep {
+  block_addresses ["1"]
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    g.return
+    > ^exit %0, %x
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// _keep:
+// 	.cfi_startproc
+// 	ret
+// LBA4_keep_1:
+// 	.cfi_endproc
+// ```

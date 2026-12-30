@@ -24,6 +24,7 @@ from isel.isel import (
 from isel.phases import GenericPhase
 from isel.simplify.predicates import swapped
 from isel.wide_integers import MAX_WIDE_BITS
+from llvm_ir.constants import BlockAddress
 from llvm_ir.data_layout import LayoutError
 from llvm_ir.function import Function
 from llvm_ir.gep import signed_index
@@ -32,6 +33,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
+from mir.block_address import constant_block_address_symbol
 from mir.definition_order import definition_order
 from mir.mifunction import (
     MIFunction,
@@ -216,6 +218,23 @@ def _global(ctx: Context, source: Operation) -> Value:
     address = _result(load, rt)
     load.add_result(type_state)
     return address
+
+
+def _block_address(ctx: Context, source: Operation) -> Value:
+    """The label an `indirectbr` of this function lands on, as llc gives
+    it on Linux (mir/block_address.py); Darwin takes the same pair."""
+    constant = g.payload(source.results[0])
+    assert isinstance(constant, BlockAddress)
+    symbol = constant_block_address_symbol(constant)
+    ref = PageReference(symbol, private=True)
+    page = _instruction(ctx, i.I_ADRP, label=ref)
+    return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
+
+
+def _is_block_address(op: Operation) -> bool:
+    return op.name is ops.I_Constant and isinstance(
+        g.payload(op.results[0]), BlockAddress
+    )
 
 
 def _direct_page(ctx: Context, pointer: Value, size: int) -> PageReference | None:
@@ -685,6 +704,7 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     ops.I_Select: _select,
     ops.I_IConst: _constant,
     ops.I_Global: _global,
+    ops.I_Constant: _block_address,
     I_PtrAdd: _binary,
     ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
     **dict.fromkeys(_REG, _binary),
@@ -717,6 +737,7 @@ def _check_operation(
         ops.I_Return,
         ops.I_Unreachable,
         ops.I_Br,
+        ops.I_IndirectBr,
         STATE_JOIN,
         ARBITRARY_STATE,
     ):
@@ -784,9 +805,9 @@ def _check_operation(
     if op.name is ops.I_Alloca:
         _fixed_slot(function, op)
         return
-    if before_legalization and op.name is ops.I_Constant:
+    if op.name is ops.I_Constant and (before_legalization or _is_block_address(op)):
         return
-    if op.name not in _RULES:
+    if op.name not in _RULES or op.name is ops.I_Constant:
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 operation {op.name.name}"
         )
@@ -1091,7 +1112,9 @@ def _control_flow(ctx: Context) -> None:
             add_mi_operand(stop, type_state, states[dependency])
             stop.add_result(type_state)
             continue
-        if len(source.outs) == 1:
+        if term.name is ops.I_IndirectBr:
+            _inputs(ctx, new_mi_operation(i.I_BR, ctx.block), (term.operands[0].value,))
+        elif len(source.outs) == 1:
             new_mi_operation(i.I_B, ctx.block)
         else:
             flags, cond = _condition(ctx, term.operands[0].value, source)

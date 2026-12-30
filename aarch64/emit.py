@@ -8,6 +8,7 @@ from asm_emit.format import (
     ELF,
     AssemblyFormat,
     begin_function,
+    block_address_assembly_label,
     emit_module_footer,
     function_alignment,
 )
@@ -15,11 +16,13 @@ from ir.ir import Operation
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
+from mir.block_address import block_address_symbol
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     FRAME_LOWERED,
     REGISTERS_ASSIGNED,
     MIFunction,
+    block_address,
 )
 from mir.mioperation import (
     MIOperationName,
@@ -63,7 +66,7 @@ class _Index(Protocol):
 def _relocation(
     format: AssemblyFormat, ref: PageReference, *, high: bool = False
 ) -> str:
-    symbol = format.symbol_name(
+    symbol = block_address_assembly_label(format, ref.symbol) or format.symbol_name(
         ref.symbol, Linkage.PRIVATE if ref.private else Linkage.EXTERNAL
     )
     suffix = f"+{ref.addend}" if ref.addend else ""
@@ -78,6 +81,16 @@ def _relocation(
     if high:
         return (":got:" if ref.got else "") + symbol
     return (":got_lo12:" if ref.got else ":lo12:") + symbol
+
+
+def _block_address_label(
+    function: MIFunction, format: AssemblyFormat, address: str
+) -> str:
+    label = block_address_assembly_label(
+        format, block_address_symbol(function.name, address)
+    )
+    assert label is not None
+    return label
 
 
 def _memory(
@@ -138,6 +151,8 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             props.symbol, Linkage.PRIVATE if props.private else Linkage.EXTERNAL
         )
         return f"bl\t{target}"
+    if name is i.I_BR:
+        return f"br\t{_input(op, 0).asmname}"
     if name is i.I_RET:
         rn = _input(op, 0)
         return "ret" if rn is r.R_LR else f"ret\t{rn.asmname}"
@@ -238,6 +253,8 @@ def aarch64_emit_function(
     for block, group in branches.items():
         if block in targets:
             out.write(f"{labels[block]}:\n")
+        if (address := block_address(block)) is not None:
+            out.write(f"{_block_address_label(function, format, address)}:\n")
         if rows is not None:
             out.writelines(
                 f"\t{directive.assembly(register_name)}\n"
@@ -263,6 +280,12 @@ def aarch64_emit_function(
                 )
             else:
                 out.write(f"\tb.{CONDITIONS[branch.cond]}\t{target}\n")
+    # Labels whose block went away still need a definition for what refers
+    # to them, as llc gives them.
+    landed = {block_address(block) for block in branches}
+    for address in function.block_addresses:
+        if address not in landed:
+            out.write(f"{_block_address_label(function, format, address)}:\n")
     if format.function_size:
         label = format.private_label(f"func_end{function_number}")
         out.write(f"{label}:\n")

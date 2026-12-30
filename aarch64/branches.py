@@ -51,7 +51,7 @@ class Branch:
 
 def _branches(block: Block, following: Block) -> list[Branch]:
     term = block.terminator()
-    if term.name is i.I_RET or not block.outs:
+    if term.name in (i.I_RET, i.I_BR) or not block.outs:
         return []
     target = block.outs[0].dest
     result = []

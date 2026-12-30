@@ -362,6 +362,15 @@ the branch itself in four-byte units. If a signed 19-bit offset overflows,
 invert the condition over a B. Recompute positions until no branch grows.
 Refuse a B outside signed 26-bit reach until there is a long jump sequence.
 
+### Indirect branches
+
+A `blockaddress` is ADRP and ADD of the label of its block
+(mir/block_address.py), as llc gives it on Linux; Darwin, where llc loads
+it from a literal pool, takes the same pair. An `indirectbr` is BR, whose
+edges are the possible targets and which branch planning leaves alone.
+The emitter defines the label at the top of the block that carries it and
+those of blocks that went away at the end of the function.
+
 ## Stack objects and spills
 
 Select fixed entry allocas as `a.stack_address` of a symbolic frame object.

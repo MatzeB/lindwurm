@@ -124,6 +124,7 @@ OPCODES = (
     "CSINCWr",
     "B",
     "Bcc",
+    "BR",
     "RET",
 )
 
@@ -152,8 +153,11 @@ def write_instruction(
     ties, early, unknown = constraints(record)
     if early or unknown or record["isPseudo"] or not is_a(record, "AArch64Inst"):
         raise ValueError(f"{name}: unsupported instruction or constraints")
-    # Branch destinations are CFG edges. RET's exit edge carries state.
-    flow = {"RET": "EXIT", "B": "JUMP", "Bcc": "CONDITIONAL"}.get(name)
+    # Branch destinations are CFG edges. RET's exit edge carries state; BR's
+    # edges are the possible targets of an `indirectbr`.
+    flow = {"RET": "EXIT", "B": "JUMP", "Bcc": "CONDITIONAL", "BR": "INDIRECT"}.get(
+        name
+    )
     memory = name in _MEMORY_OPCODES
     if (
         bool(record["mayLoad"]) != (memory and name.startswith("LD"))
