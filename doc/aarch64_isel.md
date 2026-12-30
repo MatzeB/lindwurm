@@ -358,6 +358,13 @@ fast shifted-register forms also cover two successive additions or
 subtractions with shifts of at most four. Keep multiplication when
 none of these decompositions applies.
 
+For a single-use product by `2^n - 1` with `n >= 3`, form
+`y + x * (2^n - 1)` as `(y - x) + (x << n)`. For subtraction use
+`y + (x - (x << n))`. Both put the shift in the second operand,
+where it folds. On Neoverse V2, shifts through four have the latency
+of an unshifted ADD or SUB. Larger shifts cost an extra cycle but still
+save the separate shift, as in LLVM's selection.
+
 A product wider than a register takes the high half of a 64-bit product
 from UMULH, or from SMULH when both factors are sign extended, and adds
 the cross products with MADD, as llc does.

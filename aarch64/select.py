@@ -574,6 +574,21 @@ def _accumulate(
         if number == 0 or number.bit_count() == 1:
             return None
         if number & 1:
+            # Fold the shift into the add instead of shifting the minuend
+            # of a subtraction. For 3 the product already takes one ADD.
+            if (
+                number > 3
+                and (number + 1).bit_count() == 1
+                and g.int_constant(accumulator) is None
+            ):
+                shift = number.bit_length()
+                x = int(_width(product) == 64)
+                sub, add = _REG[ops.I_Sub][x], _REG[ops.I_Add][x]
+                if subtract:
+                    neg = _instruction(ctx, sub, lhs, lhs, shift=shift)
+                    return _instruction(ctx, add, accumulator, neg, shift=0)
+                diff = _instruction(ctx, sub, accumulator, lhs, shift=0)
+                return _instruction(ctx, add, diff, lhs, shift=shift)
             if (number - 1).bit_count() == 1 or (number + 1).bit_count() == 1:
                 return None
             if _fast_product(number) is not None:

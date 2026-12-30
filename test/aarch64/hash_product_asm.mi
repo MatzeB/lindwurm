@@ -1,0 +1,129 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+// Fold the shift of a single-use product into the accumulating operation.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @hash31(i32, i32) nounwind
+declare i64 @hash7(i64, i64) nounwind
+declare i64 @minus127(i64, i64) nounwind
+declare i32 @shared31(i32, i32) nounwind
+declare i32 @minus7(i32, i32) nounwind
+declare i32 @hash127(i32, i32) nounwind
+declare i64 @minus31(i64, i64) nounwind
+}
+g = import generic
+func @hash31 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %m:llvm<i32> = g.mul %x, %1
+    %a:llvm<i32> = g.add %m, %y
+    g.return
+    > ^exit %0, %a
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// hash31:
+// 	sub	w1, w1, w0
+// 	add	w0, w1, w0, lsl #5
+// 	ret
+// ```
+func @hash7 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %m:llvm<i64> = g.mul %1, %x
+    %a:llvm<i64> = g.add %y, %m
+    g.return
+    > ^exit %0, %a
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// hash7:
+// 	sub	x1, x1, x0
+// 	add	x0, x1, x0, lsl #3
+// 	ret
+// ```
+func @minus127 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [127]
+    %m:llvm<i64> = g.mul %x, %1
+    %a:llvm<i64> = g.sub %y, %m
+    g.return
+    > ^exit %0, %a
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// minus127:
+// 	sub	x0, x0, x0, lsl #7
+// 	add	x0, x1, x0
+// 	ret
+// ```
+func @shared31 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [31]
+    %m:llvm<i32> = g.mul %x, %1
+    %a:llvm<i32> = g.add %y, %m
+    %r:llvm<i32> = g.xor %a, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// shared31:
+// 	ubfm	w2, w0, #27, #26
+// 	sub	w2, w2, w0
+// 	add	w1, w1, w2
+// 	eor	w0, w1, w2
+// 	ret
+// ```
+func @minus7 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %m:llvm<i32> = g.mul %x, %1
+    %a:llvm<i32> = g.sub %y, %m
+    g.return
+    > ^exit %0, %a
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// minus7:
+// 	sub	w0, w0, w0, lsl #3
+// 	add	w0, w1, w0
+// 	ret
+// ```
+func @hash127 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [127]
+    %m:llvm<i32> = g.mul %x, %1
+    %a:llvm<i32> = g.add %y, %m
+    g.return
+    > ^exit %0, %a
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// hash127:
+// 	sub	w1, w1, w0
+// 	add	w0, w1, w0, lsl #7
+// 	ret
+// ```
+func @minus31 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [31]
+    %m:llvm<i64> = g.mul %x, %1
+    %a:llvm<i64> = g.sub %y, %m
+    g.return
+    > ^exit %0, %a
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// minus31:
+// 	sub	x0, x0, x0, lsl #5
+// 	add	x0, x1, x0
+// 	ret
+// ```
