@@ -160,23 +160,7 @@ def widen_overflow_arithmetic(
     parts = widened_overflow(operation, widths)
     if parts is None:
         return False
-    narrow, overflow = parts
-    block = operation.block
-    pair_type = g.call_properties(operation).function_type.return_type
-    pair = build_value(
-        block,
-        ops.I_InsertValue,
-        pair_type,
-        (build_poison(function_of(block), pair_type), narrow),
-        IndicesProperties(indices=(0,)),
-    )
-    pair = build_value(
-        block,
-        ops.I_InsertValue,
-        pair_type,
-        (pair, overflow),
-        IndicesProperties(indices=(1,)),
-    )
+    pair = _pair(operation, parts)
     for result in operation.results:
         replace_uses_with(
             result,
@@ -184,6 +168,26 @@ def widen_overflow_arithmetic(
         )
     invalidate_operation(operation)
     return True
+
+
+def _pair(operation: Operation, parts: tuple[Value, Value]) -> Value:
+    """The intrinsic's struct result of its result and overflow bit."""
+    block = operation.block
+    pair_type = g.call_properties(operation).function_type.return_type
+    pair = build_value(
+        block,
+        ops.I_InsertValue,
+        pair_type,
+        (build_poison(function_of(block), pair_type), parts[0]),
+        IndicesProperties(indices=(0,)),
+    )
+    return build_value(
+        block,
+        ops.I_InsertValue,
+        pair_type,
+        (pair, parts[1]),
+        IndicesProperties(indices=(1,)),
+    )
 
 
 def overflow_extracts(operation: Operation) -> list[Operation] | None:
@@ -211,11 +215,16 @@ def replace_extracts(
 
 
 def expand_wide_overflow(operation: Operation, kind: str, typ: IntegerType) -> bool:
-    """The intrinsic `kind` of `typ`, of 65 to 128 bits, in i128 limbs; only
-    where `extractvalue` reads its result."""
-    extracts = overflow_extracts(operation)
-    if extracts is None:
+    """The intrinsic `kind` of `typ`, of 65 to 128 bits, in i128 limbs: an
+    `extractvalue` takes its part, another reader, as a return or a call
+    of the whole pair, the pair built again."""
+    if g.call_properties(operation).bundles:
         return False
+    extracts = [
+        use.owner
+        for use in g.result_value(operation).uses
+        if isinstance(use, OpOperand) and use.owner.name is ops.I_ExtractValue
+    ]
     first, second = g.call_arguments(operation)
     if typ.bits < 128:
         block = operation.block
@@ -229,5 +238,11 @@ def expand_wide_overflow(operation: Operation, kind: str, typ: IntegerType) -> b
         parts = narrow_overflow_result(block, typ, result, overflow, extend)
     else:
         parts = i128_overflow_parts(operation, kind, first, second)
-    replace_extracts(operation, extracts, parts)
+    for extract in extracts:
+        (index,) = extract.props(IndicesProperties).indices
+        replace_pure(extract, parts[index])
+    result = g.result_value(operation)
+    if result.uses:
+        replace_uses_with(result, _pair(operation, parts))
+    replace_pure(operation, parts[0])
     return True

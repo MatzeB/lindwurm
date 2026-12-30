@@ -2166,7 +2166,10 @@ for one variable, which it does, where llc calls again.
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and
   64 bits), signed ones `imul` (16 to 64 bits); `mul` sets OF exactly when
   the high half is not zero. The `{iN, i1}` result selects member by member
-  like the structs of exception handling (`aggregate_parts`).
+  like the structs of exception handling (`aggregate_parts`). Of 65 to 128
+  bits they expand into i128 limbs before selection
+  (`expand_wide_overflow()` of isel/overflow.py): an `extractvalue` takes
+  its part, and a pair returned or passed whole is built again from both.
 - **`and`/`or`/`xor`**: immediate, then a folded load, then registers. `or` of
   two shifts that together form a rotate or double shift becomes
   `rol`/`ror`/`shld`/`shrd` (`_match_or_funnel_shift()`), as do the
