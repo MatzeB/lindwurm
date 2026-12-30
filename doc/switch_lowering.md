@@ -10,6 +10,7 @@ It consumes shared continuations represented by MIR block arguments. The
 planner and its semantic tests are implemented. `isel/lower_switch.py`
 materializes comparison, mask, scalar-result and jump-table plans as generic MIR.
 X86 supplies its policy in `x86/isel/lower_switch.py`; see `doc/x86_isel.md`.
+AArch64 supplies its policy in `aarch64/passes.py`; see `doc/aarch64_isel.md`.
 Memory result tables remain future work.
 
 ```python

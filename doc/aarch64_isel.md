@@ -230,9 +230,10 @@ amount bits. Mask the count for i1 through i4 because the higher bits
 of an argument or a truncated value can be arbitrary. Explicit return
 attributes can also require an extension.
 
-The shared switch planner builds comparisons and branches before the
-target check. Leave jump tables, bit tests and computed results disabled
-until their target lowering and costs are available.
+The shared switch planner builds comparisons, branches and jump tables
+(see "Jump tables") before the target check. Bit tests and computed
+results stay disabled until their target lowering and costs are
+available.
 
 ### Integer intrinsics
 
@@ -525,6 +526,26 @@ it from a literal pool, takes the same pair. An `indirectbr` is BR, whose
 edges are the possible targets and which branch planning leaves alone.
 The emitter defines the label at the top of the block that carries it and
 those of blocks that went away at the end of the function.
+
+### Jump tables
+
+The shared planner (doc/switch_lowering.md) makes a jump table of ten
+clusters or more, llc's minimum on every processor; its density and size
+limits are the shared defaults, which are LLVM's. The dispatch block ends
+in `JUMP_TABLE_DEST64` (or `DEST32` for a W index) and BR on its result
+(aarch64/jump_tables.py): ADRP and ADD of the table, LDRSW of the entry,
+ADR of an anchor label right behind and ADD. Each entry is a word, the
+distance of its target from that anchor, in the constant section after
+the function: the form llc uses without compression, and on Darwin as on
+Linux. Both results of the pseudo are early-clobber, as it writes them
+while it still reads the index. Branch planning counts its five
+instructions.
+
+What llc does better: it compresses the entries to bytes or halfwords of
+distances in steps of four from the first target block, when all targets
+lie close enough behind it, which saves table space; and it makes a
+switch whose cases only choose constants a value table (its
+`switch.table`), which computed results would give here.
 
 ## Stack objects and spills
 

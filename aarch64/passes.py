@@ -172,7 +172,8 @@ def lower_aarch64_intrinsics(function: MIFunction) -> None:
 
 
 _SWITCH_POLICY = SwitchLoweringPolicy(
-    allow_jump_tables=False,
+    # Counted in clusters as LLVM does; llc makes a table of ten cases.
+    min_jump_table_cases=10,
     allow_bit_tests=False,
     allow_value_tables=False,
     allow_packed_values=False,

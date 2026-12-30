@@ -27,6 +27,7 @@ from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
+from .jump_tables import JUMP_TABLE_DESTS
 from .moves import MOVaddr
 from .operands import (
     ImmediateOperand,
@@ -241,6 +242,7 @@ def parse_context() -> ParseContext:
                 STACK_STORE.name: STACK_STORE,
                 LIFETIME_START.name: LIFETIME_START,
                 LIFETIME_END.name: LIFETIME_END,
+                **{name.name: name for name in JUMP_TABLE_DESTS},
             },
         },
         parse_constraint=parse_constraint,

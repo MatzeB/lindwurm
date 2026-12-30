@@ -17,6 +17,7 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.block_address import block_address_symbol
+from mir.jump_table import jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     FRAME_LOWERED,
@@ -39,6 +40,7 @@ from .branches import BIT_TESTS, CONDITIONS, emits_instruction, plan_branches
 from .calls import BL, BLR, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
+from .jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
 from .memory import INDEX_SHIFT
 from .operands import (
     Displacement,
@@ -87,6 +89,34 @@ def _atomic(op: Operation, name: MIOperationName) -> str:
     if (offset := getattr(op.properties, "offset", 0)) != 0:
         base += f", #{offset}"
     return f"{mnemonic}\t{_atomic_register(op, name, 'Rt').asmname}, [{base}]"
+
+
+def _anchor(table_label: str) -> str:
+    return f"{table_label}_anchor"
+
+
+def _jump_table_dest(op: Operation, format: AssemblyFormat, table: str) -> str:
+    """The five instructions of aarch64/jump_tables.py."""
+    index = _input(op, 0)
+    dst, scratch = (
+        encoded_register(v.type, assigned_register(v)) for v in op.results[:2]
+    )
+    assert dst is not None and scratch is not None
+    if format.object_format is ObjectFormat.MACHO:
+        page, low = f"{table}@PAGE", f"{table}@PAGEOFF"
+    else:
+        page, low = table, f":lo12:{table}"
+    extend = "uxtw" if op.name is JUMP_TABLE_DEST32 else "lsl"
+    anchor = _anchor(table)
+    d, x = dst.asmname, scratch.asmname
+    return (
+        f"\tadrp\t{d}, {page}\n"
+        f"\tadd\t{d}, {d}, {low}\n"
+        f"\tldrsw\t{x}, [{d}, {index.asmname}, {extend} #2]\n"
+        f"{anchor}:\n"
+        f"\tadr\t{d}, {anchor}\n"
+        f"\tadd\t{d}, {d}, {x}\n"
+    )
 
 
 class _Index(Protocol):
@@ -307,6 +337,12 @@ def aarch64_emit_function(
         for index, block in enumerate(branches)
     }
     targets = {branch.target for group in branches.values() for branch in group}
+    tables = {
+        block: (format.private_label(f"JTI{function_number}_{n}"), table)
+        for n, (block, table) in enumerate(jump_tables(function))
+    }
+    for block in tables:
+        targets.update(edge.dest for edge in block.outs)
     for block, group in branches.items():
         if block in targets:
             out.write(f"{labels[block]}:\n")
@@ -318,7 +354,9 @@ def aarch64_emit_function(
                 for directive in rows.at_top.get(block, ())
             )
         for op in block:
-            if emits_instruction(op):
+            if is_jump_table_dest(op):
+                out.write(_jump_table_dest(op, format, tables[block][0]))
+            elif emits_instruction(op):
                 out.write(f"\t{instruction_text(op, format)}\n")
             if rows is not None:
                 out.writelines(
@@ -351,5 +389,15 @@ def aarch64_emit_function(
         out.write(format.function_size.format(name=name, end_label=label))
     if cfi:
         out.write("\t.cfi_endproc\n")
+    if tables:
+        out.write(f"{format.constant_section}\n")
+    for block, (label, table) in tables.items():
+        # Each entry is its target's distance from the anchor of the ADR.
+        anchor = _anchor(label)
+        out.write(f"\t.p2align\t2, 0x0\n{label}:\n")
+        out.writelines(
+            f"\t.word\t{labels[block.outs[slot].dest]}-{anchor}\n"
+            for slot in table.entries
+        )
     if footer:
         emit_module_footer(out, format)

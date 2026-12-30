@@ -108,6 +108,18 @@ def test_atomic_without_lse() -> None:
         )
 
 
+def test_jump_table_reparsed() -> None:
+    """Every pass's MIR, with the table of its dispatch, reads back."""
+    cases = "".join(f"    i32 {k}, label %c{k}\n" for k in range(10))
+    blocks = "".join(f"c{k}:\n  ret i32 {k * 3 + 1}\n" for k in range(10))
+    asm = compile_leaf(
+        f"define i32 @f(i32 %x) {{\n  switch i32 %x, label %d [\n{cases}  ]\n"
+        f"{blocks}d:\n  ret i32 0\n}}"
+    )
+    assert "adr\tx" in asm
+    assert ".word\t.LBB0_" in asm
+
+
 def test_no_split_volatile_load() -> None:
     with pytest.raises(RefusedInputError, match="@f: cannot split volatile i24 load"):
         compile_leaf("""define i24 @f(ptr %p) {

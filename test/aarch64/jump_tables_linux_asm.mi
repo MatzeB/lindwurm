@@ -1,0 +1,855 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @f0()
+declare void @f1()
+declare void @f2()
+declare void @f3()
+declare void @f4()
+declare void @f5()
+declare void @f6()
+declare void @f7()
+declare void @f8()
+declare void @f9()
+declare void @nine_cases(i32)
+declare void @ten_cases(i32)
+declare void @holes_shared(i32)
+declare void @offset_i64(i64)
+declare void @narrow_i8(i8)
+}
+g = import generic
+func @nine_cases {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %6:llvm<i32> = g.iconst [5]
+    %7:llvm<i32> = g.iconst [6]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [8]
+    %f0:llvm<ptr> = g.global [@f0]
+    %f1:llvm<ptr> = g.global [@f1]
+    %f2:llvm<ptr> = g.global [@f2]
+    %f3:llvm<ptr> = g.global [@f3]
+    %f4:llvm<ptr> = g.global [@f4]
+    %f5:llvm<ptr> = g.global [@f5]
+    %f6:llvm<ptr> = g.global [@f6]
+    %f7:llvm<ptr> = g.global [@f7]
+    %f8:llvm<ptr> = g.global [@f8]
+    g.switch [probabilities=(0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd)] %x, %1, %2, %3, %4, %5, %6, %7, %8, %9
+    > ^d %0
+    > ^c0 %0
+    > ^c1 %0
+    > ^c2 %0
+    > ^c3 %0
+    > ^c4 %0
+    > ^c5 %0
+    > ^c6 %0
+    > ^c7 %0
+    > ^c8 %0
+  ^c0(%10:state):
+    %11:state = g.call [function_type=llvm<"void ()">] %f0, %10
+    g.return
+    > ^exit %11
+  ^c1(%12:state):
+    %13:state = g.call [function_type=llvm<"void ()">] %f1, %12
+    g.return
+    > ^exit %13
+  ^c2(%14:state):
+    %15:state = g.call [function_type=llvm<"void ()">] %f2, %14
+    g.return
+    > ^exit %15
+  ^c3(%16:state):
+    %17:state = g.call [function_type=llvm<"void ()">] %f3, %16
+    g.return
+    > ^exit %17
+  ^c4(%18:state):
+    %19:state = g.call [function_type=llvm<"void ()">] %f4, %18
+    g.return
+    > ^exit %19
+  ^c5(%20:state):
+    %21:state = g.call [function_type=llvm<"void ()">] %f5, %20
+    g.return
+    > ^exit %21
+  ^c6(%22:state):
+    %23:state = g.call [function_type=llvm<"void ()">] %f6, %22
+    g.return
+    > ^exit %23
+  ^c7(%24:state):
+    %25:state = g.call [function_type=llvm<"void ()">] %f7, %24
+    g.return
+    > ^exit %25
+  ^c8(%26:state):
+    %27:state = g.call [function_type=llvm<"void ()">] %f8, %26
+    g.return
+    > ^exit %27
+  ^d(%28:state):
+    g.return
+    > ^exit %28
+  ^exit(%29:state):
+}
+// ```output
+// nine_cases:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	cmp	w0, #4
+// 	b.lt	.LBB0_5
+// 	cmp	w0, #6
+// 	b.lt	.LBB0_11
+// 	cmp	w0, #8
+// 	b.ge	.LBB0_13
+// 	cmp	w0, #7
+// 	b.lt	.LBB0_16
+// 	bl	f7
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_5:
+// 	cmp	w0, #2
+// 	b.ge	.LBB0_9
+// 	cmp	w0, #1
+// 	b.ge	.LBB0_17
+// 	cbnz	w0, .LBB0_19
+// 	bl	f0
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_9:
+// 	cmp	w0, #3
+// 	b.lt	.LBB0_15
+// 	bl	f3
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_11:
+// 	cmp	w0, #5
+// 	b.lt	.LBB0_18
+// 	bl	f5
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_13:
+// 	cmp	w0, #8
+// 	b.ne	.LBB0_19
+// 	bl	f8
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_15:
+// 	bl	f2
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_16:
+// 	bl	f6
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_17:
+// 	bl	f1
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_18:
+// 	bl	f4
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB0_19:
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ten_cases {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %6:llvm<i32> = g.iconst [5]
+    %7:llvm<i32> = g.iconst [6]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [8]
+    %10:llvm<i32> = g.iconst [9]
+    %f0:llvm<ptr> = g.global [@f0]
+    %f1:llvm<ptr> = g.global [@f1]
+    %f2:llvm<ptr> = g.global [@f2]
+    %f3:llvm<ptr> = g.global [@f3]
+    %f4:llvm<ptr> = g.global [@f4]
+    %f5:llvm<ptr> = g.global [@f5]
+    %f6:llvm<ptr> = g.global [@f6]
+    %f7:llvm<ptr> = g.global [@f7]
+    %f8:llvm<ptr> = g.global [@f8]
+    %f9:llvm<ptr> = g.global [@f9]
+    g.switch [probabilities=(0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba, 0x0ba2e8ba)] %x, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10
+    > ^d %0
+    > ^c0 %0
+    > ^c1 %0
+    > ^c2 %0
+    > ^c3 %0
+    > ^c4 %0
+    > ^c5 %0
+    > ^c6 %0
+    > ^c7 %0
+    > ^c8 %0
+    > ^c9 %0
+  ^c0(%11:state):
+    %12:state = g.call [function_type=llvm<"void ()">] %f0, %11
+    g.return
+    > ^exit %12
+  ^c1(%13:state):
+    %14:state = g.call [function_type=llvm<"void ()">] %f1, %13
+    g.return
+    > ^exit %14
+  ^c2(%15:state):
+    %16:state = g.call [function_type=llvm<"void ()">] %f2, %15
+    g.return
+    > ^exit %16
+  ^c3(%17:state):
+    %18:state = g.call [function_type=llvm<"void ()">] %f3, %17
+    g.return
+    > ^exit %18
+  ^c4(%19:state):
+    %20:state = g.call [function_type=llvm<"void ()">] %f4, %19
+    g.return
+    > ^exit %20
+  ^c5(%21:state):
+    %22:state = g.call [function_type=llvm<"void ()">] %f5, %21
+    g.return
+    > ^exit %22
+  ^c6(%23:state):
+    %24:state = g.call [function_type=llvm<"void ()">] %f6, %23
+    g.return
+    > ^exit %24
+  ^c7(%25:state):
+    %26:state = g.call [function_type=llvm<"void ()">] %f7, %25
+    g.return
+    > ^exit %26
+  ^c8(%27:state):
+    %28:state = g.call [function_type=llvm<"void ()">] %f8, %27
+    g.return
+    > ^exit %28
+  ^c9(%29:state):
+    %30:state = g.call [function_type=llvm<"void ()">] %f9, %29
+    g.return
+    > ^exit %30
+  ^d(%31:state):
+    g.return
+    > ^exit %31
+  ^exit(%32:state):
+}
+// ```output
+// ten_cases:
+// 	.cfi_startproc
+// 	cmp	w0, #9
+// 	b.hi	.LBB1_12
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	mov	w0, w0
+// 	adrp	x1, .LJTI1_0
+// 	add	x1, x1, :lo12:.LJTI1_0
+// 	ldrsw	x2, [x1, x0, lsl #2]
+// .LJTI1_0_anchor:
+// 	adr	x1, .LJTI1_0_anchor
+// 	add	x1, x1, x2
+// 	br	x1
+// .LBB1_2:
+// 	bl	f0
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_3:
+// 	bl	f1
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_4:
+// 	bl	f2
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_5:
+// 	bl	f3
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_6:
+// 	bl	f4
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_7:
+// 	bl	f5
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_8:
+// 	bl	f6
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_9:
+// 	bl	f7
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_10:
+// 	bl	f8
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_11:
+// 	bl	f9
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB1_12:
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// 	.p2align	2, 0x0
+// .LJTI1_0:
+// 	.word	.LBB1_2-.LJTI1_0_anchor
+// 	.word	.LBB1_3-.LJTI1_0_anchor
+// 	.word	.LBB1_4-.LJTI1_0_anchor
+// 	.word	.LBB1_5-.LJTI1_0_anchor
+// 	.word	.LBB1_6-.LJTI1_0_anchor
+// 	.word	.LBB1_7-.LJTI1_0_anchor
+// 	.word	.LBB1_8-.LJTI1_0_anchor
+// 	.word	.LBB1_9-.LJTI1_0_anchor
+// 	.word	.LBB1_10-.LJTI1_0_anchor
+// 	.word	.LBB1_11-.LJTI1_0_anchor
+// ```
+func @holes_shared {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i32> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [5]
+    %5:llvm<i32> = g.iconst [6]
+    %6:llvm<i32> = g.iconst [8]
+    %7:llvm<i32> = g.iconst [9]
+    %8:llvm<i32> = g.iconst [11]
+    %9:llvm<i32> = g.iconst [12]
+    %10:llvm<i32> = g.iconst [13]
+    %11:llvm<i32> = g.iconst [15]
+    %f0:llvm<ptr> = g.global [@f0]
+    %f1:llvm<ptr> = g.global [@f1]
+    %f2:llvm<ptr> = g.global [@f2]
+    %f3:llvm<ptr> = g.global [@f3]
+    %f4:llvm<ptr> = g.global [@f4]
+    %f5:llvm<ptr> = g.global [@f5]
+    %f6:llvm<ptr> = g.global [@f6]
+    %f7:llvm<ptr> = g.global [@f7]
+    %f8:llvm<ptr> = g.global [@f8]
+    %f9:llvm<ptr> = g.global [@f9]
+    g.switch [probabilities=(0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab, 0x0aaaaaab)] %x, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11
+    > ^d %0
+    > ^c0 %0
+    > ^c1 %0
+    > ^c2 %0
+    > ^c3 %0
+    > ^c4 %0
+    > ^c5 %0
+    > ^c6 %0
+    > ^c7 %0
+    > ^c8 %0
+    > ^c9 %0
+    > ^c0 %0
+  ^c0(%12:state):
+    %13:state = g.call [function_type=llvm<"void ()">] %f0, %12
+    g.return
+    > ^exit %13
+  ^c1(%14:state):
+    %15:state = g.call [function_type=llvm<"void ()">] %f1, %14
+    g.return
+    > ^exit %15
+  ^c2(%16:state):
+    %17:state = g.call [function_type=llvm<"void ()">] %f2, %16
+    g.return
+    > ^exit %17
+  ^c3(%18:state):
+    %19:state = g.call [function_type=llvm<"void ()">] %f3, %18
+    g.return
+    > ^exit %19
+  ^c4(%20:state):
+    %21:state = g.call [function_type=llvm<"void ()">] %f4, %20
+    g.return
+    > ^exit %21
+  ^c5(%22:state):
+    %23:state = g.call [function_type=llvm<"void ()">] %f5, %22
+    g.return
+    > ^exit %23
+  ^c6(%24:state):
+    %25:state = g.call [function_type=llvm<"void ()">] %f6, %24
+    g.return
+    > ^exit %25
+  ^c7(%26:state):
+    %27:state = g.call [function_type=llvm<"void ()">] %f7, %26
+    g.return
+    > ^exit %27
+  ^c8(%28:state):
+    %29:state = g.call [function_type=llvm<"void ()">] %f8, %28
+    g.return
+    > ^exit %29
+  ^c9(%30:state):
+    %31:state = g.call [function_type=llvm<"void ()">] %f9, %30
+    g.return
+    > ^exit %31
+  ^d(%32:state):
+    g.return
+    > ^exit %32
+  ^exit(%33:state):
+}
+// ```output
+// holes_shared:
+// 	.cfi_startproc
+// 	cmp	w0, #15
+// 	b.hi	.LBB2_13
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	mov	w0, w0
+// 	adrp	x1, .LJTI2_0
+// 	add	x1, x1, :lo12:.LJTI2_0
+// 	ldrsw	x2, [x1, x0, lsl #2]
+// .LJTI2_0_anchor:
+// 	adr	x1, .LJTI2_0_anchor
+// 	add	x1, x1, x2
+// 	br	x1
+// .LBB2_2:
+// 	bl	f0
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_3:
+// 	bl	f1
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_4:
+// 	bl	f2
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_5:
+// 	bl	f3
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_6:
+// 	bl	f4
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_7:
+// 	bl	f5
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_8:
+// 	bl	f6
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_9:
+// 	bl	f7
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_10:
+// 	bl	f8
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_11:
+// 	bl	f9
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB2_12:
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// .LBB2_13:
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// 	.p2align	2, 0x0
+// .LJTI2_0:
+// 	.word	.LBB2_2-.LJTI2_0_anchor
+// 	.word	.LBB2_12-.LJTI2_0_anchor
+// 	.word	.LBB2_3-.LJTI2_0_anchor
+// 	.word	.LBB2_4-.LJTI2_0_anchor
+// 	.word	.LBB2_12-.LJTI2_0_anchor
+// 	.word	.LBB2_5-.LJTI2_0_anchor
+// 	.word	.LBB2_6-.LJTI2_0_anchor
+// 	.word	.LBB2_12-.LJTI2_0_anchor
+// 	.word	.LBB2_7-.LJTI2_0_anchor
+// 	.word	.LBB2_8-.LJTI2_0_anchor
+// 	.word	.LBB2_12-.LJTI2_0_anchor
+// 	.word	.LBB2_9-.LJTI2_0_anchor
+// 	.word	.LBB2_10-.LJTI2_0_anchor
+// 	.word	.LBB2_11-.LJTI2_0_anchor
+// 	.word	.LBB2_12-.LJTI2_0_anchor
+// 	.word	.LBB2_2-.LJTI2_0_anchor
+// ```
+func @offset_i64 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1000]
+    %2:llvm<i64> = g.iconst [1001]
+    %3:llvm<i64> = g.iconst [1002]
+    %4:llvm<i64> = g.iconst [1003]
+    %5:llvm<i64> = g.iconst [1004]
+    %6:llvm<i64> = g.iconst [1005]
+    %7:llvm<i64> = g.iconst [1006]
+    %8:llvm<i64> = g.iconst [1007]
+    %9:llvm<i64> = g.iconst [1008]
+    %10:llvm<i64> = g.iconst [1009]
+    %11:llvm<i64> = g.iconst [1010]
+    %12:llvm<i64> = g.iconst [1011]
+    %f0:llvm<ptr> = g.global [@f0]
+    %f1:llvm<ptr> = g.global [@f1]
+    %f2:llvm<ptr> = g.global [@f2]
+    %f3:llvm<ptr> = g.global [@f3]
+    %f4:llvm<ptr> = g.global [@f4]
+    %f5:llvm<ptr> = g.global [@f5]
+    %f6:llvm<ptr> = g.global [@f6]
+    %f7:llvm<ptr> = g.global [@f7]
+    %f8:llvm<ptr> = g.global [@f8]
+    %f9:llvm<ptr> = g.global [@f9]
+    g.switch [probabilities=(0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a)] %x, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12
+    > ^d %0
+    > ^c0 %0
+    > ^c1 %0
+    > ^c2 %0
+    > ^c3 %0
+    > ^c4 %0
+    > ^c5 %0
+    > ^c6 %0
+    > ^c7 %0
+    > ^c8 %0
+    > ^c9 %0
+    > ^c0 %0
+    > ^c1 %0
+  ^c0(%13:state):
+    %14:state = g.call [function_type=llvm<"void ()">] %f0, %13
+    g.return
+    > ^exit %14
+  ^c1(%15:state):
+    %16:state = g.call [function_type=llvm<"void ()">] %f1, %15
+    g.return
+    > ^exit %16
+  ^c2(%17:state):
+    %18:state = g.call [function_type=llvm<"void ()">] %f2, %17
+    g.return
+    > ^exit %18
+  ^c3(%19:state):
+    %20:state = g.call [function_type=llvm<"void ()">] %f3, %19
+    g.return
+    > ^exit %20
+  ^c4(%21:state):
+    %22:state = g.call [function_type=llvm<"void ()">] %f4, %21
+    g.return
+    > ^exit %22
+  ^c5(%23:state):
+    %24:state = g.call [function_type=llvm<"void ()">] %f5, %23
+    g.return
+    > ^exit %24
+  ^c6(%25:state):
+    %26:state = g.call [function_type=llvm<"void ()">] %f6, %25
+    g.return
+    > ^exit %26
+  ^c7(%27:state):
+    %28:state = g.call [function_type=llvm<"void ()">] %f7, %27
+    g.return
+    > ^exit %28
+  ^c8(%29:state):
+    %30:state = g.call [function_type=llvm<"void ()">] %f8, %29
+    g.return
+    > ^exit %30
+  ^c9(%31:state):
+    %32:state = g.call [function_type=llvm<"void ()">] %f9, %31
+    g.return
+    > ^exit %32
+  ^d(%33:state):
+    g.return
+    > ^exit %33
+  ^exit(%34:state):
+}
+// ```output
+// offset_i64:
+// 	.cfi_startproc
+// 	sub	x0, x0, #1000
+// 	cmp	x0, #11
+// 	b.hi	.LBB3_4
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x1, .LJTI3_0
+// 	add	x1, x1, :lo12:.LJTI3_0
+// 	ldrsw	x2, [x1, x0, lsl #2]
+// .LJTI3_0_anchor:
+// 	adr	x1, .LJTI3_0_anchor
+// 	add	x1, x1, x2
+// 	br	x1
+// .LBB3_2:
+// 	bl	f0
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_3:
+// 	bl	f1
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_4:
+// 	ret
+// .LBB3_5:
+// 	bl	f2
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_6:
+// 	bl	f3
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_7:
+// 	bl	f4
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_8:
+// 	bl	f5
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_9:
+// 	bl	f6
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_10:
+// 	bl	f7
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_11:
+// 	bl	f8
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB3_12:
+// 	bl	f9
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// 	.p2align	2, 0x0
+// .LJTI3_0:
+// 	.word	.LBB3_2-.LJTI3_0_anchor
+// 	.word	.LBB3_3-.LJTI3_0_anchor
+// 	.word	.LBB3_5-.LJTI3_0_anchor
+// 	.word	.LBB3_6-.LJTI3_0_anchor
+// 	.word	.LBB3_7-.LJTI3_0_anchor
+// 	.word	.LBB3_8-.LJTI3_0_anchor
+// 	.word	.LBB3_9-.LJTI3_0_anchor
+// 	.word	.LBB3_10-.LJTI3_0_anchor
+// 	.word	.LBB3_11-.LJTI3_0_anchor
+// 	.word	.LBB3_12-.LJTI3_0_anchor
+// 	.word	.LBB3_2-.LJTI3_0_anchor
+// 	.word	.LBB3_3-.LJTI3_0_anchor
+// ```
+func @narrow_i8 {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i8> = g.iconst [-5]
+    %2:llvm<i8> = g.iconst [-4]
+    %3:llvm<i8> = g.iconst [-3]
+    %4:llvm<i8> = g.iconst [-2]
+    %5:llvm<i8> = g.iconst [-1]
+    %6:llvm<i8> = g.iconst [0]
+    %7:llvm<i8> = g.iconst [1]
+    %8:llvm<i8> = g.iconst [2]
+    %9:llvm<i8> = g.iconst [3]
+    %10:llvm<i8> = g.iconst [4]
+    %11:llvm<i8> = g.iconst [5]
+    %12:llvm<i8> = g.iconst [6]
+    %f0:llvm<ptr> = g.global [@f0]
+    %f1:llvm<ptr> = g.global [@f1]
+    %f2:llvm<ptr> = g.global [@f2]
+    %f3:llvm<ptr> = g.global [@f3]
+    %f4:llvm<ptr> = g.global [@f4]
+    %f5:llvm<ptr> = g.global [@f5]
+    %f6:llvm<ptr> = g.global [@f6]
+    %f7:llvm<ptr> = g.global [@f7]
+    %f8:llvm<ptr> = g.global [@f8]
+    %f9:llvm<ptr> = g.global [@f9]
+    g.switch [probabilities=(0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a)] %x, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12
+    > ^d %0
+    > ^c0 %0
+    > ^c1 %0
+    > ^c2 %0
+    > ^c3 %0
+    > ^c4 %0
+    > ^c5 %0
+    > ^c6 %0
+    > ^c7 %0
+    > ^c8 %0
+    > ^c9 %0
+    > ^c0 %0
+    > ^c1 %0
+  ^c0(%13:state):
+    %14:state = g.call [function_type=llvm<"void ()">] %f0, %13
+    g.return
+    > ^exit %14
+  ^c1(%15:state):
+    %16:state = g.call [function_type=llvm<"void ()">] %f1, %15
+    g.return
+    > ^exit %16
+  ^c2(%17:state):
+    %18:state = g.call [function_type=llvm<"void ()">] %f2, %17
+    g.return
+    > ^exit %18
+  ^c3(%19:state):
+    %20:state = g.call [function_type=llvm<"void ()">] %f3, %19
+    g.return
+    > ^exit %20
+  ^c4(%21:state):
+    %22:state = g.call [function_type=llvm<"void ()">] %f4, %21
+    g.return
+    > ^exit %22
+  ^c5(%23:state):
+    %24:state = g.call [function_type=llvm<"void ()">] %f5, %23
+    g.return
+    > ^exit %24
+  ^c6(%25:state):
+    %26:state = g.call [function_type=llvm<"void ()">] %f6, %25
+    g.return
+    > ^exit %26
+  ^c7(%27:state):
+    %28:state = g.call [function_type=llvm<"void ()">] %f7, %27
+    g.return
+    > ^exit %28
+  ^c8(%29:state):
+    %30:state = g.call [function_type=llvm<"void ()">] %f8, %29
+    g.return
+    > ^exit %30
+  ^c9(%31:state):
+    %32:state = g.call [function_type=llvm<"void ()">] %f9, %31
+    g.return
+    > ^exit %32
+  ^d(%33:state):
+    g.return
+    > ^exit %33
+  ^exit(%34:state):
+}
+// ```output
+// narrow_i8:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #7
+// 	add	w0, w0, #5
+// 	cmp	w0, #11
+// 	b.hi	.LBB4_4
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x1, .LJTI4_0
+// 	add	x1, x1, :lo12:.LJTI4_0
+// 	ldrsw	x2, [x1, x0, lsl #2]
+// .LJTI4_0_anchor:
+// 	adr	x1, .LJTI4_0_anchor
+// 	add	x1, x1, x2
+// 	br	x1
+// .LBB4_2:
+// 	bl	f0
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_3:
+// 	bl	f1
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_4:
+// 	ret
+// .LBB4_5:
+// 	bl	f2
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_6:
+// 	bl	f3
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_7:
+// 	bl	f4
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_8:
+// 	bl	f5
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_9:
+// 	bl	f6
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_10:
+// 	bl	f7
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_11:
+// 	bl	f8
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// .LBB4_12:
+// 	bl	f9
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// 	.p2align	2, 0x0
+// .LJTI4_0:
+// 	.word	.LBB4_2-.LJTI4_0_anchor
+// 	.word	.LBB4_3-.LJTI4_0_anchor
+// 	.word	.LBB4_5-.LJTI4_0_anchor
+// 	.word	.LBB4_6-.LJTI4_0_anchor
+// 	.word	.LBB4_7-.LJTI4_0_anchor
+// 	.word	.LBB4_8-.LJTI4_0_anchor
+// 	.word	.LBB4_9-.LJTI4_0_anchor
+// 	.word	.LBB4_10-.LJTI4_0_anchor
+// 	.word	.LBB4_11-.LJTI4_0_anchor
+// 	.word	.LBB4_12-.LJTI4_0_anchor
+// 	.word	.LBB4_2-.LJTI4_0_anchor
+// 	.word	.LBB4_3-.LJTI4_0_anchor
+// ```

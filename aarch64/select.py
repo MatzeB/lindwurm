@@ -15,7 +15,7 @@ from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
-from isel.generic_ext_ops import I_JoinIntegers, I_PtrAdd
+from isel.generic_ext_ops import I_JoinIntegers, I_JumpTable, I_PtrAdd
 from isel.generic_print import type_text
 from isel.isel import (
     Forward,
@@ -40,6 +40,7 @@ from llvm_ir.types import FunctionType, IntegerType
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.block_address import constant_block_address_symbol
 from mir.definition_order import definition_order
+from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
     copy_successor_probabilities,
@@ -85,6 +86,7 @@ from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
+from .jump_tables import JUMP_TABLE_DEST32, JUMP_TABLE_DEST64
 from .leaf import (
     ARGUMENT_REGISTERS,
     CARRIERS,
@@ -1279,6 +1281,7 @@ def _check_operation(
         ops.I_Unreachable,
         ops.I_Br,
         ops.I_IndirectBr,
+        I_JumpTable,
         STATE_JOIN,
         ARBITRARY_STATE,
     ):
@@ -1537,6 +1540,23 @@ def _fence(ctx: Context, op: Operation, state: Value) -> Value:
     barrier = new_mi_operation(i.I_DMB, ctx.block, i.DMBProperties(CRm=option))
     add_mi_operand(barrier, type_state, state)
     return barrier.add_result(type_state)
+
+
+def _jump_table(ctx: Context, source: Block, term: Operation) -> None:
+    """The destination of the table entry, then BR (aarch64/jump_tables.py).
+    The table moves to the selected block, its slots the same edges."""
+    table = block_jump_table(source)
+    assert table is not None
+    set_block_jump_table(ctx.block, MIJumpTable(table.entries))
+    index = term.operands[0].value
+    name = JUMP_TABLE_DEST32 if _width(index) == 32 else JUMP_TABLE_DEST64
+    dest = new_mi_operation(name, ctx.block)
+    _inputs(ctx, dest, (index,))
+    dst, scratch = name.RES_dst, name.RES_scratch
+    assert isinstance(dst, WriteRegister) and isinstance(scratch, WriteRegister)
+    target = _result(dest, dst)
+    _result(dest, scratch)
+    _inputs(ctx, new_mi_operation(i.I_BR, ctx.block), (target,))
 
 
 def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
@@ -1849,6 +1869,8 @@ def _control_flow(ctx: Context) -> None:
             continue
         if term.name is ops.I_IndirectBr:
             _inputs(ctx, new_mi_operation(i.I_BR, ctx.block), (term.operands[0].value,))
+        elif term.name is I_JumpTable:
+            _jump_table(ctx, source, term)
         elif len(source.outs) == 1:
             new_mi_operation(i.I_B, ctx.block)
         else:

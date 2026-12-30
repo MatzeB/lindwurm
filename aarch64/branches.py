@@ -15,6 +15,7 @@ from mir.traits import NO_CODE
 from passes.refusal import RefusedInputError
 
 from .gen import instructions as i
+from .jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
 
 CONDITIONS = (
     "eq",
@@ -95,7 +96,12 @@ def _branches(block: Block, following: Block) -> list[Branch]:
 
 def _body_size(block: Block) -> int:
     """Emitted instructions before the planned branches."""
-    return sum(emits_instruction(op) for op in block)
+    return sum(
+        JUMP_TABLE_DEST_INSTRUCTIONS
+        if is_jump_table_dest(op)
+        else emits_instruction(op)
+        for op in block
+    )
 
 
 def plan_branches(
