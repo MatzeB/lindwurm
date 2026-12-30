@@ -188,6 +188,8 @@ def _sibling_overflow_bit(op: Operation) -> Operation | None:
         bit = use.owner
         if (
             bit.block is op.block
+            # The block's branch may read the operand and has no results.
+            and bit.results
             and (call := _overflow_bit(bit.results[0])) is not None
             and call.props(BuiltinCallProperties).callee_name.removeprefix(OVERFLOW_BIT)
             in kinds

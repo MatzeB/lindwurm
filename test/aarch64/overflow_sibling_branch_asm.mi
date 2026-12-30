@@ -1,0 +1,37 @@
+// RUN: --start-after=llvm2mir
+// The sum looks for an overflow bit among the users of its operand, of
+// which one is the branch.
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i1 @sum(i1, i1, ptr)
+}
+g = import generic
+func @sum {
+  ^entry(%0:state, %q:llvm<i1>, %p:llvm<i1>, %d:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %s:llvm<i1> = g.add %q, %p
+    g.br [probabilities=(0x40000000, 0x40000000)] %q
+    > ^t %0
+    > ^e %0
+  ^t(%2:state):
+    %3:state = g.store %1, %d, %2
+    g.br
+    > ^e %3
+  ^e(%4:state):
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// sum:
+// 	.cfi_startproc
+// 	tbz	w0, #0, .LBB0_2
+// 	movz	w3, #1
+// 	str	w3, [x2]
+// .LBB0_2:
+// 	add	w0, w0, w1
+// 	and	w0, w0, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
