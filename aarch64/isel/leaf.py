@@ -50,7 +50,7 @@ from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
 from .lanes import shuffle_mask
 from .vector_legalize import VECTOR_BINARY, VECTOR_TRANSFERS
-from .vectors import vector_width
+from .vectors import pack_short_store, vector_width
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -134,6 +134,8 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
             if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 # Each direct output has its own constraint.
                 continue
+            if wide and neon and op.name is I_Constant:
+                pack_short_store(function, op)
             if neon and (
                 (op.name is I_Constant and shuffle_mask(op.results[0]))
                 or (

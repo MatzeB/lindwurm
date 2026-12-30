@@ -10,9 +10,12 @@ from isel.generic_build import build_constant
 from isel.generic_ops import (
     I_AShr,
     I_Constant,
+    I_IConst,
     I_Load,
     I_LShr,
     I_Shl,
+    I_Store,
+    IConstProperties,
     LLVMValueType,
     LoadProperties,
 )
@@ -20,6 +23,7 @@ from isel.isel import Forward
 from isel.pool_entries import vector_pool_entry
 from isel.rewrite_utils import append_operation
 from isel.vector_constants import constant_number
+from llvm_ir.constant_pool import signed_integer
 from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantVector,
@@ -74,6 +78,31 @@ def _bits(function: MIFunction, value: Value) -> int:
             bits |= number << (width * i)
         return bits
     raise RefusedInputError("unsupported AArch64 vector constant")
+
+
+def pack_short_store(function: MIFunction, op: Operation) -> None:
+    """Keep one exact-width access for a short literal used only by stores.
+    The low lane comes first on both little-endian targets. Replacing the
+    literal in place keeps the store's state, alignment and alias metadata.
+    """
+    value = op.results[0]
+    typ = g.value_type(value)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or not isinstance(typ.element_type, IntegerType)
+        or typ.element_type.bits not in (8, 16)
+        or (bits := typ.element_type.bits * typ.num_elements) not in (16, 32)
+        or not all(
+            isinstance(u, OpOperand) and u.owner.name is I_Store and u.number == 0
+            for u in value.uses
+        )
+    ):
+        return
+    number = signed_integer(_bits(function, value), bits)
+    op.name = I_IConst
+    op.properties = IConstProperties(number)
+    value.type = LLVMValueType(IntegerType(bits))
 
 
 type Immediate = tuple[MIOperationName, int, int | None]
