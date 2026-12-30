@@ -193,8 +193,11 @@ function definition. The MIR verifier rejects LLVM `Instruction`,
 `BasicBlock` and `Argument` objects in operation payloads.
 
 `--reparse-after=PASS[,PASS]` or `--reparse-after=all` prints a function with
-its module data, parses it back and resumes with the parsed data and derived
-policy. `test/mir/test_mir_roundtrip.py` exercises this across the `.ll`
+its referenced module data, parses it back and resumes with the parsed
+data and derived policy. For a multi-function MIR file the other functions
+stay in their original module. Emit its data once using the original set of
+defined names even after the last function has moved to a parsed module.
+`test/mir/test_mir_roundtrip.py` exercises this across the `.ll`
 corpus and compares assembly with direct compilation.
 `scripts/bench.py` can pass the option for whole-program checks.
 

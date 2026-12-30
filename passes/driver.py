@@ -319,7 +319,8 @@ def _maybe_reparse(
         return
     verify_deferred(ctx, state.value)
     text = StringIO()
-    print_mir_file(target.print_context(text), state.module)
+    # A MIR input can still hold other functions waiting for their turn.
+    print_mir_file(target.print_context(text), state.module, only=state.mir())
     parsed = target.parse_mir(StringIO(text.getvalue()))
     (function,) = parsed.functions
     if ctx.check_reparse:

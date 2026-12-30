@@ -391,18 +391,21 @@ def print_addrsig(out: PrintContext, names: tuple[str, ...] | None) -> None:
         out.write(f"addrsig [{symbols}]\n")
 
 
-def print_file(out: PrintContext, module: MIModule) -> None:
+def print_file(
+    out: PrintContext, module: MIModule, *, only: MIFunction | None = None
+) -> None:
     """A complete MIR file; print_function() alone is a diagnostic fragment."""
     print_target(out, module.target)
     print_addrsig(out, module.addrsig)
-    out.write(data_block(module))
+    functions = module.functions if only is None else [only]
+    out.write(data_block(module, functions))
     used: set[str] = set()
-    for function in module.functions:
+    for function in functions:
         used.update(dialect_imports(out, function))
     for dialect, alias in dialect_imports(out, None).items():
         if dialect in used:
             out.write(f"{alias} = import {dialect}\n")
-    for function in module.functions:
+    for function in functions:
         print_function(out, function)
 
 

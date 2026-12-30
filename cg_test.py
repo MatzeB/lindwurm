@@ -964,12 +964,14 @@ def main(argv: list[str] | None = None) -> None:
             except UnsupportedDebugInfoError as error:
                 parser.error(str(error))
         if mir_module is not None:
-            # Selection replaces a function in the module with its result.
+            # Reparse moves each processed function to its own module.
+            # The footer still needs the original set of definitions.
+            defined = {f.name for f in mir_module.functions}
             for number, function in enumerate(list(mir_module.functions)):
                 if selected_functions is None or function.name in selected_functions:
                     cg_mir(cg_context, function, number)
             if cg_context.emitted or (
-                not mir_module.functions
+                not defined
                 and (llvm_module.module_asm or args.addrsig)
                 and args.stop_before is None
                 and args.stop_after is None
@@ -978,7 +980,7 @@ def main(argv: list[str] | None = None) -> None:
                 cg_context.target.emit_module(
                     cg_context,
                     llvm_module,
-                    {f.name for f in mir_module.functions},
+                    defined,
                     None,
                 )
             _write_output(cg_context, args, Path(llvm_ir), text, asm_lines)
