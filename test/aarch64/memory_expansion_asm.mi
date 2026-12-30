@@ -1,0 +1,188 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @small(ptr, ptr, i8) nounwind
+declare void @limits(ptr, ptr) nounwind
+declare void @volatile(ptr) nounwind
+declare void @strict(ptr) nounwind "target-features"="+strict-align"
+}
+g = import generic
+func @small {
+  attributes nounwind
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>, %c:llvm<i8>):
+    %1:llvm<i64> = g.iconst [15]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %1, %2, %0
+    %4:llvm<i64> = g.iconst [13]
+    %5:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %s, %c, %4, %2, %3
+    %6:llvm<i64> = g.iconst [24]
+    %7:state = g.builtin_call [callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %6, %2, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// small:
+// 	and	x2, x2, #0xff
+// 	orr	x3, xzr, #0x101010101010101
+// 	madd	x2, x2, x3, xzr
+// 	ldr	x3, [x1]
+// 	str	x3, [x0]
+// 	ldur	x3, [x1, #7]
+// 	stur	x3, [x0, #7]
+// 	str	x2, [x1]
+// 	stur	x2, [x1, #5]
+// 	ldr	x2, [x1]
+// 	ldr	x3, [x1, #8]
+// 	ldr	x1, [x1, #16]
+// 	str	x2, [x0]
+// 	str	x3, [x0, #8]
+// 	str	x1, [x0, #16]
+// 	ret
+// ```
+func @limits {
+  attributes nounwind
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [128]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %1, %2, %0
+    %4:llvm<i64> = g.iconst [129]
+    %5:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %4, %2, %3
+    %6:llvm<i8> = g.iconst [0]
+    %7:llvm<i64> = g.iconst [256]
+    %8:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %6, %7, %2, %5
+    %9:llvm<i64> = g.iconst [257]
+    %10:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %6, %9, %2, %8
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// limits:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	ldr	x2, [x1]
+// 	str	x2, [x0]
+// 	ldr	x2, [x1, #8]
+// 	str	x2, [x0, #8]
+// 	ldr	x2, [x1, #16]
+// 	str	x2, [x0, #16]
+// 	ldr	x2, [x1, #24]
+// 	str	x2, [x0, #24]
+// 	ldr	x2, [x1, #32]
+// 	str	x2, [x0, #32]
+// 	ldr	x2, [x1, #40]
+// 	str	x2, [x0, #40]
+// 	ldr	x2, [x1, #48]
+// 	str	x2, [x0, #48]
+// 	ldr	x2, [x1, #56]
+// 	str	x2, [x0, #56]
+// 	ldr	x2, [x1, #64]
+// 	str	x2, [x0, #64]
+// 	ldr	x2, [x1, #72]
+// 	str	x2, [x0, #72]
+// 	ldr	x2, [x1, #80]
+// 	str	x2, [x0, #80]
+// 	ldr	x2, [x1, #88]
+// 	str	x2, [x0, #88]
+// 	ldr	x2, [x1, #96]
+// 	str	x2, [x0, #96]
+// 	ldr	x2, [x1, #104]
+// 	str	x2, [x0, #104]
+// 	ldr	x2, [x1, #112]
+// 	str	x2, [x0, #112]
+// 	ldr	x2, [x1, #120]
+// 	str	x2, [x0, #120]
+// 	movz	w2, #129
+// 	str	x0, [sp]
+// 	bl	memcpy
+// 	ldr	x0, [sp]
+// 	str	xzr, [x0]
+// 	str	xzr, [x0, #8]
+// 	str	xzr, [x0, #16]
+// 	str	xzr, [x0, #24]
+// 	str	xzr, [x0, #32]
+// 	str	xzr, [x0, #40]
+// 	str	xzr, [x0, #48]
+// 	str	xzr, [x0, #56]
+// 	str	xzr, [x0, #64]
+// 	str	xzr, [x0, #72]
+// 	str	xzr, [x0, #80]
+// 	str	xzr, [x0, #88]
+// 	str	xzr, [x0, #96]
+// 	str	xzr, [x0, #104]
+// 	str	xzr, [x0, #112]
+// 	str	xzr, [x0, #120]
+// 	str	xzr, [x0, #128]
+// 	str	xzr, [x0, #136]
+// 	str	xzr, [x0, #144]
+// 	str	xzr, [x0, #152]
+// 	str	xzr, [x0, #160]
+// 	str	xzr, [x0, #168]
+// 	str	xzr, [x0, #176]
+// 	str	xzr, [x0, #184]
+// 	str	xzr, [x0, #192]
+// 	str	xzr, [x0, #200]
+// 	str	xzr, [x0, #208]
+// 	str	xzr, [x0, #216]
+// 	str	xzr, [x0, #224]
+// 	str	xzr, [x0, #232]
+// 	str	xzr, [x0, #240]
+// 	str	xzr, [x0, #248]
+// 	mov	w1, wzr
+// 	movz	w2, #257
+// 	bl	memset
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// ```
+func @volatile {
+  attributes nounwind
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i1> = g.iconst [1]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// volatile:
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	mov	w1, wzr
+// 	movz	w2, #8
+// 	bl	memset
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// ```
+func @strict {
+  attributes nounwind "target-features"="+strict-align"
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// strict:
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	mov	w1, wzr
+// 	movz	w2, #8
+// 	bl	memset
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// ```

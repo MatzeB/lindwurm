@@ -41,7 +41,6 @@ class AArch64Policy:
     async_unwind: bool
 
 
-# Facts, permissions and inlining decisions with no effect on integer code.
 # Facts on AArch64 beyond those on every target: code that ignores them is
 # still correct.
 _NO_EFFECT = FACT_FUNCTION_ATTRIBUTES | frozenset(
