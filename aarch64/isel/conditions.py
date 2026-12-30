@@ -75,6 +75,8 @@ from ..gen.instructions import (
     I_CSINVXr,
     I_CSNEGWr,
     I_CSNEGXr,
+    I_FCSELDrrr,
+    I_FCSELSrrr,
     I_MADDXrrr,
     I_SBCSXr,
     I_SMADDLrrr,
@@ -109,6 +111,8 @@ from .matchers import (
     _shift_count,
     _shifted,
     _width,
+    data_bits,
+    is_float_value,
 )
 from .overflow import OVERFLOW_BIT
 
@@ -640,6 +644,12 @@ def _sign_clamp(ctx: Context, test: Value, lhs: Value, rhs: Value) -> Value | No
 
 
 def _select(ctx: Context, op: Operation) -> Value:
+    if is_float_value(op.results[0]):
+        # FCSEL of S or D on the flags of the condition, as llc's.
+        test, lhs, rhs = g.data_inputs(op)
+        flags, cond = _condition(ctx, test, op.block)
+        name = I_FCSELSrrr if data_bits(lhs) == 32 else I_FCSELDrrr
+        return _instruction(ctx, name, lhs, rhs, flags, cond=cond)
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair
         return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)

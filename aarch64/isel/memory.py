@@ -100,7 +100,7 @@ from .jump_tables import (
     JumpTableDestProperties,
     JumpTableReference,
 )
-from .matchers import _bits, _width
+from .matchers import _bits, _width, data_bits, is_float_value
 from .pages import direct_page
 from .vectors import vector_width
 
@@ -448,7 +448,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     data = op.results[0] if load else op.operands[0].value
     access = op.props(MemoryAccessProperties)
     vector = vector_width(data)
-    bits = vector or access.memory_bits or _bits(data)
+    bits = vector or access.memory_bits or data_bits(data)
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
     alignment = access.align or ctx.source.data_layout.abi_alignment(g.value_type(data))
@@ -468,19 +468,36 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     # single local user here, without changing the width of the access.
     dest = data
     signed = load and op.props(LoadProperties).extension is ExtensionKind.SIGN
-    if load and not vector and bits == _bits(data) and len(data.uses) == 1:
+    if (
+        load
+        and not vector
+        and not is_float_value(data)
+        and bits == _bits(data)
+        and len(data.uses) == 1
+    ):
         (use,) = data.uses
         if isinstance(use, OpOperand) and use.owner.name in (I_SExt, I_ZExt):
             dest = use.owner.results[0]
             signed = use.owner.name is I_SExt
-    if vector == 64:
+    # A store of +0.0 writes WZR or XZR, as llc's.
+    zero = not load and g.float_constant_bits(data) == 0
+    if vector == 64 or (is_float_value(data) and not zero):
         forms = (FLOAT_LOADS if load else FLOAT_STORES)[bits]
     elif signed:
         forms = SIGNED_LOADS[bits, _width(dest)]
+    elif is_float_value(data) and not zero:
+        forms = (FLOAT_LOADS if load else FLOAT_STORES)[bits]
     else:
         forms = (LOADS if load else STORES)[bits]
     pointer = op.operands[0 if load else 1].value
-    if load and not vector and access.volatile and bits == 64 and ordering is None:
+    if (
+        load
+        and not vector
+        and not is_float_value(data)
+        and access.volatile
+        and bits == 64
+        and ordering is None
+    ):
         result = _guard_read(ctx, policy, pointer, data, state)
         if result is not None:
             return result
@@ -498,7 +515,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
         )
     selected = new_mi_operation(name, ctx.block, props)
     if not load:
-        inputs = (None if g.int_constant(data) == 0 else data, *inputs)
+        inputs = (None if zero or g.int_constant(data) == 0 else data, *inputs)
     _inputs(ctx, selected, inputs)
     add_mi_operand(selected, type_state, state)
     if load:

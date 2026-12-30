@@ -44,7 +44,7 @@ from mir.mistack import StackObject, frame_setup
 from mir.mistate import (
     type_state,
 )
-from mir.registers import Register, assigned_register
+from mir.registers import Register, RegisterClass, assigned_register
 from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
@@ -73,7 +73,7 @@ from ..gen.instructions import (
     SBFMXriProperties,
     UBFMXriProperties,
 )
-from ..instruction_lists import LOADS, STORES
+from ..instruction_lists import FLOAT_STORES, FP_SPILLS, LOADS, STORES
 from ..operands import PageReference, decode_logical
 from ..policy import AArch64Policy
 from ..stack import (
@@ -100,9 +100,14 @@ from .context import (
 from .dynamic_stack import adjust_call, argument_bytes
 from .leaf import (
     ARGUMENT_REGISTERS,
+    FLOAT_ARGUMENT_INDEX,
+    FLOAT_ARGUMENT_REGISTERS,
     boundary,
     call_locations,
     call_part_arguments,
+    call_result_registers,
+    is_float_value,
+    value_class,
 )
 from .matchers import _bits, _width
 
@@ -119,22 +124,21 @@ def _argument_slot(ctx: Context, loc: StackBlock, *, incoming: bool) -> StackPro
     return props
 
 
-def _incoming(ctx: Context, loc: StackBlock) -> Value:
-    load = new_mi_operation(
-        STACK_LOAD, ctx.entry, _argument_slot(ctx, loc, incoming=True)
-    )
+def _incoming(ctx: Context, loc: StackBlock, cls: RegisterClass) -> Value:
+    name = FP_SPILLS[cls][0] if cls in FP_SPILLS else STACK_LOAD
+    load = new_mi_operation(name, ctx.entry, _argument_slot(ctx, loc, incoming=True))
     add_mi_operand(load, type_state, frame_setup(ctx.function))
-    typ = RegisterClassResult(r.CLS_GPR64)
+    typ = RegisterClassResult(cls)
     value = load.add_result(typ)
     load.add_result(type_state)
     return value
 
 
 def _outgoing(ctx: Context, arg: Value, loc: StackBlock, state: Value) -> Value:
-    store = new_mi_operation(
-        STACK_STORE, ctx.block, _argument_slot(ctx, loc, incoming=False)
-    )
-    read = RegisterClassOperand(r.CLS_GPR64)
+    cls = value_class(arg)
+    name = FP_SPILLS[cls][1] if cls in FP_SPILLS else STACK_STORE
+    store = new_mi_operation(name, ctx.block, _argument_slot(ctx, loc, incoming=False))
+    read = RegisterClassOperand(cls)
     operand = add_mi_operand(store, read)
     if g.is_selected(arg, ctx.function):
         operand.set(arg)
@@ -158,6 +162,16 @@ def _arguments(
     for index, arg, reg in zip(
         call_part_arguments(ctx.source, op), g.call_arguments(op), regs, strict=True
     ):
+        if is_float_value(arg):
+            if not isinstance(reg, StackBlock):
+                isel_set_or_enqueue(
+                    ctx, add_mi_operand(call, FixedRegisterOperand(reg)), arg
+                )
+            elif base is None:
+                state = _outgoing(ctx, arg, reg, state)
+            else:
+                state = _store_at(ctx, state, base, reg.offset, arg, reg.size)
+            continue
         ext = next(
             (
                 a.name
@@ -231,11 +245,12 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
     after = call.add_result(type_state)
     call.add_result(FixedRegisterResult(r.R_LR))
     data = [result for result in op.results if result.type is not type_state]
-    for result, reg in zip(data, ARGUMENT_REGISTERS, strict=False):
+    for result, reg in zip(data, call_result_registers(op), strict=True):
         selected = call.add_result(boundary(ctx.source, result, reg))
         ctx.value_map[result] = selected
         if (
             not invoke
+            and not is_float_value(result)
             and _bits(result) < 32
             and _call_extension(op, result) is not None
         ):
@@ -370,7 +385,8 @@ def _store_at(
     if offset >= size * 4096:
         base = _instruction(ctx, I_ADDXri, base, imm=offset >> 12, shift=12)
         offset &= 4095
-    name = STORES[size * 8].scaled
+    table = FLOAT_STORES if value is not None and is_float_value(value) else STORES
+    name = table[size * 8].scaled
     store = new_mi_operation(
         name, ctx.block, name.properties_type(offset=offset, align=size)
     )
@@ -391,11 +407,24 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
     """Save the unnamed registers once, before even a speculatable call."""
     ctx.block = ctx.entry
     cc = ctx.calling_convention
-    first = 0
-    for reg in cc.arguments:
-        if reg is not r.R_X8:  # The result pointer is outside the argument bank.
-            first = ARGUMENT_REGISTERS.index(reg) + 1
-    registers = () if cc.stack_end() else ARGUMENT_REGISTERS[first:]
+    # The first unnamed X and V registers: after the last named one, none
+    # once a named argument of the bank went to the stack.
+    first = vector = 0
+    for arg, loc in zip(
+        ctx.source.entry().arguments[1:], cc.argument_locations, strict=True
+    ):
+        floating = is_float_value(arg)
+        if isinstance(loc, StackBlock):
+            if floating:
+                vector = len(FLOAT_ARGUMENT_REGISTERS)
+            else:
+                first = len(ARGUMENT_REGISTERS)
+        elif floating:
+            assert isinstance(loc, Register)
+            vector = max(vector, FLOAT_ARGUMENT_INDEX[loc] + 1)
+        elif loc is not r.R_X8:  # The result pointer is outside the bank.
+            first = max(first, ARGUMENT_REGISTERS.index(loc) + 1)
+    registers = ARGUMENT_REGISTERS[first:]
     state = ctx.after_saves or frame_setup(ctx.function)
     gp_size = 8 * len(registers)
     gp_top = fp_top = None
@@ -413,7 +442,9 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
         add_mi_operand(save, type_state, state)
         state = save.add_result(type_state)
         fp_top = _instruction(ctx, I_ADDXri, base, imm=fp_size, shift=0)
-    ctx.varargs = ((gp_top, -gp_size), (fp_top, -fp_size))
+    # All eight Q registers are saved; va_arg starts after the named ones.
+    fp_offset = -16 * (len(FLOAT_ARGUMENT_REGISTERS) - vector) if fp_size else 0
+    ctx.varargs = ((gp_top, -gp_size), (fp_top, fp_offset))
     ctx.after_saves = state
 
 
@@ -559,7 +590,7 @@ def _tail_call(ctx: Context, source_block: Block, op: Operation, state: Value) -
     # edge: the callee writes them. A void function drops the others.
     returned = len(source_block.outs[0].operands) - 1
     data = [result for result in op.results if result.type is not type_state]
-    for result, reg in zip(data[:returned], ARGUMENT_REGISTERS, strict=False):
+    for result, reg in zip(data[:returned], call_result_registers(op), strict=False):
         edge.add_operand(jump.add_result(boundary(ctx.source, result, reg)))
     _keep_saves(ctx, edge, lr)
 
@@ -573,6 +604,9 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
     for operand in source_block.outs[0].operands[1:]:
         source = operand.value
         decl = ctx.source.declaration
+        if is_float_value(source):
+            isel_set_or_enqueue(ctx, edge.add_operand(), source)
+            continue
         bits = _bits(source)
         if bits < _width(source):
             extension = next(

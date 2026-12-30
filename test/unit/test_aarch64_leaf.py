@@ -68,7 +68,7 @@ def test_return_copy() -> None:
     assert "\tmov\tw0, w1\n\tret\n" in text
 
 
-@pytest.mark.parametrize("typ", ["double", "i96", "<4 x i32>"])
+@pytest.mark.parametrize("typ", ["half", "fp128", "i96", "<4 x i32>"])
 def test_unsupported_type(typ: str) -> None:
     with pytest.raises(RefusedInputError, match=f"@f: .*{typ}"):
         compile_leaf(f"define {typ} @f({typ} %x) {{\n  ret {typ} %x\n}}")
@@ -190,9 +190,36 @@ def test_variadic_musttail_refused() -> None:
 }""")
 
 
-def test_variadic_named_double_refused() -> None:
-    with pytest.raises(RefusedInputError, match=r"@var: .*double"):
-        compile_leaf("define void @var(double %d, ...) { ret void }")
+def test_variadic_named_half_refused() -> None:
+    with pytest.raises(RefusedInputError, match=r"@var: .*half"):
+        compile_leaf("define void @var(half %d, ...) { ret void }")
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("define void @f({ half, half } %x) { ret void }", "ABI type half"),
+        ("define void @f([2 x <2 x float>] %x) { ret void }", r"<2 x float>"),
+        (
+            "define void @f(ptr %p) {\n  store bfloat 0xR3F80, ptr %p\n  ret void\n}",
+            "bfloat",
+        ),
+        (
+            "define double @f(ptr %p) noimplicitfloat {\n"
+            "  %x = load double, ptr %p\n  ret double %x\n}",
+            "float values without FP registers",
+        ),
+        (
+            'define float @f(ptr %p) "target-features"="-fp-armv8" {\n'
+            "  %x = load float, ptr %p\n  ret float %x\n}",
+            "float values without FP registers",
+        ),
+        ("define double @f(double %x) strictfp { ret double %x }", "strictfp"),
+    ],
+)
+def test_float_refusals(body: str, message: str) -> None:
+    with pytest.raises(RefusedInputError, match=f"@f: .*{message}"):
+        compile_leaf(body)
 
 
 def test_non_variadic_va_start_refused() -> None:

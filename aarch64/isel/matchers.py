@@ -27,12 +27,16 @@ from isel.generic_ops import (
     I_Shl,
     I_Trunc,
     I_ZExt,
+    LegalizedScalarType,
+    LLVMValueType,
 )
 from isel.simplify.predicates import swapped
 from llvm_ir.gep import signed_index
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType
+from llvm_ir.types import IntegerType, typ_double, typ_float
+from mir.registers import RegisterClass
 
+from ..gen import registers as r
 from .overflow import OVERFLOW_BIT
 
 
@@ -62,6 +66,31 @@ def _bits(value: Value) -> int:
 
 def _width(value: Value) -> int:
     return 32 if _bits(value) <= 32 else 64
+
+
+def is_float_value(value: Value) -> bool:
+    """Whether `value` is a float or double, which lives in an S or D
+    register."""
+    typ = value.type
+    if isinstance(typ, LLVMValueType):
+        typ = typ.llvm_type
+    elif isinstance(typ, LegalizedScalarType):
+        typ = typ.source_type
+    else:
+        return False
+    return typ is typ_float or typ is typ_double
+
+
+def float_class(value: Value) -> RegisterClass:
+    """The class of a float (FPR32) or double (FPR64) value."""
+    return r.CLS_FPR32 if g.value_type(value) is typ_float else r.CLS_FPR64
+
+
+def data_bits(value: Value) -> int:
+    """The bits of a float, double, integer or pointer value."""
+    if is_float_value(value):
+        return 32 if g.value_type(value) is typ_float else 64
+    return _bits(value)
 
 
 _SHIFT_CODE: dict[OperationName, int] = {I_LShr: 64, I_AShr: 128}

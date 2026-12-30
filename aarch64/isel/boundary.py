@@ -6,9 +6,12 @@ an i128 as two i64 halves, low first; `abi_groups()` says which, in the
 groups AAPCS64 places together (`_locations()` in aarch64/isel/leaf.py):
 
     i64, ptr, i8            one register or stack slot each
+    float, double           an S or D register of V0 through V7, counted
+                            apart from X0 through X7, or a stack slot
     i128                    a pair: an even register first on Linux, or 16
                             aligned bytes of stack, never split
-    [2 x i64], [2 x i128]   a block: consecutive registers, or all on the
+    [2 x i64], [2 x i128],
+    [4 x float]             a block: consecutive registers, or all on the
                             stack, which closes the registers to later ones
     [2 x i32], { i64, i64 } two leaves, placed one by one: an array of
                             integers of up to 32 bits is no block
@@ -20,7 +23,8 @@ value where it arrives, `extractvalue`, truncations and shifts take it apart
 where it leaves, and the passes after connect the parts to their leaves.
 A call keeps its LLVM function type, from which its locations follow.
 
-A result in more than X0 through X7 returns in memory (`returns_in_memory()`),
+A result in more than X0 through X7, or V0 through V7, returns in memory
+(`returns_in_memory()`),
 through a pointer in X8 that comes first: the entry takes it as its first
 argument and the exit stores the result there, a call passes a frame slot
 and loads the result from it. For a call with an abnormal successor, the
@@ -77,6 +81,8 @@ from llvm_ir.types import (
     PointerType,
     StructType,
     Type,
+    typ_double,
+    typ_float,
     typ_void,
 )
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
@@ -107,9 +113,22 @@ class AbiGroup:
 
 
 def _scalar(typ: Type) -> bool:
-    return (isinstance(typ, IntegerType) and typ.bits <= 64) or (
-        isinstance(typ, PointerType) and typ.address_space_id == 0
+    return (
+        (isinstance(typ, IntegerType) and typ.bits <= 64)
+        or (isinstance(typ, PointerType) and typ.address_space_id == 0)
+        or is_float_part(typ)
     )
+
+
+def is_float_part(typ: Type) -> bool:
+    """Whether `typ` is passed in an S or D register: half, bfloat, fp128
+    and vectors are not yet."""
+    return typ is typ_float or typ is typ_double
+
+
+def float_bits(typ: Type) -> int:
+    """32 for float, 64 for double."""
+    return 32 if typ is typ_float else 64
 
 
 def _leaves(typ: Type) -> list[Type]:
@@ -140,6 +159,8 @@ def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
             first = members[0]
             if first == _I128:
                 return [AbiGroup(GroupKind.BLOCK, (_I64, _I64) * len(members), 16)]
+            if is_float_part(first):
+                return [AbiGroup(GroupKind.BLOCK, tuple(members))]
             if isinstance(first, PointerType) or (
                 isinstance(first, IntegerType) and 32 < first.bits <= 64
             ):
@@ -153,7 +174,7 @@ def abi_parts(name: str, typ: Type) -> list[Type]:
     return [part for group in abi_groups(name, typ) for part in group.parts]
 
 
-# X0 through X7 carry results.
+# X0 through X7 carry integer results, V0 through V7 float ones.
 RESULT_REGISTERS = 8
 
 
@@ -162,7 +183,11 @@ def returns_in_memory(name: str, result: Type) -> bool:
     caller passes, as LLVM demotes a result for which X0 through X7 do not
     suffice (CanLowerReturn): `split_aarch64_boundaries()` stores it there
     and loads it back."""
-    return result is not typ_void and len(abi_parts(name, result)) > RESULT_REGISTERS
+    if result is typ_void:
+        return False
+    parts = abi_parts(name, result)
+    floats = sum(is_float_part(part) for part in parts)
+    return floats > RESULT_REGISTERS or len(parts) - floats > RESULT_REGISTERS
 
 
 def _splits(typ: Type) -> bool:

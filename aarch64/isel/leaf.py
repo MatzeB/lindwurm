@@ -30,6 +30,7 @@ from isel.legalize import (
     SCALAR_LEGALIZATION_RULES,
     ScalarLegalizationPolicy,
 )
+from isel.pool_entries import R_POOL_FLOAT_CONSTANTS
 from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, CXX_FAST_TLS, FAST, C
@@ -37,21 +38,37 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.fact_attributes import FACT_PARAMETER_ATTRIBUTES
 from llvm_ir.function import Function
 from llvm_ir.target import is_darwin
-from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    typ_float,
+    typ_void,
+)
 from llvm_ir.types import Type as LLVMType
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
 from mir.mistate import type_state
-from mir.registers import Register
+from mir.registers import Register, RegisterClass
 from passes.refusal import RefusedInputError
 
 from ..gen import registers as r
 from ..policy import AArch64Policy
 from ..thread_local import fast_tls
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
-from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
+from .boundary import (
+    AbiGroup,
+    GroupKind,
+    abi_groups,
+    abi_parts,
+    float_bits,
+    is_float_part,
+    returns_in_memory,
+)
+from .floats import R_STORE_FLOAT_BITS, float_immediate
 from .lanes import shuffle_mask
 from .masks import mask_compare
+from .matchers import float_class, is_float_value
 from .vector_legalize import VECTOR_BINARY, VECTOR_TRANSFERS
 from .vectors import native_cast, pack_short_store, vector_builtin, vector_width
 
@@ -77,6 +94,9 @@ class IntegerCarriers(ScalarLegalizationPolicy):
     ) -> int | None:
         return 64 if source_type.address_space_id == 0 else None
 
+    def float_immediate(self, typ: LLVMType, bits: int) -> bool:
+        return float_immediate(typ, bits)
+
 
 CARRIERS = IntegerCarriers(
     (
@@ -84,6 +104,8 @@ CARRIERS = IntegerCarriers(
         *SCALAR_LEGALIZATION_RULES,
         R_FORM_EXTENDING_LOAD,
         R_DECLARE_ATOMIC_EXTENSION,
+        R_STORE_FLOAT_BITS,
+        R_POOL_FLOAT_CONSTANTS,
     ),
     extending_load_forms=frozenset(
         (kind, bits, width)
@@ -107,6 +129,8 @@ def _width(
         raise RefusedInputError(f"@{function.name}: expected a generic {where}")
     if isinstance(typ, PointerType) and typ.address_space_id == 0:
         return 64
+    if is_float_part(typ):
+        return float_bits(typ)
     if isinstance(typ, IntegerType) and 1 <= typ.bits <= (
         MAX_WIDE_BITS if wide else 64
     ):
@@ -133,6 +157,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                 needs_fp = True
             elif arg.type is not type_state:
                 _width(function, "block argument", arg, wide=wide)
+                needs_fp |= is_float_value(arg)
         for op in block.operations:
             if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 # Each direct output has its own constraint.
@@ -166,6 +191,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
             for value in op.results:
                 if value.type is not type_state and not only_without_code(value):
                     _width(function, op.name.name, value, wide=wide)
+                    needs_fp |= is_float_value(value)
     return needs_fp
 
 
@@ -183,6 +209,21 @@ def only_without_code(value: Value) -> bool:
 
 # ABI numbers are independent of TableGen's allocation order.
 ARGUMENT_REGISTERS = (r.R_X0, r.R_X1, r.R_X2, r.R_X3, r.R_X4, r.R_X5, r.R_X6, r.R_X7)
+# V0 through V7 as D registers, and their S views.
+FLOAT_ARGUMENT_REGISTERS = r.D_REGISTERS[:8]
+# The number of each, S or D.
+FLOAT_ARGUMENT_INDEX = {
+    reg: index
+    for index, d in enumerate(FLOAT_ARGUMENT_REGISTERS)
+    for reg in (d, d.sub_registers[r.AArch64SubReg.ssub])
+}
+
+
+def _float_register(index: int, typ: LLVMType) -> Register:
+    reg = FLOAT_ARGUMENT_REGISTERS[index]
+    return reg.sub_registers[r.AArch64SubReg.ssub] if typ is typ_float else reg
+
+
 _SAVED = (
     r.R_X19,
     r.R_X20,
@@ -201,8 +242,38 @@ _SAVED = (
 
 
 def boundary(function: MIFunction, value: Value, reg: Register) -> FixedRegisterResult:
+    if is_float_value(value):
+        return FixedRegisterResult(reg)
     sub = r.AArch64SubReg.sub_32 if _width(function, "ABI", value) <= 32 else None
     return FixedRegisterResult(reg, sub)
+
+
+def call_result_registers(op: Operation) -> list[Register]:
+    """The registers of the data results of the call `op`."""
+    return result_registers(
+        [g.value_type(value) for value in op.results if value.type is not type_state]
+    )
+
+
+def value_class(value: Value) -> RegisterClass:
+    """The class a scalar value lives in: FPR32 or FPR64 for a float or
+    double, GPR64 for the rest."""
+    return float_class(value) if is_float_value(value) else r.CLS_GPR64
+
+
+def result_registers(types: list[LLVMType]) -> list[Register]:
+    """The registers of results with these parts: X0 upwards for integers
+    and pointers, V0 upwards, as S or D, for floats."""
+    regs: list[Register] = []
+    integers = floats = 0
+    for typ in types:
+        if is_float_part(typ):
+            regs.append(_float_register(floats, typ))
+            floats += 1
+        else:
+            regs.append(ARGUMENT_REGISTERS[integers])
+            integers += 1
+    return regs
 
 
 # Facts, the extensions and pointer alignment the convention honors, and
@@ -220,7 +291,13 @@ def _stack_slot(
     typ: LLVMType, offset: int, *, darwin: bool, unnamed: bool
 ) -> tuple[StackBlock, int]:
     # The slot spacing and the width actually accessed are separate.
-    bits = typ.bits if isinstance(typ, IntegerType) else 64
+    bits = (
+        float_bits(typ)
+        if is_float_part(typ)
+        else typ.bits
+        if isinstance(typ, IntegerType)
+        else 64
+    )
     # LLVM preserves i1, i8 and i16 specifically. Other short integers
     # first legalize to a word, even on the packed ABI.
     size = 1 if bits in (1, 8) else 2 if bits == 16 else 4 if bits <= 32 else 8
@@ -273,6 +350,7 @@ def _locations(
     )
     offset = 0
     ordinary = 0
+    vector = 0
     for index, (typ, attrs) in enumerate(zip(types, attributes, strict=True)):
         for attr in attrs:
             if attr.name not in _ARGUMENT_ATTRIBUTES:
@@ -292,6 +370,19 @@ def _locations(
         unnamed = darwin and fixed is not None and index >= fixed
         for group in groups:
             count = len(group.parts)
+            if is_float_part(group.parts[0]):
+                # V0 through V7, counted apart; a block that does not fit
+                # goes to the stack whole and closes them (AAPCS64 C.3).
+                if not unnamed and vector + count <= len(FLOAT_ARGUMENT_REGISTERS):
+                    regs.extend(
+                        _float_register(vector + k, part)
+                        for k, part in enumerate(group.parts)
+                    )
+                    vector += count
+                    continue
+                vector = len(FLOAT_ARGUMENT_REGISTERS)
+                offset = _stack_group(group, offset, regs, darwin, unnamed)
+                continue
             if group.kind is GroupKind.PAIR and not darwin:
                 # Linux starts an i128 at an even register.
                 ordinary += ordinary & 1
@@ -303,13 +394,37 @@ def _locations(
                 # A pair or a block goes to the stack whole and leaves no
                 # register to later arguments.
                 ordinary = len(ARGUMENT_REGISTERS)
-            if group.kind is not GroupKind.SINGLE:
-                align = group.stack_align
-                offset = (offset + align - 1) & -align
-            for part in group.parts:
-                slot, offset = _stack_slot(part, offset, darwin=darwin, unnamed=unnamed)
-                regs.append(slot)
+            offset = _stack_group(group, offset, regs, darwin, unnamed)
     return regs
+
+
+def _stack_group(
+    group: AbiGroup,
+    offset: int,
+    regs: list[Register | StackBlock],
+    darwin: bool,
+    unnamed: bool,
+) -> int:
+    """Place `group` on the stack from `offset` and return the end. A pair
+    or block is aligned once; its integer parts take a slot each, its float
+    parts are packed by their size, as LLVM allocates a block of floats
+    (finishStackBlock), naturally aligned on Darwin."""
+    first = group.parts[0]
+    if group.kind is not GroupKind.SINGLE:
+        align = group.stack_align
+        if darwin and is_float_part(first):
+            align = float_bits(first) // 8
+        offset = (offset + align - 1) & -align
+    if group.kind is not GroupKind.SINGLE and is_float_part(first):
+        size = float_bits(first) // 8
+        for _ in group.parts:
+            regs.append(StackBlock(offset, size, size))
+            offset += size
+        return offset
+    for part in group.parts:
+        slot, offset = _stack_slot(part, offset, darwin=darwin, unnamed=unnamed)
+        regs.append(slot)
+    return offset
 
 
 def call_locations(
@@ -399,14 +514,19 @@ def leaf_convention(function: MIFunction) -> CallingConvention:
             typ_void,
             [() for _ in args],
         )
-    if len(args) != len(inputs) or len(results) > len(ARGUMENT_REGISTERS):
+    floats = sum(is_float_value(value) for value in results)
+    if (
+        len(args) != len(inputs)
+        or floats > len(FLOAT_ARGUMENT_REGISTERS)
+        or len(results) - floats > len(ARGUMENT_REGISTERS)
+    ):
         raise RefusedInputError(
             f"@{function.name}: mismatched AArch64 ABI parameters or multiple returns"
         )
     return CallingConvention(
         arguments=[reg for reg in inputs if isinstance(reg, Register)],
         argument_locations=list(inputs),
-        return_values=list(ARGUMENT_REGISTERS[: len(results)]),
+        return_values=result_registers([g.value_type(value) for value in results]),
         callee_saves=list(_SAVED),
         clobbers=0,
     )

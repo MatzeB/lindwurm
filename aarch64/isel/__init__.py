@@ -44,6 +44,7 @@ from isel.generic_ops import (
     I_Constant,
     I_ExtractElement,
     I_ExtractValue,
+    I_FConst,
     I_Fence,
     I_Freeze,
     I_Global,
@@ -170,15 +171,20 @@ from .calls import (
 from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
 from .dynamic_stack import stack_effect
+from .floats import float_bitcast, float_constant, float_zero, is_float_bitcast
 from .inline_asm import constraints, select_asm
 from .lanes import element, shuffle, shuffle_mask
 from .leaf import (
     CARRIERS,
     boundary,
     call_locations,
+    call_result_registers,
     check_leaf_types,
+    float_class,
+    is_float_value,
     leaf_convention,
     only_without_code,
+    value_class,
 )
 from .masks import blend, compare, lower_masks
 from .matchers import _bits, _width, native_funnel
@@ -211,6 +217,8 @@ from .vectors import (
 
 
 def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
+    if is_float_bitcast(op):
+        return float_bitcast(ctx, op)
     src = op.operands[0].value
     if not vector_width(src):
         return _instruction(ctx, I_FMOVXDr, src)
@@ -228,6 +236,7 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_SubBorrow: lambda ctx, op: _select_link(ctx, op)[0],
     I_Select: _select,
     I_IConst: _constant,
+    I_FConst: float_constant,
     I_Global: _global,
     I_Constant: _block_address,
     I_BitCast: _bitcast,
@@ -238,7 +247,11 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_ExtractValue: lambda _ctx, op: Forward(op.operands[0].value),
     I_PtrAdd: _binary,
     I_BitTest: _bit_test,
-    ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
+    ARBITRARY: lambda ctx, op: (
+        float_zero(ctx, op.results[0])
+        if is_float_value(op.results[0])
+        else _materialize(ctx, 0, _width(op.results[0]))
+    ),
     **dict.fromkeys(_REG, _binary),
     **dict.fromkeys(_SHIFT, _shift),
     I_Mul: _multiply,
@@ -306,7 +319,7 @@ def _check_operation(
                 f"@{function.name}: unsupported AArch64 vector pointer width"
             )
         return
-    if op.name is I_BitCast:
+    if op.name is I_BitCast and not is_float_bitcast(op):
         src, dst = op.operands[0].value, op.results[0]
         if not (vector_width(src) or vector_width(dst)) or not all(
             vector_width(v) or g.value_type(v) == IntegerType(64) for v in (src, dst)
@@ -340,6 +353,12 @@ def _check_operation(
             if access.ordering is not None:
                 raise RefusedInputError(
                     f"@{function.name}: unsupported AArch64 atomic vector"
+                )
+            return
+        if is_float_value(data):
+            if access.ordering is not None:
+                raise RefusedInputError(
+                    f"@{function.name}: unsupported AArch64 atomic float {op.name.name}"
                 )
             return
         bits = access.memory_bits or _bits(data)
@@ -647,9 +666,15 @@ def _control_flow(ctx: Context) -> None:
                 reg = r.R_X1 if _width(arg) == 32 else r.R_X0
                 ctx.value_map[arg] = block.add_argument(boundary(ctx.source, arg, reg))
                 continue
-            if call is not None and g.incoming_value(arg, call.block).owner is call:
+            incoming = None if call is None else g.incoming_value(arg, call.block)
+            if incoming is not None and incoming.owner is call:
+                data = [v for v in call.results if v.type is not type_state]
+                reg = call_result_registers(call)[data.index(incoming)]
+                ctx.value_map[arg] = block.add_argument(boundary(ctx.source, arg, reg))
+                continue
+            if is_float_value(arg):
                 ctx.value_map[arg] = block.add_argument(
-                    boundary(ctx.source, arg, r.R_X0)
+                    RegisterClassResult(float_class(arg))
                 )
                 continue
             if width := vector_width(arg):
@@ -742,6 +767,8 @@ def aarch64_select_instructions(
             f"@{source.name}: AArch64 addresses need 64-bit indices"
         )
     convention = leaf_convention(source)
+    if needs_fp and not policy.fp_registers:
+        raise RefusedInputError(f"@{source.name}: float values without FP registers")
     if needs_fp or clobbers & r.FP_UNITS:
         if "fp-armv8" not in policy.features:
             raise RefusedInputError(f"@{source.name}: FP clobber without fp-armv8")
@@ -763,7 +790,7 @@ def aarch64_select_instructions(
     ):
         if isinstance(loc, StackBlock):
             if arg.uses:
-                ctx.value_map[arg] = _incoming(ctx, loc)
+                ctx.value_map[arg] = _incoming(ctx, loc, value_class(arg))
             continue
         selected = next(arguments)
         assert isinstance(selected.type, FixedRegisterResult)

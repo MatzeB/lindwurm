@@ -1,0 +1,273 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@fmt = private constant [4 x i8] c"%g\0A\00"
+declare i32 @printf(ptr, ...)
+declare double @take(i32, float, i64, double)
+declare { double, double, double, double } @four()
+declare void @nine(double, double, double, double, double, double, double, double, double, float)
+declare void @block_after(double, double, double, double, double, double, [3 x float], float)
+declare float @second(i32, float, float)
+declare float @stack_float(double, double, double, double, double, double, double, double, double, float)
+declare float @block([2 x float], double, double, double, double, i32)
+declare { double, i64, float } @mixed(double, i64, float)
+declare double @call(double, float)
+declare double @results()
+declare void @call_nine(double, float)
+declare void @call_block(double, [3 x float], float)
+declare i32 @show(double)
+declare void @named_floats(double, i32, double, ...)
+declare void @use(ptr)
+declare void @llvm.va_start.p0(ptr)
+declare void @llvm.va_end.p0(ptr)
+}
+g = import generic
+// The second float in S0, the integer bank counted apart.
+func @second {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<float>, %c:llvm<float>):
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// second:
+// 	.cfi_startproc
+// 	fmov	s0, s1
+// 	ret
+// 	.cfi_endproc
+// ```
+// A ninth double and a float after it on the stack: eight bytes each.
+func @stack_float {
+  ^entry(%0:state, %1:llvm<double>, %2:llvm<double>, %3:llvm<double>, %4:llvm<double>, %5:llvm<double>, %6:llvm<double>, %7:llvm<double>, %8:llvm<double>, %d:llvm<double>, %f:llvm<float>):
+    g.return
+    > ^exit %0, %f
+  ^exit(%9:state, %10:llvm<float>):
+}
+// ```output
+// stack_float:
+// 	.cfi_startproc
+// 	ldr	s0, [sp, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
+// An array of floats is one block: in V6 and V7 when it fits.
+func @block {
+  ^entry(%0:state, %b:llvm<[2 x float]>, %1:llvm<double>, %2:llvm<double>, %3:llvm<double>, %4:llvm<double>, %i:llvm<i32>):
+    %x:llvm<float> = g.extract_value [indices=(1)] %b
+    g.return
+    > ^exit %0, %x
+  ^exit(%5:state, %6:llvm<float>):
+}
+// ```output
+// block:
+// 	.cfi_startproc
+// 	fmov	s0, s1
+// 	ret
+// 	.cfi_endproc
+// ```
+// A struct of both kinds returns in both banks: D0, X0 and S1.
+func @mixed {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<i64>, %c:llvm<float>):
+    %1:llvm<{ double, i64, float }> = g.poison
+    %2:llvm<{ double, i64, float }> = g.insert_value [indices=(0)] %1, %a
+    %3:llvm<{ double, i64, float }> = g.insert_value [indices=(1)] %2, %b
+    %4:llvm<{ double, i64, float }> = g.insert_value [indices=(2)] %3, %c
+    g.return
+    > ^exit %0, %4
+  ^exit(%5:state, %6:llvm<{ double, i64, float }>):
+}
+// ```output
+// mixed:
+// 	.cfi_startproc
+// 	ret
+// 	.cfi_endproc
+// ```
+// Arguments in both banks and a call result in D0.
+func @call {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<float>):
+    %take:llvm<ptr> = g.global [@take]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [9]
+    %r:llvm<double>, %3:state = g.call [function_type=llvm<"double (i32, float, i64, double)">] %take, %1, %y, %2, %x, %0
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// call:
+// 	.cfi_startproc
+// 	movz	w0, #7
+// 	movz	w1, #9
+// 	fmov	s2, s1
+// 	fmov	d1, d0
+// 	fmov	s0, s2
+// 	b	take
+// 	.cfi_endproc
+// ```
+// Call results in D0 to D3.
+func @results {
+  ^entry(%0:state):
+    %four:llvm<ptr> = g.global [@four]
+    %r:llvm<{ double, double, double, double }>, %1:state = g.call [function_type=llvm<"{ double, double, double, double } ()">] %four, %0
+    %take:llvm<ptr> = g.global [@take]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<float> = g.fconst [0x0p+0]
+    %4:llvm<i64> = g.iconst [0]
+    %d:llvm<double> = g.extract_value [indices=(3)] %r
+    %s:llvm<double>, %5:state = g.call [function_type=llvm<"double (i32, float, i64, double)">] %take, %2, %3, %4, %d, %1
+    %a:llvm<double> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %5, %a
+  ^exit(%6:state, %7:llvm<double>):
+}
+// ```output
+// results:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	bl	four
+// 	mov	w0, wzr
+// 	str	d0, [sp, #16]
+// 	fmov	s0, wzr
+// 	mov	x1, xzr
+// 	fmov	d1, d3
+// 	bl	take
+// 	ldr	d0, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+// The ninth double and the float after it go to the stack.
+func @call_nine {
+  ^entry(%0:state, %x:llvm<double>, %f:llvm<float>):
+    %nine:llvm<ptr> = g.global [@nine]
+    %1:state = g.call [function_type=llvm<"void (double, double, double, double, double, double, double, double, double, float)">] %nine, %x, %x, %x, %x, %x, %x, %x, %x, %x, %f, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// call_nine:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	d0, [sp]
+// 	str	s1, [sp, #8]
+// 	fmov	d7, d0
+// 	fmov	d1, d0
+// 	fmov	d2, d0
+// 	fmov	d3, d0
+// 	fmov	d4, d0
+// 	fmov	d5, d0
+// 	fmov	d6, d0
+// 	bl	nine
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```
+// A block that does not fit goes to the stack whole, packed, and closes
+// the V registers: the float after it is on the stack too.
+func @call_block {
+  ^entry(%0:state, %x:llvm<double>, %b:llvm<[3 x float]>, %f:llvm<float>):
+    %block_after:llvm<ptr> = g.global [@block_after]
+    %1:state = g.call [function_type=llvm<"void (double, double, double, double, double, double, [3 x float], float)">] %block_after, %x, %x, %x, %x, %x, %x, %b, %f, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// call_block:
+// 	.cfi_startproc
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	stp	s1, s2, [sp]
+// 	str	s3, [sp, #8]
+// 	str	s4, [sp, #16]
+// 	fmov	d5, d0
+// 	fmov	d1, d0
+// 	fmov	d2, d0
+// 	fmov	d3, d0
+// 	fmov	d4, d0
+// 	bl	block_after
+// 	ldp	x29, x30, [sp, #32]
+// 	add	sp, sp, #48
+// 	ret
+// 	.cfi_endproc
+// ```
+// An unnamed double goes in a V register on Linux.
+func @show {
+  ^entry(%0:state, %a:llvm<double>):
+    %printf:llvm<ptr> = g.global [@printf]
+    %fmt:llvm<ptr> = g.global [@fmt]
+    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %fmt, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// show:
+// 	.cfi_startproc
+// 	adrp	x0, .Lfmt
+// 	add	x0, x0, :lo12:.Lfmt
+// 	b	printf
+// 	.cfi_endproc
+// ```
+// va_list starts the V area after the two named doubles.
+func @named_floats {
+  ^entry(%0:state, %a:llvm<double>, %n:llvm<i32>, %b:llvm<double>):
+    %1:llvm<i32> = g.iconst [1]
+    %ap:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[32 x i8]>] %1
+    %2:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %ap, %0
+    %use:llvm<ptr> = g.global [@use]
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %use, %ap, %2
+    %4:state = g.builtin_call [callee_name="llvm.va_end.p0", function_type=llvm<"void (ptr)">] %ap, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// named_floats:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-240]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 240
+// 	.cfi_offset w30, -232
+// 	.cfi_offset w29, -240
+// 	add	x0, sp, #16
+// 	add	x8, sp, #48
+// 	stp	x1, x2, [sp, #48]
+// 	stp	x3, x4, [sp, #64]
+// 	stp	x5, x6, [sp, #80]
+// 	str	x7, [sp, #96]
+// 	add	x1, sp, #112
+// 	stp	q0, q1, [x1, #0]
+// 	stp	q2, q3, [x1, #32]
+// 	stp	q4, q5, [x1, #64]
+// 	stp	q6, q7, [x1, #96]
+// 	add	x2, sp, #240
+// 	add	x8, x8, #56
+// 	stp	x2, x8, [sp, #16]
+// 	add	x1, x1, #128
+// 	str	x1, [sp, #32]
+// 	movn	w1, #55
+// 	str	w1, [sp, #40]
+// 	movn	w1, #95
+// 	str	w1, [sp, #44]
+// 	bl	use
+// 	ldp	x29, x30, [sp], #240
+// 	ret
+// 	.cfi_endproc
+// ```

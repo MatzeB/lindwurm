@@ -1,0 +1,172 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @load_forms(ptr, i64, i32)
+declare void @pairs(ptr, ptr)
+declare void @double_pairs(ptr, ptr)
+declare double @last(ptr, i64)
+declare i64 @to_bits(double)
+declare float @from_bits(i32)
+}
+g = import generic
+// A scaled offset, an unscaled negative one and both index forms.
+func @load_forms {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>, %w:llvm<i32>):
+    %1:llvm<i64> = g.iconst [3]
+    %a:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %p, %1
+    %x:llvm<double>, %2:state = g.load [min_object_offset=24] %a, %0
+    %3:llvm<i64> = g.iconst [-12]
+    %b:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %3
+    %y:llvm<double>, %4:state = g.load %b, %0
+    %c:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %p, %i
+    %z:llvm<double>, %5:state = g.load %c, %0
+    %e:llvm<i64> = g.sext %w
+    %d:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<float>] %p, %e
+    %v:llvm<float>, %6:state = g.load %d, %0
+    %7:state = g.state_join %2:state, %4:state, %5:state, %6:state
+    %8:state = g.store %v, %p, %7
+    %9:state = g.store %x, %b, %8
+    %10:state = g.store %y, %c, %9
+    g.return
+    > ^exit %10, %z
+  ^exit(%11:state, %12:llvm<double>):
+}
+// ```output
+// load_forms:
+// 	.cfi_startproc
+// 	ldr	s0, [x0, w2, sxtw #2]
+// 	ldr	d1, [x0, x1, lsl #3]
+// 	ldr	d2, [x0, #24]
+// 	ldur	d3, [x0, #-12]
+// 	str	s0, [x0]
+// 	stur	d2, [x0, #-12]
+// 	str	d3, [x0, x1, lsl #3]
+// 	fmov	d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+// Two neighboring floats become one LDP and one STP.
+func @pairs {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<float>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %b:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<float>] %p, %2
+    %c:llvm<float>, %3:state = g.load [min_object_offset=4] %b, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:state = g.store %c, %q, %4
+    %d:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<float>] %q, %2
+    %6:state = g.store [min_object_offset=4] %a, %d, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// pairs:
+// 	.cfi_startproc
+// 	ldp	s1, s0, [x0]
+// 	stp	s0, s1, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+// Doubles too, also with a store of +0.0 from XZR.
+func @double_pairs {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<double>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %b:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %p, %2
+    %c:llvm<double>, %3:state = g.load [min_object_offset=8] %b, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:state = g.store %c, %q, %4
+    %d:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %q, %2
+    %6:state = g.store [min_object_offset=8] %a, %d, %5
+    %7:llvm<double> = g.fconst [0x0p+0]
+    %8:llvm<i64> = g.iconst [2]
+    %e:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %q, %8
+    %9:state = g.store [min_object_offset=16] %7, %e, %6
+    %10:llvm<float> = g.fconst [0x0p+0]
+    %11:state = g.store %10, %p, %9
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// double_pairs:
+// 	.cfi_startproc
+// 	ldp	d1, d0, [x0]
+// 	stp	d0, d1, [x1]
+// 	str	xzr, [x1, #16]
+// 	str	wzr, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+// A loop that walks an array with a post-indexed load.
+func @last {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%5:state, %i:llvm<i64>, %s:llvm<double>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %p, %lsr.shl1
+    %x:llvm<double>, %6:state = g.load %scevgep1, %5
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %7:state = g.store %s, %scevgep, %6
+    %j:llvm<i64> = g.add %i, %4
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %j, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %7, %j, %x
+    > ^exit %7
+  ^exit(%8:state):
+    g.return
+    > ^abi_exit %8, %x
+  ^abi_exit(%9:state, %10:llvm<double>):
+}
+// ```output
+// last:
+// 	.cfi_startproc
+// 	mov	x2, xzr
+// 	movi	d0, #0x0000000000000000
+// .LBB3_1:
+// 	ldr	d1, [x0, x2, lsl #3]
+// 	str	d0, [x0, x2, lsl #3]
+// 	add	x2, x2, #1
+// 	fmov	d0, d1
+// 	cmp	x2, x1
+// 	b.lo	.LBB3_1
+// 	ret
+// 	.cfi_endproc
+// ```
+// Bit casts move between the banks.
+func @to_bits {
+  ^entry(%0:state, %d:llvm<double>):
+    %b:llvm<i64> = g.bitcast %d
+    g.return
+    > ^exit %0, %b
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// to_bits:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @from_bits {
+  ^entry(%0:state, %w:llvm<i32>):
+    %f:llvm<float> = g.bitcast %w
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// from_bits:
+// 	.cfi_startproc
+// 	fmov	s0, w0
+// 	ret
+// 	.cfi_endproc
+// ```

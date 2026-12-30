@@ -1,0 +1,63 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @pick(i32, double, double)
+declare float @pick_bool(i1, float, float)
+declare float @pick_constant(i64, float)
+}
+g = import generic
+// A select of doubles on an integer compare is FCSEL on its flags.
+func @pick {
+  ^entry(%0:state, %a:llvm<i32>, %x:llvm<double>, %y:llvm<double>):
+    %1:llvm<i32> = g.iconst [5]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
+    %r:llvm<double> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// pick:
+// 	.cfi_startproc
+// 	cmp	w0, #5
+// 	fcsel	d0, d0, d1, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+// A boolean argument is tested in its low bit.
+func @pick_bool {
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<float>, %y:llvm<float>):
+    %r:llvm<float> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// pick_bool:
+// 	.cfi_startproc
+// 	tst	w0, #0x1
+// 	fcsel	s0, s0, s1, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+// A constant arm is made first.
+func @pick_constant {
+  ^entry(%0:state, %a:llvm<i64>, %x:llvm<float>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    %2:llvm<float> = g.fconst [0x1p+0]
+    %r:llvm<float> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %2, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// pick_constant:
+// 	.cfi_startproc
+// 	fmov	s1, #1.00000000
+// 	cmp	x0, #0
+// 	fcsel	s0, s1, s0, eq
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -1262,8 +1262,10 @@ beyond the named stack arguments rounded up to eight.
 On Linux a variadic definition containing `llvm.va_start` saves the
 remaining general registers through X7 and, with `fp-armv8`, Q0 to Q7.
 The first unnamed register follows the last named register, including
-alignment gaps. X8 for a result pointer is outside this bank. Named stack
-arguments exhaust the general bank. Both areas are escaping locals and
+alignment gaps. X8 for a result pointer is outside this bank. A named
+integer argument on the stack exhausts the general bank, a named float
+on the stack the V bank. The Q save does not depend on the named floats:
+the V offset of `va_list` starts after them (doc/aarch64_float.md). Both areas are escaping locals and
 move with the local area in either frame layout.
 
 The fixed general inputs use ordinary stores. The integer backend has no

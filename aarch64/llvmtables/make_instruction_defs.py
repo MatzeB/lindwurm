@@ -123,6 +123,8 @@ OPCODES = (
     "FMOVSWr",
     "FMOVDXr",
     "MOVID",
+    "FCSELSrrr",
+    "FCSELDrrr",
     *(f"XTNv{64 // bits}i{bits}" for bits in (8, 16, 32)),
     *(
         f"{op}v{64 // bits}i{bits}_shift"

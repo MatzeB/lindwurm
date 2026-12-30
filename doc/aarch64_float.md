@@ -1,0 +1,86 @@
+# AArch64 float and double values
+
+Scalar `float` and `double` live in the S and D views of the V registers,
+as FPR32 and FPR64 values. Selection keeps them in those classes; no GPR
+container or subregister index is involved, unlike W values in X
+registers ("Registers and operands" in doc/aarch64_isel.md has the bank).
+Half, bfloat, fp128 and vectors, also inside aggregates, are refused with
+the type in the message, and so is every float operation in a function
+whose policy has no FP registers (`fp-armv8` missing or
+`noimplicitfloat`, `AArch64Policy.fp_registers`). The selection helpers
+are in `aarch64/isel/floats.py`, the ABI in `aarch64/isel/boundary.py`
+and `aarch64/isel/leaf.py`.
+
+## Arguments and results
+
+AAPCS64 counts V0 to V7 apart from X0 to X7. A float or double, also a
+leaf of a struct, takes the next V register as S or D. A homogeneous
+array of floats or doubles is one block: consecutive V registers if all
+fit, otherwise the whole block goes to the stack and closes the V
+registers to later arguments, as LLVM allocates a block
+(functionArgumentNeedsConsecutiveRegisters, finishStackBlock). LLVM sees
+only the IR type: a struct of four floats is four separate leaves, and
+Clang already turns an HFA into an array where the C ABI wants a block.
+
+On the stack a single float takes an eight-byte slot on Linux and four
+bytes at natural alignment on Darwin; a double takes eight bytes. The
+parts of a block are packed by their size, from an eight-byte boundary
+on Linux and from their natural alignment on Darwin.
+
+Results use V0 to V7 in the same order, counted apart from X0 to X7; a
+result needs memory through X8 only when either bank runs out
+(`returns_in_memory()`). A call's results and a block argument fed by a
+call result take their register from the same assignment
+(`call_result_registers()`).
+
+Unnamed arguments of a variadic call follow the same rules on Linux, so
+a double for `printf` goes in a V register. Darwin puts every unnamed
+argument on the stack in an eight-byte slot.
+
+A Linux variadic definition saves all eight Q registers when it calls
+`va_start` (doc/aarch64_isel.md, "Integer stack arguments"). The offset
+of the first unnamed V register in `va_list` skips the named ones, so
+the save itself does not depend on the signature. Retrieval with
+`va_arg` is still the integer one.
+
+## Memory
+
+Loads and stores of S and D use the four addressing forms of the integer
+transfers (`FLOAT_LOADS` and `FLOAT_STORES` in
+aarch64/instruction_lists.py), with pre- and post-indexed forms and LDP
+and STP of two S or two D registers, which the pairing pass joins as it
+joins integer ones (doc/aarch64_pairs.md). A store of +0.0 writes WZR or
+XZR, as llc's does. Atomic float accesses are refused.
+
+## Constants
+
+llc's rule (isFPImmLegal) decides how a constant is made:
+
+- +0.0 is MOVI D for a double and an FMOV from WZR for a float.
+- The 256 values of the FMOV immediate (+-(16 + f) / 16 * 2^e for f in
+  0..15 and e in -3..4) are one FMOV.
+- A float is otherwise at most two moves into W and an FMOV.
+- A double that takes at most two integer moves (`materialize()` of
+  aarch64/constants.py) is those moves and an FMOV from X.
+- Any other double is a load from the function's constant pool.
+
+Scalar legalization turns the last kind into a load of a pool entry
+(`float_immediate()`, isel/pool_entries.py). The entry is emitted after
+the function if the final code still reads it, as on x86.
+
+## Bit casts
+
+A bitcast between a float or double and an integer of its size is one
+FMOV between the register banks.
+
+## Selects
+
+A select of floats or doubles is FCSEL on the flags of its condition,
+made as for an integer select (aarch64/isel/conditions.py). Float
+compares come with the next steps.
+
+## What is left
+
+The order of the remaining steps: arithmetic and FMA with the
+scheduler's latencies, compares, conversions, library calls,
+`va_start` and `va_arg` for floats.

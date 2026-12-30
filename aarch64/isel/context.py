@@ -221,7 +221,8 @@ def _carrier(ctx: Context, value: Value) -> Extension | None:
 
 def _container(cls: RegisterClass) -> RegisterClass:
     # Allocate whole X registers. A W operand or definition names the low
-    # half, and the instruction writing W clears the other half.
+    # half, and the instruction writing W clears the other half. S, D and
+    # Q values keep their own classes.
     if cls is r.CLS_GPR32:
         return r.CLS_GPR64
     if cls is r.CLS_GPR32sp:
@@ -273,7 +274,7 @@ def _inputs(
             add_mi_operand(op, FixedRegisterOperand(r.R_XZR, sub), ctx.zero)
             continue
         constraint = RegisterClassOperand(_container(cls))
-        if cls.size_bits == 32:
+        if _container(cls) is not cls:
             constraint.subregister_index = r.AArch64SubReg.sub_32
         if rd is not None and rd.tied_to == spec.operand_index:
             constraint.tied_to = rd.result_index
@@ -288,7 +289,7 @@ def _result(op: Operation, rd: WriteRegister) -> Value:
     result = RegisterClassResult(
         _container(rd.constraint), rd.tied_to, early_clobber=rd.early_clobber
     )
-    if rd.constraint.size_bits == 32:
+    if _container(rd.constraint) is not rd.constraint:
         result.subregister_index = r.AArch64SubReg.sub_32
     return op.add_result(result)
 

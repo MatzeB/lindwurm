@@ -1,0 +1,198 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @zero()
+declare float @zero_float()
+declare double @fmov_double()
+declare float @fmov_float()
+declare float @word()
+declare float @negative_zero()
+declare double @one_move()
+declare double @two_moves()
+declare double @negative_zero_double()
+declare double @pooled()
+declare void @pooled_twice(ptr)
+}
+g = import generic
+// +0.0: MOVI for a double, WZR for a float.
+func @zero {
+  ^entry(%0:state):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// zero:
+// 	.cfi_startproc
+// 	movi	d0, #0x0000000000000000
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zero_float {
+  ^entry(%0:state):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// zero_float:
+// 	.cfi_startproc
+// 	fmov	s0, wzr
+// 	ret
+// 	.cfi_endproc
+// ```
+// One of the 256 values of the FMOV immediate.
+func @fmov_double {
+  ^entry(%0:state):
+    %1:llvm<double> = g.fconst [-0x1.4p+1]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// fmov_double:
+// 	.cfi_startproc
+// 	fmov	d0, #-2.50000000
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fmov_float {
+  ^entry(%0:state):
+    %1:llvm<float> = g.fconst [0x1p-3]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// fmov_float:
+// 	.cfi_startproc
+// 	fmov	s0, #0.12500000
+// 	ret
+// 	.cfi_endproc
+// ```
+// A float is at most two moves into W.
+func @word {
+  ^entry(%0:state):
+    %1:llvm<float> = g.fconst [0x1.99999ap-4]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// word:
+// 	.cfi_startproc
+// 	movz	w0, #52429
+// 	movk	w0, #15820, lsl #16
+// 	fmov	s0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @negative_zero {
+  ^entry(%0:state):
+    %1:llvm<float> = g.fconst [-0x0p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// negative_zero:
+// 	.cfi_startproc
+// 	movz	w0, #32768, lsl #16
+// 	fmov	s0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+// A double of one or two moves into X.
+func @one_move {
+  ^entry(%0:state):
+    %1:llvm<double> = g.fconst [0x1.5555555555555p+342]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// one_move:
+// 	.cfi_startproc
+// 	orr	x0, xzr, #0x5555555555555555
+// 	fmov	d0, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_moves {
+  ^entry(%0:state):
+    %1:llvm<double> = g.fconst [0x1.4000000000001p+3]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// two_moves:
+// 	.cfi_startproc
+// 	movz	x0, #1
+// 	movk	x0, #16420, lsl #48
+// 	fmov	d0, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @negative_zero_double {
+  ^entry(%0:state):
+    %1:llvm<double> = g.fconst [-0x0p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// negative_zero_double:
+// 	.cfi_startproc
+// 	movz	x0, #32768, lsl #48
+// 	fmov	d0, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+// Any other double comes from the constant pool.
+func @pooled {
+  ^entry(%0:state):
+    %1:llvm<double> = g.fconst [0x1.999999999999ap-4]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// pooled:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.pooled.f64.3fb999999999999a
+// 	ldr	d0, [x0, :lo12:.Lconst.pooled.f64.3fb999999999999a]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.pooled.f64.3fb999999999999a:
+// 	.quad	4591870180066957722
+// ```
+func @pooled_twice {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1.999999999999ap-4]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<double> = g.fconst [0x1.3333333333333p-2]
+    %4:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %p, %4
+    %5:state = g.store [min_object_offset=8] %3, %q, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// pooled_twice:
+// 	.cfi_startproc
+// 	orr	x1, xzr, #0x9999999999999999
+// 	movk	x1, #39322
+// 	movk	x1, #16313, lsl #48
+// 	str	x1, [x0]
+// 	orr	x1, xzr, #0x3333333333333333
+// 	movk	x1, #16339, lsl #48
+// 	str	x1, [x0, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
