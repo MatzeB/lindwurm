@@ -584,8 +584,12 @@ def simplify_shufflevector(
 
 
 def _no_poison_for_undef(splat: Term, other: Term, mask: Sequence[int]) -> bool:
-    """Whether the lanes of an undef `other` the outer shuffle selects may
-    become those of `splat`: `other` is poison, or the splat is not."""
+    """Can the splat replace lanes selected from undef?
+
+    The mask belongs to the inner splat. A defined scalar suffices only
+    when the splat itself has no poison lanes. Poison lanes of the outer
+    shuffle can always be refined to the corresponding splat lanes.
+    """
     if isinstance(as_constant(other), PoisonValue) or guaranteed_not_poison(splat):
         return True
     scalar = splat_value(splat)
