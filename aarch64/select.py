@@ -1512,12 +1512,25 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
 _TRUE_FLAGS = (4, 0, 2, 0, 8, 0, 1, 0, 2, 0, 0, 8, 0, 4)
 
 
-def _compare_pair(value: Value) -> tuple[Operation, Operation] | None:
+def _compare_pair(value: Value) -> tuple[Operation, Operation, bool] | None:
     """The order selected for CCMP, also used to recognize its clean CSET."""
-    if value.owner.name not in (ops.I_And, ops.I_Or) or _bits(value) != 1:
+    kind = value.owner.name
+    if kind not in (ops.I_And, ops.I_Or, ops.I_Select) or _bits(value) != 1:
         return None
     op = g.operation(value)
-    a, b = g.data_inputs(op)
+    if kind is ops.I_Select:
+        a, yes, no = g.data_inputs(op)
+        # Keep the guard first. CCMP supplies literal flags when the
+        # selected-away comparison would have produced poison.
+        if g.int_constant(no) == 0:
+            b, either = yes, False
+        elif g.int_constant(yes) == 1:
+            b, either = no, True
+        else:
+            return None
+    else:
+        a, b = g.data_inputs(op)
+        either = kind is ops.I_Or
     if not all(
         g.matches(v, ops.I_ICmp)
         and len(v.uses) == 1
@@ -1528,7 +1541,9 @@ def _compare_pair(value: Value) -> tuple[Operation, Operation] | None:
     for first, second in ((a, b), (b, a)):
         number = _compare_inputs(g.operation(second))[-1]
         if number is None or abs(number) < 32:
-            return g.operation(first), g.operation(second)
+            return g.operation(first), g.operation(second), either
+        if kind is ops.I_Select:
+            break
     return None
 
 
@@ -1539,8 +1554,7 @@ def _conditional_compare(
     pair = _compare_pair(value)
     if pair is None or pair[0].block is not block:
         return None
-    first, second = pair
-    either = value.owner.name is ops.I_Or
+    first, second, either = pair
     pred, lhs, rhs, signed, number = _compare_inputs(second)
     bits = _bits(lhs)
     width = _width(lhs)
@@ -1693,6 +1707,9 @@ def _select_arm(value: Value) -> tuple[MIOperationName, Value | None] | None:
 
 
 def _select(ctx: Context, op: Operation) -> Value:
+    if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
+        flags, cond = pair
+        return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
     test, lhs, rhs = g.data_inputs(op)
     flags, cond = _condition(ctx, test, op.block)
     name = i.I_CSELWr if _width(lhs) == 32 else i.I_CSELXr

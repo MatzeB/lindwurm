@@ -575,6 +575,12 @@ materialize just the combined boolean. The same check for a legal
 CCMP order tells zero extension that CSET clears the upper bits.
 An ordinary AND or OR on i1 can still have dirty upper bits.
 
+The same rule handles `select i1 a, b, false` and `select i1 a, true, b`.
+Keep the guard a first so that the flags from b are ignored when its
+result may be poison. Both compares and the select must already be in
+one block. No operation computing their inputs moves out of a guard,
+and a load keeps its state dependencies.
+
 CSEL reads the zero register for zero. On its false arm use CSINC for
 a single-use increment, CSINV for a complement or CSNEG for negation.
 The same transforms on zero supply one or minus one. Swap arms and
