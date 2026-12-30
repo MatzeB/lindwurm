@@ -29,8 +29,6 @@ those modules import.
 
 Found while porting `isel/simplify/`. Rust copies each until Python changes it.
 
-- [ ] `fp_arithmetic.fma_fmul` and `floating.cannot_be_negative_zero` call `fp_class` without the
-  context, so `nofpclass` arguments are not used there (LLVM's computeKnownFPClass uses them).
 - [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`
   (ZeroDivisionError for zero-size array elements); `get_element_pointer._divisible` likewise.
 

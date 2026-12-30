@@ -889,8 +889,8 @@ fn intrinsic_class(sx: &Sx<'_>, term: &Term, depth: u32, ctx: bool) -> FpClass {
     UNKNOWN
 }
 
-pub fn cannot_be_negative_zero(sx: &Sx<'_>, term: &Term, flags: u32) -> bool {
-    !fp_class(sx, term, flags, 0, false).negative_zero()
+pub fn cannot_be_negative_zero(sx: &Sx<'_>, term: &Term) -> bool {
+    !fp_class(sx, term, 0, 0, true).negative_zero()
 }
 
 #[cfg(test)]

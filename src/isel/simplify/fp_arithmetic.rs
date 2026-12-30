@@ -166,7 +166,7 @@ pub fn fadd(
     }
     if env.ignores_snan(flags)
         && is_positive_zero(sx, &right)
-        && (nsz || cannot_be_negative_zero(sx, &left, 0))
+        && (nsz || cannot_be_negative_zero(sx, &left))
     {
         return Some(left);
     }
@@ -223,10 +223,7 @@ pub fn fsub(
     if ignores_snan && (!env.may_round_down() || nsz) && is_positive_zero(sx, &right) {
         return Some(left);
     }
-    if ignores_snan
-        && is_negative_zero(sx, &right)
-        && (nsz || cannot_be_negative_zero(sx, &left, 0))
-    {
+    if ignores_snan && is_negative_zero(sx, &right) && (nsz || cannot_be_negative_zero(sx, &left)) {
         return Some(left);
     }
     // fsub.double-negation
@@ -304,7 +301,7 @@ pub fn fma_fmul(
         if flags & FLAG_NNAN != 0 && flags & FLAG_NSZ != 0 {
             return fp_zero(ty, false).map(Term::Const);
         }
-        let known = fp_class(sx, &left, flags, 0, false);
+        let known = fp_class(sx, &left, flags, 0, true);
         if !known.nan() && !known.inf() {
             if flags & FLAG_NSZ != 0 {
                 return fp_zero(ty, false).map(Term::Const);
