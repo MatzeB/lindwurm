@@ -47,3 +47,7 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   `NO_CODE`, and `g.arbitrary_state` has none (`mir/arbitrary.py`: `KEEP, UNSCHEDULED`), so a
   start block's `arbitrary_state` counts as an instruction although emission writes nothing for
   it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.
+
+## Allocation size at call sites
+
+- [ ] Python checks `allocsize` indices on functions but accepts an out-of-bounds index at a call site, which Rust and LLVM reject.

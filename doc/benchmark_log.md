@@ -5,6 +5,44 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Inline assembly, reader checks and integer reversals
+
+At 5d840069c the seven changes through Python 5cd97d090 left output
+and exit status unchanged from c56751852 across 14,476 inputs in each
+of three modes (Haswell tuned for Zen 4, default and static relocation).
+The nine-file dist comparison used 272,050,844,996 user instructions
+before and 272,053,460,620 after (+0.001%). The largest increase was
+0.050% on ceval. This includes the extra walk of function attributes
+for `allocsize`. There was no measurable case for indexing those groups.
+
+The XMM16–31 and YMM16–31 tests used each register as an input, output
+and tied operand with AVX-512F, with and without AVX-512VL. Assembler
+checks covered the unmodified spelling and the `x`, `t` and `g` modifiers.
+All 192 functions matched Python and ran with both compilers. The x87
+classification test and the integer and vector high-register programs
+also matched and ran.
+
+Both readers agreed with LLVM 23 on 15 alias, intrinsic and attribute
+examples (11 accepted, four rejected). An alias of a weak alias was
+refused, but the offset through a GEP stayed relative to the weak
+symbol (`b = a+4`). A 48-bit byte swap passed the readers but failed
+selection on both sides before the next change.
+
+Rust e924aa348 takes 87521cd93 ahead of the pin. All three
+sweeps again matched the previous binary, including diagnostics and exit
+status.
+The six-byte memcpy pattern and the i48, i80 and i96 inputs matched
+Python with Haswell tuned for Zen 4 and with the default target. For each
+target, 544 generated functions matched
+Python byte for byte and passed 139,808 comparisons with a plain C loop.
+They cover bit reversal at every width from 1 through 128 and byte swaps
+at every multiple of 16 through 128, including constants, shifted results,
+truncation and zero extension. A second generator compared 368 results
+per target with llc 23. Six differed on loads of i1 and i3 from random
+i64 stores with a comparison of the entire storage. Storing through the
+input type and comparing through the result type gave 368 matches per
+target with the same compiled functions.
+
 ## Marked tail calls from functions with stack objects
 
 Rust b2c77bae5 takes ef3551209 ahead of the pin. A call marked `tail`
