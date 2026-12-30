@@ -540,8 +540,38 @@ fn coalesce_edges(
     if !table {
         assert_eq!(kept.len(), 1);
         let terminator = *cx.block(source).operations().last().expect("a terminator");
+        let read = inputs(cx, terminator).collect();
         cx.invalidate_operation(terminator);
         make_jump.expect("what makes a jump")(cx, source);
+        remove_unread(cx, read);
+    }
+}
+
+fn inputs(cx: &Context, op: OperationId) -> impl Iterator<Item = ValueId> + '_ {
+    cx.operation(op)
+        .operands()
+        .iter()
+        .map(|&id| crate::x86::access::value_of_operand(cx, id))
+}
+
+/// Drop a dead compare and any operations that only fed it.
+fn remove_unread(cx: &mut Context, mut values: Vec<ValueId>) {
+    while let Some(value) = values.pop() {
+        let ValueProducer::Operation(owner) = cx.value(value).owner else {
+            continue;
+        };
+        if !cx.is_live(owner)
+            || crate::mir::dead_code::has_effect(cx, owner)
+            || cx
+                .operation(owner)
+                .results()
+                .iter()
+                .any(|&v| !cx.value(v).uses().is_empty())
+        {
+            continue;
+        }
+        values.extend(inputs(cx, owner));
+        cx.invalidate_operation(owner);
     }
 }
 
