@@ -22,6 +22,7 @@ from mir.symbol import SymbolName
 from mir.traits import NO_CODE
 
 from .gen import registers as r
+from .operands import ImmediateOperand
 
 # BL and BLR may clobber all volatile GPRs. LR has an explicit definition.
 _CLOBBERS = r.R_NZCV.register_units
@@ -93,6 +94,26 @@ UNREACHABLE = mioperation_name(
     (TERMINATOR, NO_CODE),
     namespace="aarch64",
     control_flow=ControlFlowShape.NORETURN,
+    OP_state=ReadState(None, 0),
+    RES_state=WriteState(None, 0),
+)
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class BreakProperties(MIOperationProperties):
+    imm: int
+
+
+# llvm.trap, llvm.debugtrap and llvm.ubsantrap, with LLVM's immediates.
+# It keeps its place in the state chain: a debug trap falls through, and
+# the stores before it must be done.
+BRK = mioperation_name(
+    "BRK",
+    "brk",
+    BreakProperties,
+    (),
+    namespace="aarch64",
+    OP_imm=ImmediateOperand("imm", 16),
     OP_state=ReadState(None, 0),
     RES_state=WriteState(None, 0),
 )

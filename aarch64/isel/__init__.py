@@ -148,8 +148,10 @@ from .calls import (
     _save_varargs,
     _thread_local,
     _tls_call,
+    _trap,
     _va_copy,
     _va_start,
+    trap_immediate,
 )
 from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
@@ -305,6 +307,8 @@ def _check_operation(
                 return
         if is_discarded_intrinsic(name) or is_lifetime_marker(name):
             return
+        if trap_immediate(op) is not None:
+            return
         if kind in ("va_start", "va_copy", "va_end", "stacksave", "stackrestore"):
             props = g.call_properties(op)
             args = g.call_arguments(op)
@@ -429,6 +433,8 @@ def _effects(
                 state = _va_copy(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
+            elif trap_immediate(op) is not None:
+                state = _trap(ctx, op, state)
         elif op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
             dependency = join_states(
                 ctx.block, (states[input_state(op)], previous_call)
@@ -509,7 +515,13 @@ def _control_flow(ctx: Context) -> None:
         if term.name is I_Unreachable:
             dependency = input_state(term)
             producer = dependency.owner
-            noreturn = isinstance(producer, Operation) and is_noreturn_call(producer)
+            noreturn = isinstance(producer, Operation) and (
+                is_noreturn_call(producer)
+                or (
+                    producer.name is I_BuiltinCall
+                    and trap_immediate(producer) not in (None, 0xF000)
+                )
+            )
             policy = ctx.function.policy
             assert isinstance(policy, AArch64Policy)
             name = TRAP if policy.darwin and not noreturn else UNREACHABLE

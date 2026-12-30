@@ -8,7 +8,8 @@ from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
 from isel.dynamic_stack import saves_stack_before
-from isel.generic_ops import I_Invoke
+from isel.generic_build import function_of
+from isel.generic_ops import BuiltinCallProperties, I_Invoke
 from isel.isel import (
     isel_set_or_enqueue,
 )
@@ -37,7 +38,7 @@ from mir.registers import assigned_register
 from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
-from ..calls import BL, BL_INVOKE, BLR, BLR_INVOKE, CallProperties
+from ..calls import BL, BL_INVOKE, BLR, BLR_INVOKE, BRK, BreakProperties, CallProperties
 from ..gen import registers as r
 from ..gen.instructions import (
     I_RET,
@@ -308,6 +309,41 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
         fp_top = _instruction(ctx, I_ADDXri, base, imm=fp_size, shift=0)
     ctx.varargs = ((gp_top, -gp_size), (fp_top, -fp_size))
     ctx.after_saves = state
+
+
+_TRAPS = {"llvm.trap": 0x1, "llvm.debugtrap": 0xF000, "llvm.ubsantrap": 0x5500}
+
+
+def trap_immediate(op: Operation) -> int | None:
+    """The BRK immediate of a call of llvm.trap, llvm.debugtrap or
+    llvm.ubsantrap, as llc gives it, or None for another call. A trap that
+    should call a function instead (`trap-func-name`) is refused."""
+    name = op.props(BuiltinCallProperties).callee_name
+    if name not in _TRAPS:
+        return None
+    properties = g.call_properties(op)
+    if any(a.name == "trap-func-name" for a in properties.attributes):
+        raise RefusedInputError(
+            f"@{function_of(op).name}: unsupported AArch64 trap-func-name on @{name}"
+        )
+    immediate = _TRAPS[name]
+    if name == "llvm.ubsantrap":
+        (kind,) = g.call_arguments(op)
+        number = g.int_constant(kind)
+        if number is None:
+            raise RefusedInputError(
+                f"@{function_of(op).name}: llvm.ubsantrap without a constant kind"
+            )
+        immediate |= number & 0xFF
+    return immediate
+
+
+def _trap(ctx: Context, op: Operation, state: Value) -> Value:
+    immediate = trap_immediate(op)
+    assert immediate is not None
+    trap = new_mi_operation(BRK, ctx.block, BreakProperties(immediate))
+    add_mi_operand(trap, type_state, state)
+    return trap.add_result(type_state)
 
 
 def _va_start(ctx: Context, op: Operation, state: Value) -> Value:

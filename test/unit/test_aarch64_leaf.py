@@ -567,3 +567,14 @@ declare void @finish()
     )
     assert result.returncode != 0
     assert result.stderr.strip() == "error: unsupported llvm.global_dtors on Mach-O"
+
+
+def test_trap_function_name_is_refused() -> None:
+    # llc calls the named function instead of trapping.
+    with pytest.raises(RefusedInputError, match=r"@f: .*trap-func-name"):
+        compile_leaf("""define void @f() {
+  call void @llvm.trap() #0
+  unreachable
+}
+declare void @llvm.trap() cold noreturn nounwind
+attributes #0 = { "trap-func-name"="handler" }""")

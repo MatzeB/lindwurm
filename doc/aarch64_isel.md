@@ -1155,6 +1155,13 @@ having no edges. As in LLVM, emit no instruction on Linux. On Darwin
 emit `brk #1` unless the state comes from a call marked `noreturn`.
 The trap counts as one instruction for branch relaxation.
 
+`llvm.trap` is `brk #0x1` and `llvm.ubsantrap(n)` `brk #(0x5500 | n)`,
+each a BRK in the state chain, and the `unreachable` behind them adds
+nothing, on Darwin too. `llvm.debugtrap` is `brk #0xf000` and falls
+through; its state keeps stores on their side of it. A trap with
+`trap-func-name`, which llc turns into a call of that function, is
+refused.
+
 On such a path there is no return edge to keep incoming register values
 live. An unwinder can still need them. When unwind tables are enabled,
 include the callee-saved registers written on these paths in the frame

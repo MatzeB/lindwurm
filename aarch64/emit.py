@@ -61,7 +61,16 @@ from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
 from .branches import emits_instruction, plan_branches
-from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, CallProperties
+from .calls import (
+    BL,
+    BL_INVOKE,
+    BLR,
+    BLR_INVOKE,
+    BRK,
+    TRAP,
+    BreakProperties,
+    CallProperties,
+)
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import INLINEASM_BR, assembly
@@ -306,6 +315,8 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return _tls(op, format)
     if name is TRAP:
         return "brk\t#1"
+    if name is BRK:
+        return f"brk\t#{op.props(BreakProperties).imm:#x}"
     if name is READ_SP or name is WRITE_SP:
         return f"mov\t{_destination(op)}, {_input(op, 0).asmname}"
     if name is SAVE_VARARG_Q:

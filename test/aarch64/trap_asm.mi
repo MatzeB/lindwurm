@@ -1,0 +1,87 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// llvm.trap is BRK #1 and llvm.ubsantrap(n) BRK #(0x5500 | n), one for the
+// trap and the unreachable behind it; llvm.debugtrap is BRK #0xf000 and
+// falls through, ordered between the stores around it.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@g = global i32 0
+declare void @trap()
+declare i32 @debugtrap(i32)
+declare void @ubsantrap()
+declare void @guarded(i1)
+declare void @llvm.trap() cold noreturn nounwind
+declare void @llvm.debugtrap() nounwind
+declare void @llvm.ubsantrap(i8 immarg) cold noreturn nounwind
+}
+g = import generic
+func @trap {
+  ^entry(%0:state):
+    %1:state = g.builtin_call [callee_name="llvm.trap", function_type=llvm<"void ()">] %0
+    g.unreachable %1
+  ^exit(%2:state):
+}
+// ```output
+// trap:
+// 	.cfi_startproc
+// 	brk	#0x1
+// 	.cfi_endproc
+// ```
+func @debugtrap {
+  ^entry(%0:state, %x:llvm<i32>):
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.store %x, %g, %0
+    %2:state = g.builtin_call [callee_name="llvm.debugtrap", function_type=llvm<"void ()">] %1
+    %3:llvm<i32> = g.iconst [1]
+    %4:state = g.store %3, %g, %2
+    g.return
+    > ^exit %4, %x
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// debugtrap:
+// 	.cfi_startproc
+// 	adrp	x1, :got:g
+// 	ldr	x1, [x1, :got_lo12:g]
+// 	movz	w2, #1
+// 	str	w0, [x1]
+// 	brk	#0xf000
+// 	str	w2, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ubsantrap {
+  ^entry(%0:state):
+    %1:llvm<i8> = g.iconst [12]
+    %2:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.ubsantrap", function_type=llvm<"void (i8)">] %1, %0
+    g.unreachable %2
+  ^exit(%3:state):
+}
+// ```output
+// ubsantrap:
+// 	.cfi_startproc
+// 	brk	#0x550c
+// 	.cfi_endproc
+// ```
+func @guarded {
+  ^entry(%0:state, %c:llvm<i1>):
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %c
+    > ^fail %0
+    > ^done %0
+  ^fail(%1:state):
+    %2:state = g.builtin_call [callee_name="llvm.trap", function_type=llvm<"void ()">] %1
+    g.unreachable %2
+  ^done(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// guarded:
+// 	.cfi_startproc
+// 	tbnz	w0, #0, .LBB3_2
+// 	ret
+// .LBB3_2:
+// 	brk	#0x1
+// 	.cfi_endproc
+// ```

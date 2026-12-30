@@ -26,7 +26,16 @@ from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
 from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET, QuotedName
 
-from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, UNREACHABLE, CallProperties
+from .calls import (
+    BL,
+    BL_INVOKE,
+    BLR,
+    BLR_INVOKE,
+    BRK,
+    TRAP,
+    UNREACHABLE,
+    CallProperties,
+)
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
 from .inline_asm import (
@@ -295,6 +304,7 @@ def parse_context() -> ParseContext:
                 BLR_INVOKE.name: BLR_INVOKE,
                 UNREACHABLE.name: UNREACHABLE,
                 TRAP.name: TRAP,
+                BRK.name: BRK,
                 BLR.name: BLR,
                 STACK_LOAD.name: STACK_LOAD,
                 MOVaddr.name: MOVaddr,
