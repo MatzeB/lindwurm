@@ -370,87 +370,46 @@ impl Selector<'_> {
         Ok(Selected::Nothing)
     }
 
-    /// Whether the return follows a call that becomes a tail jump (Python's `_match_tail_call`):
-    /// the last stateful instruction is a direct call whose result, if any, is returned
-    /// unchanged in the same register.
-    /// The calling convention the module's data declares this function with (0, C, without one).
-    fn caller_calling_convention(&self) -> u16 {
-        let Some(data) = self.data else {
-            return 0;
-        };
-        let Some(value) = data.named_global(self.function.name.as_bytes()) else {
-            return 0;
-        };
-        match data.value(value).map(|v| v.kind) {
-            Ok(crate::llvm_ir::ValueKind::Function(id)) => data
-                .function(id)
-                .map_or(0, |function| function.calling_convention.number()),
-            _ => 0,
-        }
-    }
-
-    /// The call that can be the last thing a returning block does: the one its last state comes
-    /// from, or the one whose value it returns if nothing waits for that call's state, as with
-    /// a libcall on the arbitrary state. The state edges say so, not the operation list
-    /// (Python `_last_call`).
-    fn last_call(&self, ret: OperationId) -> Option<OperationId> {
-        let is_call = |cx: &crate::mir::Context, value: ValueId| match cx.value(value).owner {
-            crate::ir::ValueProducer::Operation(owner)
-                if cx.opcode(owner) == GenericOp::Call.id() =>
-            {
-                Some(owner)
-            }
-            _ => None,
-        };
-        if let Some(state) = self.standing.get(&ret).copied().flatten()
-            && let Some(call) = is_call(self.cx, state)
-        {
-            return Some(call);
-        }
-        let block = self.cx.operation(ret).block.expect("a placed return");
-        let edge = self.cx.block(block).outgoing()[0];
-        let values = &self.cx.edge(edge).operands()[1..];
-        let [value] = values else {
-            return None;
-        };
-        let call = is_call(self.cx, self.cx.operand(*value).value?)?;
-        (self.cx.operation(call).block == Some(block)
-            && self
-                .cx
-                .value(crate::mir::state::state_result(self.cx, call))
-                .uses()
-                .is_empty())
-        .then_some(call)
-    }
-
-    /// The call `ret` returns the result of, if it can be a tail jump (Python
-    /// `_match_tail_call`). A call that cannot jump stays one ([`Self::tail_call_obstacle`]),
-    /// except a `musttail` call: that is an error, with the reason.
     fn match_tail_call(&mut self, ret: OperationId) -> Result<Option<OperationId>> {
-        let Some(call) = self.last_call(ret) else {
+        use crate::isel::tail_calls::{self, TailCaller};
+        let block = self.cx.operation(ret).block.expect("a placed return");
+        let state = self.standing.get(&ret).copied().flatten();
+        let Some(call) = tail_calls::last_call(self.cx, block, state) else {
             return Ok(None);
         };
-        let Some(obstacle) = self.tail_call_obstacle(ret, call)? else {
-            return Ok(Some(call));
+        let caller = TailCaller {
+            enabled: self.policy.tail_calls,
+            sret_argument: self.sret_index.map(|i| {
+                self.cx
+                    .block(self.source.entry(self.cx).expect("entry"))
+                    .arguments()[1 + i]
+            }),
+            checked_extension_bits: 0,
+            variadic: self.variadic,
+            result: self.declared_result.as_ref(),
+            returns_void: self.return_values.is_empty(),
         };
-        let musttail = matchers::call_view(self.cx, call)
-            .is_some_and(|view| view.tail_kind == crate::mir::generic::TailCallKind::Musttail);
-        if musttail {
-            return Err(format!("Unsupported musttail call: {obstacle}"));
+        let obstacle = match tail_calls::tail_call_obstacle(
+            self.cx,
+            self.data,
+            self.source,
+            block,
+            call,
+            caller,
+        ) {
+            Some(reason) => reason,
+            None => match self.tail_call_obstacle(ret, call)? {
+                None => return Ok(Some(call)),
+                Some(reason) => reason,
+            },
+        };
+        if tail_calls::is_musttail(self.cx, call) {
+            return Err(tail_calls::musttail_error(obstacle));
         }
         Ok(None)
     }
 
-    /// Why `call`, the last call before `ret`, cannot be a tail jump; none if it can (Python
-    /// `_tail_call_obstacle`).
-    ///
-    /// A returned value must be forwarded unchanged, with matching types and no other uses. A void
-    /// caller may discard an integer or pointer returned in a general-purpose register. The callee
-    /// must keep the registers the caller's caller expects kept. Arguments must be in registers,
-    /// except for a `musttail` call whose prototype matches the caller's. Its stack arguments
-    /// reuse the incoming slots. A plain or `tail` call declines any
-    /// function with an alloca, because its storage must remain alive until the callee has
-    /// returned; the `musttail` marker promises that the callee does not access it.
+    /// The x86 conditions on argument and result locations and preserved registers.
     fn tail_call_obstacle(
         &mut self,
         ret: OperationId,
@@ -471,14 +430,6 @@ impl Selector<'_> {
             .any(|n| matches!(n.as_str(), "st0" | "st1"))
         {
             return Ok(Some("the result is returned on the x87 stack"));
-        }
-        // A plain call is eligible too, but `notail` forbids a jump, and `"disable-tail-calls"`
-        // leaves only `musttail` calls jumps, as in llc.
-        if view.tail_kind == TailCallKind::Notail || (!self.policy.tail_calls && !musttail) {
-            return Ok(Some("tail calls are disabled"));
-        }
-        if !musttail && (self.variadic || view.forwards_variadic_arguments) {
-            return Ok(Some("the caller is variadic"));
         }
         let Type::Llvm(text) = view.function_type else {
             return Ok(Some("the call has no function type"));
@@ -505,39 +456,8 @@ impl Selector<'_> {
         }
         let source_block = self.cx.operation(ret).block.expect("a placed return");
         let edge = self.cx.block(source_block).outgoing()[0];
-        let returned: Vec<_> = self.cx.edge(edge).operands()[1..]
-            .iter()
-            .map(|&o| matchers::operand_value(self.cx, o))
-            .collect();
-        let call_result = self
-            .cx
-            .operation(call)
-            .results()
-            .iter()
-            .copied()
-            .find(|&r| self.cx.value(r).ty != Type::State);
-        let call_uses = call_result.map_or(0, |r| self.cx.value(r).uses().len());
-        if !returned.is_empty() {
-            // The declared type: that of the returned value may be another for the same register.
-            let exit = self.source.exit(self.cx).expect("an exit block");
-            let function_return = self.declared_result.clone().unwrap_or_else(|| {
-                matchers::value_type(self.cx, self.cx.block(exit).arguments()[1])
-            });
-            // A musttail call's `ret undef` returns the callee's result.
-            let undefined = musttail
-                && call_uses == 0
-                && matchers::matches(
-                    self.cx,
-                    returned[0],
-                    &[GenericOp::Arbitrary, GenericOp::Undef, GenericOp::Poison],
-                );
-            if matches!(*call_result_type, LlvmType::Void)
-                || !(undefined || (Some(returned[0]) == call_result && call_uses == 1))
-                || *call_result_type != function_return
-            {
-                return Ok(Some("the call's result is not what the function returns"));
-            }
-            let result_value = call_result.expect("a call result");
+        if self.cx.edge(edge).operands().len() > 1 {
+            let result_value = matchers::result_value(self.cx, call);
             let result_register = match &self.cx.value(result_value).ty {
                 Type::Fixed(_, c) => crate::x86::registers::Register::by_text_name(&c.register),
                 _ => self
@@ -554,19 +474,7 @@ impl Selector<'_> {
                 // A tail jump cannot move the callee's result after it returns.
                 return Ok(Some("the callee returns the result elsewhere"));
             }
-        } else if !matches!(*call_result_type, LlvmType::Void) {
-            // A void caller may discard an integer or pointer returned in a general-purpose
-            // register.
-            let discardable = match &*call_result_type {
-                LlvmType::Pointer { .. } => true,
-                LlvmType::Integer(bits) => *bits <= 64,
-                _ => false,
-            };
-            if musttail || !self.return_values.is_empty() || !discardable || call_uses != 0 {
-                return Ok(Some("the call's result is not what the function returns"));
-            }
         }
-        let caller = self.caller_calling_convention();
         let convention = self.call_convention(call, &view, &call_result_type, true)?;
         if convention.return_pointer {
             return Ok(Some("the callee returns its result in memory"));
@@ -584,9 +492,6 @@ impl Selector<'_> {
         }
         let target = matchers::operand_value(self.cx, self.cx.operation(call).operands()[0]);
         let indirect = matchers::global_symbol(self.cx, target).is_none();
-        if indirect && view.calling_convention != i64::from(caller) {
-            return Ok(Some("an indirect callee has another calling convention"));
-        }
         let stack_end = super::calls::stack_end(&convention);
         if stack_end != 0 {
             if !musttail {
@@ -636,61 +541,6 @@ impl Selector<'_> {
             return Ok(Some(
                 "the arguments leave no register for an indirect target",
             ));
-        }
-        if !musttail {
-            let has_alloca = self.source.blocks(self.cx).iter().any(|&b| {
-                self.cx
-                    .block(b)
-                    .operations()
-                    .iter()
-                    .any(|&o| self.cx.opcode(o) == GenericOp::Alloca.id())
-            });
-            if has_alloca {
-                return Ok(Some("the function has an alloca"));
-            }
-        }
-        let mut unsupported = vec!["inalloca", "preallocated"];
-        if !musttail {
-            unsupported.push("byval");
-        }
-        let memory_attribute = |names: &[crate::mir::DataValue]| {
-            crate::isel::call_signature::data_names(names)
-                .iter()
-                .any(|(name, _)| unsupported.contains(&name.as_str()))
-        };
-        let declared_byval = !musttail
-            && matchers::direct_callee(self.cx, call)
-                .and_then(|name| {
-                    super::memory_arguments::declared_memory_arguments(
-                        self.data,
-                        &self.layout,
-                        name,
-                        arguments.len(),
-                    )
-                    .ok()
-                })
-                .is_some_and(|(byval, _)| byval.iter().any(Option::is_some));
-        if (!musttail && self.own_byval)
-            || declared_byval
-            || view.argument_attributes.iter().any(|a| memory_attribute(a))
-        {
-            return Ok(Some("an argument is byval, inalloca or preallocated"));
-        }
-        // An sret call may be a tail call where it passes our own sret pointer.
-        let call_sret = super::memory_arguments::call_sret_index(self.cx, self.data, call, &view);
-        if self.sret_index.is_some() || call_sret.is_some() {
-            let entry = self.source.entry(self.cx).expect("an entry block");
-            let own = self
-                .sret_index
-                .map(|index| self.cx.block(entry).arguments()[1 + index]);
-            if own.is_none()
-                || call_sret.is_none()
-                || Some(arguments[call_sret.expect("an sret")]) != own
-            {
-                return Ok(Some(
-                    "the call does not pass on the function's own sret pointer",
-                ));
-            }
         }
         Ok(None)
     }

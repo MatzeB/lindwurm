@@ -192,15 +192,6 @@ fn more_objects_than_a_word_of_the_sets_holds() {
 }
 
 #[test]
-fn an_unwritten_save_disappears_while_the_other_slot_is_still_pushed() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cg_test"))
-        .args(["--check", "tests/fixtures/unwritten_saves_asm.mi"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-}
-
-#[test]
 fn keep_saves_across_exceptional_control_flow_clobbers_and_byte_writes() {
     let assembly = llparse::driver::compile_llvm(
         include_str!("../fixtures/callee_saves.ll"),

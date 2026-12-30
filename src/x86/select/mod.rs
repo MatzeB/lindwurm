@@ -207,8 +207,6 @@ pub struct Selector<'a> {
     pub variadic: bool,
     /// The declared result type.
     pub declared_result: Option<crate::mir::LlvmType>,
-    /// Whether a parameter of the function is passed by value in memory.
-    pub own_byval: bool,
     /// The frame slot of the scratch memory of the x87 pseudos, made on first use.
     fp80_scratch: Option<usize>,
     /// The bits of each extended-precision constant selected, in selection order, for
@@ -305,7 +303,6 @@ pub fn select_x86_instructions(
         .as_ref()
         .ok_or("x86 selection requires an ABI plan")?;
     let mut sret_index = None;
-    let mut own_byval = false;
     let convention = match plan.function.clone() {
         Some(convention) => convention,
         None => {
@@ -340,7 +337,6 @@ pub fn select_x86_instructions(
                 None
             };
             sret_index = sret;
-            own_byval = byval.iter().any(Option::is_some);
             crate::mir::with_identified_types(data.as_ref(), || {
                 crate::x86::abi::decide_calling_conv_full(
                     &result,
@@ -387,7 +383,6 @@ pub fn select_x86_instructions(
     selector.sret_index = sret_index;
     selector.variadic = plan.signature.as_ref().is_some_and(|s| s.2);
     selector.declared_result = plan.signature.as_ref().map(|s| s.0.clone());
-    selector.own_byval = own_byval;
     let function = crate::mir::with_identified_types(data.as_ref(), || -> Result<MIFunction> {
         selector.select()?;
         selector.finish()
@@ -520,7 +515,6 @@ impl<'a> Selector<'a> {
             stack_argument_starts: Vec::new(),
             variadic: false,
             declared_result: None,
-            own_byval: false,
             fp80_scratch: None,
             fp80_constants: Vec::new(),
             varargs: None,

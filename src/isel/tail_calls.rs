@@ -1,0 +1,204 @@
+//! Target-independent tail call eligibility on generic MIR.
+use super::call_signature::{
+    call_argument_attributes, call_return_attributes, data_names, llvm_names,
+};
+use super::rewrite::matchers;
+use crate::ir::{BlockId, OperationId, ValueId};
+use crate::llvm_ir::{Function, Module};
+use crate::mir::generic::TailCallKind;
+use crate::mir::{Context, GenericOp, LlvmType, MIFunction, Type};
+
+/// The call that can be the last thing a returning block does: the one its last state comes
+/// from, or the one whose value it returns if nothing waits for that call's state, as with
+/// a libcall on the arbitrary state. The state edges say so, not the operation list
+/// (Python `last_call`).
+pub(crate) fn last_call(
+    cx: &Context,
+    block: BlockId,
+    state: Option<ValueId>,
+) -> Option<OperationId> {
+    let is_call = |cx: &crate::mir::Context, value: ValueId| match cx.value(value).owner {
+        crate::ir::ValueProducer::Operation(owner) if cx.opcode(owner) == GenericOp::Call.id() => {
+            Some(owner)
+        }
+        _ => None,
+    };
+    if let Some(state) = state
+        && let Some(call) = is_call(cx, state)
+    {
+        return Some(call);
+    }
+
+    let edge = cx.block(block).outgoing()[0];
+    let values = &cx.edge(edge).operands()[1..];
+    let [value] = values else {
+        return None;
+    };
+    let call = is_call(cx, cx.operand(*value).value?)?;
+    (cx.operation(call).block == Some(block)
+        && cx
+            .value(crate::mir::state::state_result(cx, call))
+            .uses()
+            .is_empty())
+    .then_some(call)
+}
+
+pub(crate) fn is_musttail(cx: &Context, call: OperationId) -> bool {
+    matchers::call_view(cx, call).is_some_and(|v| v.tail_kind == TailCallKind::Musttail)
+}
+pub(crate) fn musttail_error(reason: &str) -> String {
+    format!("Unsupported musttail call: {reason}")
+}
+
+fn sret_index(
+    view: &matchers::CallView<'_>,
+    callee: Option<&Function>,
+    count: usize,
+) -> Option<usize> {
+    (0..count).find(|&i| {
+        call_argument_attributes(view, callee, i)
+            .iter()
+            .any(|(name, string)| !string && name == "sret")
+    })
+}
+
+/// Declaration facts from the target's ABI plan, also available on a MIR restart.
+pub(crate) struct TailCaller<'a> {
+    pub enabled: bool,
+    pub sret_argument: Option<ValueId>,
+    pub checked_extension_bits: u32,
+    pub variadic: bool,
+    pub result: Option<&'a LlvmType>,
+    pub returns_void: bool,
+}
+
+/// Check the shared conditions before looking at the target's register and stack locations.
+pub(crate) fn tail_call_obstacle(
+    cx: &Context,
+    data: Option<&Module>,
+    function: &MIFunction,
+    block: BlockId,
+    call: OperationId,
+    caller: TailCaller<'_>,
+) -> Option<&'static str> {
+    let Some(view) = matchers::call_view(cx, call) else {
+        return Some("the call has no record");
+    };
+    let musttail = view.tail_kind == TailCallKind::Musttail;
+    if view.tail_kind == TailCallKind::Notail || (!caller.enabled && !musttail) {
+        return Some("tail calls are disabled");
+    }
+    if !musttail && (caller.variadic || view.forwards_variadic_arguments) {
+        return Some("the caller is variadic");
+    }
+    let Type::Llvm(text) = view.function_type else {
+        return Some("the call has no function type");
+    };
+    let LlvmType::Function {
+        result: callee_type,
+        ..
+    } = LlvmType::from_mir_text(text)
+    else {
+        return Some("the call has no function type");
+    };
+    let declaration = |name: &[u8]| {
+        let data = data?;
+        data.function(super::calls::declared_function(data, name)?)
+            .ok()
+    };
+    let own = declaration(&function.name);
+    let target = matchers::direct_callee(cx, call);
+    let callee = target.and_then(|name| declaration(name));
+    let edge = cx.block(block).outgoing()[0];
+    let returned = &cx.edge(edge).operands()[1..];
+    let result = cx
+        .operation(call)
+        .results()
+        .iter()
+        .copied()
+        .find(|&r| cx.value(r).ty != Type::State);
+    let uses = result.map_or(0, |r| cx.value(r).uses().len());
+    if let Some(&operand) = returned.first() {
+        let value = matchers::operand_value(cx, operand);
+        let undefined = musttail
+            && uses == 0
+            && matchers::matches(
+                cx,
+                value,
+                &[GenericOp::Arbitrary, GenericOp::Undef, GenericOp::Poison],
+            );
+        let same_type = caller.result.map_or_else(
+            || {
+                let exit = function.exit(cx).expect("an exit block");
+                *callee_type == matchers::value_type(cx, cx.block(exit).arguments()[1])
+            },
+            |ty| *ty == *callee_type,
+        );
+        if matches!(*callee_type, LlvmType::Void)
+            || !(undefined || (Some(value) == result && uses == 1))
+            || !same_type
+        {
+            return Some("the call's result is not what the function returns");
+        }
+        if let LlvmType::Integer(bits) = *callee_type
+            && bits <= caller.checked_extension_bits
+            && let Some(own) = own
+        {
+            let given = call_return_attributes(&view, callee);
+            if llvm_names(own.return_attributes()).iter().any(|(name, _)| {
+                matches!(name.as_str(), "zeroext" | "signext")
+                    && !given.iter().any(|(given, _)| given == name)
+            }) {
+                return Some("the callee does not extend the result as the function does");
+            }
+        }
+    } else if *callee_type != LlvmType::Void
+        && (musttail
+            || !caller.returns_void
+            || !matches!(
+                *callee_type,
+                LlvmType::Pointer { .. } | LlvmType::Integer(..=64)
+            )
+            || uses != 0)
+    {
+        return Some("the call's result is not what the function returns");
+    }
+    if target.is_none()
+        && view.calling_convention != own.map_or(0, |f| i64::from(f.calling_convention.number()))
+    {
+        return Some("an indirect callee has another calling convention");
+    }
+    if !musttail
+        && function.blocks(cx).iter().any(|&b| {
+            cx.block(b)
+                .operations()
+                .iter()
+                .any(|&op| cx.opcode(op) == GenericOp::Alloca.id())
+        })
+    {
+        return Some("the function has an alloca");
+    }
+    let unsupported = |(name, _): (String, bool)| {
+        matches!(name.as_str(), "inalloca" | "preallocated") || !musttail && name == "byval"
+    };
+    if view
+        .argument_attributes
+        .iter()
+        .any(|a| data_names(a).into_iter().any(unsupported))
+        || [own, callee].into_iter().flatten().any(|f| {
+            (0..f.arguments().len()).any(|i| {
+                llvm_names(f.argument_attributes(i).unwrap_or_default())
+                    .into_iter()
+                    .any(unsupported)
+            })
+        })
+    {
+        return Some("an argument is byval, inalloca or preallocated");
+    }
+    let args = matchers::call_arguments(cx, call);
+    let sret = sret_index(&view, callee, args.len()).map(|i| args[i]);
+    if caller.sret_argument != sret {
+        return Some("the call does not pass on the function's own sret pointer");
+    }
+    None
+}

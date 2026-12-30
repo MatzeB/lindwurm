@@ -62,6 +62,7 @@ pub mod state;
 pub mod store_merging;
 pub mod sum_trees;
 pub mod switch;
+pub mod tail_calls;
 pub mod tail_returns;
 pub mod thread_local;
 pub mod truncated_lanes;

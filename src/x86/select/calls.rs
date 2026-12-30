@@ -257,7 +257,9 @@ impl Selector<'_> {
         let forwards_variadic = view.forwards_variadic_arguments;
         if !tail && view.tail_kind == crate::mir::generic::TailCallKind::Musttail {
             // `match_tail_call` refuses with a reason what is in tail position.
-            return Err("Unsupported musttail call: it is not in tail position".into());
+            return Err(crate::isel::tail_calls::musttail_error(
+                "it is not in tail position",
+            ));
         }
         if !view.bundles.is_empty() {
             return Err("calls with operand bundles are not selected yet".into());
