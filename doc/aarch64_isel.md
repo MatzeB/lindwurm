@@ -1555,3 +1555,8 @@ has the wrapping result for the most negative lane, which is also a
 valid choice when the intrinsic permits poison. Signed and unsigned
 min/max use their native 8-, 16- and 32-bit forms. LLVM models these
 operations at two cycles on Neoverse V2.
+
+After splats, match consecutive lanes as EXT (including rotation of one
+source), byte reversals as REV and interleaving, deinterleaving and
+transposition as ZIP, UZP and TRN. Unspecified result lanes impose no
+constraint. Each of these instructions takes two cycles in the V2 model.

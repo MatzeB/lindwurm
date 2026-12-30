@@ -5,11 +5,12 @@ from __future__ import annotations
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_ops import I_ExtractElement, I_InsertElement, I_ShuffleVector
+from isel.isel import Forward
 from llvm_ir.types import IntegerType, VectorType
 from passes.refusal import RefusedInputError
 
 from ..gen.instructions import I_FMOVXDr
-from ..instruction_lists import LANE_FORMS
+from ..instruction_lists import LANE_FORMS, VECTOR_ALU
 from .context import Context, _instruction
 from .vector_legalize import pointer_pair
 from .vectors import vector_width
@@ -61,14 +62,76 @@ def element(ctx: Context, op: Operation) -> Value:
     )
 
 
-def shuffle(ctx: Context, op: Operation) -> Value:
+def _reverse_bytes(
+    ctx: Context, source: Value, size: int, defined: list[tuple[int, int]]
+) -> Value:
+    count = size // 8
+    for group in (2, 4, 8):
+        if all(k % count == (i ^ (group - 1)) for i, k in defined):
+            return _instruction(ctx, VECTOR_ALU[f"rev{8 * group}", size, 8], source)
+    if size == 128 and all(k % count == 15 - i for i, k in defined):
+        halves = _instruction(ctx, VECTOR_ALU["rev64", 128, 8], source)
+        return _instruction(ctx, VECTOR_ALU["ext", 128, 8], halves, halves, imm=8)
+    raise RefusedInputError("unsupported AArch64 shuffle")
+
+
+def _permutation(
+    ctx: Context, op: Operation, mask: tuple[int | None, ...], size: int, bits: int
+) -> Value | Forward:
+    """Match lane numbers in the concatenation of the two inputs. A
+    missing lane may take any value, including on either side of EXT."""
+    lhs, rhs = (v.value for v in op.operands[:2])
+    count = len(mask)
+    if vector_width(lhs) != size:
+        raise RefusedInputError("unsupported AArch64 resizing shuffle")
+    defined = [(i, k) for i, k in enumerate(mask) if k is not None]
+    i, k = defined[0]
+    start = (k - i) % (2 * count)
+    if all(k == (start + i) % (2 * count) for i, k in defined):
+        if start >= count:
+            lhs, rhs, start = rhs, lhs, start - count
+    elif all(k // count == defined[0][1] // count for _, k in defined):
+        # One input, with wraparound. A reversal within each 16, 32 or
+        # 64 bits is a REV on bytes for byte lanes.
+        lhs = rhs = op.operands[k // count].value
+        start %= count
+        if not all(k % count == (start + i) % count for i, k in defined):
+            if bits == 8:
+                return _reverse_bytes(ctx, lhs, size, defined)
+            raise RefusedInputError("unsupported AArch64 shuffle")
+    else:
+        for part in (0, 1):
+            if all(
+                k == (i % 2) * count + i // 2 + part * (count // 2) for i, k in defined
+            ):
+                family = "zip"
+            elif all(k == 2 * i + part for i, k in defined):
+                family = "uzp"
+            elif all(k == (i % 2) * count + (i & ~1) + part for i, k in defined):
+                family = "trn"
+            else:
+                continue
+            return _instruction(
+                ctx, VECTOR_ALU[f"{family}{part + 1}", size, bits], lhs, rhs
+            )
+        raise RefusedInputError("unsupported AArch64 shuffle")
+    if start == 0:
+        return Forward(lhs)
+    return _instruction(
+        ctx, VECTOR_ALU["ext", size, 8], lhs, rhs, imm=start * bits // 8
+    )
+
+
+def shuffle(ctx: Context, op: Operation) -> Value | Forward:
     result = op.results[0]
     size, bits = vector_width(result), _lane_bits(result)
     mask = g.vector_mask(result)
     if mask is None:
         raise RefusedInputError("unsupported AArch64 shuffle mask")
     lane = next((k for k in mask if k is not None), 0)
-    if not all(k is None or k == lane for k in mask) or size == bits:
+    if not all(k is None or k == lane for k in mask):
+        return _permutation(ctx, op, mask, size, bits)
+    if size == bits:
         raise RefusedInputError("unsupported AArch64 shuffle")
     count = vector_width(op.operands[0].value) // bits
     side, index = divmod(lane, count)

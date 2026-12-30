@@ -441,6 +441,8 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             regs = [f"v{reg[1:]}.{size // bits}{suffix}" for reg in regs]
         if mnemonic == "orr" and regs[1] == regs[2]:
             return f"mov\t{regs[0]}, {regs[1]}"
+        if mnemonic == "ext":
+            regs.append(f"#{cast(_VectorShift, op.properties).imm}")
         if mnemonic in ("shl", "sshr", "ushr"):
             count = cast(_VectorShift, op.props(name.properties_type)).imm
             regs.append(f"#{count + (mnemonic != 'shl')}")

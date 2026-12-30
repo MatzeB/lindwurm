@@ -123,6 +123,16 @@ OPCODES = (
     "FMOVSWr",
     "FMOVDXr",
     "MOVID",
+    "EXTv8i8",
+    "EXTv16i8",
+    *(
+        f"{op}{part}v{size // bits}i{bits}"
+        for op in ("ZIP", "UZP", "TRN")
+        for part in (1, 2)
+        for size in (64, 128)
+        for bits in (8, 16, 32, 64)
+        if size != bits
+    ),
     *(
         f"{op}v{lanes}i8"
         for op in ("AND", "ORR", "EOR", "REV16", "REV32", "REV64")
@@ -411,6 +421,11 @@ def write_instruction(
         if key is None or (kind not in _MODIFIED and arg["kind"] != "def"):
             raise ValueError(f"{name}: unsupported input {arg}")
         if flow and kind in ("am_b_target", "am_brcond", "am_tbrcond"):
+            continue
+        if kind == "i32imm" and name in ("EXTv8i8", "EXTv16i8"):
+            bits = 3 if name == "EXTv8i8" else 4
+            specs.append(f"OP_{key}=ImmediateOperand({key!r}, {bits})")
+            fields.append(key)
             continue
         if kind == "tbz_imm32_63":
             specs.append(f"OP_{key}=ImmediateOperand({key!r}, 6, minimum=32)")
