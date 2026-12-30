@@ -484,6 +484,29 @@ and one within a single thread makes no code. Each takes and gives the
 state, so that nothing merges or moves them; an atomic access needs its
 natural alignment, as LLVM calls the library otherwise.
 
+An `atomicrmw` of 8 to 64 bits is one LSE instruction: SWP, LDADD, LDSET,
+LDEOR and the signed and unsigned LDSMAX, LDSMIN, LDUMAX and LDUMIN; `sub`
+adds the negated value and `and` clears the complement, a constant negated
+or complemented at compile time. The ordering picks the A, L or AL form.
+The others, `nand`, the wrapping and conditional ones, become a loop of
+CAS by the shared expansion (isel/atomic_expand.py). A `cmpxchg` is CAS;
+it acquires if either ordering does and releases if the success does or
+the failure is sequentially consistent, as llc merges them. Before the
+leaf check its success becomes a comparison of the old value with the
+expected one, so that selection takes apart only the old value, which
+`extractvalue 0` reads. Even an old value nothing reads gets a register:
+an acquiring form that writes the zero register need not acquire.
+
+Without LSE, where llc makes loops of exclusive accesses or calls the
+helpers of `-moutline-atomics`, and at 128 bits, atomic read-modify-writes
+and compare-exchanges are refused.
+
+What llc does better: around the CAS loops it keeps the loaded value and
+the exchanged one in one register, so the loop has no copy and one
+branch, while ours copies on the back edge in a block of its own; it
+compares a narrow old value with `cmp w, w, uxtb` where legalization masks
+both sides; and it selects the loop's new value with CSINC and CCMP.
+
 ### Indirect branches
 
 A `blockaddress` is ADRP and ADD of the label of its block

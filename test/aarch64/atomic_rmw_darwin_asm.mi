@@ -1,0 +1,78 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macosx14.0.0"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @add(ptr, i64)
+declare i16 @umin(ptr, i16)
+declare i32 @cas(ptr, i32, i32)
+declare i8 @nand(ptr, i8)
+}
+g = import generic
+func @add {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="add", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// _add:
+// 	.cfi_startproc
+// 	ldaddal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="umin", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// _umin:
+// 	.cfi_startproc
+// 	lduminlh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// _cas:
+// 	.cfi_startproc
+// 	casa	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="nand", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// _nand:
+// 	.cfi_startproc
+// 	ldrb	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// LBB3_1:
+// 	and	w2, w0, #0xff
+// 	and	w4, w0, w1
+// 	orn	w4, wzr, w4
+// 	casalb	w0, w4, [x3]
+// 	and	w4, w0, #0xff
+// 	cmp	w4, w2
+// 	b.ne	LBB3_1
+// 	ret
+// 	.cfi_endproc
+// ```

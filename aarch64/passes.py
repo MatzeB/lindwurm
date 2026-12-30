@@ -46,6 +46,7 @@ from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.schedule import schedule_function
 
+from .atomics import ATOMIC_REWRITES
 from .boundary import split_aarch64_boundaries
 from .emit import aarch64_emit_function
 from .flags import reuse_aarch64_flags
@@ -142,6 +143,7 @@ def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
 
 
 _INTRINSICS = rewrites_of(
+    *ATOMIC_REWRITES,
     RewriteRule(
         _integer_intrinsic,
         callee_prefixes=(
@@ -157,7 +159,7 @@ _INTRINSICS = rewrites_of(
             "llvm.umin.",
             "llvm.umax.",
         ),
-    )
+    ),
 )
 
 

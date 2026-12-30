@@ -73,6 +73,41 @@ def test_unsupported_operation() -> None:
 }""")
 
 
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "atomicrmw add ptr %p, i128 1 seq_cst, align 16",
+            "unsupported AArch64 atomicrmw add i128",
+        ),
+        (
+            "atomicrmw add ptr %p, i32 1 seq_cst, align 2",
+            "unsupported AArch64 unaligned atomic atomic_rmw",
+        ),
+        (
+            "cmpxchg ptr %p, i128 0, i128 1 seq_cst seq_cst, align 16",
+            "unsupported AArch64 cmpxchg i128",
+        ),
+    ],
+)
+def test_unsupported_atomic(body: str, message: str) -> None:
+    with pytest.raises(RefusedInputError, match=f"@f: {message}"):
+        compile_leaf(f"define void @f(ptr %p) {{\n  %r = {body}\n  ret void\n}}")
+
+
+def test_atomic_without_lse() -> None:
+    """llc makes loops of exclusive accesses or calls helpers then."""
+    with pytest.raises(
+        RefusedInputError, match="@f: AArch64 atomicrmw or i32 needs LSE"
+    ):
+        compile_leaf(
+            "define void @f(ptr %p) #0 {\n"
+            "  %r = atomicrmw or ptr %p, i32 1 monotonic, align 4\n"
+            "  ret void\n}\n"
+            'attributes #0 = { "target-cpu"="cortex-a53" }'
+        )
+
+
 def test_no_split_volatile_load() -> None:
     with pytest.raises(RefusedInputError, match="@f: cannot split volatile i24 load"):
         compile_leaf("""define i24 @f(ptr %p) {

@@ -1,0 +1,2091 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @xchg_monotonic(ptr, i32)
+declare i32 @xchg_acquire(ptr, i32)
+declare i32 @xchg_release(ptr, i32)
+declare i32 @xchg_acq_rel(ptr, i32)
+declare i32 @xchg_seq_cst(ptr, i32)
+declare i32 @add_monotonic(ptr, i32)
+declare i32 @add_acquire(ptr, i32)
+declare i32 @add_release(ptr, i32)
+declare i32 @add_acq_rel(ptr, i32)
+declare i32 @add_seq_cst(ptr, i32)
+declare i32 @sub_monotonic(ptr, i32)
+declare i32 @sub_acquire(ptr, i32)
+declare i32 @sub_release(ptr, i32)
+declare i32 @sub_acq_rel(ptr, i32)
+declare i32 @sub_seq_cst(ptr, i32)
+declare i32 @and_monotonic(ptr, i32)
+declare i32 @and_acquire(ptr, i32)
+declare i32 @and_release(ptr, i32)
+declare i32 @and_acq_rel(ptr, i32)
+declare i32 @and_seq_cst(ptr, i32)
+declare i32 @nand_monotonic(ptr, i32)
+declare i32 @nand_acquire(ptr, i32)
+declare i32 @nand_release(ptr, i32)
+declare i32 @nand_acq_rel(ptr, i32)
+declare i32 @nand_seq_cst(ptr, i32)
+declare i32 @or_monotonic(ptr, i32)
+declare i32 @or_acquire(ptr, i32)
+declare i32 @or_release(ptr, i32)
+declare i32 @or_acq_rel(ptr, i32)
+declare i32 @or_seq_cst(ptr, i32)
+declare i32 @xor_monotonic(ptr, i32)
+declare i32 @xor_acquire(ptr, i32)
+declare i32 @xor_release(ptr, i32)
+declare i32 @xor_acq_rel(ptr, i32)
+declare i32 @xor_seq_cst(ptr, i32)
+declare i32 @max_monotonic(ptr, i32)
+declare i32 @max_acquire(ptr, i32)
+declare i32 @max_release(ptr, i32)
+declare i32 @max_acq_rel(ptr, i32)
+declare i32 @max_seq_cst(ptr, i32)
+declare i32 @min_monotonic(ptr, i32)
+declare i32 @min_acquire(ptr, i32)
+declare i32 @min_release(ptr, i32)
+declare i32 @min_acq_rel(ptr, i32)
+declare i32 @min_seq_cst(ptr, i32)
+declare i32 @umax_monotonic(ptr, i32)
+declare i32 @umax_acquire(ptr, i32)
+declare i32 @umax_release(ptr, i32)
+declare i32 @umax_acq_rel(ptr, i32)
+declare i32 @umax_seq_cst(ptr, i32)
+declare i32 @umin_monotonic(ptr, i32)
+declare i32 @umin_acquire(ptr, i32)
+declare i32 @umin_release(ptr, i32)
+declare i32 @umin_acq_rel(ptr, i32)
+declare i32 @umin_seq_cst(ptr, i32)
+declare i8 @xchg_8(ptr, i8)
+declare i8 @add_8(ptr, i8)
+declare i8 @sub_8(ptr, i8)
+declare i8 @and_8(ptr, i8)
+declare i8 @nand_8(ptr, i8)
+declare i8 @or_8(ptr, i8)
+declare i8 @xor_8(ptr, i8)
+declare i8 @max_8(ptr, i8)
+declare i8 @min_8(ptr, i8)
+declare i8 @umax_8(ptr, i8)
+declare i8 @umin_8(ptr, i8)
+declare i16 @xchg_16(ptr, i16)
+declare i16 @add_16(ptr, i16)
+declare i16 @sub_16(ptr, i16)
+declare i16 @and_16(ptr, i16)
+declare i16 @nand_16(ptr, i16)
+declare i16 @or_16(ptr, i16)
+declare i16 @xor_16(ptr, i16)
+declare i16 @max_16(ptr, i16)
+declare i16 @min_16(ptr, i16)
+declare i16 @umax_16(ptr, i16)
+declare i16 @umin_16(ptr, i16)
+declare i64 @xchg_64(ptr, i64)
+declare i64 @add_64(ptr, i64)
+declare i64 @sub_64(ptr, i64)
+declare i64 @and_64(ptr, i64)
+declare i64 @nand_64(ptr, i64)
+declare i64 @or_64(ptr, i64)
+declare i64 @xor_64(ptr, i64)
+declare i64 @max_64(ptr, i64)
+declare i64 @min_64(ptr, i64)
+declare i64 @umax_64(ptr, i64)
+declare i64 @umin_64(ptr, i64)
+declare i32 @cas_monotonic_monotonic(ptr, i32, i32)
+declare i32 @cas_monotonic_acquire(ptr, i32, i32)
+declare i32 @cas_monotonic_seq_cst(ptr, i32, i32)
+declare i32 @cas_acquire_monotonic(ptr, i32, i32)
+declare i32 @cas_acquire_acquire(ptr, i32, i32)
+declare i32 @cas_acquire_seq_cst(ptr, i32, i32)
+declare i32 @cas_release_monotonic(ptr, i32, i32)
+declare i32 @cas_release_acquire(ptr, i32, i32)
+declare i32 @cas_release_seq_cst(ptr, i32, i32)
+declare i32 @cas_acq_rel_monotonic(ptr, i32, i32)
+declare i32 @cas_acq_rel_acquire(ptr, i32, i32)
+declare i32 @cas_acq_rel_seq_cst(ptr, i32, i32)
+declare i32 @cas_seq_cst_monotonic(ptr, i32, i32)
+declare i32 @cas_seq_cst_acquire(ptr, i32, i32)
+declare i32 @cas_seq_cst_seq_cst(ptr, i32, i32)
+declare i8 @cas_8(ptr, i8, i8)
+declare i16 @cas_16(ptr, i16, i16)
+declare i64 @cas_64(ptr, i64, i64)
+declare i32 @uinc(ptr, i32)
+declare i64 @udec(ptr, i64)
+declare i16 @usub_cond(ptr, i16)
+declare i32 @usub_sat(ptr, i32)
+declare ptr @xchg_ptr(ptr, ptr)
+declare void @add_unused(ptr, i32)
+declare i64 @add_constant(ptr)
+declare i32 @xchg_zero(ptr)
+declare i32 @sub_constant(ptr)
+declare i8 @and_constant(ptr)
+declare i32 @offset(ptr, i32)
+declare i32 @cas_branch(ptr, i32, i32)
+declare i1 @cas_success(ptr, i64, i64)
+declare i8 @cas_narrow_success(ptr, i8, i8)
+declare i32 @cas_zero(ptr, i32)
+declare ptr @cas_ptr(ptr, ptr, ptr)
+}
+g = import generic
+func @xchg_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xchg", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xchg_monotonic:
+// 	.cfi_startproc
+// 	swp	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xchg", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xchg_acquire:
+// 	.cfi_startproc
+// 	swpa	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xchg", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xchg_release:
+// 	.cfi_startproc
+// 	swpl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xchg", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xchg_acq_rel:
+// 	.cfi_startproc
+// 	swpal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xchg", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xchg_seq_cst:
+// 	.cfi_startproc
+// 	swpal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="add", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// add_monotonic:
+// 	.cfi_startproc
+// 	ldadd	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="add", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// add_acquire:
+// 	.cfi_startproc
+// 	ldadda	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="add", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// add_release:
+// 	.cfi_startproc
+// 	ldaddl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="add", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// add_acq_rel:
+// 	.cfi_startproc
+// 	ldaddal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// add_seq_cst:
+// 	.cfi_startproc
+// 	ldaddal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="sub", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub_monotonic:
+// 	.cfi_startproc
+// 	sub	w1, wzr, w1
+// 	ldadd	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="sub", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub_acquire:
+// 	.cfi_startproc
+// 	sub	w1, wzr, w1
+// 	ldadda	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="sub", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub_release:
+// 	.cfi_startproc
+// 	sub	w1, wzr, w1
+// 	ldaddl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="sub", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub_acq_rel:
+// 	.cfi_startproc
+// 	sub	w1, wzr, w1
+// 	ldaddal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub_seq_cst:
+// 	.cfi_startproc
+// 	sub	w1, wzr, w1
+// 	ldaddal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="and", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and_monotonic:
+// 	.cfi_startproc
+// 	orn	w1, wzr, w1
+// 	ldclr	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="and", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and_acquire:
+// 	.cfi_startproc
+// 	orn	w1, wzr, w1
+// 	ldclra	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="and", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and_release:
+// 	.cfi_startproc
+// 	orn	w1, wzr, w1
+// 	ldclrl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="and", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and_acq_rel:
+// 	.cfi_startproc
+// 	orn	w1, wzr, w1
+// 	ldclral	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="and", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and_seq_cst:
+// 	.cfi_startproc
+// 	orn	w1, wzr, w1
+// 	ldclral	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="nand", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// nand_monotonic:
+// 	.cfi_startproc
+// 	ldr	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// .LBB20_1:
+// 	and	w2, w0, w1
+// 	orn	w2, wzr, w2
+// 	mov	w4, w0
+// 	cas	w4, w2, [x3]
+// 	cmp	w4, w0
+// 	b.eq	.LBB20_3
+// 	mov	w0, w4
+// 	b	.LBB20_1
+// .LBB20_3:
+// 	mov	w0, w4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="nand", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// nand_acquire:
+// 	.cfi_startproc
+// 	ldr	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// .LBB21_1:
+// 	and	w2, w0, w1
+// 	orn	w2, wzr, w2
+// 	mov	w4, w0
+// 	casa	w4, w2, [x3]
+// 	cmp	w4, w0
+// 	b.eq	.LBB21_3
+// 	mov	w0, w4
+// 	b	.LBB21_1
+// .LBB21_3:
+// 	mov	w0, w4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="nand", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// nand_release:
+// 	.cfi_startproc
+// 	ldr	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// .LBB22_1:
+// 	and	w2, w0, w1
+// 	orn	w2, wzr, w2
+// 	mov	w4, w0
+// 	casl	w4, w2, [x3]
+// 	cmp	w4, w0
+// 	b.eq	.LBB22_3
+// 	mov	w0, w4
+// 	b	.LBB22_1
+// .LBB22_3:
+// 	mov	w0, w4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="nand", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// nand_acq_rel:
+// 	.cfi_startproc
+// 	ldr	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// .LBB23_1:
+// 	and	w2, w0, w1
+// 	orn	w2, wzr, w2
+// 	mov	w4, w0
+// 	casal	w4, w2, [x3]
+// 	cmp	w4, w0
+// 	b.eq	.LBB23_3
+// 	mov	w0, w4
+// 	b	.LBB23_1
+// .LBB23_3:
+// 	mov	w0, w4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="nand", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// nand_seq_cst:
+// 	.cfi_startproc
+// 	ldr	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// .LBB24_1:
+// 	and	w2, w0, w1
+// 	orn	w2, wzr, w2
+// 	mov	w4, w0
+// 	casal	w4, w2, [x3]
+// 	cmp	w4, w0
+// 	b.eq	.LBB24_3
+// 	mov	w0, w4
+// 	b	.LBB24_1
+// .LBB24_3:
+// 	mov	w0, w4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="or", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// or_monotonic:
+// 	.cfi_startproc
+// 	ldset	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="or", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// or_acquire:
+// 	.cfi_startproc
+// 	ldseta	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="or", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// or_release:
+// 	.cfi_startproc
+// 	ldsetl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="or", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// or_acq_rel:
+// 	.cfi_startproc
+// 	ldsetal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// or_seq_cst:
+// 	.cfi_startproc
+// 	ldsetal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xor", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xor_monotonic:
+// 	.cfi_startproc
+// 	ldeor	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xor", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xor_acquire:
+// 	.cfi_startproc
+// 	ldeora	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xor", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xor_release:
+// 	.cfi_startproc
+// 	ldeorl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xor", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xor_acq_rel:
+// 	.cfi_startproc
+// 	ldeoral	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xor_seq_cst:
+// 	.cfi_startproc
+// 	ldeoral	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="max", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// max_monotonic:
+// 	.cfi_startproc
+// 	ldsmax	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="max", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// max_acquire:
+// 	.cfi_startproc
+// 	ldsmaxa	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="max", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// max_release:
+// 	.cfi_startproc
+// 	ldsmaxl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="max", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// max_acq_rel:
+// 	.cfi_startproc
+// 	ldsmaxal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="max", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// max_seq_cst:
+// 	.cfi_startproc
+// 	ldsmaxal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="min", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// min_monotonic:
+// 	.cfi_startproc
+// 	ldsmin	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="min", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// min_acquire:
+// 	.cfi_startproc
+// 	ldsmina	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="min", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// min_release:
+// 	.cfi_startproc
+// 	ldsminl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="min", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// min_acq_rel:
+// 	.cfi_startproc
+// 	ldsminal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="min", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// min_seq_cst:
+// 	.cfi_startproc
+// 	ldsminal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umax", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umax_monotonic:
+// 	.cfi_startproc
+// 	ldumax	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umax", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umax_acquire:
+// 	.cfi_startproc
+// 	ldumaxa	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umax", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umax_release:
+// 	.cfi_startproc
+// 	ldumaxl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umax", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umax_acq_rel:
+// 	.cfi_startproc
+// 	ldumaxal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umax", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umax_seq_cst:
+// 	.cfi_startproc
+// 	ldumaxal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umin", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umin_monotonic:
+// 	.cfi_startproc
+// 	ldumin	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umin", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umin_acquire:
+// 	.cfi_startproc
+// 	ldumina	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umin", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umin_release:
+// 	.cfi_startproc
+// 	lduminl	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_acq_rel {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umin", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umin_acq_rel:
+// 	.cfi_startproc
+// 	lduminal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="umin", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// umin_seq_cst:
+// 	.cfi_startproc
+// 	lduminal	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="xchg", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// xchg_8:
+// 	.cfi_startproc
+// 	swpalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// add_8:
+// 	.cfi_startproc
+// 	ldaddalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// sub_8:
+// 	.cfi_startproc
+// 	sub	w1, wzr, w1
+// 	ldaddalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="and", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// and_8:
+// 	.cfi_startproc
+// 	orn	w1, wzr, w1
+// 	ldclralb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="nand", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// nand_8:
+// 	.cfi_startproc
+// 	ldrb	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// .LBB59_1:
+// 	and	w2, w0, #0xff
+// 	and	w4, w0, w1
+// 	orn	w4, wzr, w4
+// 	casalb	w0, w4, [x3]
+// 	and	w4, w0, #0xff
+// 	cmp	w4, w2
+// 	b.ne	.LBB59_1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// or_8:
+// 	.cfi_startproc
+// 	ldsetalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// xor_8:
+// 	.cfi_startproc
+// 	ldeoralb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="max", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// max_8:
+// 	.cfi_startproc
+// 	ldsmaxalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="min", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// min_8:
+// 	.cfi_startproc
+// 	ldsminalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="umax", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// umax_8:
+// 	.cfi_startproc
+// 	ldumaxalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="umin", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// umin_8:
+// 	.cfi_startproc
+// 	lduminalb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="xchg", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// xchg_16:
+// 	.cfi_startproc
+// 	swpalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// add_16:
+// 	.cfi_startproc
+// 	ldaddalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// sub_16:
+// 	.cfi_startproc
+// 	sub	w1, wzr, w1
+// 	ldaddalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="and", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// and_16:
+// 	.cfi_startproc
+// 	orn	w1, wzr, w1
+// 	ldclralh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="nand", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// nand_16:
+// 	.cfi_startproc
+// 	ldrh	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
+// .LBB70_1:
+// 	and	w2, w0, #0xffff
+// 	and	w4, w0, w1
+// 	orn	w4, wzr, w4
+// 	casalh	w0, w4, [x3]
+// 	and	w4, w0, #0xffff
+// 	cmp	w4, w2
+// 	b.ne	.LBB70_1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// or_16:
+// 	.cfi_startproc
+// 	ldsetalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// xor_16:
+// 	.cfi_startproc
+// 	ldeoralh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="max", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// max_16:
+// 	.cfi_startproc
+// 	ldsmaxalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="min", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// min_16:
+// 	.cfi_startproc
+// 	ldsminalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="umax", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// umax_16:
+// 	.cfi_startproc
+// 	ldumaxalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="umin", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// umin_16:
+// 	.cfi_startproc
+// 	lduminalh	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="xchg", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// xchg_64:
+// 	.cfi_startproc
+// 	swpal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="add", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// add_64:
+// 	.cfi_startproc
+// 	ldaddal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="sub", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sub_64:
+// 	.cfi_startproc
+// 	sub	x1, xzr, x1
+// 	ldaddal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="and", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// and_64:
+// 	.cfi_startproc
+// 	orn	x1, xzr, x1
+// 	ldclral	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nand_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="nand", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// nand_64:
+// 	.cfi_startproc
+// 	ldr	x2, [x0]
+// 	mov	x3, x0
+// 	mov	x0, x2
+// .LBB81_1:
+// 	and	x2, x0, x1
+// 	orn	x2, xzr, x2
+// 	mov	x4, x0
+// 	casal	x4, x2, [x3]
+// 	cmp	x4, x0
+// 	b.eq	.LBB81_3
+// 	mov	x0, x4
+// 	b	.LBB81_1
+// .LBB81_3:
+// 	mov	x0, x4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// or_64:
+// 	.cfi_startproc
+// 	ldsetal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="xor", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// xor_64:
+// 	.cfi_startproc
+// 	ldeoral	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @max_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="max", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// max_64:
+// 	.cfi_startproc
+// 	ldsmaxal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @min_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="min", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// min_64:
+// 	.cfi_startproc
+// 	ldsminal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="umax", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// umax_64:
+// 	.cfi_startproc
+// 	ldumaxal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="umin", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// umin_64:
+// 	.cfi_startproc
+// 	lduminal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_monotonic_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.monotonic] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_monotonic_monotonic:
+// 	.cfi_startproc
+// 	cas	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_monotonic_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.monotonic] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_monotonic_acquire:
+// 	.cfi_startproc
+// 	casa	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_monotonic_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.monotonic] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_monotonic_seq_cst:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_acquire_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_acquire_monotonic:
+// 	.cfi_startproc
+// 	casa	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_acquire_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.acquire] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_acquire_acquire:
+// 	.cfi_startproc
+// 	casa	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_acquire_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.acquire] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_acquire_seq_cst:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_release_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.release] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_release_monotonic:
+// 	.cfi_startproc
+// 	casl	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_release_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.release] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_release_acquire:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_release_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.release] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_release_seq_cst:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_acq_rel_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire_release] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_acq_rel_monotonic:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_acq_rel_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.acquire_release] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_acq_rel_acquire:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_acq_rel_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.acquire_release] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_acq_rel_seq_cst:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_seq_cst_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_seq_cst_monotonic:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_seq_cst_acquire {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_seq_cst_acquire:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_seq_cst_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %v:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cas_seq_cst_seq_cst:
+// 	.cfi_startproc
+// 	casal	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_8 {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i8>, %n:llvm<i8>):
+    %r:llvm<{ i8, i1 }>, %1:state = g.atomic_cmp_xchg [align=1, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %v:llvm<i8> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// cas_8:
+// 	.cfi_startproc
+// 	casalb	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_16 {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i16>, %n:llvm<i16>):
+    %r:llvm<{ i16, i1 }>, %1:state = g.atomic_cmp_xchg [align=2, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %v:llvm<i16> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// cas_16:
+// 	.cfi_startproc
+// 	casalh	w1, w2, [x0]
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_64 {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i64>, %n:llvm<i64>):
+    %r:llvm<{ i64, i1 }>, %1:state = g.atomic_cmp_xchg [align=8, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %v:llvm<i64> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// cas_64:
+// 	.cfi_startproc
+// 	casal	x1, x2, [x0]
+// 	mov	x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uinc {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="uinc_wrap", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// uinc:
+// 	.cfi_startproc
+// 	mov	w2, wzr
+// 	ldr	w3, [x0]
+// 	mov	x4, x0
+// 	mov	w0, w3
+// .LBB106_1:
+// 	cmp	w0, w1
+// 	add	w3, w0, #1
+// 	csel	w3, w2, w3, hs
+// 	mov	w5, w0
+// 	casal	w5, w3, [x4]
+// 	cmp	w5, w0
+// 	b.eq	.LBB106_3
+// 	mov	w0, w5
+// 	b	.LBB106_1
+// .LBB106_3:
+// 	mov	w0, w5
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udec {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="udec_wrap", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// udec:
+// 	.cfi_startproc
+// 	ldr	x2, [x0]
+// 	mov	x3, x0
+// 	mov	x0, x2
+// .LBB107_1:
+// 	cmp	x0, #0
+// 	sub	x2, x0, #1
+// 	cset	w4, eq
+// 	cmp	x0, x1
+// 	cset	w5, hi
+// 	orr	w4, w4, w5
+// 	tst	w4, #0x1
+// 	csel	x2, x1, x2, ne
+// 	mov	x4, x0
+// 	casa	x4, x2, [x3]
+// 	cmp	x4, x0
+// 	b.eq	.LBB107_3
+// 	mov	x0, x4
+// 	b	.LBB107_1
+// .LBB107_3:
+// 	mov	x0, x4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usub_cond {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="usub_cond", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// usub_cond:
+// 	.cfi_startproc
+// 	and	w2, w1, #0xffff
+// 	ldrh	w3, [x0]
+// 	mov	x4, x0
+// 	mov	w0, w3
+// .LBB108_1:
+// 	and	w3, w0, #0xffff
+// 	sub	w5, w0, w1
+// 	cmp	w3, w2
+// 	csel	w5, w5, w0, hs
+// 	caslh	w0, w5, [x4]
+// 	and	w5, w0, #0xffff
+// 	cmp	w5, w3
+// 	b.ne	.LBB108_1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usub_sat {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="usub_sat", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// usub_sat:
+// 	.cfi_startproc
+// 	mov	w2, wzr
+// 	ldr	w3, [x0]
+// 	mov	x4, x0
+// 	mov	w0, w3
+// .LBB109_1:
+// 	cmp	w0, w1
+// 	sub	w3, w0, w1
+// 	csel	w3, w3, w2, hs
+// 	mov	w5, w0
+// 	cas	w5, w3, [x4]
+// 	cmp	w5, w0
+// 	b.eq	.LBB109_3
+// 	mov	w0, w5
+// 	b	.LBB109_1
+// .LBB109_3:
+// 	mov	w0, w5
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_ptr {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<ptr>):
+    %r:llvm<ptr>, %1:state = g.atomic_rmw [align=8, operation="xchg", ordering=$g.ordering.acquire_release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// xchg_ptr:
+// 	.cfi_startproc
+// 	swpal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_unused {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.atomic_rmw [align=4, operation="add", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// add_unused:
+// 	.cfi_startproc
+// 	ldadd	w1, w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_constant {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %r:llvm<i64>, %2:state = g.atomic_rmw [align=8, operation="add", ordering=$g.ordering.sequentially_consistent] %p, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// add_constant:
+// 	.cfi_startproc
+// 	movz	w1, #1
+// 	ldaddal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_zero {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %r:llvm<i32>, %2:state = g.atomic_rmw [align=4, operation="xchg", ordering=$g.ordering.release] %p, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// xchg_zero:
+// 	.cfi_startproc
+// 	swpl	wzr, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_constant {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %r:llvm<i32>, %2:state = g.atomic_rmw [align=4, operation="sub", ordering=$g.ordering.monotonic] %p, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// sub_constant:
+// 	.cfi_startproc
+// 	movn	w1, #0
+// 	ldadd	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_constant {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [15]
+    %r:llvm<i8>, %2:state = g.atomic_rmw [align=1, operation="and", ordering=$g.ordering.acquire] %p, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// and_constant:
+// 	.cfi_startproc
+// 	movn	w1, #15
+// 	ldclrab	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @offset {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [16]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %r:llvm<i32>, %2:state = g.atomic_rmw [align=4, operation="or", ordering=$g.ordering.monotonic] %q, %v, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// offset:
+// 	.cfi_startproc
+// 	add	x0, x0, #16
+// 	ldset	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_branch {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire_release] %p, %e, %n, %0
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %r
+    %2:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %ok
+    > ^yes %1
+    > ^no %1
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %2
+  ^no(%4:state):
+    %old:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %4, %old
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// cas_branch:
+// 	.cfi_startproc
+// 	mov	w3, w1
+// 	casal	w3, w2, [x0]
+// 	cmp	w3, w1
+// 	b.eq	.LBB117_2
+// 	mov	w0, w3
+// 	ret
+// .LBB117_2:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_success {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i64>, %n:llvm<i64>):
+    %r:llvm<{ i64, i1 }>, %1:state = g.atomic_cmp_xchg [align=8, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent, weak=true] %p, %e, %n, %0
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %r
+    g.return
+    > ^exit %1, %ok
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// cas_success:
+// 	.cfi_startproc
+// 	mov	x3, x1
+// 	casal	x3, x2, [x0]
+// 	cmp	x3, x1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_narrow_success {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i8>, %n:llvm<i8>):
+    %r:llvm<{ i8, i1 }>, %1:state = g.atomic_cmp_xchg [align=1, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.monotonic] %p, %e, %n, %0
+    %ok:llvm<i1> = g.extract_value [indices=(1)] %r
+    %z:llvm<i8> = g.zext %ok
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// cas_narrow_success:
+// 	.cfi_startproc
+// 	mov	w3, w1
+// 	casb	w3, w2, [x0]
+// 	and	w3, w3, #0xff
+// 	and	w1, w1, #0xff
+// 	cmp	w3, w1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_zero {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %r:llvm<{ i32, i1 }>, %2:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.acquire, success_ordering=$g.ordering.acquire] %p, %1, %n, %0
+    %old:llvm<i32> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %2, %old
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// cas_zero:
+// 	.cfi_startproc
+// 	mov	w2, wzr
+// 	casa	w2, w1, [x0]
+// 	mov	w0, w2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cas_ptr {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<ptr>, %n:llvm<ptr>):
+    %r:llvm<{ ptr, i1 }>, %1:state = g.atomic_cmp_xchg [align=8, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.release] %p, %e, %n, %0
+    %old:llvm<ptr> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %1, %old
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// cas_ptr:
+// 	.cfi_startproc
+// 	casl	x1, x2, [x0]
+// 	mov	x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```

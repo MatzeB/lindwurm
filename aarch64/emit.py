@@ -67,9 +67,8 @@ def _atomic_register(op: Operation, name: MIOperationName, key: str) -> Register
     spec = getattr(name, f"RES_{key}")
     assert isinstance(spec, WriteRegister)
     result = op.results[spec.result_index]
-    if not result.uses:
-        # Nothing reads the old value: the zero register discards it.
-        return r.R_XZR if spec.constraint is r.CLS_GPR64 else r.R_WZR
+    # Even an old value nothing reads has its register: an acquiring form
+    # writing the zero register need not acquire, so llc never writes it.
     reg = encoded_register(result.type, assigned_register(result))
     assert reg is not None
     return reg

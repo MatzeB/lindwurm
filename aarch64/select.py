@@ -16,6 +16,7 @@ from isel.calling_convention import StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import I_JoinIntegers, I_PtrAdd
+from isel.generic_print import type_text
 from isel.isel import (
     Forward,
     ISelContext,
@@ -68,7 +69,17 @@ from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from . import memory
-from .atomics import DMB_ISH, DMB_ISHLD, STLUR, atomic_opcode
+from .atomics import (
+    DMB_ISH,
+    DMB_ISHLD,
+    RMW_FAMILIES,
+    STLUR,
+    acquires,
+    atomic_bits,
+    atomic_opcode,
+    native_atomic_rmw,
+    releases,
+)
 from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .constants import materialize
 from .gen import instructions as i
@@ -1224,6 +1235,8 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     ops.I_IConst: _constant,
     ops.I_Global: _global,
     ops.I_Constant: _block_address,
+    # The old value of a compare-exchange, which `_cmpxchg()` maps.
+    ops.I_ExtractValue: lambda _ctx, op: Forward(op.operands[0].value),
     I_PtrAdd: _binary,
     ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
     **dict.fromkeys(_REG, _binary),
@@ -1286,6 +1299,15 @@ def _check_operation(
         return
     if op.name is ops.I_Fence:
         return
+    if op.name in (ops.I_AtomicRMW, ops.I_AtomicCmpXchg):
+        _check_lse(function, op)
+        return
+    if (
+        op.name is ops.I_ExtractValue
+        and g.matches(op.operands[0].value, ops.I_AtomicCmpXchg)
+        and op.props(ops.IndicesProperties).indices == (0,)
+    ):
+        return
     if op.name is ops.I_BuiltinCall:
         name = op.props(ops.BuiltinCallProperties).callee_name
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
@@ -1346,6 +1368,35 @@ def _check_atomic_alignment(
         )
 
 
+def _check_lse(function: MIFunction, op: Operation) -> None:
+    """One LSE instruction: llc makes loops of exclusive accesses or calls
+    the library's helpers without LSE, which are not done here."""
+    policy = function.policy
+    assert isinstance(policy, AArch64Policy)
+    if op.name is ops.I_AtomicRMW:
+        props = op.props(ops.AtomicRMWProperties)
+        typ = g.value_type(op.results[0])
+        what = f"atomicrmw {props.operation} {type_text(typ)}"
+        native = native_atomic_rmw(props.operation, typ, True)
+        align = props.align
+    else:
+        cmpxchg = op.props(ops.AtomicCmpXchgProperties)
+        typ = g.value_type(op.operands[1].value)
+        what = f"cmpxchg {type_text(typ)}"
+        native = atomic_bits(typ) is not None and all(
+            isinstance(use, OpOperand) and use.owner.name is ops.I_ExtractValue
+            for use in op.results[0].uses
+        )
+        align = cmpxchg.align
+    if not native:
+        raise RefusedInputError(f"@{function.name}: unsupported AArch64 {what}")
+    if "lse" not in policy.features:
+        raise RefusedInputError(f"@{function.name}: AArch64 {what} needs LSE")
+    bits = atomic_bits(typ)
+    assert bits is not None
+    _check_atomic_alignment(function, op, align, bits)
+
+
 def check_aarch64_leaf(function: MIFunction) -> None:
     GenericPhase.VECTOR_PIECES.enter(function)
     _check_leaf(function, before_legalization=True)
@@ -1394,6 +1445,77 @@ def _signed_offset(pointer: Value) -> tuple[Value, int] | None:
     if constant is None or constant == 0 or not -256 <= constant < 256:
         return None
     return base, constant
+
+
+def _atomic_rmw(ctx: Context, op: Operation, state: Value) -> Value:
+    """One LSE instruction; `sub` adds the negated value, `and` clears its
+    complement."""
+    props = op.props(ops.AtomicRMWProperties)
+    bits = atomic_bits(g.value_type(op.results[0]))
+    assert bits is not None
+    pointer, value = op.operands[0].value, op.operands[1].value
+    wide = bits == 64
+    width = 64 if wide else 32
+    operand: Value | None = None if g.int_constant(value) == 0 else value
+    constant = g.int_constant(value)
+    if props.operation in ("sub", "and") and constant is not None:
+        # Negated or complemented here, as llc does.
+        changed = -constant if props.operation == "sub" else ~constant
+        mask = (1 << width) - 1
+        operand = (
+            None if changed & mask == 0 else _materialize(ctx, changed & mask, width)
+        )
+    elif props.operation == "sub" and operand is not None:
+        operand = _instruction(
+            ctx, i.I_SUBXrs if wide else i.I_SUBWrs, None, operand, shift=0
+        )
+    elif props.operation == "and":
+        operand = _instruction(
+            ctx, i.I_ORNXrs if wide else i.I_ORNWrs, None, operand, shift=0
+        )
+    name = atomic_opcode(
+        RMW_FAMILIES[props.operation],
+        bits,
+        acquire=acquires(props.ordering),
+        release=releases(props.ordering),
+    )
+    selected = new_mi_operation(name, ctx.block)
+    _inputs(ctx, selected, (operand, pointer))
+    add_mi_operand(selected, type_state, state)
+    rt = name.RES_Rt
+    assert isinstance(rt, WriteRegister)
+    ctx.value_map[op.results[0]] = _result(selected, rt)
+    return selected.add_result(type_state)
+
+
+def _cmpxchg(ctx: Context, op: Operation, state: Value) -> Value:
+    """CAS; its result is the old value, which `extractvalue 0` reads. The
+    orderings merge as llc's: acquire if either acquires, release if the
+    success releases or the failure is sequentially consistent."""
+    props = op.props(ops.AtomicCmpXchgProperties)
+    pointer, expected, new = (o.value for o in op.operands[:3])
+    bits = atomic_bits(g.value_type(expected))
+    assert bits is not None
+    name = atomic_opcode(
+        "CAS",
+        bits,
+        acquire=acquires(props.success_ordering) or acquires(props.failure_ordering),
+        release=releases(props.success_ordering)
+        or props.failure_ordering is AtomicOrdering.SEQUENTIALLY_CONSISTENT,
+    )
+    selected = new_mi_operation(name, ctx.block)
+    out = name.RES_out
+    assert isinstance(out, WriteRegister)
+    _inputs(
+        ctx,
+        selected,
+        # The result is tied to the expected value, which needs a register.
+        (expected, None if g.int_constant(new) == 0 else new, pointer),
+        out,
+    )
+    add_mi_operand(selected, type_state, state)
+    ctx.value_map[op.results[0]] = _result(selected, out)
+    return selected.add_result(type_state)
 
 
 def _fence(ctx: Context, op: Operation, state: Value) -> Value:
@@ -1625,6 +1747,10 @@ def _effects(
             state = _transfer(ctx, op, states[input_state(op)])
         elif op.name is ops.I_Fence:
             state = _fence(ctx, op, states[input_state(op)])
+        elif op.name is ops.I_AtomicRMW:
+            state = _atomic_rmw(ctx, op, states[input_state(op)])
+        elif op.name is ops.I_AtomicCmpXchg:
+            state = _cmpxchg(ctx, op, states[input_state(op)])
         elif op.name in _DIVISION and len(op.results) == 2:
             state = states[input_state(op)]
         else:
