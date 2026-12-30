@@ -8,6 +8,8 @@ tests that compile every module of test/ for x86.
 from __future__ import annotations
 
 import importlib.util
+import re
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -57,3 +59,31 @@ def test_hello_world(tmp_path: Path) -> None:
 def test_tools_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LINDWURM_AARCH64_LINUX_CC", raising=False)
     assert aarch64_run.tools() is None
+
+
+@needs_tools
+def test_frame_sharing(tmp_path: Path) -> None:
+    """Our frames, allocas sharing by their lifetime regions and spill slots
+    by their contents, give llc's results (checked with --check-regalloc)."""
+    source = INPUTS / "frame_sharing.ll"
+    ours = tmp_path / "frame_sharing.s"
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "cg_test.py"),
+            "--check-regalloc",
+            str(source),
+            "-o",
+            str(ours),
+        ],
+        check=True,
+    )
+    text = source.read_text()
+    reference = tmp_path / "frame_sharing_ref.ll"
+    names = re.findall(r"^define i64 @(\w+)", text, re.MULTILINE)
+    reference.write_text(re.sub(rf"@({'|'.join(names)})\(", r"@ref_\1(", text))
+    program = tmp_path / "frame_sharing"
+    inputs = [INPUTS / "frame_sharing_check.ll", ours, reference]
+    aarch64_run.link(TOOLS, inputs, program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

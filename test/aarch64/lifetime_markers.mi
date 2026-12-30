@@ -1,0 +1,81 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --stop-after=aarch64_select_instructions --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @use(ptr)
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
+declare void @f()
+}
+g = import generic
+// Markers of whole allocas become LIFETIME pseudos naming the slot. %a and
+// %b get lifetime_scoped; %u has nothing but markers and keeps no slot; %e
+// escapes before its region starts and %f after its region ends, so neither
+// has a proof.
+func @f {
+  ^entry(%0:state):
+    %use:llvm<ptr> = g.global [@use]
+    %1:llvm<i32> = g.iconst [1]
+    %e:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %use, %e, %0
+    %3:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %e, %2
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[64 x i8]>] %1
+    %4:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %a, %3
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %4
+    %6:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %a, %5
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[64 x i8]>] %1
+    %7:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %b, %6
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %b, %7
+    %9:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %b, %8
+    %u:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %1
+    %10:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %u, %9
+    %11:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %u, %10
+    %12:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %e, %11
+    %f:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %1
+    %13:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %f, %12
+    %14:state = g.call [function_type=llvm<"void (ptr)">] %use, %f, %13
+    %15:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %f, %14
+    %16:state = g.call [function_type=llvm<"void (ptr)">] %use, %f, %15
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// func @f {
+//   ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+//     %15:state = g.frame_setup %0:state
+//     %16:state = a.stack_store [stack] %12:a.lr, %15:state
+//     %17:a.gpr64 = a.stack_address [stack.3] %15:state
+//     %18:state, %19:a.lr = a.BL [@use] %16:state, %17:a.x0
+//     %20:state = a.LIFETIME_START [stack.3] %18:state
+//     %21:state = a.LIFETIME_START [stack.2] %20:state
+//     %22:state = g.state_join %21:state, %18:state
+//     %23:a.gpr64 = a.stack_address [stack.2] %15:state
+//     %24:state, %25:a.lr = a.BL [@use] %22:state, %23:a.x0
+//     %26:state = a.LIFETIME_END [stack.2] %24:state
+//     %27:state = a.LIFETIME_START [stack.1] %26:state
+//     %28:state = g.state_join %27:state, %24:state
+//     %29:a.gpr64 = a.stack_address [stack.1] %15:state
+//     %30:state, %31:a.lr = a.BL [@use] %28:state, %29:a.x0
+//     %32:state = a.LIFETIME_END [stack.1] %30:state
+//     %33:state = a.LIFETIME_END [stack.3] %32:state
+//     %34:state = a.LIFETIME_START [stack.0] %33:state
+//     %35:state = g.state_join %34:state, %30:state
+//     %36:a.gpr64 = a.stack_address [stack.0] %15:state
+//     %37:state, %38:a.lr = a.BL [@use] %35:state, %36:a.x0
+//     %39:state = a.LIFETIME_END [stack.0] %37:state
+//     %40:state = g.state_join %39:state, %37:state
+//     %41:state, %42:a.lr = a.BL [@use] %40:state, %36:a.x0
+//     %43:a.lr, %44:state = a.stack_load [stack] %41:state
+//     a.RET %43:a.lr
+//     > ^exit %44, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %43, %13
+//   ^exit(%45:state, %46:a.x19, %47:a.x20, %48:a.x21, %49:a.x22, %50:a.x23, %51:a.x24, %52:a.x25, %53:a.x26, %54:a.x27, %55:a.x28, %56:a.fp, %57:a.lr, %58:a.sp):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8
+//     stack.1: size=64, align=16, lifetime_scoped=true
+//     stack.2: size=64, align=16, lifetime_scoped=true
+//     stack.3: size=8, align=8
+//   }
+// }
+// ```

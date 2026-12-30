@@ -2,6 +2,9 @@
 
 Use the shared save point decision before removing spills. Paths
 bypassing the region keep the incoming stack and link registers.
+Locals and spill slots take the shared placement of
+regalloc/frame_layout.py: by density, in holes, and sharing storage by
+lifetime regions and spill contents.
 The body sees a constant SP. A large frame is allocated in two parts so
 the save area stays within a pair instruction's reach. X16 is reserved
 for addresses that cannot use the load or store's own offset.
@@ -42,8 +45,16 @@ from regalloc.callee_saves import (
     remove_unused,
     saved_value,
 )
+from regalloc.frame_layout import (
+    Reference,
+    References,
+    density_order,
+    place_units,
+    stack_colors,
+)
 from regalloc.frame_placement import RegisterValues, choose_save_point, dominated
 from regalloc.liveness import compute_liveness
+from regalloc.stack_coloring import StackColor
 from regalloc.stack_ssa import (
     StackAccess,
     reconstruct_stack_contents,
@@ -55,7 +66,9 @@ from .gen import registers as r
 from .memory import LOADS, STORES
 from .policy import AArch64Policy
 from .stack import (
+    LIFETIME_END,
     LIFETIME_MARKERS,
+    LIFETIME_START,
     STACK_ADDRESS,
     STACK_LOAD,
     STACK_STORE,
@@ -193,6 +206,60 @@ def _spill_accesses(function: MIFunction, saved: set[StackObject]) -> list[Stack
     return accesses
 
 
+def _references(function: MIFunction) -> References:
+    """What each stack pseudo does to its slot (regalloc/frame_layout.py).
+    An address is no access: the lifetime proof covers the accesses through
+    it, which state orders between the markers."""
+    references: list[tuple[Operation, StackObject, Reference]] = []
+    for block in function.blocks:
+        for op in block.operations:
+            kind = _REFERENCES.get(op.name)
+            if kind is not None:
+                references.append((op, op.props(StackProperties).slot, kind))
+    return references
+
+
+_REFERENCES = {
+    STACK_LOAD: Reference.ACCESS,
+    STACK_STORE: Reference.ACCESS,
+    STACK_ADDRESS: Reference.ADDRESS,
+    LIFETIME_START: Reference.START,
+    LIFETIME_END: Reference.END,
+}
+
+
+def _place_locals(
+    function: MIFunction,
+    saved: set[StackObject],
+    offset: int,
+    am: AnalysisManager[MIFunction],
+) -> int:
+    """Give the locals and spill slots offsets from `offset` up, the most
+    densely accessed first, nearest SP; slots that never hold contents at
+    the same time share one (regalloc/frame_layout.py). The end."""
+    local = [
+        slot
+        for slot in function.stack_objects
+        if slot.pushed is None
+        and slot.incoming_offset is None
+        and slot.outgoing_offset is None
+    ]
+    references = _references(function)
+    colors = stack_colors(function, function.stack_objects, saved, references)
+    units: list[StackColor | StackObject] = []
+    for slot in local:
+        unit = colors.get(slot, slot)
+        if unit not in units:
+            units.append(unit)
+    if len(units) > 1:
+        frequencies = am.get_analysis(analyses.frequencies)
+        units = density_order(units, colors, references, frequencies, False)
+    offsets, end = place_units(units, offset)
+    for slot in local:
+        slot.offset = offsets[colors.get(slot, slot)]
+    return end
+
+
 def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     spills: dict[StackObject, SpillSlot] = {}
     calls = False
@@ -245,15 +312,8 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             slot.offset = slot.outgoing_offset
             # A narrow value can own a whole eight-byte argument slot.
             offset = max(offset, slot.offset + max(slot.size_bytes, slot.alignment))
-    for slot in function.stack_objects:
-        if (
-            slot.pushed is None
-            and slot.incoming_offset is None
-            and slot.outgoing_offset is None
-        ):
-            offset = _align(offset, slot.alignment)
-            slot.offset = offset
-            offset += slot.size_bytes
+    am = AnalysisManager(function)
+    offset = _place_locals(function, set(slots.values()), offset, am)
     offset = _align(offset)
     for group in groups:
         for reg in group:
@@ -269,7 +329,6 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     local = size - _align(8 * len(slots)) if slots and size > 512 else 0
     entry = function.entry()
     sources = {_reg(a): a for a in entry.arguments if assigned_register(a) is not None}
-    am = AnalysisManager(function)
     save_block = (
         _placement(function, policy, saves, slots, sources, am) if size else None
     )

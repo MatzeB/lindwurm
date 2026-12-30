@@ -1,0 +1,278 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macos14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @opaque(i64)
+declare i64 @spills(i64)
+}
+g = import generic
+// As in frame_coloring_linux_asm.mi: shared spill slots below the save
+// area, which Darwin orders with the frame record on top.
+func @spills {
+  ^entry(%0:state, %x:llvm<i64>):
+    %opaque:llvm<ptr> = g.global [@opaque]
+    %v0:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %x, %0
+    %v1:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v0, %1
+    %v2:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v1, %2
+    %v3:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v2, %3
+    %v4:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v3, %4
+    %v5:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v4, %5
+    %v6:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v5, %6
+    %v7:llvm<i64>, %8:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v6, %7
+    %v8:llvm<i64>, %9:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v7, %8
+    %v9:llvm<i64>, %10:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v8, %9
+    %v10:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v9, %10
+    %v11:llvm<i64>, %12:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v10, %11
+    %m0:llvm<i64>, %13:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v0, %12
+    %m1:llvm<i64>, %14:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v1, %13
+    %m2:llvm<i64>, %15:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v2, %14
+    %m3:llvm<i64>, %16:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v3, %15
+    %m4:llvm<i64>, %17:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v4, %16
+    %m5:llvm<i64>, %18:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v5, %17
+    %m6:llvm<i64>, %19:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v6, %18
+    %m7:llvm<i64>, %20:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v7, %19
+    %m8:llvm<i64>, %21:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v8, %20
+    %m9:llvm<i64>, %22:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v9, %21
+    %m10:llvm<i64>, %23:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v10, %22
+    %m11:llvm<i64>, %24:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %v11, %23
+    %a0:llvm<i64> = g.add %v11, %m0
+    %a1:llvm<i64> = g.add %a0, %m1
+    %a2:llvm<i64> = g.add %a1, %m2
+    %a3:llvm<i64> = g.add %a2, %m3
+    %a4:llvm<i64> = g.add %a3, %m4
+    %a5:llvm<i64> = g.add %a4, %m5
+    %a6:llvm<i64> = g.add %a5, %m6
+    %a7:llvm<i64> = g.add %a6, %m7
+    %a8:llvm<i64> = g.add %a7, %m8
+    %a9:llvm<i64> = g.add %a8, %m9
+    %a10:llvm<i64> = g.add %a9, %m10
+    %a11:llvm<i64> = g.add %a10, %m11
+    %c0:llvm<i64>, %25:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %a11, %24
+    %c1:llvm<i64>, %26:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c0, %25
+    %c2:llvm<i64>, %27:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c1, %26
+    %c3:llvm<i64>, %28:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c2, %27
+    %c4:llvm<i64>, %29:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c3, %28
+    %c5:llvm<i64>, %30:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c4, %29
+    %c6:llvm<i64>, %31:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c5, %30
+    %c7:llvm<i64>, %32:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c6, %31
+    %c8:llvm<i64>, %33:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c7, %32
+    %c9:llvm<i64>, %34:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c8, %33
+    %c10:llvm<i64>, %35:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c9, %34
+    %c11:llvm<i64>, %36:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %c10, %35
+    %n0:llvm<i32> = g.trunc %c0
+    %e0:llvm<i64> = g.zext %n0
+    %o0:llvm<i64>, %37:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e0, %36
+    %n1:llvm<i32> = g.trunc %c1
+    %e1:llvm<i64> = g.zext %n1
+    %o1:llvm<i64>, %38:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e1, %37
+    %n2:llvm<i32> = g.trunc %c2
+    %e2:llvm<i64> = g.zext %n2
+    %o2:llvm<i64>, %39:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e2, %38
+    %n3:llvm<i32> = g.trunc %c3
+    %e3:llvm<i64> = g.zext %n3
+    %o3:llvm<i64>, %40:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e3, %39
+    %n4:llvm<i32> = g.trunc %c4
+    %e4:llvm<i64> = g.zext %n4
+    %o4:llvm<i64>, %41:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e4, %40
+    %n5:llvm<i32> = g.trunc %c5
+    %e5:llvm<i64> = g.zext %n5
+    %o5:llvm<i64>, %42:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e5, %41
+    %n6:llvm<i32> = g.trunc %c6
+    %e6:llvm<i64> = g.zext %n6
+    %o6:llvm<i64>, %43:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e6, %42
+    %n7:llvm<i32> = g.trunc %c7
+    %e7:llvm<i64> = g.zext %n7
+    %o7:llvm<i64>, %44:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e7, %43
+    %n8:llvm<i32> = g.trunc %c8
+    %e8:llvm<i64> = g.zext %n8
+    %o8:llvm<i64>, %45:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e8, %44
+    %n9:llvm<i32> = g.trunc %c9
+    %e9:llvm<i64> = g.zext %n9
+    %o9:llvm<i64>, %46:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e9, %45
+    %n10:llvm<i32> = g.trunc %c10
+    %e10:llvm<i64> = g.zext %n10
+    %o10:llvm<i64>, %47:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e10, %46
+    %n11:llvm<i32> = g.trunc %c11
+    %e11:llvm<i64> = g.zext %n11
+    %o11:llvm<i64>, %48:state = g.call [function_type=llvm<"i64 (i64)">] %opaque, %e11, %47
+    %t0:llvm<i32> = g.trunc %o0
+    %t1:llvm<i32> = g.trunc %o1
+    %k1:llvm<i32> = g.xor %t0, %t1
+    %t2:llvm<i32> = g.trunc %o2
+    %k2:llvm<i32> = g.xor %k1, %t2
+    %t3:llvm<i32> = g.trunc %o3
+    %k3:llvm<i32> = g.xor %k2, %t3
+    %t4:llvm<i32> = g.trunc %o4
+    %k4:llvm<i32> = g.xor %k3, %t4
+    %t5:llvm<i32> = g.trunc %o5
+    %k5:llvm<i32> = g.xor %k4, %t5
+    %t6:llvm<i32> = g.trunc %o6
+    %k6:llvm<i32> = g.xor %k5, %t6
+    %t7:llvm<i32> = g.trunc %o7
+    %k7:llvm<i32> = g.xor %k6, %t7
+    %t8:llvm<i32> = g.trunc %o8
+    %k8:llvm<i32> = g.xor %k7, %t8
+    %t9:llvm<i32> = g.trunc %o9
+    %k9:llvm<i32> = g.xor %k8, %t9
+    %t10:llvm<i32> = g.trunc %o10
+    %k10:llvm<i32> = g.xor %k9, %t10
+    %t11:llvm<i32> = g.trunc %o11
+    %k11:llvm<i32> = g.xor %k10, %t11
+    %narrow:llvm<i64> = g.zext %k11
+    %r:llvm<i64> = g.add %narrow, %a11
+    g.return
+    > ^exit %48, %r
+  ^exit(%49:state, %50:llvm<i64>):
+}
+// ```output
+// _spills:
+// 	.cfi_startproc
+// 	sub	sp, sp, #128
+// 	stp	x20, x19, [sp, #96]
+// 	stp	x29, x30, [sp, #112]
+// 	add	x29, sp, #112
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w19, -24
+// 	.cfi_offset w20, -32
+// 	bl	_opaque
+// 	str	x0, [sp, #8]
+// 	bl	_opaque
+// 	str	x0, [sp, #16]
+// 	bl	_opaque
+// 	str	x0, [sp, #24]
+// 	bl	_opaque
+// 	str	x0, [sp, #32]
+// 	bl	_opaque
+// 	str	x0, [sp, #40]
+// 	bl	_opaque
+// 	str	x0, [sp, #48]
+// 	bl	_opaque
+// 	str	x0, [sp, #56]
+// 	bl	_opaque
+// 	str	x0, [sp, #64]
+// 	bl	_opaque
+// 	str	x0, [sp, #72]
+// 	bl	_opaque
+// 	str	x0, [sp, #80]
+// 	bl	_opaque
+// 	str	x0, [sp, #88]
+// 	bl	_opaque
+// 	str	x0, [sp]
+// 	ldr	x0, [sp, #8]
+// 	bl	_opaque
+// 	ldr	x1, [sp]
+// 	add	x19, x1, x0
+// 	ldr	x0, [sp, #16]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #24]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #32]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #40]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #48]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #56]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #64]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #72]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #80]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp, #88]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	ldr	x0, [sp]
+// 	bl	_opaque
+// 	add	x19, x19, x0
+// 	mov	x0, x19
+// 	bl	_opaque
+// 	mov	w20, w0
+// 	bl	_opaque
+// 	str	x0, [sp, #8]
+// 	bl	_opaque
+// 	str	x0, [sp]
+// 	bl	_opaque
+// 	str	x0, [sp, #16]
+// 	bl	_opaque
+// 	str	x0, [sp, #24]
+// 	bl	_opaque
+// 	str	x0, [sp, #32]
+// 	bl	_opaque
+// 	str	x0, [sp, #40]
+// 	bl	_opaque
+// 	str	x0, [sp, #48]
+// 	bl	_opaque
+// 	str	x0, [sp, #56]
+// 	bl	_opaque
+// 	str	x0, [sp, #64]
+// 	bl	_opaque
+// 	str	x0, [sp, #72]
+// 	bl	_opaque
+// 	str	x0, [sp, #80]
+// 	mov	w0, w20
+// 	bl	_opaque
+// 	ldr	x1, [sp, #8]
+// 	mov	x20, x0
+// 	mov	w0, w1
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #16]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #24]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #32]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #40]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #48]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #56]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #64]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #72]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	ldr	x0, [sp, #80]
+// 	mov	w0, w0
+// 	bl	_opaque
+// 	eor	w20, w20, w0
+// 	add	x0, x20, x19
+// 	ldp	x29, x30, [sp, #112]
+// 	ldp	x20, x19, [sp, #96]
+// 	add	sp, sp, #128
+// 	ret
+// 	.cfi_endproc
+// ```

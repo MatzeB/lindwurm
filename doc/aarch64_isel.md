@@ -446,7 +446,16 @@ pair members with block arguments at joins. Use the repaired names at
 setup too, since a loop before the frame can carry those arguments.
 
 Keep SP fixed and 16-byte aligned in the body. Put locals and ordinary
-spills below the save area. Split a large allocation to keep all save
+spills below the save area, above the outgoing area, with the placement
+x86 uses (`regalloc/frame_layout.py`, doc/stack_coloring.md): the most
+densely accessed slots nearest SP, so that they stay within the scaled
+offset range, and smaller ones in the holes alignment leaves. Allocas
+whose lifetime regions are disjoint share storage, and so do spill slots
+whose contents are never live at the same time: frame lowering rebuilds
+their contents SSA (`regalloc/stack_ssa.py`) from the spills and reloads
+first. The slots of the save area take no part; callee_saves() has taken
+them out before, and the save point is chosen from which blocks access
+slots, not from where they lie. Split a large allocation to keep all save
 pairs in range. Expand large adjustments in shifted and unshifted parts.
 Reserve X16 to form a base for slots beyond the scaled load/store range.
 Lower each symbolic operation before block layout and branch relaxation.
