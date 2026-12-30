@@ -1049,7 +1049,7 @@ fn module_asm_roots(data: &crate::llvm_ir::Module) -> Vec<crate::llvm_ir::ValueI
     if data.module_asm().is_empty() {
         return Vec::new();
     }
-    crate::x86::emit::data::global_values(data)
+    crate::asm_emit::data::global_values(data)
 }
 
 /// The metadata nodes of a function's debug entry: its subprogram, variables, inlined and

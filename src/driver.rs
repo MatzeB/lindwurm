@@ -829,7 +829,7 @@ fn compile_llvm_marked(
     // Globals without a name (`@0`) are named `__unnamed_N` as LLVM does, before anything else:
     // code and data refer to globals by name (Python `name_unnamed_globals`).
     {
-        let values = crate::x86::emit::data::global_values(&llvm);
+        let values = crate::asm_emit::data::global_values(&llvm);
         let names: Vec<ByteString> = values
             .iter()
             .map(|&v| llvm.name(v).ok().flatten().unwrap_or_default().into())

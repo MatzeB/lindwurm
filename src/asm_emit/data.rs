@@ -1,4 +1,4 @@
-//! The module's data as assembler directives (Python `x86/emit_data.py`) and the pool of a
+//! The module's data as assembler directives (Python `asm_emit/data.py`) and the pool of a
 //! function's constants.
 //!
 //! Public API:
@@ -8,7 +8,6 @@
 //!   ifuncs, directives of the declarations, and the footer when asked.
 //! * [`emit_constant_pool`]: the pool text of a function (LLVM global definitions, one per line)
 //!   as data, after the function (no footer); it adds the pool's symbols to `names`.
-//! * [`prune_constant_pool`]: drop the pool entries no final address refers to.
 use crate::bytes::{ByteStrExt, ByteString, Piece, Raw};
 use crate::hash::{HashMap, HashSet};
 use crate::{bformat, bwrite};
@@ -17,14 +16,14 @@ use std::fmt::Write;
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
+use super::format::{ASCII_ESCAPES, asm_string, emit_module_footer};
+use super::format::{
+    AssemblyFormat, StructorSections, SymbolNames, block_address_assembly_label, fill_name,
+    fill_size, quoted, symbol_directives,
+};
 use crate::asm_emit::elf_sections::{
     DirectiveOptions, ElfSections, PoolFunction, SectionComdat, SectionKind, SectionSymbol,
     is_constant_expr,
-};
-use crate::asm_emit::format::{ASCII_ESCAPES, asm_string, emit_module_footer};
-use crate::asm_emit::format::{
-    AssemblyFormat, StructorSections, SymbolNames, block_address_assembly_label, fill_name,
-    fill_size, quoted, symbol_directives,
 };
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
@@ -180,7 +179,7 @@ impl GlobalNames {
             .map(|&v| (v, ir.name(v).ok().flatten().unwrap_or_default().into()))
             .collect();
         let strings: Vec<ByteString> = named.iter().map(|(_, n)| n.clone()).collect();
-        let renamed = crate::asm_emit::format::name_unnamed_globals(&strings);
+        let renamed = super::format::name_unnamed_globals(&strings);
         let mut unnamed = HashMap::default();
         for ((value, old), new) in named.iter().zip(&renamed) {
             if old.is_empty() {
@@ -1921,65 +1920,6 @@ pub fn emit_constant_pool(
         pool_function,
         false,
     )
-}
-
-/// Drop the pool entries no final address of the function refers to (Python
-/// `prune_constant_pool`).
-pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::mir::MIFunction) {
-    use crate::mir::OperationProperties;
-    use crate::x86::operands::{AddressTarget, PropValue};
-    let Some(pool) = function.constant_pool.clone() else {
-        return;
-    };
-    let mut symbols: HashSet<ByteString> = HashSet::default();
-    for &block in function.blocks(context) {
-        for &operation in context.block(block).operations() {
-            let Some(properties) = context.properties::<OperationProperties>(operation) else {
-                continue;
-            };
-            for value in properties.fields() {
-                let constant = match value {
-                    PropValue::Asm(asm) => {
-                        for entry in &asm.entries {
-                            if let Some(a) = &entry.address
-                                && let Some(c) = &a.address
-                                && let AddressTarget::Symbol(name) = &c.target
-                            {
-                                symbols.insert(name.clone());
-                            }
-                        }
-                        continue;
-                    }
-                    PropValue::Mem(address) => address.address.as_ref(),
-                    PropValue::Address(constant) => Some(constant),
-                    _ => None,
-                };
-                if let Some(constant) = constant
-                    && let AddressTarget::Symbol(name) = &constant.target
-                {
-                    symbols.insert(name.clone());
-                }
-            }
-        }
-    }
-    let kept: Vec<&str> = pool
-        .lines()
-        .filter(|line| {
-            let Some(rest) = line.trim_start().strip_prefix('@') else {
-                return true;
-            };
-            let name = match rest.strip_prefix('"') {
-                Some(quoted) => quoted.split('"').next().unwrap_or(""),
-                None => rest.split([' ', '=']).next().unwrap_or(""),
-            };
-            symbols.contains(name.as_bytes())
-        })
-        .collect();
-    function.constant_pool = if kept.is_empty() {
-        None
-    } else {
-        Some(kept.join("\n"))
-    };
 }
 
 /// With function sections, give each descriptor its own COMDAT group.

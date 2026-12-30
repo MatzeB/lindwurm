@@ -287,6 +287,6 @@ pub fn shrink_vector_constant_reads(
         }
     }
     if changed {
-        crate::x86::emit::data::prune_constant_pool(cx, function);
+        crate::x86::emit::prune_constant_pool(cx, function);
     }
 }

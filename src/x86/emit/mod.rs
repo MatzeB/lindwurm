@@ -1,12 +1,12 @@
 //! `x86_emit_function` and the module writer: the assembly text (Python `x86/emit.py`,
-//! `x86/emit_data.py`, `x86/unwind.py`, `x86/lsda.py` and the module part of `cg_test.py`).
+//! `asm_emit/data.py`, `x86/unwind.py`, `x86/lsda.py` and the module part of `cg_test.py`).
 //!
 //! * `asm_emit::format`: the object formats (ELF, Mach-O, COFF), symbol names, directives.
 //! * `function`: one function's assembly.
-//! * `data`: globals, constants and the exception data of the module.
+//! * `asm_emit::data`: globals, constants and the exception data of the module.
 //! * `unwind`, `lsda`: CFI rows and exception tables.
 
-pub mod data;
+use crate::asm_emit::data;
 use crate::asm_emit::format::emit_module_footer;
 use crate::asm_emit::format::{AssemblyFormat, ELF, MACHO};
 use crate::x86::policy::ObjectFormat;
@@ -179,7 +179,7 @@ pub fn emit_function(
             ..
         } = &mut *module;
         let context = &mut contexts[index];
-        data::prune_constant_pool(context, &mut functions[index]);
+        prune_constant_pool(context, &mut functions[index]);
     }
     let policy = X86Policy::for_function(module, index)?;
     let object_format = crate::x86::policy::module_object_format(&module.target.triple);
@@ -389,4 +389,64 @@ pub fn assembly_format(object_format: ObjectFormat) -> Result<&'static AssemblyF
         ObjectFormat::MachO => Ok(&MACHO),
         ObjectFormat::Coff => Err("x86 emission does not support coff".into()),
     }
+}
+
+/// Drop the pool entries no final address of the function refers to (Python
+/// `prune_constant_pool`).
+pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::mir::MIFunction) {
+    use crate::hash::HashSet;
+    use crate::mir::OperationProperties;
+    use crate::x86::operands::{AddressTarget, PropValue};
+    let Some(pool) = function.constant_pool.clone() else {
+        return;
+    };
+    let mut symbols: HashSet<ByteString> = HashSet::default();
+    for &block in function.blocks(context) {
+        for &operation in context.block(block).operations() {
+            let Some(properties) = context.properties::<OperationProperties>(operation) else {
+                continue;
+            };
+            for value in properties.fields() {
+                let constant = match value {
+                    PropValue::Asm(asm) => {
+                        for entry in &asm.entries {
+                            if let Some(a) = &entry.address
+                                && let Some(c) = &a.address
+                                && let AddressTarget::Symbol(name) = &c.target
+                            {
+                                symbols.insert(name.clone());
+                            }
+                        }
+                        continue;
+                    }
+                    PropValue::Mem(address) => address.address.as_ref(),
+                    PropValue::Address(constant) => Some(constant),
+                    _ => None,
+                };
+                if let Some(constant) = constant
+                    && let AddressTarget::Symbol(name) = &constant.target
+                {
+                    symbols.insert(name.clone());
+                }
+            }
+        }
+    }
+    let kept: Vec<&str> = pool
+        .lines()
+        .filter(|line| {
+            let Some(rest) = line.trim_start().strip_prefix('@') else {
+                return true;
+            };
+            let name = match rest.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next().unwrap_or(""),
+                None => rest.split([' ', '=']).next().unwrap_or(""),
+            };
+            symbols.contains(name.as_bytes())
+        })
+        .collect();
+    function.constant_pool = if kept.is_empty() {
+        None
+    } else {
+        Some(kept.join("\n"))
+    };
 }
