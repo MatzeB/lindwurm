@@ -134,7 +134,6 @@ class CGContext:
     input_name: str = ""
     use_ctors: bool = False
     pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
-    # Check that allocation preserved value flow (regalloc/check.py).
     capture: bool = False
     capture_header: str | None = field(default=None, init=False)
     output_target: MITarget | None = field(default=None, init=False)
