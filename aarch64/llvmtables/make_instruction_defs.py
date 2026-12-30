@@ -15,6 +15,7 @@ from llvmtables.instructions import (
     operands,
     register_class,
 )
+from llvmtables.property_layouts import PropertyLayouts
 
 from .make_register_defs import CLASSES
 
@@ -230,7 +231,10 @@ _IMMEDIATES = {
 
 
 def write_instruction(
-    name: str, data: dict[str, Record], flags: dict[str, list[str]]
+    name: str,
+    data: dict[str, Record],
+    flags: dict[str, list[str]],
+    layouts: PropertyLayouts,
 ) -> None:
     record = data[name]
     apply_effects(name, record, flags)
@@ -389,9 +393,8 @@ def write_instruction(
     if fields:
         base = "MemoryProperties" if memory else "MIOperationProperties"
         properties = f"{name}Properties"
-        print(f"@dataclass(slots=True, unsafe_hash=True)\nclass {properties}({base}):")
-        for field in fields:
-            print(f"    {field}: {types.get(field, 'int')}")
+        body = "".join(f"    {field}: {types.get(field, 'int')}\n" for field in fields)
+        print(layouts.declare(properties, base, body))
     print(
         f"I_{name}=mioperation_name(name={name!r}, asmstring={record['AsmString']!r}, "
         f"namespace='aarch64', properties_type={properties},"
@@ -417,8 +420,9 @@ from aarch64.operands import (ImmediateOperand, LogicalImmediateOperand, ShiftOp
     PageOperand,LowOperand,PageReference,MemoryProperties,ExtendOperand)
 from aarch64.gen import registers as r
 """)
+    layouts = PropertyLayouts()
     for name in OPCODES:
-        write_instruction(name, data, flags)
+        write_instruction(name, data, flags, layouts)
 
 
 if __name__ == "__main__":

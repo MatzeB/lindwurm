@@ -131,14 +131,14 @@ x86/gen/registers.py: build/registers.json llvmtables/registers.py x86/llvmtable
 	$(PYTHON) -m x86.llvmtables.make_register_defs < $< > $@.tmp
 	$(FORMAT_GENERATED)
 
-x86/gen/instructions.py: build/instructions.json llvmtables/instructions.py build/instruction_flags.json x86/llvmtables/make_instruction_defs.py x86/llvmtables/instruction_groups.py Makefile
+x86/gen/instructions.py: build/instructions.json llvmtables/instructions.py llvmtables/property_layouts.py build/instruction_flags.json x86/llvmtables/make_instruction_defs.py x86/llvmtables/instruction_groups.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_instruction_defs build/instruction_flags.json < $< > $@.tmp
 	$(FORMAT_GENERATED)
 
 # Running asm2mir.generate imports the asm2mir package, which imports the
 # generated x86 modules.
-asm2mir/gen/table.json: build/instructions.json build/instruction_flags.json asm2mir/generate.py x86/llvmtables/make_instruction_defs.py \
+asm2mir/gen/table.json: build/instructions.json build/instruction_flags.json llvmtables/property_layouts.py asm2mir/generate.py x86/llvmtables/make_instruction_defs.py \
 		x86/gen/instructions.py x86/gen/registers.py x86/gen/features.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m asm2mir.generate build/instruction_flags.json < $< > $@.tmp
@@ -150,7 +150,7 @@ generated-aarch64: aarch64/gen/registers.py aarch64/gen/features.py aarch64/gen/
 aarch64/gen/registers.py: build/aarch64/registers.json llvmtables/registers.py
 aarch64/gen/features.py: build/aarch64/features.json llvmtables/features.py
 aarch64/gen/instructions.py: build/aarch64/instructions.json build/aarch64/instruction_flags.json \
-		llvmtables/instructions.py llvmtables/instruction_flags.py aarch64/llvmtables/make_register_defs.py
+		llvmtables/instructions.py llvmtables/property_layouts.py llvmtables/instruction_flags.py aarch64/llvmtables/make_register_defs.py
 aarch64/gen/registers.py aarch64/gen/features.py aarch64/gen/instructions.py: aarch64/gen/%s.py: \
 		aarch64/llvmtables/make_%_defs.py llvmtables/__init__.py Makefile
 	mkdir -p $(@D)

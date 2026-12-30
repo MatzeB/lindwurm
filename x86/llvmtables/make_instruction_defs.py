@@ -20,6 +20,7 @@ from llvmtables.instructions import (
     operands,
     register_class,
 )
+from llvmtables.property_layouts import PropertyLayouts
 
 from .instruction_groups import write_instruction_groups
 
@@ -1324,10 +1325,7 @@ from x86.frozendict_compat import frozendict
 """
     )
 
-    # The properties classes of instructions with the same fields subclass
-    # one dataclass of those fields: `@dataclass` takes long, and an
-    # instruction's own class only has to be its own type.
-    layouts: dict[str, str] = {}
+    layouts = PropertyLayouts()
     supported: set[str] = set()
     for name, instance in data.items():
         if not is_a(instance, "X86Inst"):
@@ -1352,15 +1350,7 @@ from x86.frozendict_compat import frozendict
                 + "\n"
                 for property in properties
             )
-            layout = layouts.get(body)
-            if layout is None:
-                layout = f"_Layout{len(layouts)}"
-                layouts[body] = layout
-                out.write(
-                    "@dataclass(slots=True, unsafe_hash=True)\n"
-                    f"class {layout}(MIOperationProperties):\n{body}\n"
-                )
-            out.write(f"class {data_type}({layout}):\n    __slots__ = ()\n\n")
+            out.write(layouts.declare(data_type, "MIOperationProperties", body))
         else:
             data_type = "MIOperationProperties"
 
