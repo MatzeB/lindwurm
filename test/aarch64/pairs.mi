@@ -207,3 +207,89 @@ func @mixed scheduled registers_assigned frame_layouted frame_lowered {
 //   ^exit(%22:state, %23:a.x0, %24:a.x19, %25:a.x20, %26:a.x21, %27:a.x22, %28:a.x23, %29:a.x24, %30:a.x25, %31:a.x26, %32:a.x27, %33:a.x28, %34:a.fp, %35:a.lr, %36:a.sp):
 // }
 // ```
+
+// A load of another addressing form between two loads stays
+// between them.
+func @between_load scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+    %18:a.gpr64<sub_32>[a.x3], %19:state = a.LDRWui [0, align 4] %1:a.gpr64sp, %0:state
+    %20:a.gpr64<sub_32>[a.x1], %21:state = a.LDRWroX [0, 1, align 4] %2:a.gpr64sp, %3:a.gpr64, %0:state
+    %22:a.gpr64<sub_32>[a.x3] = a.ADDWrs [0] %18:a.gpr64<sub_32>, %20:a.gpr64<sub_32>
+    %23:a.gpr64<sub_32>[a.x0], %24:state = a.LDRWui [4, align 4] %1:a.gpr64sp, %0:state
+    %j1:state = g.state_join %19:state, %21:state
+    %j2:state = g.state_join %j1:state, %24:state
+    %25:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %22:a.gpr64<sub_32>, %23:a.gpr64<sub_32>
+    a.RET %15:a.lr
+    > ^exit %j2, %25, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16
+  ^exit(%s0:state, %s1:a.x0<sub_32>, %s2:a.x19, %s3:a.x20, %s4:a.x21, %s5:a.x22, %s6:a.x23, %s7:a.x24, %s8:a.x25, %s9:a.x26, %s10:a.x27, %s11:a.x28, %s12:a.fp, %s13:a.lr, %s14:a.sp):
+}
+// ```output
+// func @between_load scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+//     %18:a.x3<sub_32>, %19:a.x0<sub_32>, %20:state = a.LDPWi [0, align 4] %1:a.x0, %0:state
+//     %21:a.gpr64<sub_32>[a.x1], %22:state = a.LDRWroX [0, 1, align 4] %2:a.gpr64sp, %3:a.gpr64, %0:state
+//     %23:a.gpr64<sub_32>[a.x3] = a.ADDWrs [0] %18:a.gpr64<sub_32>, %21:a.gpr64<sub_32>
+//     %j1:state = g.state_join %20:state, %22:state
+//     %j2:state = g.state_join %j1:state, %20:state
+//     %24:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %23:a.gpr64<sub_32>, %19:a.gpr64<sub_32>
+//     a.RET %15:a.lr
+//     > ^exit %j2, %24, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16
+//   ^exit(%s0:state, %s1:a.x0<sub_32>, %s2:a.x19, %s3:a.x20, %s4:a.x21, %s5:a.x22, %s6:a.x23, %s7:a.x24, %s8:a.x25, %s9:a.x26, %s10:a.x27, %s11:a.x28, %s12:a.fp, %s13:a.lr, %s14:a.sp):
+// }
+// ```
+
+// A volatile load between them does not.
+func @between_volatile scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+    %18:a.gpr64<sub_32>[a.x3], %19:state = a.LDRWui [0, align 4] %1:a.gpr64sp, %0:state
+    %20:a.gpr64<sub_32>[a.x1], %21:state = a.LDRWroX [0, 1, align 4, volatile] %2:a.gpr64sp, %3:a.gpr64, %0:state
+    %22:a.gpr64<sub_32>[a.x3] = a.ADDWrs [0] %18:a.gpr64<sub_32>, %20:a.gpr64<sub_32>
+    %23:a.gpr64<sub_32>[a.x0], %24:state = a.LDRWui [4, align 4] %1:a.gpr64sp, %0:state
+    %j1:state = g.state_join %19:state, %21:state
+    %j2:state = g.state_join %j1:state, %24:state
+    %25:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %22:a.gpr64<sub_32>, %23:a.gpr64<sub_32>
+    a.RET %15:a.lr
+    > ^exit %j2, %25, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16
+  ^exit(%s0:state, %s1:a.x0<sub_32>, %s2:a.x19, %s3:a.x20, %s4:a.x21, %s5:a.x22, %s6:a.x23, %s7:a.x24, %s8:a.x25, %s9:a.x26, %s10:a.x27, %s11:a.x28, %s12:a.fp, %s13:a.lr, %s14:a.sp):
+}
+// ```output
+// func @between_volatile scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+//     %18:a.gpr64<sub_32>[a.x3], %19:state = a.LDRWui [0, align 4] %1:a.gpr64sp, %0:state
+//     %20:a.gpr64<sub_32>[a.x1], %21:state = a.LDRWroX [0, 1, align 4, volatile] %2:a.gpr64sp, %3:a.gpr64, %0:state
+//     %22:a.gpr64<sub_32>[a.x3] = a.ADDWrs [0] %18:a.gpr64<sub_32>, %20:a.gpr64<sub_32>
+//     %23:a.gpr64<sub_32>[a.x0], %24:state = a.LDRWui [4, align 4] %1:a.gpr64sp, %0:state
+//     %j1:state = g.state_join %19:state, %21:state
+//     %j2:state = g.state_join %j1:state, %24:state
+//     %25:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %22:a.gpr64<sub_32>, %23:a.gpr64<sub_32>
+//     a.RET %15:a.lr
+//     > ^exit %j2, %25, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16
+//   ^exit(%s0:state, %s1:a.x0<sub_32>, %s2:a.x19, %s3:a.x20, %s4:a.x21, %s5:a.x22, %s6:a.x23, %s7:a.x24, %s8:a.x25, %s9:a.x26, %s10:a.x27, %s11:a.x28, %s12:a.fp, %s13:a.lr, %s14:a.sp):
+// }
+// ```
+
+// Nor one chained in state to both, as a relaxed atomic load is.
+func @between_chained scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+    %18:a.gpr64<sub_32>[a.x3], %19:state = a.LDRWui [0, align 4] %1:a.gpr64sp, %0:state
+    %20:a.gpr64<sub_32>[a.x1], %21:state = a.LDRWroX [0, 1, align 4] %2:a.gpr64sp, %3:a.gpr64, %19:state
+    %22:a.gpr64<sub_32>[a.x3] = a.ADDWrs [0] %18:a.gpr64<sub_32>, %20:a.gpr64<sub_32>
+    %23:a.gpr64<sub_32>[a.x0], %24:state = a.LDRWui [4, align 4] %1:a.gpr64sp, %21:state
+    %25:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %22:a.gpr64<sub_32>, %23:a.gpr64<sub_32>
+    a.RET %15:a.lr
+    > ^exit %24, %25, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16
+  ^exit(%s0:state, %s1:a.x0<sub_32>, %s2:a.x19, %s3:a.x20, %s4:a.x21, %s5:a.x22, %s6:a.x23, %s7:a.x24, %s8:a.x25, %s9:a.x26, %s10:a.x27, %s11:a.x28, %s12:a.fp, %s13:a.lr, %s14:a.sp):
+}
+// ```output
+// func @between_chained scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+//     %18:a.gpr64<sub_32>[a.x3], %19:state = a.LDRWui [0, align 4] %1:a.gpr64sp, %0:state
+//     %20:a.gpr64<sub_32>[a.x1], %21:state = a.LDRWroX [0, 1, align 4] %2:a.gpr64sp, %3:a.gpr64, %19:state
+//     %22:a.gpr64<sub_32>[a.x3] = a.ADDWrs [0] %18:a.gpr64<sub_32>, %20:a.gpr64<sub_32>
+//     %23:a.gpr64<sub_32>[a.x0], %24:state = a.LDRWui [4, align 4] %1:a.gpr64sp, %21:state
+//     %25:a.gpr64<sub_32>[a.x0] = a.ADDWrs [0] %22:a.gpr64<sub_32>, %23:a.gpr64<sub_32>
+//     a.RET %15:a.lr
+//     > ^exit %24, %25, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16
+//   ^exit(%s0:state, %s1:a.x0<sub_32>, %s2:a.x19, %s3:a.x20, %s4:a.x21, %s5:a.x22, %s6:a.x23, %s7:a.x24, %s8:a.x25, %s9:a.x26, %s10:a.x27, %s11:a.x28, %s12:a.fp, %s13:a.lr, %s14:a.sp):
+// }
+// ```

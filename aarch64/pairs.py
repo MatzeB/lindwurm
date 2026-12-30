@@ -15,6 +15,7 @@ rows describe them. doc/aarch64_pairs.md has the reasoning.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ir.ir import Block, Operation, OpOperand, Value
@@ -73,7 +74,14 @@ _PLAIN = {
     i.I_LDPWi: 8,
     i.I_STPWi: 8,
 }
-_LOADS = frozenset(name for name in _PLAIN if name.name.startswith("LD"))
+# Loads without ordering of every addressing form: what may lie between
+# two paired loads unless volatile or chained in state to one of them.
+_LOADS = frozenset(
+    name
+    for name in vars(i).values()
+    if isinstance(name, MIOperationName)
+    and re.fullmatch(r"LD(R|UR|P)[A-Z]*(ui|i|roW|roX)", name.name)
+)
 
 
 @dataclass(slots=True)
@@ -166,7 +174,48 @@ def _disjoint(op: Operation, first: _Access, second: _Access) -> bool:
     return offset + size <= low or low + first.size * 2 <= offset
 
 
-def _memory_allows(between: list[Operation], first: _Access, second: _Access) -> bool:
+def _state_ancestors(
+    value: Value, positions: dict[Operation, int], low: int
+) -> set[Operation]:
+    """The operations after position `low` whose state `value` follows."""
+    found: set[Operation] = set()
+    pending = [value]
+    while pending:
+        owner = pending.pop().owner
+        if not isinstance(owner, Operation) or owner in found:
+            continue
+        if positions.get(owner, -1) <= low:
+            continue
+        found.add(owner)
+        pending.extend(
+            o.value for o in owner.operands if isinstance(o.value.type, StateType)
+        )
+    return found
+
+
+def _unordered_load(
+    op: Operation,
+    first: _Access,
+    positions: dict[Operation, int],
+    before_second: set[Operation],
+) -> bool:
+    """Whether load `op` between two paired loads keeps no order with them:
+    no volatile access, and no state chain from the first or to the second,
+    as relaxed atomic loads have."""
+    if _memory(op).volatile or op in before_second:
+        return False
+    return first.op not in _state_ancestors(
+        _state_operand(op), positions, positions[first.op] - 1
+    )
+
+
+def _memory_allows(
+    between: list[Operation],
+    first: _Access,
+    second: _Access,
+    positions: dict[Operation, int],
+) -> bool:
+    before_second: set[Operation] | None = None
     for op in between:
         if not any(isinstance(v.type, StateType) for v in op.results) and not any(
             isinstance(o.value.type, StateType) for o in op.operands
@@ -175,7 +224,13 @@ def _memory_allows(between: list[Operation], first: _Access, second: _Access) ->
         if op.name is STATE_JOIN:
             continue
         if first.load and op.name in _LOADS:
-            continue
+            if before_second is None:
+                before_second = _state_ancestors(
+                    second.state_in, positions, positions[first.op]
+                )
+            if _unordered_load(op, first, positions, before_second):
+                continue
+            return False
         if not _disjoint(op, first, second):
             return False
     return True
@@ -332,7 +387,7 @@ def _pair_block(block: Block, saves: set[tuple[int, int]]) -> int:
             ):
                 continue
             between = operations[k + 1 : n]
-            if not _memory_allows(between, first, second):
+            if not _memory_allows(between, first, second, positions):
                 continue
             at = _placement(block, positions, between, first, second)
             if at is None:

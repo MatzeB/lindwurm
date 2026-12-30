@@ -37,9 +37,13 @@ already what llc writes, and the unwind rows describe them.
 The pair takes the place of the first access, with the second moved up,
 or of the second, with the first moved down.
 
-- Memory: every access between must stay apart from both. A load never
-  conflicts with two loads; an access off the same base at other bytes
-  never conflicts; anything else with a state operand or result (a call,
+- Memory: every access between must stay apart from both. A load of any
+  addressing form never conflicts with two loads, unless it is volatile
+  or chained in state to them: relaxed atomic loads are plain LDR, and
+  only their state chain orders them, so a load whose state follows the
+  first, or that the second's state follows, stays where it is. Acquiring
+  loads are other instructions and conflict. An access off the same base
+  at other bytes never conflicts; anything else with a state operand or result (a call,
   a barrier, an access through another pointer) ends the search for that
   pair.
 - Registers: a load moved up must find its result register neither read
