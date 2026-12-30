@@ -22,14 +22,13 @@ func @left {
 }
 // ```output
 // left:
-// 	and	w2, w2, #0x1f
+// 	ands	w2, w2, #0x1f
 // 	movz	w3, #32
 // 	sub	w3, w3, w2
 // 	lsr	w1, w1, w3
-// 	lsl	w3, w0, w2
-// 	orr	w3, w3, w1
-// 	cmp	w2, #0
-// 	csel	w0, w3, w0, ne
+// 	lsl	w2, w0, w2
+// 	orr	w2, w2, w1
+// 	csel	w0, w2, w0, ne
 // 	ret
 // ```
 func @right {
@@ -81,8 +80,7 @@ func @usub {
 }
 // ```output
 // usub:
-// 	sub	w2, w0, w1
-// 	cmp	w0, w1
-// 	csel	w0, wzr, w2, lo
+// 	subs	w0, w0, w1
+// 	csel	w0, wzr, w0, lo
 // 	ret
 // ```

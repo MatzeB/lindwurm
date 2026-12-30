@@ -48,6 +48,7 @@ from scheduler.schedule import schedule_function
 
 from .boundary import split_aarch64_boundaries
 from .emit import aarch64_emit_function
+from .flags import reuse_aarch64_flags
 from .frame import lower_aarch64_frame
 from .gen import instructions as i
 from .gen import registers as r
@@ -232,6 +233,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda _: (frozenset({r.R_NZCV}),),
             full_after=True,
         ),
+        Stage(reuse_aarch64_flags, StageContext.mir),
         Stage(
             aarch64_allocate_registers,
             StageContext.mir,

@@ -1,0 +1,201 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @negative(i32, i32)
+declare i64 @same(i64, i64)
+declare i64 @swapped(i64, i64)
+declare i32 @cmn(i32)
+declare i32 @sub_sgt(i32, i32)
+declare i32 @sub_sle(i32, i32)
+declare i32 @and_sgt(i32, i32)
+declare i32 @and_sle(i32, i32)
+declare i8 @narrow8(i8, i8)
+declare i16 @narrow16(i16, i16)
+}
+g = import generic
+func @negative {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %d:llvm<i32> = g.sub %x, %y
+    %1:llvm<i32> = g.iconst [0]
+    %cmp:llvm<i1> = g.icmp [pred=$g.slt] %d, %1
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// negative:
+// 	.cfi_startproc
+// 	subs	w1, w0, w1
+// 	csel	w0, w1, w0, mi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @same {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.sgt] %x, %y
+    %d:llvm<i64> = g.sub %x, %y
+    %r:llvm<i64> = g.select %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// same:
+// 	.cfi_startproc
+// 	subs	x1, x0, x1
+// 	csel	x0, x1, x0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @swapped {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.ule] %y, %x
+    %d:llvm<i64> = g.sub %x, %y
+    %r:llvm<i64> = g.select %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// swapped:
+// 	.cfi_startproc
+// 	subs	x1, x0, x1
+// 	csel	x0, x1, x0, hs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cmn {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-17]
+    %cmp:llvm<i1> = g.icmp [pred=$g.uge] %x, %1
+    %2:llvm<i32> = g.iconst [17]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.select %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// cmn:
+// 	.cfi_startproc
+// 	adds	w1, w0, #17
+// 	csel	w0, w1, w0, hs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_sgt {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %d:llvm<i32> = g.sub %x, %y
+    %1:llvm<i32> = g.iconst [0]
+    %cmp:llvm<i1> = g.icmp [pred=$g.sgt] %d, %1
+    %r:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub_sgt:
+// 	.cfi_startproc
+// 	sub	w1, w0, w1
+// 	cmp	w1, #0
+// 	csel	w0, w1, w0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_sle {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %d:llvm<i32> = g.sub %x, %y
+    %1:llvm<i32> = g.iconst [0]
+    %cmp:llvm<i1> = g.icmp [pred=$g.sle] %d, %1
+    %r:llvm<i32> = g.select %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub_sle:
+// 	.cfi_startproc
+// 	sub	w1, w0, w1
+// 	cmp	w1, #0
+// 	csel	w0, w1, w0, le
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_sgt {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %d:llvm<i32> = g.and %x, %y
+    %1:llvm<i32> = g.iconst [0]
+    %cmp:llvm<i1> = g.icmp [pred=$g.sgt] %d, %1
+    %r:llvm<i32> = g.select [probabilities=(0x50000000, 0x30000000)] %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and_sgt:
+// 	.cfi_startproc
+// 	ands	w1, w0, w1
+// 	csel	w0, w1, w0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_sle {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %d:llvm<i32> = g.and %x, %y
+    %1:llvm<i32> = g.iconst [0]
+    %cmp:llvm<i1> = g.icmp [pred=$g.sle] %d, %1
+    %r:llvm<i32> = g.select %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and_sle:
+// 	.cfi_startproc
+// 	ands	w1, w0, w1
+// 	csel	w0, w1, w0, le
+// 	ret
+// 	.cfi_endproc
+// ```
+func @narrow8 {
+  ^entry(%0:state, %x:llvm<i8>, %y:llvm<i8>):
+    %d:llvm<i8> = g.and %x, %y
+    %1:llvm<i8> = g.iconst [0]
+    %cmp:llvm<i1> = g.icmp [pred=$g.slt] %d, %1
+    %r:llvm<i8> = g.select [probabilities=(0x30000000, 0x50000000)] %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// narrow8:
+// 	.cfi_startproc
+// 	and	w1, w0, w1
+// 	sbfm	w2, w1, #0, #7
+// 	cmp	w2, #0
+// 	csel	w0, w1, w0, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @narrow16 {
+  ^entry(%0:state, %x:llvm<i16>, %y:llvm<i16>):
+    %d:llvm<i16> = g.and %x, %y
+    %1:llvm<i16> = g.iconst [0]
+    %cmp:llvm<i1> = g.icmp [pred=$g.slt] %d, %1
+    %r:llvm<i16> = g.select [probabilities=(0x30000000, 0x50000000)] %cmp, %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// narrow16:
+// 	.cfi_startproc
+// 	and	w1, w0, w1
+// 	sbfm	w2, w1, #0, #15
+// 	cmp	w2, #0
+// 	csel	w0, w1, w0, lt
+// 	ret
+// 	.cfi_endproc
+// ```

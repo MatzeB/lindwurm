@@ -394,6 +394,21 @@ The same transforms on zero supply one or minus one. Swap arms and
 invert the condition when the true arm has the transform. The low bits
 are sufficient for narrow results. Keep shared computations explicit.
 
+After scheduling, `reuse_aarch64_flags` replaces a compare with flags
+from an earlier ADD, SUB or AND in the block. Stop at every NZCV read,
+definition or clobber. For a branch keep the producer adjacent for
+fusion. A data reader can take the flags across independent operations.
+Full verification checks unspillable lifetimes before allocation and
+physical register interference afterwards.
+
+The same subtraction gives all comparison flags. Reverse the predicate
+for swapped unshifted operands. A negative immediate already uses the
+same ADDS as CMN. For comparison of the result against zero only N and
+Z agree in general. Use MI and PL for signed LT and GE. GT and LE also
+need V, so keep the compare except after ANDS, which clears V. Match
+the register width and keep any sign extension of a narrow result.
+A TST repeating the producer's AND mask can also take its flags.
+
 When a branch compares a zero-extended comparison with zero for equality
 or inequality, branch on the original condition or its inverse. Require
 single uses of the comparison and extension and keep NZCV local.
