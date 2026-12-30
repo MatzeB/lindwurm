@@ -21,13 +21,13 @@ use crate::mir::{
     ClassConstraint, Context, FunctionProperty, MIFunction, OperationProperties, StackModel, Type,
     add_mi_operand,
 };
+use crate::regalloc::callee_saves::{
+    CalleeSave, SpillSlot, callee_saves, overlaps, remove_spills, remove_unused, saved_value,
+};
 use crate::regalloc::frame_placement::{RegisterValues, dominated, fixed};
 use crate::x86::access::{block_of, operand_value, value_of_operand};
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
-use crate::x86::callee_saves::{
-    CalleeSave, SpillSlot, callee_saves, overlaps, register_operand, remove_spills, remove_unused,
-    saved_value,
-};
+use crate::x86::callee_saves::{PUSH_ORDER, register_operand};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::frame::{PUSH_SIZE, flags_live_into};
 use crate::x86::instructions::{
@@ -985,7 +985,7 @@ fn pushes_of(cx: &Context, function: &MIFunction) -> Result<Vec<CalleeSave>> {
     if pushed.is_empty() {
         return Ok(Vec::new());
     }
-    let saves = callee_saves(cx, function, &spill_slots(cx, function)?);
+    let saves = callee_saves(cx, function, &spill_slots(cx, function)?, &PUSH_ORDER);
     let mut pushes: Vec<CalleeSave> = Vec::new();
     for slot in pushed {
         let save = saves.iter().find(|save| save.slot == slot);

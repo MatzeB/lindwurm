@@ -777,7 +777,7 @@ pub fn cfi_rows(
         policy.decide_frame_pointer(cx, function) == crate::x86::policy::FramePointerKind::All
     });
     let mut emitted = initial_row();
-    let kept = crate::x86::callee_saves::saved_registers(cx, function);
+    let kept = crate::regalloc::callee_saves::saved_registers(cx, function, &PUSH_ORDER);
     for &block in layout {
         let Some(&index) = order.index.get(&block) else {
             continue;

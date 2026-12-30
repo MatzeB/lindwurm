@@ -11,8 +11,9 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
+use crate::regalloc::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, saved_value};
 use crate::x86::access::{block_of, value_of_operand};
-use crate::x86::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, saved_value};
+use crate::x86::callee_saves::PUSH_ORDER;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{
     ControlFlow, LEA32r, LEA64_32r, LEA64r, LIFETIME_END, LIFETIME_START, MOV64mr, MOV64rm, traits,
@@ -257,7 +258,7 @@ fn pushes(
 ) -> Vec<CalleeSave> {
     let frame_pointer = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
     let slots = spill_slots(cx, function, references);
-    let saves: Vec<CalleeSave> = callee_saves(cx, function, &slots)
+    let saves: Vec<CalleeSave> = callee_saves(cx, function, &slots, &PUSH_ORDER)
         .into_iter()
         .filter(|save| !(frame_pointer && save.register == R_RBP))
         .collect();
