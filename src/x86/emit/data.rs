@@ -22,15 +22,15 @@ use super::format::{
     fill_size, quoted, symbol_directives,
 };
 use super::{ASCII_ESCAPES, asm_string};
+use crate::asm_emit::elf_sections::{
+    DirectiveOptions, ElfSections, PoolFunction, SectionComdat, SectionKind, SectionSymbol,
+    is_constant_expr,
+};
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
     ModuleItem, Opcode, OperandId, Type, TypeTable, ValueId, ValueKind, Visibility,
 };
 use crate::llvm_print::ValuePrinter;
-use crate::x86::elf_sections::{
-    DirectiveOptions, ElfSections, PoolFunction, SectionComdat, SectionKind, SectionSymbol,
-    is_constant_expr,
-};
 
 type Result<T> = std::result::Result<T, String>;
 

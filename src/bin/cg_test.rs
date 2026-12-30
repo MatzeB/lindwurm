@@ -208,7 +208,7 @@ fn parse_arguments(
     let explicit_unique = selection_args
         .iter()
         .any(|a| a == "-unique-section-names" || a.starts_with("-unique-section-names="));
-    let sections = llparse::x86::elf_sections::SectionOptions {
+    let sections = llparse::asm_emit::elf_sections::SectionOptions {
         functions: selection.sections.functions || explicit_selection.sections.functions,
         data: selection.sections.data || explicit_selection.sections.data,
         nozero_bss: selection.sections.nozero_bss || explicit_selection.sections.nozero_bss,

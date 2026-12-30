@@ -62,7 +62,7 @@ struct Arguments {
     /// Split DWARF: the `.dwo` file's name as the skeleton records it.
     split_dwarf_file: Option<String>,
     /// LLVM's section layout switches.
-    sections: llparse::x86::elf_sections::SectionOptions,
+    sections: llparse::asm_emit::elf_sections::SectionOptions,
     /// LLVM's other backend switches.
     codegen: llparse::driver::CodegenOptions,
     input: String,
@@ -74,7 +74,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
     let (mut tls_dialect, mut emulated_tls) = ("gnu".to_string(), None::<bool>);
     let mut relocation_model = None;
     let mut split_dwarf_file = None;
-    let mut sections = llparse::x86::elf_sections::SectionOptions::default();
+    let mut sections = llparse::asm_emit::elf_sections::SectionOptions::default();
     // The other LLVM switches, as `cg_test` reads them.
     let mut codegen_args = Vec::new();
     let (mut input, mut output) = (None, None);

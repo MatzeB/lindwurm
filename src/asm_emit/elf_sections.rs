@@ -1,5 +1,5 @@
 //! ELF section naming and identities for the opt-in section layout (Python
-//! `x86/elf_sections.py`): `-function-sections`, `-data-sections` and
+//! `asm_emit/elf_sections.py`): `-function-sections`, `-data-sections` and
 //! `-unique-section-names=false`, spelled as LLVM's backend spells them.
 
 use crate::bytes::ByteString;

@@ -1,5 +1,5 @@
 //! ELF stack-size records, LLVM-compatible stack-usage text and frame-size diagnostics (Python
-//! `x86/stack_metadata.py`): `-stack-size-section`, `-stack-usage-file=PATH` and the attribute
+//! `asm_emit/stack_metadata.py`): `-stack-size-section`, `-stack-usage-file=PATH` and the attribute
 //! `"warn-stack-size"`.
 
 use crate::bytes::ByteString;

@@ -2207,9 +2207,9 @@ pub struct FunctionContext<'a> {
     /// Plan the x87 stack regions; without, none.
     pub fp80_stack_regions: bool,
     /// The module's ELF section layout, when one is asked for.
-    pub sections: Option<&'a mut crate::x86::elf_sections::ElfSections>,
+    pub sections: Option<&'a mut crate::asm_emit::elf_sections::ElfSections>,
     /// `-stack-size-section`: the module's stack-size records.
-    pub stack_sizes: Option<&'a mut crate::x86::stack_metadata::StackSizeSections>,
+    pub stack_sizes: Option<&'a mut crate::asm_emit::stack_metadata::StackSizeSections>,
 }
 
 /// Emit the assembly of function `index` (Python `x86_emit_function` with `footer=False`).
@@ -2284,7 +2284,7 @@ pub fn emit_function_text(
         && let Ok(crate::llvm_ir::ValueKind::Function(id)) = data.value(value).map(|v| v.kind)
         && let Ok(declaration) = data.function(id)
     {
-        use crate::x86::elf_sections::{
+        use crate::asm_emit::elf_sections::{
             DirectiveOptions, SectionComdat, SectionKind, SectionSymbol,
         };
         let properties = declaration.properties();

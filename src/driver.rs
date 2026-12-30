@@ -181,7 +181,7 @@ pub struct Selection {
     pub verify_each: bool,
     /// `-function-sections`, `-data-sections` and `-unique-section-names=false`: the ELF section
     /// layout, as LLVM's backend spells the switches.
-    pub sections: crate::x86::elf_sections::SectionOptions,
+    pub sections: crate::asm_emit::elf_sections::SectionOptions,
     /// The other LLVM backend switches Clang's external code generator forwards.
     pub codegen: CodegenOptions,
 }
@@ -843,11 +843,10 @@ fn compile_llvm_marked(
         }
     }
     // `-addrsig`: the snapshot of the use lists, before any pass changes them.
-    let addrsig = options
-        .selection
-        .codegen
-        .addrsig
-        .then(|| crate::x86::addrsig::address_significant_symbols(&llvm, &Default::default()));
+    let addrsig =
+        options.selection.codegen.addrsig.then(|| {
+            crate::asm_emit::addrsig::address_significant_symbols(&llvm, &Default::default())
+        });
     let layout =
         DataLayout::for_module_with_default(&llvm, llvm_transform::x86_default_data_layout());
     // Functions are numbered in the module, selected or not (the numbers label jump tables).
@@ -1111,12 +1110,13 @@ impl Transfer {
                 ..
             } = module;
             let llvm = data.as_ref().expect("the module's data");
-            functions[index].section_prefix = crate::x86::elf_sections::function_section_prefix(
-                llvm,
-                function,
-                &contexts[index],
-                &functions[index],
-            );
+            functions[index].section_prefix =
+                crate::asm_emit::elf_sections::function_section_prefix(
+                    llvm,
+                    function,
+                    &contexts[index],
+                    &functions[index],
+                );
         }
         // What follows reads MIR: whatever still reaches the LLVM function finds a declaration,
         // whose body is given back (Python's `strip_definition`).
@@ -1198,7 +1198,7 @@ fn write_functions(
                 })
                 .filter_map(|value| data.name(value).ok().flatten().map(ByteString::from))
                 .collect();
-            module.addrsig = Some(crate::x86::addrsig::address_significant_symbols(
+            module.addrsig = Some(crate::asm_emit::addrsig::address_significant_symbols(
                 data, &uses,
             ));
         }
@@ -1236,12 +1236,12 @@ fn write_functions(
             .as_ref()
             .or(writer.data_ir.as_ref())
             .map(|ir| {
-                crate::x86::elf_sections::retained_names(ir, |value| {
+                crate::asm_emit::elf_sections::retained_names(ir, |value| {
                     writer.global_names.name(ir, value)
                 })
             })
             .unwrap_or_default();
-        writer.sections = Some(crate::x86::elf_sections::ElfSections::new(
+        writer.sections = Some(crate::asm_emit::elf_sections::ElfSections::new(
             selection.sections,
             retained,
         ));

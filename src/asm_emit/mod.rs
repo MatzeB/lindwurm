@@ -1,0 +1,4 @@
+//! Assembly output shared by the target backends.
+pub mod addrsig;
+pub mod elf_sections;
+pub mod stack_metadata;

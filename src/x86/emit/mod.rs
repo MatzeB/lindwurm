@@ -44,9 +44,9 @@ pub struct AsmWriter {
     /// Whether a function has been written, and with it the module's file-scope assembly.
     pub emitted: bool,
     /// The ELF section layout of `-function-sections` and its relatives, when one is asked for.
-    pub sections: Option<crate::x86::elf_sections::ElfSections>,
+    pub sections: Option<crate::asm_emit::elf_sections::ElfSections>,
     /// `-stack-size-section`: the stack-size records.
-    pub stack_sizes: Option<crate::x86::stack_metadata::StackSizeSections>,
+    pub stack_sizes: Option<crate::asm_emit::stack_metadata::StackSizeSections>,
     /// `-stack-usage-file`: the rows of the `.su` file, one per emitted function.
     pub stack_usage: Option<ByteString>,
     /// The input's path as given, which a `.su` row names without debug information.
@@ -202,13 +202,13 @@ pub fn emit_function(
         },
     )?;
     if let Some(rows) = &mut writer.stack_usage {
-        rows.push_bytes(&crate::x86::stack_metadata::stack_usage_entry(
+        rows.push_bytes(&crate::asm_emit::stack_metadata::stack_usage_entry(
             &module.functions[index],
             module.data.as_ref().or(writer.data_ir.as_ref()),
             &writer.input_name,
         ));
     }
-    if let Some(warning) = crate::x86::stack_metadata::stack_size_warning(
+    if let Some(warning) = crate::asm_emit::stack_metadata::stack_size_warning(
         &module.functions[index],
         module.data.as_ref().or(writer.data_ir.as_ref()),
         policy.warn_stack_size,
@@ -226,12 +226,12 @@ pub fn emit_function(
                 return None;
             };
             let properties = data.function(id).ok()?.properties();
-            Some(crate::x86::elf_sections::PoolFunction {
-                symbol: crate::x86::elf_sections::SectionSymbol {
+            Some(crate::asm_emit::elf_sections::PoolFunction {
+                symbol: crate::asm_emit::elf_sections::SectionSymbol {
                     name: name.clone(),
                     linkage: properties.linkage,
                 },
-                comdat: crate::x86::elf_sections::SectionComdat::of(data, properties.comdat),
+                comdat: crate::asm_emit::elf_sections::SectionComdat::of(data, properties.comdat),
             })
         });
         data::emit_constant_pool(

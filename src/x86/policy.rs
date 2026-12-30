@@ -25,7 +25,7 @@ pub struct X86Policy {
     /// none.
     pub prefer_vector_width: u64,
     /// The function's `warn-stack-size`: a fixed frame of more bytes gives a warning
-    /// (`x86/stack_metadata.rs`).
+    /// (`asm_emit/stack_metadata.rs`).
     pub warn_stack_size: Option<u64>,
     /// The bytes between two probes of a stack allocation, `stack-probe-size`, where
     /// `"probe-stack"="inline-asm"` asks for them and `no-stack-arg-probe` does not forbid them

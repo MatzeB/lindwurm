@@ -1,4 +1,4 @@
-//! ELF address-significance metadata, emitted at the end of a module (Python `x86/addrsig.py`):
+//! ELF address-significance metadata, emitted at the end of a module (Python `asm_emit/addrsig.py`):
 //! `-addrsig`.
 
 use crate::bytes::ByteString;

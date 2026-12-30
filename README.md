@@ -137,10 +137,10 @@ it writes when it wants an object. It compiles as `cg_test` does, with `--enable
 `-split-dwarf-output PATH` is accepted and ignored. `-function-sections`, `-data-sections` and
 `-unique-section-names=false` (Clang's `-ffunction-sections`, `-fdata-sections` and
 `-fno-unique-section-names`) choose llc's ELF section layout, as they do for `cg_test`
-(`x86/elf_sections.rs`), with `-nozero-initialized-in-bss` and `-separate-named-sections`.
-`-addrsig` writes the address-significance table (`x86/addrsig.rs`; its snapshot of the LLVM use
+(`asm_emit/elf_sections.rs`), with `-nozero-initialized-in-bss` and `-separate-named-sections`.
+`-addrsig` writes the address-significance table (`asm_emit/addrsig.rs`; its snapshot of the LLVM use
 lists stays in MIR as `addrsig [...]`), `-stack-size-section` the `.stack_sizes` records and
-`-stack-usage-file=PATH` the `.su` rows (`x86/stack_metadata.rs`; an empty file when nothing is
+`-stack-usage-file=PATH` the `.su` rows (`asm_emit/stack_metadata.rs`; an empty file when nothing is
 emitted), `-use-ctors` puts constructors in `.ctors`/`.dtors`, and `-align-loops=N` aligns loops
 to N bytes; `-function-splitting=none` is accepted. With `-x86-asm-syntax=intel` (Clang's
 `-masm=intel`) the output starts with `.att_syntax prefix` and the module asm is kept in Intel
