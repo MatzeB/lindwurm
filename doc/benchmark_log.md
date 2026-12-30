@@ -49,6 +49,27 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-29 — AArch64 integer instruction counts
+
+At `ccbeb6d1c`, 71 Linux integer programs from the test suite ran with
+matching output and exit status under QEMU user 11.1.1. Both compilers read
+the same Neoverse V2 IR. We used the default pipeline with verification,
+the allocation check and a reparse after allocation, against LLVM 23.1.0
+`llc -O2 -filetype=obj`. Both linked the same static libc. Per-PC counters
+cover only functions defined in the input objects, including executed
+padding. These are guest instructions, with no cycle measurements.
+
+We executed 287,858,277,536 instructions against 246,912,415,925 (+16.58%).
+Six programs executed fewer, two tied and 63 executed more. The 455
+functions with extra instructions added 46.353 billion, offset by 5.407
+billion in 74 functions, mostly in ReedSolomon. The ten largest losses
+accounted for 79.48% of the gross increase. The biggest single opportunity
+was a constant rotate feeding EOR in salsa20. Folding LSL and ORR into
+the rotated operand as llc did would remove 21.517 billion instructions
+at unchanged execution frequencies. Other gaps included loop address
+updates in lists and queens, scalar accesses in ary3 where llc used
+pairs, and an AND after LDRB in sieve.
+
 ## 2026-12-29 — Keeping sparse loop constants on x86
 
 Do not enable `release_sparse_recipes` on x86. The trial drops the
