@@ -215,7 +215,11 @@ fn main() {
         Ok(assembly) => llparse::output_file::write_output(&arguments.output, &assembly)
             .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.output))),
         Err(error) => {
-            eprintln!("{PROG}: {error}");
+            if matches!(error, driver::DriverError::InputDiagnostic(_)) {
+                eprintln!("{error}");
+            } else {
+                eprintln!("{PROG}: {error}");
+            }
             std::process::exit(1);
         }
     }

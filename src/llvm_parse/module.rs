@@ -2244,7 +2244,18 @@ fn parse_module_impl(
     verify: bool,
     options: ParseOptions,
 ) -> Result<Module, ParseError> {
-    top::parse_module_tokens(input, verify, options)
+    top::parse_module_tokens(input, verify, options, None)
+}
+
+type TargetResolver = fn(&[u8]) -> Result<(), String>;
+
+/// Only the code generation drivers select a backend while reading LLVM IR.
+pub(crate) fn parse_module_with_resolver(
+    input: &[u8],
+    options: ParseOptions,
+    resolve: TargetResolver,
+) -> Result<Module, ParseError> {
+    top::parse_module_tokens(input, true, options, Some(resolve))
 }
 
 /// The operands, initializers and metadata values of the module, resolved in the order Python

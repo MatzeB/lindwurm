@@ -3,6 +3,7 @@ mod keywords;
 mod lexical;
 mod module;
 mod parser;
+pub(crate) use module::parse_module_with_resolver;
 pub mod scanner;
 mod summary;
 mod text_order;
@@ -18,6 +19,7 @@ pub struct ParseError {
     /// reports without a line (`_error(..., at_token=False)`).
     pub line: usize,
     pub message: String,
+    pub(crate) target_header: bool,
 }
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -33,6 +35,7 @@ fn error(line: usize, message: impl Into<String>) -> ParseError {
     ParseError {
         line,
         message: message.into(),
+        target_header: false,
     }
 }
 

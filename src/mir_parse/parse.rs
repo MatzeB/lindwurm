@@ -1427,27 +1427,43 @@ impl<'a> Parser<'a> {
         self.module.push_function(context, s.function);
         Ok(())
     }
-    fn parse(mut self) -> Result<Module> {
+    fn parse_target(&mut self, select_target: bool) -> Result<()> {
         self.skip_lines();
         let mut target = HashMap::default();
+        let mut triple_line = 0;
         while self.eat_word("target") {
+            let line = self.token().line;
             let key = self.name()?;
+            if key == "triple" {
+                triple_line = line;
+            }
             if key != "triple" && key != "datalayout" {
                 return Err(self.error("expected target triple or datalayout"));
             }
+            if target.contains_key(&key) {
+                return Err(self.error(format!("duplicate target {key} declaration")));
+            }
             self.expect('=')?;
-            let value = match self.quoted_bytes()?.into_utf8() {
+            let value = self.quoted_bytes()?;
+            // Python reports the newline token on the line after the run
+            // of blank and comment lines, once it has consumed the string.
+            let end = self.tokens[self.pos..]
+                .iter()
+                .find(|t| t.kind != Kind::Newline)
+                .unwrap();
+            let value = match value.into_utf8() {
                 Ok(value) => value,
                 Err(_) => {
-                    return Err(self.error(format!("invalid target {key}: expected UTF-8")));
+                    return Err(Self::at(
+                        end,
+                        format!("invalid target {key}: expected UTF-8"),
+                    ));
                 }
             };
             if value.trim().is_empty() {
-                return Err(self.error("target declaration must be nonempty"));
+                return Err(Self::at(end, format!("target {key} must be non-empty")));
             }
-            if target.insert(key, value).is_some() {
-                return Err(self.error("duplicate target declaration"));
-            }
+            target.insert(key, value);
             self.end_line()?;
         }
         self.module.target = MIRTarget {
@@ -1458,6 +1474,26 @@ impl<'a> Parser<'a> {
                 .remove("datalayout")
                 .ok_or_else(|| self.error("missing required target datalayout declaration"))?,
         };
+        if select_target {
+            crate::mir::targets::target_for_triple(self.module.target.triple.as_bytes()).map_err(
+                |message| ParseError {
+                    line: triple_line,
+                    column: 0,
+                    message,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn parse(mut self, select_target: bool) -> Result<Module> {
+        self.parse_target(select_target).map_err(|mut e| {
+            // The driver reports target declarations by line only.
+            if select_target {
+                e.column = 0;
+            }
+            e
+        })?;
         if self.word_is("addrsig") {
             self.bump();
             self.expect('[')?;
@@ -1532,7 +1568,10 @@ fn unsigned(s: &str) -> Option<u64> {
 /// Parse a complete `.mi` file. Syntax and reference resolution happen here;
 /// call Module::verify for structural and semantic diagnostics.
 pub fn parse_file(input: impl AsRef<[u8]>) -> Result<Module> {
-    let input = input.as_ref();
+    parse_with_target(input.as_ref(), false)
+}
+
+pub(crate) fn parse_with_target(input: &[u8], select_target: bool) -> Result<Module> {
     let tokens = scan(input);
     Parser {
         input,
@@ -1545,5 +1584,5 @@ pub fn parse_file(input: impl AsRef<[u8]>) -> Result<Module> {
         context: crate::mir::Context::new(),
         aliases: HashMap::default(),
     }
-    .parse()
+    .parse(select_target)
 }

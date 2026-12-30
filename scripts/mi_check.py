@@ -43,7 +43,8 @@ def main() -> None:
     tests = [
         path
         for path in sorted((args.python_repo / "test").rglob("*.mi"))
-        if re.search(r"(?m)^// RUN", path.read_text(errors="replace"))
+        if not path.is_relative_to(args.python_repo / "test/aarch64")
+        and re.search(r"(?m)^// RUN", path.read_text(errors="replace"))
         and (not args.patterns or any(p in str(path) for p in args.patterns))
     ]
 

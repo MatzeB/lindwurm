@@ -204,7 +204,12 @@ def main() -> None:
     if args.corpus:
         default = sorted(str(p.resolve()) for directory in args.corpus for p in directory.rglob("*.ll"))
     else:
-        default = sorted(str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll"))
+        # AArch64 execution fixtures are outside the x86 comparison.
+        default = sorted(
+            str(p.relative_to(repo)) for p in (repo / "test").rglob("*.ll")
+            if not p.is_relative_to(repo / "test/aarch64")
+            and not p.is_relative_to(repo / "test/unit/aarch64_run")
+        )
     if args.slice is not None:
         if args.sample is None:
             parser.error("--slice needs --sample")

@@ -52,11 +52,23 @@ fn record_user(
     }
 }
 
+fn set_layout(graph: &mut Module, value: Vec<u8>, p: &Parser<'_>) -> PResult<()> {
+    if !value.is_ascii() {
+        return Err(error(0, "Data layout must be ASCII"));
+    }
+    let specification = String::from_utf8(value).expect("ASCII");
+    let layout =
+        super::super::parse_data_layout(&specification).map_err(|e| p.error(e.to_string()))?;
+    graph.set_target_data_layout_with_text(layout, specification);
+    Ok(())
+}
+
 /// Read `input` into a module, statement by statement.
 pub(super) fn parse_module_tokens(
     input: &[u8],
     verify: bool,
     options: ParseOptions,
+    resolve_target: Option<TargetResolver>,
 ) -> Result<Module, ParseError> {
     crate::llvm_ir::PYTHON_DECLARATIONS.with(|flag| flag.set(options.python_declarations));
     let _recording = text_order::Recording::start();
@@ -79,7 +91,25 @@ pub(super) fn parse_module_tokens(
     let mut pending_metadata_values = Vec::new();
     let mut pending_use_list_orders = Vec::new();
     let mut next_unnamed_global = 0_u64;
+    let mut target_resolved = false;
+    let mut layout_error = None;
     loop {
+        // Python resolves the last headers together. Record a valid layout
+        // in input order, but report its errors only after checking the triple.
+        if !target_resolved
+            && !matches!(p.t, Token::Keyword("target" | "source_filename"))
+            && let Some(resolve) = resolve_target
+        {
+            resolve(graph.target_triple().unwrap_or_default()).map_err(|message| ParseError {
+                line: 0,
+                message,
+                target_header: true,
+            })?;
+            if let Some(error) = layout_error {
+                return Err(error);
+            }
+            target_resolved = true;
+        }
         let line = p.line;
         text_order::set_line(line);
         // A function body reports against its own tokens; everything else is about one
@@ -130,6 +160,13 @@ pub(super) fn parse_module_tokens(
                 p.next()?;
             }
             Token::Keyword("target") => {
+                if target_resolved {
+                    return Err(ParseError {
+                        line,
+                        message: "Target definitions must precede module definitions".into(),
+                        target_header: true,
+                    });
+                }
                 p.next()?;
                 let kind = word(&p).unwrap_or_default();
                 if !matches!(kind, "datalayout" | "triple") {
@@ -144,15 +181,16 @@ pub(super) fn parse_module_tokens(
                 };
                 let value = value.to_vec();
                 if kind == "datalayout" {
-                    // Python reads the layout when the module's target is resolved, and reports
-                    // its errors for the module as a whole.
-                    if !value.is_ascii() {
-                        return Err(super::super::error(0, "Data layout must be ASCII"));
+                    let result = set_layout(&mut graph, value, &p);
+                    if resolve_target.is_some() {
+                        layout_error = result.err().map(|e| ParseError {
+                            line: 0,
+                            message: e.message,
+                            target_header: true,
+                        });
+                    } else {
+                        result?;
                     }
-                    let specification = String::from_utf8(value).expect("ASCII");
-                    let layout = super::super::parse_data_layout(&specification)
-                        .map_err(|err| p.error(err.to_string()))?;
-                    graph.set_target_data_layout_with_text(layout, specification);
                     p.spaces = module_address_spaces(&graph);
                 } else {
                     graph.set_target_triple(value);

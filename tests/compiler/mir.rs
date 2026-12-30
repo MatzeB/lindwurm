@@ -151,11 +151,11 @@ fn parser_reports_bad_input_with_source_locations() {
             .message
             .contains("target triple")
     );
-    assert!(
+    assert_eq!(
         llparse::mir_parse::parse_file("target triple = \"\"\n")
             .unwrap_err()
-            .message
-            .contains("nonempty")
+            .message,
+        "target triple must be non-empty"
     );
 }
 #[test]

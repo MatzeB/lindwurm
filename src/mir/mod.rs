@@ -14,6 +14,7 @@ pub mod output_blocks;
 pub mod pseudo_probe;
 pub mod returns_twice;
 pub mod state;
+pub(crate) mod targets;
 pub mod unreachable;
 mod verify;
 pub(crate) use verify::check_generic_phase;

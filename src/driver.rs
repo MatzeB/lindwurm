@@ -77,6 +77,8 @@ const DEFAULT_DATA_LAYOUT: &str =
 #[derive(Debug)]
 pub enum DriverError {
     RefusedInput(String),
+    /// The input reader has already supplied the diagnostic's location.
+    InputDiagnostic(String),
     Message(String),
     /// Python's check_mir prints all errors of the first invalid input function.
     FunctionCheck(Vec<crate::ir::VerifyError>),
@@ -87,7 +89,10 @@ use DriverError::Message;
 impl std::fmt::Display for DriverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::RefusedInput(text) | Self::ValueFlow(text) | Message(text) => f.write_str(text),
+            Self::InputDiagnostic(text)
+            | Self::RefusedInput(text)
+            | Self::ValueFlow(text)
+            | Message(text) => f.write_str(text),
             Self::SelectionCheck(errors) => {
                 f.write_str("Generic phase check failed before selection:")?;
                 for error in errors {
@@ -131,7 +136,11 @@ impl<T, E: std::fmt::Debug> Context<T> for std::result::Result<T, E> {
 }
 /// A parse error of LLVM IR as Python's `cg_test.py` reports its first: `line L: MSG`.
 fn parse_error(error: llvm_parse::ParseError) -> DriverError {
-    Message(error.to_string())
+    if error.target_header {
+        DriverError::InputDiagnostic(error.to_string())
+    } else {
+        Message(error.to_string())
+    }
 }
 
 /// Which stages run, as the options of `cg_test.py` choose them.
@@ -698,7 +707,7 @@ fn compile_llvm_marked(
         return fail("starting in the middle of the pipeline takes MIR input");
     }
     let mut llvm = timing::time("(parse LLVM)", || {
-        llvm_parse::parse_module_with_options(
+        llvm_parse::parse_module_with_resolver(
             (*text).as_ref(),
             // Python keeps intrinsic declarations as written.
             llvm_parse::ParseOptions {
@@ -708,6 +717,7 @@ fn compile_llvm_marked(
                 python_constant_pooling: true,
                 ..Default::default()
             },
+            mir::targets::resolve_target,
         )
     })
     .map_err(parse_error)?;
@@ -2477,10 +2487,14 @@ fn run_stage(
 /// once it is parsed.
 pub fn run_mir(text: impl AsRef<[u8]> + Send, options: &Options) -> Result<ByteString> {
     let text: InputText = Box::new(text);
-    catching_raised(|| run_mir_marked(text, options)).map(|(text, _)| text)
+    catching_raised(|| run_mir_marked(text, options, None)).map(|(text, _)| text)
 }
 
-fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString, OutputMarks)> {
+fn run_mir_marked(
+    text: InputText<'_>,
+    options: &Options,
+    path: Option<&str>,
+) -> Result<(ByteString, OutputMarks)> {
     if options.selection.verify_each {
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -2506,7 +2520,14 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
     if stages.iter().any(|&stage| stage < 4) {
         return fail("the passes before llvm2mir take LLVM input");
     }
-    let mut module = crate::mir_parse::parse_file((*text).as_ref()).ctx()?;
+    let mut module =
+        crate::mir_parse::parse_with_target((*text).as_ref(), true).map_err(|error| {
+            if error.column != 0 {
+                return Message(format!("{error:?}"));
+            }
+            let prefix = path.map_or_else(String::new, |p| format!("{p}: "));
+            DriverError::InputDiagnostic(format!("{prefix}line {}: {}", error.line, error.message))
+        })?;
     drop(text);
     if (selection.start_before.is_some() || selection.start_after.is_some())
         && let Some(&first) = stages.first()
@@ -2646,7 +2667,9 @@ fn compile_marked_here(
 ) -> Result<(ByteString, OutputMarks)> {
     STACK_USAGE.with(|usage| *usage.borrow_mut() = (path.as_bytes().into(), ByteString::new()));
     let result = if path.ends_with(".mi") {
-        timing::time("(parse MIR and run)", || run_mir_marked(text, options))
+        timing::time("(parse MIR and run)", || {
+            run_mir_marked(text, options, Some(path))
+        })
     } else {
         compile_llvm_marked(text, options)
     };
@@ -2832,7 +2855,7 @@ pub fn check_output_blocks(
 /// no UTF-8 is refused rather than changed.
 fn target_triple(llvm: &crate::llvm_ir::Module, default: &str) -> Result<String> {
     match llvm.target_triple() {
-        None => Ok(default.to_string()),
+        None | Some([]) => Ok(default.to_string()),
         Some(triple) => std::str::from_utf8(triple)
             .map(str::to_string)
             .map_err(|_| Message("invalid target triple: expected UTF-8".into())),
