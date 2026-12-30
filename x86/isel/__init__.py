@@ -190,6 +190,7 @@ from mir.pseudo_probe import call_probe, set_call_probe
 from mir.registers import Register, RegisterClass, assigned_register
 from mir.returns_twice import ABNORMAL_DISPATCH, is_dispatch
 from mir.symbol import SymbolName
+from passes.refusal import RefusedInputError
 from x86 import fp80_call
 from x86.division import (
     I_DIV64r_FAST32,
@@ -2306,7 +2307,11 @@ def _isel_builtin(
     selected = _isel_intrinsics.select_intrinsic(ctx, llvm_call, target_name)
     if selected is not None:
         return selected
-    raise Exception(f"X86 ISel does not handle builtin {target_name}")
+    # As AArch64 refuses them: an input we do not compile, such as the
+    # fixed-point intrinsics, not a fault of the compiler.
+    raise RefusedInputError(
+        f"@{ctx.source.name}: unsupported x86 intrinsic {target_name}"
+    )
 
 
 def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
