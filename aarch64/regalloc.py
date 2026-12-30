@@ -80,7 +80,15 @@ def _copy(before: Operation, value: Value, cls: RegisterClass | None) -> Value:
         ),
         None,
     )
-    if cls is None or cls not in (r.CLS_GPR32, r.CLS_GPR64) or zero is None:
+    # The target of an indirect tail jump has a class of its own, which the
+    # copied value's register need not be in.
+    source = r.CLS_GPR64 if cls is r.CLS_tcGPR64 else cls
+    if (
+        cls is None
+        or source is None
+        or source not in (r.CLS_GPR32, r.CLS_GPR64)
+        or zero is None
+    ):
         raise RefusedInputError(
             f"@{function.name}: AArch64 copy requires a GPR and incoming XZR"
         )
@@ -98,7 +106,7 @@ def _copy(before: Operation, value: Value, cls: RegisterClass | None) -> Value:
         FixedRegisterOperand(r.R_XZR, r.AArch64SubReg.sub_32 if narrow else None),
         zero,
     )
-    read = RegisterClassOperand(cls)
+    read = RegisterClassOperand(source)
     read.subregister_index = sub
     add_mi_operand(op, read, value)
     before.block.operations.insert(before.block.operations.index(before), op)

@@ -1,0 +1,55 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each --reparse-after=all
+// The target of an indirect tail jump crosses a call in a callee-saved
+// register and needs a copy into the registers left after the epilogue.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @work(ptr)
+declare i32 @chosen(ptr, ptr, ptr)
+}
+g = import generic
+func @chosen {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %f:llvm<ptr>, %1:state = g.load %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %f, %o
+    %work:llvm<ptr> = g.global [@work]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^skip %1, %o
+    > ^go %1
+  ^go(%2:state):
+    %3:state = g.call [function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %work, %q, %2
+    g.br
+    > ^skip %3, %f
+  ^skip(%4:state, %t:llvm<ptr>):
+    %r:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (ptr, ptr, ptr)">, tail_kind=$g.tail_call.tail] %t, %q, %f, %o, %4
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// chosen:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w19, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	stp	x1, x2, [sp, #32]
+// 	ldr	x19, [x0]
+// 	cmp	x19, x2
+// 	b.eq	.LBB0_2
+// 	mov	x0, x1
+// 	bl	work
+// 	mov	x2, x19
+// .LBB0_2:
+// 	mov	x1, x19
+// 	mov	x19, x2
+// 	ldp	x0, x2, [sp, #32]
+// 	mov	x3, x19
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// 	br	x3
+// 	.cfi_endproc
+// ```
