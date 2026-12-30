@@ -1,0 +1,127 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macos14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @inc(i64)
+declare i64 @pair(i64) uwtable(sync) "frame-pointer"="non-leaf"
+declare i64 @async(i64) uwtable "frame-pointer"="non-leaf"
+}
+g = import generic
+func @pair {
+  attributes uwtable(sync) "frame-pointer"="non-leaf"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i64> = g.iconst [1]
+    %inc:llvm<ptr> = g.global [@inc]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [3]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^out %0, %2
+    > ^loop %0, %x, %1
+  ^loop(%5:state, %v:llvm<i64>, %a:llvm<i64>):
+    %m:llvm<i64> = g.sub %v, %3
+    %q:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 (i64)">] %inc, %m, %5
+    %done:llvm<i1> = g.icmp [pred=$g.ult] %v, %4
+    %n:llvm<i64> = g.sub %v, %2
+    %next:llvm<i64> = g.add %q, %a
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^plus %6
+    > ^loop %6, %n, %next
+  ^plus(%7:state):
+    %result:llvm<i64> = g.add %next, %2
+    g.br
+    > ^out %7, %result
+  ^out(%8:state, %res:llvm<i64>):
+    g.return
+    > ^exit %8, %res
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// _pair:
+// 	.cfi_startproc
+// 	mov	x1, xzr
+// 	movz	w2, #1
+// 	cmp	x0, #0
+// 	b.eq	LBB0_6
+// 	sub	sp, sp, #48
+// 	stp	x28, x27, [sp]
+// 	stp	x20, x19, [sp, #16]
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w19, -24
+// 	.cfi_offset w20, -32
+// 	.cfi_offset w27, -40
+// 	.cfi_offset w28, -48
+// 	mov	x28, x0
+// 	mov	x27, x1
+// 	b	LBB0_3
+// LBB0_2:
+// 	mov	x28, x19
+// LBB0_3:
+// 	sub	x0, x28, #2
+// 	sub	x19, x28, #1
+// 	bl	_inc
+// 	add	x27, x0, x27
+// 	cmp	x28, #3
+// 	b.hs	LBB0_2
+// 	add	x0, x27, #1
+// 	ldp	x29, x30, [sp, #32]
+// 	ldp	x20, x19, [sp, #16]
+// 	ldp	x28, x27, [sp]
+// 	add	sp, sp, #48
+// LBB0_5:
+// 	ret
+// LBB0_6:
+// 	mov	w0, w2
+// 	b	LBB0_5
+// 	.cfi_endproc
+// ```
+func @async {
+  attributes uwtable "frame-pointer"="non-leaf"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %skip:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %inc:llvm<ptr> = g.global [@inc]
+    g.br [probabilities=(0x30000000, 0x50000000)] %skip
+    > ^out %0, %1
+    > ^call %0
+  ^call(%2:state):
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64)">] %inc, %x, %2
+    g.br
+    > ^out %3, %r
+  ^out(%4:state, %v:llvm<i64>):
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// _async:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa_offset 16
+// 	stp	x29, x30, [sp]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	mov	x1, xzr
+// 	cmp	x0, #0
+// 	b.ne	LBB1_2
+// 	mov	x0, x1
+// 	b	LBB1_3
+// LBB1_2:
+// 	bl	_inc
+// LBB1_3:
+// 	ldp	x29, x30, [sp]
+// 	.cfi_def_cfa wsp, 16
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #16
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -359,11 +359,26 @@ a constant, a page or a frame-relative address with no register inputs.
 ## Frame lowering and unwind rows
 
 After allocation recognize spills of incoming X19 to X28 by following
-whole-register copies, block arguments and reloads. Save these registers
-at entry, redirect the exit edges to the restores and remove the old
-transfers. A pair instruction reads or writes two independent X values.
+whole-register copies, block arguments and reloads. Replace these
+transfers with prologue saves and restores on leaving the frame.
+A pair instruction reads or writes two independent X values.
 Linux puts the FP/LR record below the other saves. Darwin puts it above
 them and saves adjacent pairs in descending order for compact unwind.
+
+Before deleting spills, ask `regalloc/frame_placement.py` for a cheaper
+block dominating every call, symbolic stack access and write of a saved
+register. Count the allocator's saves too. Only the dedicated LR store
+and return reloads are exempt. They keep LR live across allocation, but
+the real save only needs to dominate calls. Pin the frame to entry for
+local stack addresses whose uses may outlive the region, and for Darwin
+asynchronous unwind where compact unwind describes just one frame.
+
+Outside the dominated region use the caller's state. Restore before a
+framed RET or a jump to a shared continuation. Join the last call into
+the teardown state even when it was speculatable. Reuse the allocator's
+edge arguments for ordinary saves and repair SP, FP, LR and unused Darwin
+pair members with block arguments at joins. Use the repaired names at
+setup too, since a loop before the frame can carry those arguments.
 
 Keep SP fixed and 16-byte aligned in the body. Put locals and ordinary
 spills below the save area. Split a large allocation to keep all save

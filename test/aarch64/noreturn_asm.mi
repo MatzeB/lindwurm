@@ -50,18 +50,16 @@ func @mixed {
 // ```output
 // mixed:
 // 	.cfi_startproc
+// 	cmp	w0, #0
+// 	b.eq	.LBB1_2
+// 	ret
+// .LBB1_2:
 // 	sub	sp, sp, #16
 // 	stp	x29, x30, [sp]
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
 // 	.cfi_offset w29, -16
-// 	cmp	w0, #0
-// 	b.eq	.LBB1_2
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
-// 	ret
-// .LBB1_2:
 // 	bl	abort
 // 	.cfi_endproc
 // ```

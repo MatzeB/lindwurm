@@ -1,5 +1,7 @@
 """Lay out a fixed frame and replace stack pseudos after allocation.
 
+Use the shared save point decision before removing spills. Paths
+bypassing the region keep the incoming stack and link registers.
 The body sees a constant SP. A large frame is allocated in two parts so
 the save area stays within a pair instruction's reach. X16 is reserved
 for addresses that cannot use the load or store's own offset.
@@ -9,8 +11,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from mir import analyses
 from mir.mifunction import (
     FRAME_LAYOUTED,
     FRAME_LOWERED,
@@ -25,16 +28,21 @@ from mir.mioperation import (
     add_mi_operand,
 )
 from mir.mistack import FRAME_SETUP, StackObject
-from mir.mistate import input_state, state_result, type_state
+from mir.mistate import input_state, join_states, state_result, type_state
 from mir.registers import Register, assigned_register
+from passes.analysis import AnalysisManager
 from passes.refusal import RefusedInputError
 from regalloc.callee_saves import (
+    CalleeSave,
     CalleeSaveHooks,
     SpillSlot,
     callee_saves,
     remove_spills,
     remove_unused,
+    saved_value,
 )
+from regalloc.frame_placement import RegisterValues, choose_save_point, dominated
+from regalloc.liveness import compute_liveness
 
 from .gen import instructions as i
 from .gen import registers as r
@@ -95,6 +103,57 @@ class Frame:
     local: int
     size: int
     fp: bool
+    save: Block
+    region: set[Block]
+    sources: dict[Register, Value]
+
+
+def _placement(
+    function: MIFunction,
+    policy: AArch64Policy,
+    saves: list[CalleeSave],
+    slots: dict[Register, StackObject],
+    sources: dict[Register, Value],
+    am: AnalysisManager[MIFunction],
+) -> Block | None:
+    """Ignore only the dedicated LR transfers inserted by selection.
+
+    Their slot is known to contain only the incoming LR. Every call,
+    even a speculatable one, needs the real save. Count writes including
+    W definitions and registers saved only for unwind on noreturn paths.
+    """
+    if policy.darwin and policy.async_unwind:
+        return None
+    link = slots.get(r.R_LR)
+    # Include allocator spills even when replaced by a pair. A register
+    # argument is a join, so count the writes on its incoming paths.
+    users = []
+    for block in function.blocks[:-1]:
+        needed = False
+        for op in block:
+            if op.name is STACK_ADDRESS:
+                # A derived pointer may outlive the dominated region.
+                return None
+            if op.name in (STACK_LOAD, STACK_STORE):
+                if op.props(StackProperties).slot is link:
+                    continue
+            elif not op.has_trait(IS_CALL) and not any(
+                assigned_register(v) in slots for v in op.results
+            ):
+                continue
+            needed = True
+        if needed:
+            users.append(block)
+    ordinary = [save for save in saves if save.register is not r.R_LR]
+    save = choose_save_point(function, users, ordinary, analysis=am)
+    if save is not None and ordinary:
+        live = compute_liveness(set(), function)[save]
+        top = [*save.arguments, *live.live_in]
+        for push in ordinary:
+            value = saved_value(push, top)
+            assert value is not None
+            sources[push.register] = value
+    return save
 
 
 def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
@@ -109,13 +168,6 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
                 calls = True
     saves = callee_saves(function, spills, _HOOKS) if spills else []
     slots = {save.register: save.slot for save in saves}
-    for save in saves:
-        remove_spills(spills[save.slot])
-        if save.register is r.R_LR:
-            # RET ordered the reserved LR reload through the return state.
-            # The frame restore now takes its place on the same chain.
-            for load in spills[save.slot].loads:
-                replace_uses_with(state_result(load), input_state(load))
     fp = policy.frame_pointer == "all" or (calls and policy.frame_pointer != "none")
     # A non-returning path has no exit edge keeping the caller's values
     # live. An unwinder can still need them at any call on that path.
@@ -174,6 +226,27 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             slot.offset = size + slot.incoming_offset
     function.frame_size = size
     local = size - _align(8 * len(slots)) if slots and size > 512 else 0
+    entry = function.entry()
+    sources = {_reg(a): a for a in entry.arguments if assigned_register(a) is not None}
+    am = AnalysisManager(function)
+    save_block = (
+        _placement(function, policy, saves, slots, sources, am) if size else None
+    )
+    if save_block is None:
+        save_block = entry
+        region = set(function.blocks[:-1])
+    else:
+        region = set(
+            dominated(function, am.get_analysis(analyses.dominators), save_block)
+        )
+        region.discard(function.exit())
+    for save in saves:
+        remove_spills(spills[save.slot])
+        if save.register is r.R_LR:
+            # RET ordered the reserved LR reload through the return state.
+            # The frame restore now takes its place on the same chain.
+            for load in spills[save.slot].loads:
+                replace_uses_with(state_result(load), input_state(load))
     return Frame(
         {value for save in saves for value in save.values},
         groups,
@@ -181,6 +254,9 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
         local,
         size,
         fp,
+        save_block,
+        region,
+        sources,
     )
 
 
@@ -246,10 +322,14 @@ def _offset(slot: StackObject) -> int:
 
 
 def _prologue(function: MIFunction, frame: Frame) -> tuple[Value, Value]:
-    entry = function.entry()
-    args = {_reg(a): a for a in entry.arguments if assigned_register(a) is not None}
+    entry = frame.save
+    args = frame.sources
     sp = args[r.R_SP]
-    state = entry.arguments[0]
+    # A split edge can forward its predecessor's state directly.
+    state = next(
+        (arg for arg in entry.arguments if arg.type is type_state),
+        function.entry().arguments[0],
+    )
     ops: list[Operation] = []
     sp = _add(ops, entry, sp, r.R_SP, frame.local - frame.size)
     for group in frame.groups:
@@ -263,10 +343,18 @@ def _prologue(function: MIFunction, frame: Frame) -> tuple[Value, Value]:
     return sp, state
 
 
-def _epilogue(op: Operation, sp: Value, frame: Frame) -> None:
+def _epilogue(op: Operation, sp: Value, frame: Frame) -> dict[Register, Value]:
     block = op.block
     edge = block.outs[0]
-    state = edge.operands[0].value
+    memory = next(o for o in edge.operands if o.value.type is type_state)
+    state = memory.value
+    if op.name is not i.I_RET:
+        # Return selection already joined the last call. A jump leaving
+        # the frame must also restore LR after any speculatable call.
+        for call in reversed(block.operations):
+            if call.has_trait(IS_CALL):
+                state = join_states(block, (state, state_result(call)))
+                break
     ops: list[Operation] = []
     if frame.local:
         sp = _add(ops, block, sp, r.R_SP, frame.local)
@@ -278,13 +366,64 @@ def _epilogue(op: Operation, sp: Value, frame: Frame) -> None:
         for reg, result in zip(group, load.results[:-1], strict=True):
             restored[reg] = result
     restored[r.R_SP] = _add(ops, block, sp, r.R_SP, frame.size - frame.local)
-    edge.operands[0].set(state)
-    for operand, arg in zip(edge.operands[1:], edge.dest.arguments[1:], strict=True):
+    memory.set(state)
+    for operand, arg in zip(edge.operands, edge.dest.arguments, strict=True):
         if (reg := assigned_register(arg)) and reg in restored:
             operand.set(restored[reg])
-    if r.R_LR in restored:
+    if op.name is i.I_RET and r.R_LR in restored:
         op.operands[0].set(restored[r.R_LR])
     block.operations[-1:-1] = ops
+    return restored
+
+
+def _teardowns(function: MIFunction, sp: Value, frame: Frame) -> None:
+    # The allocator already carried ordinary saves to shared returns on
+    # edges. SP, FP, LR and unused partners of Darwin pairs instead
+    # reach them directly from the entry.
+    fixed = {
+        reg: RegisterValues(
+            function, frame.region, frame.sources[reg], frame.sources[reg]
+        )
+        for reg in (r.R_SP, *frame.slots)
+        if reg is r.R_LR or frame.sources[reg] not in frame.incoming
+    }
+    for block in function.blocks[:-1]:
+        if block in frame.region and any(
+            edge.dest not in frame.region for edge in block.outs
+        ):
+            restored = _epilogue(block.terminator(), sp, frame)
+            for reg, values in fixed.items():
+                values.at_end[block] = restored[reg]
+    if frame.save is function.entry():
+        return
+    # A shared return can need register arguments on an earlier join
+    # that also reaches the prologue. Read those names at setup too.
+    for reg, values in fixed.items():
+        for use in list(frame.sources[reg].uses):
+            if isinstance(use, OpOperand) and use.owner.block is frame.save:
+                use.set(values.at_entry_of(frame.save))
+    for block in function.blocks[:-1]:
+        if block in frame.region or block.terminator().name is not i.I_RET:
+            continue
+        edge = block.outs[0]
+        for operand, arg in zip(edge.operands, edge.dest.arguments, strict=True):
+            reg = assigned_register(arg)
+            if reg is not None and reg in fixed:
+                value = fixed[reg].at_entry_of(block)
+                operand.set(value)
+                if reg is r.R_LR:
+                    block.terminator().operands[0].set(value)
+
+
+def _replace_setup(op: Operation, state: Value, frame: Frame) -> None:
+    for use in list(state_result(op).uses):
+        if isinstance(use, BlockEdgeOperand):
+            block = use.owner.source
+        else:
+            assert isinstance(use, OpOperand)
+            block = use.owner.block
+        use.set(state if block in frame.region else input_state(op))
+    invalidate_operation(op)
 
 
 def _lower(op: Operation, sp: Value) -> None:
@@ -327,20 +466,17 @@ def lower_aarch64_frame(function: MIFunction) -> None:
     if function.stack_objects:
         if frame.size:
             sp, state = _prologue(function, frame)
+            _teardowns(function, sp, frame)
         else:
             state = function.entry().arguments[0]
             sp = next(
                 v for v in function.entry().arguments if assigned_register(v) is r.R_SP
             )
-        for block in function.blocks[:-1]:
-            if frame.size and block.terminator().name is i.I_RET:
-                _epilogue(block.terminator(), sp, frame)
         remove_unused(function, frame.incoming, _HOOKS)
         for block in function.blocks[:-1]:
             for op in list(block.operations):
                 if op.name is FRAME_SETUP:
-                    replace_uses_with(state_result(op), state)
-                    invalidate_operation(op)
+                    _replace_setup(op, state, frame)
                 elif op.name in (STACK_STORE, STACK_LOAD, STACK_ADDRESS):
                     _lower(op, sp)
     function.add_property(FRAME_LOWERED)
