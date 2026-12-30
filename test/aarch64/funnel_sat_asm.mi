@@ -75,9 +75,8 @@ func @saturate {
 // 	eor	w0, w0, w2
 // 	eor	w1, w1, w2
 // 	and	w0, w0, w1
-// 	sbfm	w0, w0, #0, #7
-// 	cmp	w0, #0
-// 	csel	w0, w3, w2, lt
+// 	tst	w0, #0x80
+// 	csel	w0, w3, w2, ne
 // 	ret
 // ```
 func @usub {

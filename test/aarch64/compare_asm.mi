@@ -12,6 +12,9 @@ declare i1 @narrow_s(i16) nounwind
 declare i64 @imm_edge(i64) nounwind
 declare i32 @trunc_cond(i32, i32, i32) nounwind
 declare i32 @shared_flag(i32, i32, ptr) nounwind
+declare i1 @negative(i8) nounwind
+declare i1 @nonnegative(i16) nounwind
+declare i1 @wide_sign(i37) nounwind
 }
 g = import generic
 func @pick {
@@ -218,5 +221,50 @@ func @shared_flag {
 // 	ldr	w2, [x2]
 // 	cmp	w2, #0
 // 	csel	w0, w2, w0, eq
+// 	ret
+// ```
+func @negative {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i8>):
+    %1:llvm<i8> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// negative:
+// 	tst	w0, #0x80
+// 	cset	w0, ne
+// 	ret
+// ```
+func @nonnegative {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i16>):
+    %1:llvm<i16> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// nonnegative:
+// 	tst	w0, #0x8000
+// 	cset	w0, eq
+// 	ret
+// ```
+func @wide_sign {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i37>):
+    %1:llvm<i37> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// wide_sign:
+// 	tst	x0, #0x1000000000
+// 	cset	w0, ne
 // 	ret
 // ```

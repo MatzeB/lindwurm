@@ -991,12 +991,27 @@ def _compare_inputs(op: Operation) -> tuple[Predicate, Value, Value, bool, int |
     return pred, lhs, rhs, signed, number
 
 
+def _sign_test(pred: Predicate, number: int | None) -> bool:
+    return (number == 0 and pred in (Predicate.SLT, Predicate.SGE)) or (
+        number == -1 and pred in (Predicate.SLE, Predicate.SGT)
+    )
+
+
 def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     pred, lhs, rhs, signed, number = _compare_inputs(op)
     width = _width(lhs)
     bits = _bits(lhs)
     extended = None
     if bits < width:
+        if _sign_test(pred, number):
+            # Test the logical sign bit, ignoring the carrier padding.
+            imm = encode_logical(1 << (bits - 1), width)
+            assert imm is not None
+            name = i.I_ANDSWri if width == 32 else i.I_ANDSXri
+            flags = _flags(_instruction(ctx, name, lhs, imm=imm))
+            return flags, _CONDITIONS[
+                Predicate.NE if pred in (Predicate.SLT, Predicate.SLE) else Predicate.EQ
+            ]
         # CMP can extend its right operand for free. Keep the load on
         # the left when the other operand needs that extension.
         if not signed and _zero_filled_load(rhs) and not _zero_filled_load(lhs):
@@ -1069,9 +1084,7 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
         return False
     bits = _bits(lhs)
     number = signed_index(number, bits)
-    if (number == 0 and pred in (Predicate.SLT, Predicate.SGE)) or (
-        number == -1 and pred in (Predicate.SLE, Predicate.SGT)
-    ):
+    if _sign_test(pred, number):
         _test_bit(ctx, lhs, bits - 1, pred in (Predicate.SLT, Predicate.SLE))
         return True
     if pred not in (Predicate.EQ, Predicate.NE):

@@ -173,9 +173,8 @@ func @narrow8 {
 // narrow8:
 // 	.cfi_startproc
 // 	and	w1, w0, w1
-// 	sbfm	w2, w1, #0, #7
-// 	cmp	w2, #0
-// 	csel	w0, w1, w0, lt
+// 	tst	w1, #0x80
+// 	csel	w0, w1, w0, ne
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -193,9 +192,8 @@ func @narrow16 {
 // narrow16:
 // 	.cfi_startproc
 // 	and	w1, w0, w1
-// 	sbfm	w2, w1, #0, #15
-// 	cmp	w2, #0
-// 	csel	w0, w1, w0, lt
+// 	tst	w1, #0x8000
+// 	csel	w0, w1, w0, ne
 // 	ret
 // 	.cfi_endproc
 // ```

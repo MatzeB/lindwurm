@@ -20,9 +20,8 @@ func @signed_true {
 // ```output
 // signed_true:
 // 	.cfi_startproc
-// 	sbfm	w0, w0, #0, #0
-// 	cmn	w0, #1
-// 	cset	w0, gt
+// 	tst	w0, #0x1
+// 	cset	w0, eq
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -39,9 +38,8 @@ func @swapped {
 // ```output
 // swapped:
 // 	.cfi_startproc
-// 	sbfm	w0, w0, #0, #0
-// 	cmn	w0, #1
-// 	csel	w0, w1, w2, gt
+// 	tst	w0, #0x1
+// 	csel	w0, w1, w2, eq
 // 	ret
 // 	.cfi_endproc
 // ```

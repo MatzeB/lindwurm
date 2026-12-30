@@ -327,8 +327,9 @@ R, the field starts above zero low bits.
 Before CMP, CCMP or a zero branch, a byte or halfword load already
 clears the upper bits of W. For equality and unsigned comparisons,
 keep the load on the left so CMP can extend the other operand. Signed
-ordering still needs sign extension. Keep masks on narrower fields
-within a loaded byte or halfword.
+ordering still needs sign extension, except for a test of the sign alone.
+Use TST of the logical sign bit for a narrow value, or TBZ/TBNZ for a
+branch. Keep masks on narrower fields within a loaded byte or halfword.
 
 Omit zero extension of a logical right shift. Its constant form extracts
 only source bits and its variable form clears input padding first.
