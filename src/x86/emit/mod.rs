@@ -1,10 +1,10 @@
 //! `x86_emit_function` and the module writer: the assembly text (Python `x86/emit.py`,
-//! `asm_emit/data.py`, `x86/unwind.py`, `x86/lsda.py` and the module part of `cg_test.py`).
+//! `asm_emit/data.py`, `x86/unwind.py`, `asm_emit/lsda.py` and the module part of `cg_test.py`).
 //!
 //! * `asm_emit::format`: the object formats (ELF, Mach-O, COFF), symbol names, directives.
 //! * `function`: one function's assembly.
 //! * `asm_emit::data`: globals, constants and the exception data of the module.
-//! * `unwind`, `lsda`: CFI rows and the writer for tables planned in `asm_emit::lsda`.
+//! * `unwind`, `asm_emit::lsda`: CFI rows and exception tables.
 
 use crate::asm_emit::data;
 use crate::asm_emit::format::emit_module_footer;
@@ -12,12 +12,32 @@ use crate::asm_emit::format::{AssemblyFormat, ELF, MACHO};
 use crate::x86::policy::ObjectFormat;
 pub mod fp80;
 pub mod function;
-pub mod lsda;
+use crate::asm_emit::lsda::{self, LsdaFormat};
 pub mod unwind;
 
 use crate::bytes::ByteString;
 use crate::mir::Module;
 use crate::x86::policy::X86Policy;
+
+fn lsda_format(object_format: ObjectFormat) -> LsdaFormat {
+    match object_format {
+        ObjectFormat::Elf => LsdaFormat {
+            section: ".section\t.gcc_except_table,\"a\",@progbits",
+            encoding: 0x1B,
+            indirect: 0x9B,
+            got_entry: None,
+        },
+        ObjectFormat::MachO => LsdaFormat {
+            section: ".section\t__TEXT,__gcc_except_tab",
+            encoding: 0x10,
+            indirect: 0x9B,
+            got_entry: Some(|out, symbol, _field| {
+                crate::bwrite!(out, "\t.long\t{}@GOTPCREL+4\n", symbol)
+            }),
+        },
+        ObjectFormat::Coff => unreachable!("assembly_format rejects COFF"),
+    }
+}
 
 /// What the writer keeps between the functions of a module (Python's `CGContext` parts for
 /// assembly): the text so far, the function number, symbol names.
@@ -308,9 +328,8 @@ pub fn emit_module_preamble(
 /// What follows the functions: exception data, globals, declarations' directives and the footer
 /// (Python `_emit_module`).
 pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), String> {
-    let format = assembly_format(crate::x86::policy::module_object_format(
-        &module.target.triple,
-    ))?;
+    let object_format = crate::x86::policy::module_object_format(&module.target.triple);
+    let format = assembly_format(object_format)?;
     if !writer.emitted {
         emit_module_preamble(
             &mut writer.out,
@@ -319,7 +338,7 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         );
     }
     writer.marks.push((None, writer.out.len()));
-    if format.eh_stubs {
+    if lsda_format(object_format).stubs() {
         let names = &writer.global_names.symbols;
         lsda::write_module_exception_data(
             &mut writer.out,

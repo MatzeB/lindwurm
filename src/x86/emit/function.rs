@@ -10,15 +10,16 @@ use smallvec::SmallVec;
 
 use super::assembly_format;
 use super::fp80::{RegionPlan, plan as fp80_plan};
-use super::lsda::{personality_reference, write_lsda};
+use super::lsda_format;
 use super::unwind::{cfi_rows, has_unwind_table, register_name};
 use crate::asm_emit::cfi::{CfiDirective, CfiRows};
 use crate::asm_emit::format::{
-    AssemblyFormat, SymbolNames, begin_function, block_address_assembly_label, fill_function_size,
-    function_comdat_group, jump_table_label, quoted,
+    AssemblyFormat, SymbolNames, begin_function, block_address_assembly_label, comdat_sections,
+    fill_function_size, function_comdat_group, jump_table_label, quoted,
 };
 use crate::asm_emit::lsda::{
     CallSite, LsdaPlan, ModuleExceptions, add_call_site, is_invoke, lsda_plan,
+    personality_reference, write_lsda,
 };
 use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId};
 use crate::llvm_ir::{Linkage, Visibility};
@@ -2248,28 +2249,14 @@ pub fn emit_function_text(
         .unwrap_or_else(|| format.symbol_name(name, linkage));
     let mut text_section = ByteString::from(".text");
     let mut table_section = ByteString::from(format.constant_section);
-    let mut lsda_section = ByteString::from(format.lsda_section);
+    let lsda_format = lsda_format(object_format);
+    let mut lsda_section = ByteString::from(lsda_format.section);
     let group = comdat
         .as_deref()
         .filter(|_| format.comdat_groups)
         .map(|comdat| bformat!("{},comdat", quoted(comdat)));
     if let Some(group) = &group {
-        let stem = name.strip_prefix(b"\x01").unwrap_or(name);
-        text_section = bformat!(
-            ".section\t{},\"axG\",@progbits,{}",
-            quoted(&bformat!(".text.{}", Raw(stem))),
-            group
-        );
-        table_section = bformat!(
-            ".section\t{},\"aG\",@progbits,{}",
-            quoted(&bformat!(".rodata.{}", Raw(stem))),
-            group
-        );
-        lsda_section = bformat!(
-            ".section\t{},\"aG\",@progbits,{}",
-            quoted(&bformat!(".gcc_except_table.{}", Raw(stem))),
-            group
-        );
+        (text_section, table_section, lsda_section) = comdat_sections(name, group);
     }
     // Python `jump_tables(function)`; a naked function has none.
     let has_tables = !naked
@@ -2425,15 +2412,16 @@ pub fn emit_function_text(
             .get(plan.personality.as_bytes())
             .cloned()
             .unwrap_or_else(|| bformat!("{}{}", format.global_prefix, plan.personality));
-        if format.eh_stubs {
+        if lsda_format.stubs() {
             personality = personality_reference(&personality);
         }
         let exception_label = format.private_label(&format!("exception{number}"));
         bwrite!(
             &mut out,
-            "\t.cfi_personality 155, {}\n\t.cfi_lsda {}, {}\n",
+            "\t.cfi_personality {}, {}\n\t.cfi_lsda {}, {}\n",
+            lsda_format.indirect,
             personality,
-            format.lsda_encoding,
+            lsda_format.encoding,
             exception_label
         );
     }
@@ -2644,7 +2632,7 @@ pub fn emit_function_text(
             &private,
             &lsda_section,
             writer.exceptions,
-            format.eh_stubs,
+            &lsda_format,
         );
         emitter.out.push_bytes(&tail);
     }

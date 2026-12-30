@@ -571,7 +571,7 @@ fn joins(cx: &impl MemoryCx, value: ValueId) -> bool {
 }
 
 /// All seeds must name the same object. A cycle alone proves nothing, and
-/// a landing pad's incoming operands are never transferred to its arguments.
+/// incoming operands do not supply the arguments of landing pads or abnormal entries.
 /// Identity here says nothing about offsets or distinct iterations of a loop.
 fn joined_object(cx: &impl MemoryCx, value: ValueId) -> Option<(ObjectKind, ObjectId)> {
     let c = cx.context();
@@ -592,7 +592,7 @@ fn joined_object(cx: &impl MemoryCx, value: ValueId) -> Option<(ObjectKind, Obje
         };
         match c.value(value).owner {
             ValueProducer::Block(b) if !c.block(b).incoming().is_empty() => {
-                if c.block(b).properties.landing_pad {
+                if c.block(b).properties.landing_pad || c.block(b).properties.abnormal_entry {
                     return None;
                 }
                 let number = c.value(value).number();

@@ -115,22 +115,6 @@ impl Selector<'_> {
         Ok(())
     }
 
-    /// The type infos of the function's landing pads by type ID, with its personality: none for a
-    /// function without landing pads or a personality that names no global.
-    pub(super) fn function_type_infos(&self) -> Option<Vec<Option<crate::bytes::ByteString>>> {
-        let blocks = self.source.blocks(self.cx).to_vec();
-        let has_pad = blocks
-            .iter()
-            .any(|&b| self.cx.block(b).properties.landing_pad_actions.is_some());
-        let personality = self.source.personality.as_deref()?;
-        if !has_pad || !personality.trim_start().starts_with("ptr @") {
-            return None;
-        }
-        Some(crate::isel::exceptions::exception_type_ids_of(
-            self.cx, &blocks,
-        ))
-    }
-
     /// The call as terminator, its normal edge, its landing pad and its abnormal edge, as it has
     /// them.
     pub(super) fn select_invoke(&mut self, invoke: OperationId) -> Result<Selected> {

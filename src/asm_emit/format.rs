@@ -90,9 +90,6 @@ pub struct AssemblyFormat {
     pub constructors: StructorSections,
     pub destructors: Option<StructorSections>,
     pub thread_local_descriptors: bool,
-    pub lsda_section: &'static str,
-    pub lsda_encoding: u32,
-    pub eh_stubs: bool,
 }
 
 /// Fill `{name}`.
@@ -155,9 +152,6 @@ pub(crate) static ELF: AssemblyFormat = AssemblyFormat {
         legacy: false,
     }),
     thread_local_descriptors: false,
-    lsda_section: ".section\t.gcc_except_table,\"a\",@progbits",
-    lsda_encoding: 0x1B,
-    eh_stubs: true,
 };
 
 pub(crate) static MACHO: AssemblyFormat = AssemblyFormat {
@@ -188,9 +182,6 @@ pub(crate) static MACHO: AssemblyFormat = AssemblyFormat {
     },
     destructors: None,
     thread_local_descriptors: true,
-    lsda_section: ".section\t__TEXT,__gcc_except_tab",
-    lsda_encoding: 0x10,
-    eh_stubs: false,
 };
 
 impl AssemblyFormat {
@@ -484,4 +475,26 @@ mod tests {
         let ident = format!(".ident\t\"{}\"\n", crate::version::IDENT);
         assert!(super::ELF.module_footer.starts_with(&ident));
     }
+}
+
+/// ELF code, jump tables and LSDA in one section group. The group includes the
+/// quoted key and the comdat marker.
+pub fn comdat_sections(name: &[u8], group: &ByteString) -> (ByteString, ByteString, ByteString) {
+    let stem = name.strip_prefix(b"\x01").unwrap_or(name);
+    let text_section = crate::bformat!(
+        ".section\t{},\"axG\",@progbits,{}",
+        quoted(&crate::bformat!(".text.{}", Raw(stem))),
+        group
+    );
+    let table_section = crate::bformat!(
+        ".section\t{},\"aG\",@progbits,{}",
+        quoted(&crate::bformat!(".rodata.{}", Raw(stem))),
+        group
+    );
+    let lsda_section = crate::bformat!(
+        ".section\t{},\"aG\",@progbits,{}",
+        quoted(&crate::bformat!(".gcc_except_table.{}", Raw(stem))),
+        group
+    );
+    (text_section, table_section, lsda_section)
 }

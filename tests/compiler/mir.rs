@@ -973,3 +973,22 @@ fn unreachable_blocks_are_rejected() {
         );
     }
 }
+
+#[test]
+fn builtin_names_belong_to_llvm_or_the_target() {
+    let body = |attrs: &str| format!("func @f {{\n  ^entry:\n    g.builtin_call [{attrs}]\n}}\n");
+    for attrs in ["", "callee_name=\"ordinary\""] {
+        let error = llparse::mir_parse::parse_file(format!("{HEADER}{}", body(attrs))).unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("LLVM intrinsic or target builtin callee_name"),
+            "{error}"
+        );
+    }
+    for name in ["llvm.sideeffect", "x86.example"] {
+        parse(&body(&format!(
+            "callee_name=\"{name}\", function_type=llvm<\"void ()\">"
+        )));
+    }
+}

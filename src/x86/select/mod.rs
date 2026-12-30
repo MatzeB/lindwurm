@@ -560,7 +560,8 @@ impl<'a> Selector<'a> {
         }
         self.prune_constant_pool();
         self.select_vex()?;
-        self.function.type_infos = self.function_type_infos();
+        self.function.type_infos =
+            crate::isel::exceptions::function_exceptions(self.cx, self.source);
         Ok(self.function)
     }
 

@@ -205,10 +205,34 @@ fn objects_through_block_arguments() {
     use llparse::isel::rewrite::matchers;
     use llparse::mir::LlvmType;
 
-    let mut module = at_stage(
+    // Transfer directly as in Python. Strength reduction in the full driver
+    // would turn the pointer arguments of two_allocations into integer indices.
+    let llvm = llparse::llvm_parse::parse_module_unverified_with_options(
         include_str!("../../python/test/x86/memory/block_objects.ll"),
-        "isel.llvm2mir.llvm2mir",
-    );
+        llparse::llvm_parse::ParseOptions {
+            python_declarations: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut module = Module::new(llparse::mir::MIRTarget {
+        triple: "x86_64-unknown-linux-gnu".into(),
+        data_layout: "e".into(),
+    });
+    let printer = llparse::llvm_print::ValuePrinter::new(&llvm).unwrap();
+    for (id, f) in llvm.functions() {
+        if !f.blocks().is_empty() {
+            llparse::isel::llvm2mir::llvm2mir(
+                &llvm,
+                &printer,
+                id,
+                &mut module,
+                &Default::default(),
+            )
+            .unwrap();
+        }
+    }
+    module.data = Some(llvm);
     for (name, expected) in [
         ("two_allocations", true),
         ("earlier_round", false),
@@ -250,5 +274,12 @@ fn objects_through_block_arguments() {
             expected,
             "{name}"
         );
+        if name == "two_allocations" {
+            // An abnormal entry can receive a different pointer from the runtime.
+            let (read, write) = (input(load, 0), input(store, 1));
+            let block = c.operation(load).block.unwrap();
+            cx.context.block_properties_mut(block).abnormal_entry = true;
+            assert!(!accesses_disjoint(&cx, read, 4, write, 4, None));
+        }
     }
 }

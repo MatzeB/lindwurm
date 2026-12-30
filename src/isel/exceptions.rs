@@ -52,7 +52,24 @@ fn exception_type_ids<X>(cx: &RewriteContext<'_, X>) -> Vec<Option<crate::bytes:
 }
 
 /// [`exception_type_ids`] of the function with `blocks`.
-pub(crate) fn exception_type_ids_of(
+/// The type infos of the function's landing pads by type ID, with its personality: none for a
+/// function without landing pads or a personality that names no global.
+pub fn function_exceptions(
+    cx: &crate::mir::Context,
+    function: &crate::mir::MIFunction,
+) -> Option<Vec<Option<crate::bytes::ByteString>>> {
+    let blocks = function.blocks(cx);
+    let has_pad = blocks
+        .iter()
+        .any(|&b| cx.block(b).properties.landing_pad_actions.is_some());
+    let personality = function.personality.as_deref()?;
+    if !has_pad || !personality.trim_start().starts_with("ptr @") {
+        return None;
+    }
+    Some(exception_type_ids_of(cx, blocks))
+}
+
+fn exception_type_ids_of(
     context: &crate::mir::Context,
     blocks: &[crate::ir::BlockId],
 ) -> Vec<Option<crate::bytes::ByteString>> {

@@ -35,7 +35,7 @@ count per file and per function; a pass is right when every function is `exact`.
 | `x86.passes.x86_duplicate_bare_returns` | `scheduler/tail_duplication.rs` | replaces taken jumps with a lone `ret` for size and profile-cold functions |
 | `x86.false_dependencies.x86_break_false_dependencies` | `x86/false_dependencies.rs` | |
 | `x86.evex.x86_use_evex_forms` | `x86/regalloc/evex.rs` | |
-| `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `unwind`, `lsda`, writer), `asm_emit/` (format, data, CFI, unwind solver, LSDA planning and module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm`. `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |
+| `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `unwind`, writer), `asm_emit/` (format, data, CFI, unwind solver, LSDA planning and emission, module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm`. `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |
 
 Known gaps: jump-table numbers are those of selection time (stale if layout reorders two or more table blocks; not hit by the corpus); COFF is rejected as in Python; `X87_CALL__*` result specs are patched in the emitter.
 

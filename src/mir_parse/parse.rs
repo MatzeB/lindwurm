@@ -850,6 +850,15 @@ impl<'a> Parser<'a> {
                 if payload.is_some() {
                     return Err(fail(format!("g.{} takes no payload", op.spelling())));
                 }
+                // Builtins live in LLVM's namespace or the target dialect's.
+                if matches!(op, GenericOp::BuiltinCall | GenericOp::BuiltinCallBr)
+                    && !matches!(map.get("callee_name"), Some(DataValue::String(name))
+                        if name.starts_with(b"llvm.") || name.starts_with(b"x86."))
+                {
+                    return Err(self.error(
+                        "builtin call requires an LLVM intrinsic or target builtin callee_name",
+                    ));
+                }
                 let mut record = GenericProps::from_attributes(kind, map).map_err(fail)?;
                 self.module.alias_fact_pool.intern_record(&mut record);
                 self.module.call_attribute_pool.intern_record(&mut record);
