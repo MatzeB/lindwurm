@@ -2612,7 +2612,23 @@ class Parser:
         instruction.volatile = volatile
         instruction.sync_scope = sync_scope
         self._parse_memory_properties(instruction)
+        self._default_atomic_alignment(instruction, new.type)
         return instruction
+
+    def _default_atomic_alignment(
+        self, instruction: AtomicCmpXchg | AtomicRMW, typ: Type
+    ) -> None:
+        """Without `align` an atomicrmw or cmpxchg is aligned to the size of
+        its type, not to its ABI alignment (LangRef), as LLVM's parser fills
+        it in. A size that is no power of two stays without one."""
+        if instruction.align or typ is invalid_type:
+            return
+        try:
+            size = self._module.data_layout.store_size(typ)
+        except LayoutError:
+            return
+        if size > 0 and size & (size - 1) == 0:
+            instruction.align = size
 
     def _parse_atomicrmw(self) -> AtomicRMW | None:
         """`atomicrmw [volatile] <operation> ptr, T value [syncscope]
@@ -2640,6 +2656,7 @@ class Parser:
         instruction.elementwise = elementwise
         instruction.sync_scope = sync_scope
         self._parse_memory_properties(instruction)
+        self._default_atomic_alignment(instruction, value.type)
         return instruction
 
     def _parse_fence(self) -> Fence:

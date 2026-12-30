@@ -34,21 +34,21 @@
   }
   define i1 @compare_exchange(ptr %p, i32 %old, i32 %new, ptr %q) {
   0:
-    %strong = cmpxchg ptr %p, i32 %old, i32 %new seq_cst seq_cst
+    %strong = cmpxchg ptr %p, i32 %old, i32 %new seq_cst seq_cst, align 4
     %weak = cmpxchg weak volatile ptr %p, i32 %old, i32 %new syncscope("singlethread") acquire monotonic, align 4
-    %pointers = cmpxchg ptr %p, ptr %q, ptr null seq_cst monotonic, !note !0
+    %pointers = cmpxchg ptr %p, ptr %q, ptr null seq_cst monotonic, align 8, !note !0
     %loaded = extractvalue { i32, i1 } %strong, 0
     %done = extractvalue { i32, i1 } %weak, 1
     ret i1 %done
   }
   define i32 @read_modify_write(ptr %p, i32 %x, float %f) {
   0:
-    %a = atomicrmw xchg ptr %p, i32 %x seq_cst
-    %b = atomicrmw add ptr %p, i32 %a monotonic
+    %a = atomicrmw xchg ptr %p, i32 %x seq_cst, align 4
+    %b = atomicrmw add ptr %p, i32 %a monotonic, align 4
     %c = atomicrmw volatile nand ptr %p, i32 %b syncscope("singlethread") acq_rel, align 8
-    %d = atomicrmw umax ptr %p, i32 %c seq_cst, !note !0
-    %e = atomicrmw fadd ptr %p, float %f seq_cst
-    %g = atomicrmw usub_sat ptr %p, i32 %d seq_cst
+    %d = atomicrmw umax ptr %p, i32 %c seq_cst, align 4, !note !0
+    %e = atomicrmw fadd ptr %p, float %f seq_cst, align 4
+    %g = atomicrmw usub_sat ptr %p, i32 %d seq_cst, align 4
     ret i32 %g
   }
   !0 = !{}

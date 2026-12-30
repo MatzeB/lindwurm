@@ -25,6 +25,7 @@ from isel.isel import (
     isel_block,
     isel_set_or_enqueue,
 )
+from isel.legalize import known_extended
 from isel.phases import GenericPhase
 from isel.simplify.predicates import swapped
 from isel.wide_integers import MAX_WIDE_BITS
@@ -607,7 +608,13 @@ def _clears_high_bits(value: Value) -> bool:
             mask = g.int_constant(operand)
             if mask is not None and 0 <= mask < 1 << _bits(value):
                 return True
-    return False
+    # A narrow value its type declares zero-extended to 32 bits, written to
+    # W: the old value of a narrow LSE instruction (aarch64/atomics.py).
+    return (
+        g.integer_bits(value) < 32
+        and known_extended(value, ExtensionKind.ZERO, 32)
+        and _writes_w(value)
+    )
 
 
 def _cast(ctx: Context, op: Operation) -> Value | Forward:

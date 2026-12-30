@@ -1,0 +1,135 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i8 @add_i8(ptr, i8)
+declare i16 @xchg_i16(ptr, i16)
+declare i64 @or_i64(ptr, i64)
+declare ptr @xchg_ptr(ptr, ptr)
+declare i1 @cmpxchg_i32(ptr, i32, i32)
+declare i64 @zext_swp_i8(ptr, i8)
+declare i32 @zext_cas_i16(ptr, i16, i16)
+declare i64 @zext_load_acquire_i8(ptr)
+}
+g = import generic
+func @add_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="add", ordering=$g.ordering.monotonic] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// add_i8:
+// 	.cfi_startproc
+// 	ldaddb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.atomic_rmw [align=2, operation="xchg", ordering=$g.ordering.acquire] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// xchg_i16:
+// 	.cfi_startproc
+// 	swpah	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.atomic_rmw [align=8, operation="or", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// or_i64:
+// 	.cfi_startproc
+// 	ldsetal	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xchg_ptr {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<ptr>):
+    %r:llvm<ptr>, %1:state = g.atomic_rmw [align=8, operation="xchg", ordering=$g.ordering.release] %p, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// xchg_ptr:
+// 	.cfi_startproc
+// 	swpl	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cmpxchg_i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i32>, %n:llvm<i32>):
+    %r:llvm<{ i32, i1 }>, %1:state = g.atomic_cmp_xchg [align=4, failure_ordering=$g.ordering.monotonic, success_ordering=$g.ordering.acquire_release] %p, %e, %n, %0
+    %s:llvm<i1> = g.extract_value [indices=(1)] %r
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// cmpxchg_i32:
+// 	.cfi_startproc
+// 	mov	w3, w1
+// 	casal	w3, w2, [x0]
+// 	cmp	w3, w1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_swp_i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %r:llvm<i8>, %1:state = g.atomic_rmw [align=1, operation="xchg", ordering=$g.ordering.monotonic] %p, %v, %0
+    %z:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_swp_i8:
+// 	.cfi_startproc
+// 	swpb	w1, w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_cas_i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<i16>, %n:llvm<i16>):
+    %r:llvm<{ i16, i1 }>, %1:state = g.atomic_cmp_xchg [align=2, failure_ordering=$g.ordering.sequentially_consistent, success_ordering=$g.ordering.sequentially_consistent] %p, %e, %n, %0
+    %o:llvm<i16> = g.extract_value [indices=(0)] %r
+    %z:llvm<i32> = g.zext %o
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// zext_cas_i16:
+// 	.cfi_startproc
+// 	casalh	w1, w2, [x0]
+// 	and	w0, w1, #0xffff
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_load_acquire_i8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %r:llvm<i8>, %1:state = g.load [align=1, ordering=$g.ordering.acquire] %p, %0
+    %z:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_load_acquire_i8:
+// 	.cfi_startproc
+// 	ldaprb	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

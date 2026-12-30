@@ -16,13 +16,17 @@ what selection takes apart is the old value alone.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ir.ir import Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.atomic_expand import atomic_rmw_rule
+from isel.extensions import Extension, ExtensionKind
 from isel.generic_build import build_value
-from isel.generic_ops import CompareProperties, IndicesProperties
+from isel.generic_ops import CompareProperties, IndicesProperties, LegalizedScalarType
+from isel.legalize import R_LEGALIZE_LOAD, ScalarLegalizationContext
 from isel.rewrite import RewriteContext, RewriteRule
 from llvm_ir.instructions import AtomicOrdering, Predicate
 from llvm_ir.types import IntegerType, PointerType, Type, typ_i1
@@ -156,6 +160,48 @@ def _cmpxchg_success(_ctx: RewriteContext, op: Operation) -> bool:
         invalidate_operation(success)
     return True
 
+
+def _declare_zero_extended(
+    _ctx: ScalarLegalizationContext, operation: Operation
+) -> bool:
+    """The old value of a byte or halfword LSE instruction, and what LDARB,
+    LDAPRB and their halfword forms load, arrive zero-extended in their W
+    register, which their type then declares. So does the old value of a
+    CAS, but declared it makes the success comparison of a CAS loop read
+    the expected value after the CAS, which costs a copy on the back edge
+    as long as the allocator puts the old value in another register."""
+    value = operation.results[0]
+    typ = value.type
+    if not isinstance(typ, LegalizedScalarType) or typ.extension is not None:
+        return False
+    source_type = typ.source_type
+    if not isinstance(source_type, IntegerType) or source_type.bits >= typ.carrier_bits:
+        return False
+    value.type = replace(
+        typ,
+        extension=Extension(ExtensionKind.ZERO, source_type.bits, typ.carrier_bits),
+    )
+    return True
+
+
+# For the scalar legalization of aarch64/leaf.py.
+R_DECLARE_ATOMIC_EXTENSION = RewriteRule(
+    _declare_zero_extended, operations=(ops.I_AtomicRMW,)
+)
+
+
+def _acquiring_load(ctx: ScalarLegalizationContext, operation: Operation) -> bool:
+    """An acquiring load declares its value zero-extended, then is
+    legalized as any load: the first rule that succeeds is the only one."""
+    ordering = operation.props(ops.MemoryAccessProperties).ordering
+    if ordering is None or not acquires(ordering):
+        return False
+    declared = _declare_zero_extended(ctx, operation)
+    return R_LEGALIZE_LOAD.callback(ctx, operation) or declared
+
+
+# Before the shared load rule.
+R_DECLARE_ACQUIRING_LOAD = RewriteRule(_acquiring_load, operations=(ops.I_Load,))
 
 ATOMIC_REWRITES = (
     atomic_rmw_rule(native_atomic_rmw, frozenset(_SIZES), load_bits=64),

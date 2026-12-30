@@ -32,6 +32,7 @@ from mir.mistate import type_state
 from mir.registers import Register
 from passes.refusal import RefusedInputError
 
+from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts
 from .gen import registers as r
 from .policy import AArch64Policy
@@ -60,7 +61,12 @@ class IntegerCarriers(ScalarLegalizationPolicy):
 
 
 CARRIERS = IntegerCarriers(
-    (*SCALAR_LEGALIZATION_RULES, R_FORM_EXTENDING_LOAD),
+    (
+        R_DECLARE_ACQUIRING_LOAD,
+        *SCALAR_LEGALIZATION_RULES,
+        R_FORM_EXTENDING_LOAD,
+        R_DECLARE_ATOMIC_EXTENSION,
+    ),
     extending_load_forms=frozenset(
         (kind, bits, width)
         for kind in (ExtensionKind.SIGN, ExtensionKind.ZERO)

@@ -497,6 +497,16 @@ expected one, so that selection takes apart only the old value, which
 `extractvalue 0` reads. Even an old value nothing reads gets a register:
 an acquiring form that writes the zero register need not acquire.
 
+The old value of a byte or halfword LSE instruction, and what LDARB,
+LDAPRB and their halfword forms load, arrive zero-extended in their W
+register; scalar legalization declares this in their types
+(aarch64/atomics.py), so that a following `zext` costs nothing. The old
+value of a CAS is zero-extended as well but not declared: the success
+comparison of a CAS loop would then read the expected value after the CAS,
+and the allocator answers that with a copy on the back edge. An
+`atomicrmw` or `cmpxchg` without `align` has the size of its type as its
+alignment, which the parser fills in as LLVM's does.
+
 Without LSE, where llc makes loops of exclusive accesses or calls the
 helpers of `-moutline-atomics`, and at 128 bits, atomic read-modify-writes
 and compare-exchanges are refused.
