@@ -38,6 +38,7 @@ from regalloc.callee_saves import (
 
 from .gen import instructions as i
 from .gen import registers as r
+from .memory import LOADS, STORES
 from .policy import AArch64Policy
 from .stack import STACK_ADDRESS, STACK_LOAD, STACK_STORE, StackProperties
 
@@ -138,7 +139,16 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             slots[reg].pushed = reg
     offset = 0
     for slot in function.stack_objects:
-        if slot.pushed is None:
+        if slot.outgoing_offset is not None:
+            slot.offset = slot.outgoing_offset
+            # A narrow value can own a whole eight-byte argument slot.
+            offset = max(offset, slot.offset + max(slot.size_bytes, slot.alignment))
+    for slot in function.stack_objects:
+        if (
+            slot.pushed is None
+            and slot.incoming_offset is None
+            and slot.outgoing_offset is None
+        ):
             offset = _align(offset, slot.alignment)
             slot.offset = offset
             offset += slot.size_bytes
@@ -150,6 +160,9 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     size = _align(offset)
     if size >= 1 << 31:
         raise RefusedInputError(f"@{function.name}: unsupported frame size {size}")
+    for slot in function.stack_objects:
+        if slot.incoming_offset is not None:
+            slot.offset = size + slot.incoming_offset
     function.frame_size = size
     local = size - _align(8 * len(slots)) if slots and size > 512 else 0
     return Frame(
@@ -194,21 +207,23 @@ def _access(
     offset: int,
     regs: tuple[Register, ...],
     store: dict[Register, Value] | None = None,
+    width: int = 8,
 ) -> Operation:
     pair = len(regs) == 2
     if store is not None:
-        name = i.I_STPXi if pair else i.I_STRXui
+        name = i.I_STPXi if pair else STORES[width * 8].scaled
     else:
-        name = i.I_LDPXi if pair else i.I_LDRXui
-    if offset >= 32768:
+        name = i.I_LDPXi if pair else LOADS[width * 8].scaled
+    if offset >= width * 4096:
         sp = _add(ops, block, sp, r.R_X16, offset)
         offset = 0
-    op = Operation(name, block, name.properties_type(offset=offset, align=8))
+    op = Operation(name, block, name.properties_type(offset=offset, align=width))
+    sub = r.AArch64SubReg.sub_32 if width < 8 else None
     for reg in regs:
         if store is None:
-            op.add_result(FixedRegisterResult(reg))
+            op.add_result(FixedRegisterResult(reg, sub))
         else:
-            add_mi_operand(op, FixedRegisterOperand(reg), store[reg])
+            add_mi_operand(op, FixedRegisterOperand(reg, sub), store[reg])
     add_mi_operand(op, FixedRegisterOperand(_reg(sp)), sp)
     add_mi_operand(op, type_state, state)
     op.add_result(type_state)
@@ -278,7 +293,16 @@ def _lower(op: Operation, sp: Value) -> None:
             store = {reg: value}
         else:
             reg = _reg(op.results[0])
-        access = _access(ops, block, sp, input_state(op), offset, (reg,), store)
+        access = _access(
+            ops,
+            block,
+            sp,
+            input_state(op),
+            offset,
+            (reg,),
+            store,
+            op.props(StackProperties).slot.size_bytes,
+        )
         for old, new in zip(op.results, access.results, strict=True):
             replace_uses_with(old, new)
     pos = block.operations.index(op)
@@ -291,10 +315,16 @@ def lower_aarch64_frame(function: MIFunction) -> None:
     assert isinstance(policy, AArch64Policy)
     frame = _layout(function, policy)
     function.add_property(FRAME_LAYOUTED)
-    if frame.size:
-        sp, state = _prologue(function, frame)
+    if function.stack_objects:
+        if frame.size:
+            sp, state = _prologue(function, frame)
+        else:
+            state = function.entry().arguments[0]
+            sp = next(
+                v for v in function.entry().arguments if assigned_register(v) is r.R_SP
+            )
         for block in function.blocks[:-1]:
-            if block.terminator().name is i.I_RET:
+            if frame.size and block.terminator().name is i.I_RET:
                 _epilogue(block.terminator(), sp, frame)
         remove_unused(function, frame.incoming, _HOOKS)
         for block in function.blocks[:-1]:

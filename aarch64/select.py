@@ -9,6 +9,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
+from isel.calling_convention import StackBlock
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import I_PtrAdd
 from isel.isel import (
@@ -26,6 +27,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
+from llvm_ir.types import FunctionType
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.definition_order import definition_order
 from mir.mifunction import (
@@ -62,7 +64,7 @@ from .calls import BL, BLR, CallProperties
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
-from .leaf import boundary, call_registers, check_leaf_types, leaf_convention
+from .leaf import boundary, call_locations, check_leaf_types, leaf_convention
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
 from .stack import (
@@ -649,9 +651,23 @@ def _check_operation(
         return
     if op.name is ops.I_BuiltinCall:
         name = op.props(ops.BuiltinCallProperties).callee_name
+        if name.split(".")[:2] == ["llvm", "va_end"]:
+            return
+        if (
+            name.split(".")[:2] == ["llvm", "va_start"]
+            and isinstance(function.policy, AArch64Policy)
+            and function.policy.darwin
+        ):
+            decl = function.declaration
+            if (
+                decl is not None
+                and isinstance(decl.value_type, FunctionType)
+                and decl.value_type.variable_arguments
+            ):
+                return
         raise RefusedInputError(f"@{function.name}: unsupported AArch64 call @{name}")
     if op.name is ops.I_Call:
-        call_registers(function, op)
+        call_locations(function, op)
         return
     if op.name is ops.I_Alloca:
         _fixed_slot(function, op)
@@ -721,8 +737,41 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     return selected.add_result(type_state)
 
 
+def _argument_slot(ctx: Context, loc: StackBlock, *, incoming: bool) -> StackProperties:
+    props = StackProperties()
+    slot = StackObject(loc.size, loc.align)
+    if incoming:
+        slot.incoming_offset = loc.offset
+    else:
+        slot.outgoing_offset = loc.offset
+    get_stack_object_name(ctx.function, slot)
+    props.slot = slot
+    return props
+
+
+def _incoming(ctx: Context, loc: StackBlock) -> Value:
+    load = new_mi_operation(
+        STACK_LOAD, ctx.entry, _argument_slot(ctx, loc, incoming=True)
+    )
+    add_mi_operand(load, type_state, frame_setup(ctx.function))
+    typ = RegisterClassResult(r.CLS_GPR64)
+    value = load.add_result(typ)
+    load.add_result(type_state)
+    return value
+
+
+def _outgoing(ctx: Context, arg: Value, loc: StackBlock, state: Value) -> Value:
+    store = new_mi_operation(
+        STACK_STORE, ctx.block, _argument_slot(ctx, loc, incoming=False)
+    )
+    read = RegisterClassOperand(r.CLS_GPR64)
+    isel_set_or_enqueue(ctx, add_mi_operand(store, read), arg)
+    add_mi_operand(store, type_state, state)
+    return store.add_result(type_state)
+
+
 def _call(ctx: Context, op: Operation, state: Value) -> Value:
-    regs = call_registers(ctx.source, op)
+    regs = call_locations(ctx.source, op)
     target = op.operands[0].value
     symbol = g.payload(target)
     if isinstance(symbol, Function):
@@ -733,12 +782,15 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
         )
     else:
         call = new_mi_operation(BLR, ctx.block)
-    add_mi_operand(call, type_state, state)
+    dependency = add_mi_operand(call, type_state, state)
     if call.name is BLR:
         isel_set_or_enqueue(
             ctx, add_mi_operand(call, RegisterClassOperand(r.CLS_GPR64)), target
         )
     for index, (arg, reg) in enumerate(zip(g.call_arguments(op), regs, strict=True)):
+        if isinstance(reg, StackBlock):
+            state = _outgoing(ctx, arg, reg, state)
+            continue
         constraint = boundary(ctx.source, arg, reg)
         operand = add_mi_operand(
             call, FixedRegisterOperand(reg, constraint.subregister_index)
@@ -755,6 +807,7 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
             operand.set(_extend(ctx, arg, _bits(arg), 32, ext == "signext"))
         else:
             isel_set_or_enqueue(ctx, operand, arg)
+    dependency.set(state)
     after = call.add_result(type_state)
     call.add_result(FixedRegisterResult(r.R_LR))
     for result in op.results:
@@ -777,20 +830,44 @@ def _save_link(ctx: Context) -> None:
     ctx.saved_link = store.add_result(type_state)
 
 
+def _va_start(ctx: Context, op: Operation, state: Value) -> Value:
+    # Darwin va_list is a pointer to the first unnamed stack argument.
+    loc = StackBlock(ctx.calling_convention.stack_end(), 8, 8)
+    address = new_mi_operation(
+        STACK_ADDRESS, ctx.entry, _argument_slot(ctx, loc, incoming=True)
+    )
+    add_mi_operand(address, type_state, frame_setup(ctx.function))
+    first = address.add_result(RegisterClassResult(r.CLS_GPR64))
+    store = new_mi_operation(i.I_STRXui, ctx.block, i.STRXuiProperties(0, align=8))
+    _inputs(ctx, store, (first, op.operands[0].value))
+    add_mi_operand(store, type_state, state)
+    return store.add_result(type_state)
+
+
 def _effects(ctx: Context, entry: Block, order: list[Operation]) -> dict[Value, Value]:
     """Build the state DAG in definition order. The data inputs of
     every transfer use the same worklist as the returned value."""
     states = {entry.arguments[0]: ctx.block.arguments[0]}
     if entry is ctx.source.entry() and ctx.saved_link is not None:
         states[entry.arguments[0]] = ctx.saved_link
+    previous_call = states[entry.arguments[0]]
     for op in order:
-        if op.name is ops.I_Call:
+        if op.name is ops.I_BuiltinCall:
+            state = states[input_state(op)]
+            if op.props(ops.BuiltinCallProperties).callee_name.split(".")[:2] == [
+                "llvm",
+                "va_start",
+            ]:
+                state = _va_start(ctx, op, state)
+        elif op.name is ops.I_Call:
+            # Otherwise independent calls can reuse the same outgoing slots.
             source = optional_input_state(op)
-            state = _call(
-                ctx,
-                op,
-                states[source] if source is not None else arbitrary_state(ctx.function),
+            dependency = (
+                previous_call
+                if source is None
+                else join_states(ctx.block, (states[source], previous_call))
             )
+            previous_call = state = _call(ctx, op, dependency)
             if not any(v.type is type_state for v in op.results):
                 continue
         elif op.name is STATE_JOIN:
@@ -896,7 +973,17 @@ def aarch64_select_instructions(
     ctx = isel_begin_function(Context, leaf_convention(source), source)
     ctx.function.policy = policy
     ctx.zero = ctx.entry.add_argument(FixedRegisterResult(r.R_XZR))
-    for arg, selected in zip(source.entry().arguments[1:], ctx.arguments, strict=True):
+    arguments = iter(ctx.arguments)
+    for arg, loc in zip(
+        source.entry().arguments[1:],
+        ctx.calling_convention.argument_locations,
+        strict=True,
+    ):
+        if isinstance(loc, StackBlock):
+            if arg.uses:
+                ctx.value_map[arg] = _incoming(ctx, loc)
+            continue
+        selected = next(arguments)
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected

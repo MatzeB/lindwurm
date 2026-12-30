@@ -8,7 +8,7 @@ from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes, call_argument_types
-from isel.calling_convention import CallingConvention
+from isel.calling_convention import CallingConvention, StackBlock
 from isel.extensions import ExtensionKind
 from isel.generic_print import type_text
 from isel.legalize import (
@@ -140,13 +140,14 @@ _ARGUMENT_ATTRIBUTES = frozenset(
 ) | {"sret", "returned"}
 
 
-def _registers(
+def _locations(
     function: MIFunction,
     convention: int,
     types: tuple[LLVMType, ...],
     result: LLVMType,
     attributes: list[tuple[Attribute, ...]],
-) -> list[Register]:
+    fixed: int | None = None,
+) -> list[Register | StackBlock]:
     if convention:
         name = CALLING_CONVENTION_NAMES.get(convention, str(convention))
         raise RefusedInputError(
@@ -161,9 +162,12 @@ def _registers(
             raise RefusedInputError(
                 f"@{function.name}: unsupported ABI type {type_text(typ)}"
             )
-    regs = []
+    policy = function.policy
+    darwin = isinstance(policy, AArch64Policy) and policy.darwin
+    regs: list[Register | StackBlock] = []
+    offset = 0
     ordinary = 0
-    for typ, attrs in zip(types, attributes, strict=True):
+    for index, (typ, attrs) in enumerate(zip(types, attributes, strict=True)):
         for attr in attrs:
             if attr.name not in _ARGUMENT_ATTRIBUTES:
                 raise RefusedInputError(
@@ -178,16 +182,24 @@ def _registers(
                 raise RefusedInputError(f"@{function.name}: unsupported sret signature")
             regs.append(r.R_X8)
         else:
-            if ordinary == len(_ARGUMENTS):
-                raise RefusedInputError(
-                    f"@{function.name}: unsupported AArch64 stack arguments"
-                )
-            regs.append(_ARGUMENTS[ordinary])
-            ordinary += 1
+            unnamed = darwin and fixed is not None and index >= fixed
+            if ordinary < len(_ARGUMENTS) and not unnamed:
+                regs.append(_ARGUMENTS[ordinary])
+                ordinary += 1
+                continue
+            # The slot spacing and the width actually accessed are separate.
+            bits = typ.bits if isinstance(typ, IntegerType) else 64
+            size = 1 if bits <= 8 else 2 if bits <= 16 else 4 if bits <= 32 else 8
+            align = size if darwin and not unnamed else 8
+            offset = (offset + align - 1) & -align
+            regs.append(StackBlock(offset, size, align))
+            offset += align
     return regs
 
 
-def call_registers(function: MIFunction, call: Operation) -> list[Register]:
+def call_locations(
+    function: MIFunction, call: Operation
+) -> list[Register | StackBlock]:
     props = g.call_properties(call)
     if props.tail_kind is TailCallKind.MUSTTAIL:
         raise RefusedInputError(f"@{function.name}: unsupported AArch64 musttail")
@@ -207,22 +219,15 @@ def call_registers(function: MIFunction, call: Operation) -> list[Register]:
                 f"@{function.name}: unsupported AArch64 callee {name}"
             )
     types = tuple(call_argument_types(call))
-    policy = function.policy
-    if (
-        isinstance(policy, AArch64Policy)
-        and policy.darwin
-        and props.function_type.variable_arguments
-        and len(types) > len(tuple(props.function_type.parameter_types))
-    ):
-        raise RefusedInputError(
-            f"@{function.name}: unsupported variadic call arguments"
-        )
-    return _registers(
+    return _locations(
         function,
         props.calling_convention,
         types,
         props.function_type.return_type,
         [call_argument_attributes(call, k) for k in range(len(types))],
+        len(tuple(props.function_type.parameter_types))
+        if props.function_type.variable_arguments
+        else None,
     )
 
 
@@ -234,7 +239,7 @@ def leaf_convention(function: MIFunction) -> CallingConvention:
     if decl is not None:
         typ = decl.value_type
         assert isinstance(typ, FunctionType)
-        inputs = _registers(
+        inputs = _locations(
             function,
             decl.calling_convention,
             tuple(typ.parameter_types),
@@ -242,13 +247,19 @@ def leaf_convention(function: MIFunction) -> CallingConvention:
             [a.attributes for a in decl.arguments],
         )
     else:
-        inputs = list(_ARGUMENTS[: len(args)])
+        inputs = _locations(
+            function,
+            0,
+            tuple(g.value_type(arg) for arg in args),
+            typ_void,
+            [() for _ in args],
+        )
     if len(args) != len(inputs) or len(results) > 1:
         raise RefusedInputError(
-            f"@{function.name}: unsupported AArch64 stack arguments or multiple returns"
+            f"@{function.name}: mismatched AArch64 ABI parameters or multiple returns"
         )
     return CallingConvention(
-        arguments=inputs,
+        arguments=[reg for reg in inputs if isinstance(reg, Register)],
         argument_locations=list(inputs),
         return_values=list(_ARGUMENTS[: len(results)]),
         callee_saves=list(_SAVED),
@@ -260,10 +271,12 @@ def plan_aarch64_abi(function: MIFunction) -> None:
     """Constrain the generic entry and exit without inserting copies."""
     cc = leaf_convention(function)
     for block, regs in (
-        (function.entry(), cc.arguments),
+        (function.entry(), cc.argument_locations),
         (function.exit(), cc.return_values),
     ):
         for value, reg in zip(block.arguments[1:], regs, strict=True):
+            if not isinstance(reg, Register):
+                continue
             typ = value.type
             if not isinstance(typ, (ops.LLVMValueType, ops.LegalizedScalarType)):
                 raise RefusedInputError(

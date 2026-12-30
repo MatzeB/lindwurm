@@ -93,10 +93,11 @@ def test_linux_va_start_refused() -> None:
 declare void @llvm.va_start.p0(ptr)""")
 
 
-def test_no_stack_arguments() -> None:
+def test_stack_argument_without_local_frame() -> None:
     args = ", ".join(f"i32 %a{n}" for n in range(9))
-    with pytest.raises(RefusedInputError, match=r"@f: .*stack arguments"):
-        compile_leaf(f"define i32 @f({args}) {{\n  ret i32 %a8\n}}")
+    asm = compile_leaf(f"define i32 @f({args}) {{\n  ret i32 %a8\n}}")
+    assert "ldr\tw0, [sp]" in asm
+    assert "sub\tsp" not in asm
 
 
 @pytest.mark.parametrize("script", ["cg_test.py", "llpc_backend.py"])

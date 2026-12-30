@@ -129,7 +129,11 @@ def _rematerialize(before: Operation, value: Value) -> Value:
         assert operand.value.type is type_state
         add_mi_operand(op, type_state, operand.value)
     before.block.operations.insert(before.block.operations.index(before), op)
-    return op.add_result(stand_in_type(value, value.type.register_class))
+    result = op.add_result(stand_in_type(value, value.type.register_class))
+    if source.name is STACK_LOAD:
+        # A stack argument is read from the frame-ready state.
+        op.add_result(type_state)
+    return result
 
 
 def aarch64_allocate_registers(function: MIFunction, *, check: bool = False) -> None:

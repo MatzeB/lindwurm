@@ -95,7 +95,7 @@ def _resolve_slot(
     parse: Parser, props: StackProperties, key: str, address: bool
 ) -> None:
     slot = parse.stack_object_named(key)
-    if slot is None or (not address and slot.size_bytes != 8):
+    if slot is None or (not address and slot.size_bytes not in (1, 2, 4, 8)):
         raise parse.fail(f"invalid stack slot {key}")
     props.slot = slot
 

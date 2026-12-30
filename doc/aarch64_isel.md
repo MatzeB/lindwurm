@@ -133,7 +133,7 @@ the target check refuses unsupported types and control flow. This establishes
 the vector phase. The ordinary constant, wide-integer and scalar stages
 can then use the same phase checks as other targets.
 
-Integer and pointer arguments occupy W0 through W7 or their X registers,
+The first eight integer and pointer arguments occupy W0 through W7 or their X registers,
 and a result uses W0 or X0. The ABI stage marks the boundary arguments.
 Selection recovers the assignment from a standalone function too. Transfers and the
 return edge request their data operands on one worklist. Select each
@@ -323,7 +323,18 @@ the frame record takes over, remove both transfers, including the old
 reload's state dependency. A tail hint still emits a call and a return.
 Refuse `musttail`, unsupported conventions and multi-register returns.
 
-Linux passes unnamed integer arguments in the ordinary sequence.
-Darwin unnamed arguments and calls with stack arguments still need
-stack argument lowering. Refuse Linux `llvm.va_start` until the register
-save area can include Q registers.
+## Integer stack arguments
+
+Linux continues the ordinary argument sequence for unnamed arguments
+and reserves eight bytes per stack argument. Darwin packs named stack
+arguments at natural alignment. Its unnamed arguments always start on
+the stack, each in an eight-byte slot. Transfer the width of the value
+in both cases. A Darwin `va_list` points just beyond the named stack
+arguments rounded up to eight. Refuse Linux `llvm.va_start` until the
+register save area can include Q registers.
+
+Represent incoming arguments relative to the entry SP. Frame lowering
+adds the frame size to reach them from the body's SP. Reserve the largest
+outgoing area once at offset zero. Stores feed the call state. Thread
+that state between calls in definition order even where attributes leave
+the calls independent, as they can use the same outgoing bytes.
