@@ -5,6 +5,27 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Shared assembly syntax and debug directives
+
+The shared TLS, placement, inline assembly, DWARF and symbol changes
+through `ea8b12de5` preserved the release output of `ff4496a18` over
+14,476 files in each of three modes. The inline assembly comparison
+matched all 25,000 constraint and template cases before and after the
+move, including refusals, both dialects and both scoring modes.
+
+No local corpus input had a debug compile unit. The assembly comparison
+covered 12 x86 debug inputs (11 full, one line tables only) and one
+plain control in `test/debuginfo`. Eight MIR inputs there checked DWARF
+dumps. For more coverage, Clang 23 compiled six C and seven C++ sources
+from its tests and the LLVM test suite for Haswell tuned for znver4
+with `-O2 -g`, again with `-fPIC`, and one with `-gsplit-dwarf`.
+All 27 assemblies matched the unmodified Python pin and the previous
+Rust compiler. Eight inputs had TLS globals, ten had COMDAT functions
+and six had landing pads. A further 48 generated C and C++ cases at
+O0 and O2 covered DWARF 4 and 5, full debug, line tables and split
+DWARF. They matched both the previous compiler and Python with the
+frame changes, and all 48 assembled objects passed `llvm-dwarfdump --verify`.
+
 ## Unwritten callee saves
 
 Compared with `f1cc0da65`, `e99554964` drops saves when the body never
@@ -49,6 +70,27 @@ tuned for znver4 with static relocation, measured with perf.
 | reader | 94,840,887,397 | 94,882,882,778 | +0.0443% |
 | sqlite3 | 39,172,587,973 | 39,189,353,890 | +0.0428% |
 | Total | 271,919,096,146 | 272,012,899,146 | +0.0345% |
+
+## Runtime of the join and carried-register changes
+
+We compared release `5faef79c4` with `f1cc0da65` on CPU 7 in a quiet
+window, 16 alternating pairs per workload. All outputs matched the
+references. The target was Haswell tuned for znver4, with PGO and
+ThinLTO except for plain xz. The cycle columns are separate medians
+in millions of user cycles. The percentages are quartiles of the
+within-pair change, where negative means fewer cycles.
+
+| Workload | Old M cycles | New M cycles | Q1 | Median | Q3 |
+|---|---:|---:|---:|---:|---:|
+| zlib inflate | 12,662.336 | 12,636.669 | -0.3346% | -0.2119% | +0.0394% |
+| xz decode, plain | 4,992.184 | 4,996.769 | -0.0507% | +0.1109% | +0.1935% |
+| bzip2 decode | 12,227.484 | 12,230.044 | -0.1215% | +0.0439% | +0.1704% |
+| GCC train.integrate | 937.703 | 938.832 | -0.0716% | +0.1284% | +0.3350% |
+| OpenSSL SHA256 control | 1,113.859 | 1,113.996 | -0.0127% | +0.0116% | +0.0276% |
+
+Every interquartile range included zero. Even the 7,002,196 fewer
+executed register moves in xz gave no clear cycle change. We kept
+both allocator changes.
 
 ## Join ties and carried registers
 
