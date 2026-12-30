@@ -11,6 +11,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from mir.mioperation import MIOperationName
 
 from .gen import instructions as i
+from .matchers import left_shift
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,11 +68,9 @@ def address(
                 return forms.unscaled, (base,), {"offset": offset}
         else:
             shift = 0
-            if size > 1 and g.matches(index, ops.I_Mul, ops.I_Shl):
-                source, scale = g.data_inputs(g.operation(index))
-                if g.int_constant(scale) == (
-                    size if index.owner.name is ops.I_Mul else size.bit_length() - 1
-                ):
+            if size > 1 and (scaled := left_shift(index)):
+                source, amount = scaled
+                if 1 << amount == size:
                     shift = 1
                     index = source
             if g.matches(index, ops.I_SExt, ops.I_ZExt):

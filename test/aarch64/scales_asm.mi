@@ -1,0 +1,158 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @mul8(i64)
+declare ptr @add8(ptr, i64)
+declare i64 @load8(ptr, i64)
+declare i64 @sxtw(i64, i32)
+declare i64 @uxtw(i64, i32)
+declare i64 @too_far(i64, i32)
+declare i32 @minus8(i32)
+declare i32 @field(i32)
+declare void @scaled_store(ptr, i64, i64)
+}
+g = import generic
+func @mul8 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8]
+    %r:llvm<i64> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mul8:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #61, #60
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add8 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// add8:
+// 	.cfi_startproc
+// 	add	x0, x0, x1, lsl #3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load8 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %x
+    %v:llvm<i64>, %1:state = g.load %r, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load8:
+// 	.cfi_startproc
+// 	ldr	x0, [x0, x1, lsl #3]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sxtw {
+  ^entry(%0:state, %base:llvm<i64>, %index:llvm<i32>):
+    %1:llvm<i64> = g.iconst [8]
+    %i:llvm<i64> = g.sext %index
+    %m:llvm<i64> = g.mul %1, %i
+    %r:llvm<i64> = g.add %base, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sxtw:
+// 	.cfi_startproc
+// 	add	x0, x0, w1, sxtw #3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uxtw {
+  ^entry(%0:state, %base:llvm<i64>, %index:llvm<i32>):
+    %i:llvm<i64> = g.zext %index
+    %1:llvm<i64> = g.iconst [4]
+    %m:llvm<i64> = g.shl %i, %1
+    %r:llvm<i64> = g.add %base, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// uxtw:
+// 	.cfi_startproc
+// 	add	x0, x0, w1, uxtw #4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @too_far {
+  ^entry(%0:state, %base:llvm<i64>, %index:llvm<i32>):
+    %i:llvm<i64> = g.sext %index
+    %1:llvm<i64> = g.iconst [32]
+    %m:llvm<i64> = g.mul %i, %1
+    %r:llvm<i64> = g.sub %base, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// too_far:
+// 	.cfi_startproc
+// 	sbfm	x1, x1, #0, #31
+// 	sub	x0, x0, x1, lsl #5
+// 	ret
+// 	.cfi_endproc
+// ```
+func @minus8 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-8]
+    %r:llvm<i32> = g.mul %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// minus8:
+// 	.cfi_startproc
+// 	sub	w0, wzr, w0, lsl #3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @field {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [8]
+    %t:llvm<i32> = g.mul %1, %x
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<i32> = g.ashr %t, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// field:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #4, #28
+// 	ret
+// 	.cfi_endproc
+// ```
+func @scaled_store {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>, %v:llvm<i64>):
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %x
+    %1:state = g.store %v, %r, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// scaled_store:
+// 	.cfi_startproc
+// 	str	x2, [x0, x1, lsl #3]
+// 	ret
+// 	.cfi_endproc
+// ```

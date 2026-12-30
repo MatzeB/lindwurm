@@ -82,6 +82,7 @@ from .leaf import (
     leaf_convention,
     only_without_code,
 )
+from .matchers import left_shift
 from .moves import MOVaddr
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
@@ -329,14 +330,16 @@ _SHIFT: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
     ops.I_LShr: (i.I_LSRVWr, i.I_LSRVXr),
     ops.I_AShr: (i.I_ASRVWr, i.I_ASRVXr),
 }
-_SHIFT_CODE: dict[OperationName, int] = {ops.I_Shl: 0, ops.I_LShr: 64, ops.I_AShr: 128}
+_SHIFT_CODE: dict[OperationName, int] = {ops.I_LShr: 64, ops.I_AShr: 128}
 
 
 def _shifted(value: Value) -> tuple[Value, int] | None:
     name = value.owner.name
-    if name not in _SHIFT or len(value.uses) != 1:
+    if len(value.uses) != 1:
         return None
-    if name is not ops.I_Shl and g.integer_bits(value) != _width(value):
+    if shifted := left_shift(value):
+        return shifted
+    if name not in _SHIFT_CODE or g.integer_bits(value) != _width(value):
         return None
     source, amount = g.data_inputs(g.operation(value))
     n = g.int_constant(amount)
@@ -431,6 +434,11 @@ def _extension(bits: int, signed: bool) -> int:
 def _extended(value: Value) -> tuple[Value, int] | None:
     if len(value.uses) != 1:
         return None
+    shift = 0
+    if scaled := left_shift(value):
+        value, shift = scaled
+        if shift > 4 or len(value.uses) != 1:
+            return None
     name = value.owner.name
     if name in (ops.I_ZExt, ops.I_SExt):
         (source,) = g.data_inputs(g.operation(value))
@@ -453,7 +461,7 @@ def _extended(value: Value) -> tuple[Value, int] | None:
         return None
     if bits not in (8, 16, 32) or bits >= _bits(value):
         return None
-    return source, _extension(bits, name is ops.I_SExt)
+    return source, _extension(bits, name is ops.I_SExt) | shift
 
 
 def _binary(ctx: Context, op: Operation) -> Value:
@@ -556,6 +564,11 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
     )
 
 
+def _lsl(ctx: Context, value: Value, width: int, amount: int) -> Value:
+    name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+    return _instruction(ctx, name, value, immr=-amount % width, imms=width - 1 - amount)
+
+
 def _shift(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
@@ -576,15 +589,13 @@ def _shift(ctx: Context, op: Operation) -> Value:
     else:
         name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
     if op.name is ops.I_Shl:
-        return _instruction(ctx, name, lhs, immr=-n % width, imms=width - 1 - n)
-    if g.matches(lhs, ops.I_Shl) and len(lhs.uses) == 1 and n < bits:
-        source, amount = g.data_inputs(g.operation(lhs))
-        left = g.int_constant(amount)
-        if left is not None and 0 <= left < bits:
-            # A wrapped rotation inserts the field above zero low bits.
-            return _instruction(
-                ctx, name, source, immr=(n - left) % width, imms=bits - 1 - left
-            )
+        return _lsl(ctx, lhs, width, n)
+    if len(lhs.uses) == 1 and n < bits and (pair := left_shift(lhs)):
+        source, left = pair
+        # A wrapped rotation inserts the field above zero low bits.
+        return _instruction(
+            ctx, name, source, immr=(n - left) % width, imms=bits - 1 - left
+        )
     return _instruction(ctx, name, lhs, immr=n, imms=bits - 1)
 
 
@@ -638,7 +649,17 @@ def _unary(ctx: Context, op: Operation) -> Value:
 
 
 def _multiply(ctx: Context, op: Operation) -> Value:
+    width = _width(op.results[0])
+    if shifted := left_shift(op.results[0]):
+        source, amount = shifted
+        return _lsl(ctx, source, width, amount)
     lhs, rhs = g.data_inputs(op)
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    number = g.int_constant(rhs)
+    if number is not None and number < 0 and number.bit_count() == 1:
+        sub = i.I_SUBWrs if width == 32 else i.I_SUBXrs
+        return _instruction(ctx, sub, None, lhs, shift=number.bit_length() - 1)
     return _instruction(
         ctx, i.I_MADDWrrr if _width(lhs) == 32 else i.I_MADDXrrr, lhs, rhs, None
     )

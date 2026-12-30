@@ -266,8 +266,14 @@ low bits or twelve bits shifted left by twelve. Negating a constant can
 exchange ADD and SUB. Prefer the cheaper materialization, with addition
 winning ties.
 
+Read multiplication by a power of two as a left shift, including scales
+introduced by GEP. This lets arithmetic, bit-field operations and indexed
+loads and stores absorb the same scales. A standalone negative power of
+two uses subtraction of a shifted register from zero.
+
 ADD, SUB and CMP can absorb extension of a byte, halfword or word in
-their second operand. Recognize explicit extensions and low masks.
+their second operand, optionally followed by a left shift of up to four.
+Recognize explicit extensions and low masks.
 Commute ADD or swap the comparison predicate to put the extension
 second. For a narrow compare extend the first input explicitly and
 the second in CMP if the width permits. Prefer a load that can supply
