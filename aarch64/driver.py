@@ -187,6 +187,7 @@ def _options(args: Namespace, sections: SectionOptions) -> AArch64Options:
     return AArch64Options(
         static_relocation=args.relocation_model == "static",
         check_regalloc=args.check_regalloc,
+        regalloc_experiments=frozenset(args.regalloc_experiment),
         strip_definitions=True,
         section_layout=sections.enabled,
     )

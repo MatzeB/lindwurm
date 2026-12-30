@@ -101,6 +101,8 @@ from .strength_reduction import aarch64_strength_reduce
 class AArch64Options:
     static_relocation: bool = False
     check_regalloc: bool = False
+    # Default-off allocator alternatives (regalloc/context.py).
+    regalloc_experiments: frozenset[str] = frozenset()
     strip_definitions: bool = False
     section_layout: bool = False
     # Even without -function-sections, explicit names can need unique IDs
@@ -487,6 +489,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(
             aarch64_allocate_registers,
             StageContext.mir,
+            arguments=lambda state: (state.options.regalloc_experiments,),
             role=StageRole.CLASSES_FINAL,
             full_after=True,
         ),

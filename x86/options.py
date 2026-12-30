@@ -439,7 +439,7 @@ def capture_codegen_argument(option: str) -> bool:
 
 # Declared with the options of the x86 pipeline for --help's order, but
 # common to every target, which reads it or not.
-COMMON_OPTIONS = frozenset({"--relocation-model"})
+COMMON_OPTIONS = frozenset({"--relocation-model", "--regalloc-experiment"})
 # The x86 options among the LLVM-style flags of add_codegen_arguments().
 _X86_CODEGEN_OPTIONS = frozenset({"-x86-asm-syntax"})
 

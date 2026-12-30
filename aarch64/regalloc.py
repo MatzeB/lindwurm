@@ -275,7 +275,9 @@ def _check_asm_registers(function: MIFunction, reserved: int) -> None:
                 )
 
 
-def aarch64_allocate_registers(function: MIFunction) -> None:
+def aarch64_allocate_registers(
+    function: MIFunction, experiments: frozenset[str] = frozenset()
+) -> None:
     units = _policy_units(function)
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
     live = compute_liveness(modeled, function)
@@ -299,6 +301,7 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
         long_recreation=_long_recreation,
         keep_long_recreations=True,
         release_sparse_recipes=True,
+        experiments=experiments,
     )
     try:
         allocate_registers(ctx, function)
