@@ -737,8 +737,7 @@ pub fn simplify_with_replaced(
     // An operation that is no generic one has no rule.
     let name = name?;
     if allow_refinement {
-        // Python passes `operation.properties` here, not the operation.
-        let result = query(sx, name, &operands, &ty, recurse, Props::Record(operation));
+        let result = query(sx, name, &operands, &ty, recurse, Props::Op(operation));
         // The query may give back the term itself: no replacement.
         return result.filter(|result| !same(sx, result, term));
     }

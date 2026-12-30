@@ -29,11 +29,8 @@ those modules import.
 
 Found while porting `isel/simplify/`. Rust copies each until Python changes it.
 
-- [ ] `binary.simplify_with_replaced` (refining path) and `insert_extract_value.py` (`_indices` of
-  `extract.properties` / `insertion.properties`) pass an operation's properties where the code
-  expects the operation, so flags, predicates and indices are lost: an `icmp` never simplifies
-  there, and `insertvalue.extract-roundtrip` / `extractvalue.insert-chain` never fire. Rust marks
-  these calls `Props::Record`.
+- [ ] `insert_extract_value.py` passes properties instead of operations to `_indices`,
+  losing the index paths for insert and extract. Rust mirrors this with `Props::Record`.
 - [ ] `fp_arithmetic.fma_fmul` and `floating.cannot_be_negative_zero` call `fp_class` without the
   context, so `nofpclass` arguments are not used there (LLVM's computeKnownFPClass uses them).
 - [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`

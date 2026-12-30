@@ -610,8 +610,9 @@ pub fn simplify_shufflevector(
     root
 }
 
-/// Whether the lanes of an undef `other` the outer shuffle selects may become those of
-/// `splat`: `other` is poison, or the splat is not.
+/// Can the splat replace lanes selected from undef? The mask belongs to the inner
+/// splat. A defined scalar suffices only when the splat has no poison lanes.
+/// The outer shuffle's poison lanes can always be refined to splat lanes.
 fn no_poison_for_undef(sx: &Sx<'_>, splat: &Term, other: &Term, mask: &[i64]) -> bool {
     if as_constant(sx, other).is_some_and(|c| c.is_poison()) || guaranteed_not_poison(sx, splat, 0)
     {
