@@ -712,6 +712,9 @@ pub(super) fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor)
             &assigned_units,
             &allocated,
             &reserved_units,
+            // Only ordinary joins have a plain suffix. Loop entry order depends
+            // on assignments made in this walk and must stay lazy.
+            order.plain.as_slice(),
         );
         let mut avoid = RegisterUnits::EMPTY;
         if loop_entry {
@@ -743,6 +746,7 @@ pub(super) fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor)
                     &assigned_units,
                     &allocated,
                     &reserved_units,
+                    &[],
                 );
             }
         } else if loop_entry
@@ -2293,8 +2297,10 @@ fn defined_registers(
 /// The register a block argument gets, or None to put it in memory.
 ///
 /// Ordinary joins choose among existing incoming locations, weighted by edge frequency and known
-/// loop-header destinations. With an unknown backedge, body preferences decide first; already
+/// loop-header destinations. On equal weights, leave a register to a later argument arriving
+/// in it. With an unknown backedge, body preferences decide first; already
 /// allocated predecessors only break otherwise unpreferred choices.
+#[allow(clippy::too_many_arguments)] // Python _argument_register, with the remaining arguments.
 fn argument_register(
     env: &Env,
     block: BlockId,
@@ -2303,6 +2309,7 @@ fn argument_register(
     assigned_units: &RegisterUnits,
     allocated: &[BlockId],
     reserved_units: &RegisterUnits,
+    unassigned: &[ValueId],
 ) -> Option<Register> {
     let (cx, ctx) = (&*env.cx, &env.ctx);
     let flow = ctx.flow.as_ref().expect("lookahead");
@@ -2370,13 +2377,23 @@ fn argument_register(
                 }
             }
         }
-        // On a tie the arms' shared home wins.
+        // A tied candidate can save a later argument a copy. The shared
+        // home of the arms breaks the remaining ties.
         let home = ctx.join_preferences.get(&argument).copied();
-        let key = |r: Register| (incoming[&r], Some(r) == home);
+        let mut awaited = HashSet::default();
+        if candidates.len() > 1 {
+            for &other in unassigned {
+                if owner_block(cx, other) == Some(block) {
+                    arrival_registers(cx, ctx, block, other, |_, r| {
+                        awaited.insert(r);
+                    });
+                }
+            }
+        }
+        let key = |r: Register| (incoming[&r], !awaited.contains(&r), Some(r) == home);
         let mut best = candidates[0];
         for &register in &candidates[1..] {
-            let (a, b) = (key(register), key(best));
-            if a.0 > b.0 || (a.0 == b.0 && a.1 && !b.1) {
+            if key(register) > key(best) {
                 best = register;
             }
         }
