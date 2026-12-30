@@ -251,12 +251,17 @@ end and set the next bit, so that a zero field yields its own width.
 For absolute value sign extend narrow inputs and conditionally negate
 negative values with CSNEG.
 
-Use ordinary shifts with a count reduced modulo the width for funnel
-shifts. At count zero select the unshifted input. Compute signed
-saturation from operand and result signs, and unsigned saturation from
-a comparison. Later selection can use EXTR for constant funnel shifts,
-ROR for rotates and flag-setting ADDS or SUBS with CSINV or CSEL for
-saturation.
+Reduce funnel shift counts modulo the width. At zero select the high
+input for a left shift and the low input for a right shift. For a
+nonzero constant on i32 or i64, use EXTR of the concatenated inputs,
+subtracting a left count from the width. Equal inputs rotate. Fold a
+single-use rotate into the ROR operand of AND, ORR or EOR, using BIC,
+ORN or EON for an inverted input. Arithmetic operands cannot encode ROR.
+Expand other funnel shifts into ordinary shifts and a zero-count test.
+
+Compute signed saturation from operand and result signs, and unsigned
+saturation from a comparison. Later selection can use flag-setting
+ADDS or SUBS with CSINV or CSEL for saturation.
 
 ### Combining one-use operands
 

@@ -61,7 +61,7 @@ from .pairs import pair_aarch64_accesses
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers
-from .select import aarch64_select_instructions, check_aarch64_leaf
+from .select import aarch64_select_instructions, check_aarch64_leaf, constant_funnel
 
 
 @dataclass(slots=True)
@@ -133,6 +133,8 @@ def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
         return False
     name = op.props(ops.BuiltinCallProperties).callee_name
     if name.startswith(("llvm.fshl.", "llvm.fshr.")):
+        if constant_funnel(op) is not None:
+            return False
         replacement = expand_funnel_shift(op)
     else:
         replacement = expand_minmax(op) or expand_integer_intrinsic(

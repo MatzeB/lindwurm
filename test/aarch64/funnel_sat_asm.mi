@@ -9,6 +9,17 @@ declare i32 @left(i32, i32, i32) nounwind
 declare i64 @right(i64, i64) nounwind
 declare i8 @saturate(i8, i8) nounwind
 declare i32 @usub(i32, i32) nounwind
+declare i32 @rotate(i32, i32) nounwind
+declare i32 @left_pair(i32, i32) nounwind
+declare i64 @zero_shift(i64, i64) nounwind
+declare i32 @rotate_xor(i32, i32) nounwind
+declare i64 @rotate_and(i64, i64) nounwind
+declare i32 @rotate_or(i32, i32) nounwind
+declare i64 @rotate_bic(i64, i64) nounwind
+declare i32 @rotate_orn(i32, i32) nounwind
+declare i32 @rotate_eon(i32, i32) nounwind
+declare i32 @rotate_add(i32, i32) nounwind
+declare i64 @shared(i64, i64) nounwind
 }
 g = import generic
 func @left {
@@ -43,8 +54,7 @@ func @right {
 }
 // ```output
 // right:
-// 	ubfm	x0, x0, #13, #12
-// 	orr	x0, x0, x1, lsr #13
+// 	extr	x0, x0, x1, #13
 // 	ret
 // ```
 func @saturate {
@@ -82,5 +92,188 @@ func @usub {
 // usub:
 // 	subs	w0, w0, w1
 // 	csel	w0, wzr, w0, lo
+// 	ret
+// ```
+func @rotate {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i32> = g.iconst [39]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotate:
+// 	extr	w0, w0, w0, #25
+// 	ret
+// ```
+func @left_pair {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i32> = g.iconst [-1]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %y, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// left_pair:
+// 	extr	w0, w0, w1, #1
+// 	ret
+// ```
+func @zero_shift {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i64> = g.iconst [64]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %y, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zero_shift:
+// 	mov	x0, x1
+// 	ret
+// ```
+func @rotate_xor {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i32> = g.iconst [7]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %n, %1
+    %res:llvm<i32> = g.xor %r, %y
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotate_xor:
+// 	eor	w0, w1, w0, ror #25
+// 	ret
+// ```
+func @rotate_and {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i64> = g.iconst [19]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %n, %1
+    %res:llvm<i64> = g.and %r, %y
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rotate_and:
+// 	and	x0, x1, x0, ror #19
+// 	ret
+// ```
+func @rotate_or {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i32> = g.iconst [13]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %n, %1
+    %res:llvm<i32> = g.or %r, %y
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotate_or:
+// 	orr	w0, w1, w0, ror #13
+// 	ret
+// ```
+func @rotate_bic {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i64> = g.iconst [9]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %n, %1
+    %ones:llvm<i64> = g.iconst [-1]
+    %inv:llvm<i64> = g.xor %r, %ones
+    %res:llvm<i64> = g.and %inv, %y
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rotate_bic:
+// 	bic	x0, x1, x0, ror #55
+// 	ret
+// ```
+func @rotate_orn {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i32> = g.iconst [5]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %n, %1
+    %ones:llvm<i32> = g.iconst [-1]
+    %inv:llvm<i32> = g.xor %r, %ones
+    %res:llvm<i32> = g.or %inv, %y
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotate_orn:
+// 	orn	w0, w1, w0, ror #27
+// 	ret
+// ```
+func @rotate_eon {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i32> = g.iconst [31]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %n, %1
+    %ones:llvm<i32> = g.iconst [-1]
+    %inv:llvm<i32> = g.xor %r, %ones
+    %res:llvm<i32> = g.xor %inv, %y
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotate_eon:
+// 	eon	w0, w1, w0, ror #31
+// 	ret
+// ```
+func @rotate_add {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i32> = g.iconst [3]
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %n, %1
+    %res:llvm<i32> = g.add %r, %y
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotate_add:
+// 	extr	w0, w0, w0, #3
+// 	add	w0, w0, w1
+// 	ret
+// ```
+func @shared {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %n:llvm<i64> = g.iconst [3]
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %n, %1
+    %sum:llvm<i64> = g.add %y, %r
+    %res:llvm<i64> = g.xor %r, %sum
+    g.return
+    > ^exit %0, %res
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// shared:
+// 	extr	x0, x0, x0, #3
+// 	add	x1, x1, x0
+// 	eor	x0, x0, x1
 // 	ret
 // ```

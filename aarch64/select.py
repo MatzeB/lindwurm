@@ -350,6 +350,55 @@ _SHIFT: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
 _SHIFT_CODE: dict[OperationName, int] = {ops.I_LShr: 64, ops.I_AShr: 128}
 
 
+def constant_funnel(op: Operation) -> tuple[Value, Value, int] | None:
+    """EXTR reads the concatenation high:low at a right shift modulo width.
+    Leave zero to generic expansion: fshl by zero returns high, not low.
+    """
+    props = g.call_properties(op)
+    typ = props.function_type.return_type
+    if not isinstance(typ, IntegerType) or typ.bits not in (32, 64) or props.bundles:
+        return None
+    name = op.props(ops.BuiltinCallProperties).callee_name
+    left = name == f"llvm.fshl.i{typ.bits}"
+    if not left and name != f"llvm.fshr.i{typ.bits}":
+        return None
+    args = g.call_arguments(op)
+    if len(args) != 3 or any(g.value_type(v) != typ for v in args):
+        return None
+    high, low, amount = args
+    n = g.int_constant(amount)
+    if n is None or n % typ.bits == 0:
+        return None
+    return high, low, (-n if left else n) % typ.bits
+
+
+_INVERTED: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
+    ops.I_And: (i.I_BICWrs, i.I_BICXrs),
+    ops.I_Or: (i.I_ORNWrs, i.I_ORNXrs),
+    ops.I_Xor: (i.I_EONWrs, i.I_EONXrs),
+}
+
+
+def _rotated(ctx: Context, kind: OperationName, lhs: Value, rhs: Value) -> Value | None:
+    """Logical operands alone can encode ROR, optionally inverted."""
+    forms = _REG
+    if g.matches(rhs, ops.I_Xor) and len(rhs.uses) == 1:
+        a, b = g.data_inputs(g.operation(rhs))
+        if g.int_constant(a) == -1:
+            a, b = b, a
+        if g.int_constant(b) == -1:
+            rhs = a
+            forms = _INVERTED
+    if not g.matches(rhs, ops.I_BuiltinCall) or len(rhs.uses) != 1:
+        return None
+    funnel = constant_funnel(g.operation(rhs))
+    if funnel is None or funnel[0] is not funnel[1]:
+        return None
+    source, _, n = funnel
+    name = forms[kind][int(_width(rhs) == 64)]
+    return _instruction(ctx, name, lhs, source, shift=192 + n)
+
+
 def _shifted(value: Value) -> tuple[Value, int] | None:
     name = value.owner.name
     if len(value.uses) != 1:
@@ -564,6 +613,10 @@ def _binary(ctx: Context, op: Operation) -> Value:
                 else (i.I_SUBWrx, i.I_SUBXrx)
             )
             return _instruction(ctx, forms[x], lhs, source, extend=extend)
+    if kind in _INVERTED:
+        rotated = _rotated(ctx, kind, lhs, rhs) or _rotated(ctx, kind, rhs, lhs)
+        if rotated is not None:
+            return rotated
     name = _REG[kind][x]
     shift = 0
     if folded := _shifted(rhs):
@@ -679,7 +732,11 @@ def _shift(ctx: Context, op: Operation) -> Value:
 _UNARY = ("bitreverse", "bswap", "ctlz", "cttz", "abs")
 
 
-def _unary(ctx: Context, op: Operation) -> Value:
+def _builtin(ctx: Context, op: Operation) -> Value:
+    if funnel := constant_funnel(op):
+        high, low, n = funnel
+        name = i.I_EXTRWrri if _width(high) == 32 else i.I_EXTRXrri
+        return _instruction(ctx, name, high, low, imm=n)
     kind = op.props(ops.BuiltinCallProperties).callee_name.split(".")[1]
     arg = g.call_arguments(op)[0]
     width = _width(arg)
@@ -1239,7 +1296,7 @@ def _alloca(ctx: Context, op: Operation) -> Value:
 
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
-    ops.I_BuiltinCall: _unary,
+    ops.I_BuiltinCall: _builtin,
     ops.I_Alloca: _alloca,
     ops.I_ICmp: _boolean,
     ops.I_Select: _select,
@@ -1323,6 +1380,8 @@ def _check_operation(
     if op.name is ops.I_BuiltinCall:
         name = op.props(ops.BuiltinCallProperties).callee_name
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
+        if constant_funnel(op) is not None:
+            return
         if kind in _UNARY:
             props = g.call_properties(op)
             typ = props.function_type.return_type
