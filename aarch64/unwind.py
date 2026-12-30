@@ -15,6 +15,7 @@ the solver checks against the state after the call.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import cast
 
 from asm_emit import unwind_rows
@@ -239,3 +240,17 @@ AARCH64_UNWIND = UnwindTarget(
 def cfi_rows(function: MIFunction, layout: list[Block]) -> CFIRows:
     """The rows of a laid-out AArch64 function (asm_emit/unwind_rows.py)."""
     return unwind_rows.cfi_rows(AARCH64_UNWIND, function, layout)
+
+
+def unwind_entry_states(function: MIFunction) -> dict[Block, object]:
+    """`unwind_entry_states()` of asm_emit/unwind_rows.py for AArch64: what
+    block merging compares, so that blocks under different frames or save
+    states are never taken for one another."""
+    return unwind_rows.unwind_entry_states(AARCH64_UNWIND, function)
+
+
+def unwind_state_after(
+    function: MIFunction, state: object, operations: Iterable[Operation]
+) -> object:
+    """`unwind_state_after()` of asm_emit/unwind_rows.py for AArch64."""
+    return unwind_rows.unwind_state_after(AARCH64_UNWIND, function, state, operations)

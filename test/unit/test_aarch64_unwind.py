@@ -11,7 +11,7 @@ import pytest
 from aarch64.driver import AARCH64_DRIVER, AArch64Options
 from aarch64.gen import instructions as i
 from aarch64.gen import registers as r
-from aarch64.unwind import cfi_rows
+from aarch64.unwind import cfi_rows, unwind_entry_states, unwind_state_after
 from asm_emit.cfi import CFIKind
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
@@ -79,3 +79,30 @@ def test_unsaved_link_register_at_a_call_is_reported() -> None:
     invalidate_operation(save)
     with pytest.raises(ValueError, match="LR is lost at a call"):
         cfi_rows(function, function.blocks)
+
+
+def test_states_tell_frames_and_saves_apart() -> None:
+    """What block merging compares: the state behind each prologue step
+    differs from the one before it, whether the step moves SP or saves a
+    register, and the entry block starts from the entry state."""
+    function = _laid_out()
+    states = unwind_entry_states(function)
+    entry = function.entry()
+    assert set(states) >= {entry}
+    state = states[entry]
+    seen = [state]
+    prologue = []
+    for op in entry.operations:
+        if op.name in (i.I_SUBXri, i.I_STRXui, i.I_STPXi):
+            prologue.append(op.name)
+            state = unwind_state_after(function, seen[-1], [op])
+            assert all(state != earlier for earlier in seen), op.name
+            seen.append(state)
+        elif prologue:
+            break
+    assert prologue[:2] == [i.I_SUBXri, i.I_STRXui]
+    # The same instructions from the entry state give the same state.
+    again = unwind_state_after(
+        function, states[entry], entry.operations[: len(prologue)]
+    )
+    assert again == seen[-1]
