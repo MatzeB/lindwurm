@@ -58,6 +58,17 @@ or of the second, with the first moved down.
   up to the second take the first's input instead, and the pair takes the
   join of both inputs.
 
+## Neighbours before allocation
+
+The scheduler puts each load next to its reader, and the allocator may
+then give the next load the register just read, so two loads at adjacent
+offsets end up with a reader of the first between them and a register
+in the way. `neighbour_key()` names loads that would pair, by base value,
+state and width, offset and width, and the scheduler brings them together
+where the pressure estimate allows (doc/scheduling.md, "Neighbours without
+an edge"). The GPR bank it passes for this budget is not used by the walk
+itself.
+
 ## Left out
 
 Pairs of 16-byte vector registers and struct copies wait for vector

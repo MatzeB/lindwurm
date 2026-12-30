@@ -58,10 +58,10 @@ from .memory_calls import lower_aarch64_memory_calls
 from .merging import merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .overflow import OVERFLOW_REWRITES
-from .pairs import pair_aarch64_accesses
+from .pairs import neighbour_key, pair_aarch64_accesses
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
-from .regalloc import aarch64_allocate_registers
+from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
 from .select import aarch64_select_instructions, check_aarch64_leaf, native_funnel
 
 
@@ -201,6 +201,15 @@ def _compare_branch(_producer: Operation, branch: Operation) -> bool:
     return branch.name is i.I_Bcc
 
 
+def _schedule_keywords(state: State) -> dict[str, object]:
+    # The bank only budgets the neighbours; the walk ignores it, as before.
+    return {
+        "pressure_banks": aarch64_pressure_banks(state.mir()),
+        "carried_readers_unreached": False,
+        "neighbour_key": neighbour_key,
+    }
+
+
 def pipeline_stages() -> tuple[Stage[State], ...]:
     return _PIPELINE
 
@@ -244,6 +253,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             schedule_function,
             StageContext.mir,
             lambda _: (frozenset({r.R_NZCV}),),
+            keywords=_schedule_keywords,
             full_after=True,
         ),
         Stage(reuse_aarch64_flags, StageContext.mir),

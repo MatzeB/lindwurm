@@ -16,6 +16,7 @@ rows describe them. doc/aarch64_pairs.md has the reasoning.
 from __future__ import annotations
 
 import re
+from collections.abc import Hashable
 from dataclasses import dataclass
 
 from ir.ir import Block, Operation, OpOperand, Value
@@ -409,6 +410,21 @@ def _save_slots(function: MIFunction) -> set[tuple[int, int]]:
         for slot in function.stack_objects
         if slot.pushed is not None and slot.offset is not None
     }
+
+
+def neighbour_key(op: Operation) -> tuple[Hashable, int, int] | None:
+    """For a load that may pair once next to another: its base value, state
+    and width as group, its offset and width (`NeighbourKey`)."""
+    if op.name not in _LOADS:
+        return None
+    access = _access(op, set())
+    if access is None or not access.load:
+        return None
+    size, offset = access.size, access.offset
+    # Either partner of a pair whose lower offset the pair reaches.
+    if offset % size or not -64 * size <= offset <= 64 * size:
+        return None
+    return (access.base, access.state_in), offset, size
 
 
 def pair_aarch64_accesses(function: MIFunction) -> None:

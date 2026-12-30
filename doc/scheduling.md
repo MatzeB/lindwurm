@@ -148,6 +148,25 @@ above capacity. A
 final adjacency attempt handles opportunities exposed by a lower-pressure
 order. There are no synthetic IR operands or results.
 
+### Neighbours without an edge
+
+`neighbour_key` asks a second question, for operations with no edge
+between them that gain from being neighbours: two loads that become one
+instruction, for example. The target gives an operation a group, a
+position and a step instead of judging pairs, so `requested_neighbours()`
+finds partners by lookup, linear in the block: the same group, the
+position a step away, at most `NEIGHBOUR_REACH` operations later, the
+nearest one. `neighbour_order()` moves the second up behind the first if
+its inputs are defined there, otherwise the first down as for a producer.
+
+The budget is the one above, but evaluated per window: a reorder that
+permutes the operations between the two leaves the live values outside
+them as they were, so `_Suffix` keeps the walk's states from the bottom up,
+steps only through the window, and above it only until the states agree
+on the copies loop edges need. Pairs go from the bottom of the block up,
+so the kept states stay valid and a block with thousands of pairs costs
+about one walk. The pressure scheduler does not see this question.
+
 Pairs are disjoint and require a same-block data dependency. The callback can
 request other producer/consumer pairs, although the current x86 policy requests
 only flag producers and Jcc. This is local grouping, not general latency-aware

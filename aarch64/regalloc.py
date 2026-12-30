@@ -178,7 +178,8 @@ def _needs_scratch(function: MIFunction, live: LivenessInfo) -> bool:
     return False
 
 
-def aarch64_allocate_registers(function: MIFunction) -> None:
+def _policy_units(function: MIFunction) -> int:
+    """The registers no value of `function` may take, whatever its frame."""
     units = 0
     for reg in RESERVED:
         units |= reg.register_units
@@ -186,6 +187,26 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
     assert isinstance(policy, AArch64Policy)
     if policy.darwin or "reserve-x18" in policy.features:
         units |= r.R_X18.register_units
+    return units
+
+
+def _gpr_banks(units: int) -> tuple[PressureBank, ...]:
+    return (
+        PressureBank(
+            "GPR", tuple(reg for reg in r.CLS_GPR64 if not reg.register_units & units)
+        ),
+    )
+
+
+def aarch64_pressure_banks(function: MIFunction) -> tuple[PressureBank, ...]:
+    """The allocatable integer registers, W and X views in one slot, for an
+    estimate before allocation: X16, which a large frame keeps for its
+    accesses (_needs_scratch()), counts as allocatable."""
+    return _gpr_banks(_policy_units(function))
+
+
+def aarch64_allocate_registers(function: MIFunction) -> None:
+    units = _policy_units(function)
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
     live = compute_liveness(modeled, function)
     if _needs_scratch(function, live):
@@ -194,12 +215,7 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
         liveness=live,
         unallocatable_units=units,
         unallocatable_modeled=modeled,
-        pressure_banks=(
-            PressureBank(
-                "GPR",
-                tuple(reg for reg in r.CLS_GPR64 if not reg.register_units & units),
-            ),
-        ),
+        pressure_banks=_gpr_banks(units),
         carry_loop_invariants=False,
         make_copy=_copy,
         copy_register_class=_copy_class,

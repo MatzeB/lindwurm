@@ -54,7 +54,7 @@ from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.registers import Register
 from mir.traits import UNSCHEDULED
 from passes.analysis import AnalysisManager
-from scheduler.adjacency import ShouldScheduleAdjacent
+from scheduler.adjacency import NeighbourKey, ShouldScheduleAdjacent
 from scheduler.pressure import schedule_adjacent
 
 type PrepareRematerialization = Callable[[Value], Value | None]
@@ -1444,6 +1444,7 @@ def schedule_function(
     pressure_banks: tuple[PressureBank, ...] = (),
     carried_readers_unreached: bool = True,
     clone_properties: CloneProperties = clone_scalar_properties,
+    neighbour_key: NeighbourKey | None = None,
 ) -> None:
     """`single_registers` are registers the allocator does not assign, such as
     the stack pointer, whose values may pass between blocks but, like those of
@@ -1462,6 +1463,10 @@ def schedule_function(
 
     `clone_properties` copies the properties of a flag definition that is
     repeated; one it returns None for is not repeated.
+
+    `neighbour_key` asks for pairs of operations without an edge between
+    them to become neighbours, within the budget of `pressure_banks`
+    (`schedule_adjacent()`).
 
     Ties between operations go by their place in the definition order of
     the function (mir/definition_order.py), which the lists are put into first:
@@ -1512,10 +1517,11 @@ def schedule_function(
         )
 
     function.add_property(SCHEDULED)
-    if should_schedule_adjacent is not None:
+    if should_schedule_adjacent is not None or neighbour_key is not None:
         schedule_adjacent(
             function,
             pressure_banks,
             unspillable_registers | single_registers,
             should_schedule_adjacent,
+            neighbour_key=neighbour_key,
         )

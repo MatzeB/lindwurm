@@ -40,11 +40,15 @@ from mir.registers import Register
 from mir.traits import NO_CODE, UNSCHEDULED
 from regalloc.liveness import LivenessInfo, compute_liveness
 from scheduler.adjacency import (
+    NEIGHBOUR_REACH,
+    NeighbourKey,
     RebaseRead,
     ShouldScheduleAdjacent,
     adjacent,
     clustered_order,
     emits_instruction,
+    neighbour_order,
+    requested_neighbours,
     requested_pairs,
 )
 
@@ -622,9 +626,10 @@ def schedule_adjacent(
     function: MIFunction,
     banks: tuple[PressureBank, ...],
     unspillable_registers: frozenset[Register],
-    policy: ShouldScheduleAdjacent,
+    policy: ShouldScheduleAdjacent | None,
     rebase: RebaseRead | None = None,
     liveness: LivenessInfo | None = None,
+    neighbour_key: NeighbourKey | None = None,
 ) -> None:
     """Cluster requested pairs after flag repair, within a pressure budget.
 
@@ -643,10 +648,22 @@ def schedule_adjacent(
     `liveness` is that of the function, computed when first needed if not
     given; only its block boundaries are read, which neither an order nor
     `rebase` changes.
+
+    `neighbour_key` asks for pairs without an edge between them, after the
+    requested ones and under the same budget; the second moves up behind
+    the first, or the first down to the second (`neighbour_order()`).
     """
     for block in function.blocks:
-        pairs = requested_pairs(block.operations, policy)
-        if all(adjacent(block.operations, first, second) for first, second in pairs):
+        pairs = requested_pairs(block.operations, policy) if policy else []
+        neighbours = (
+            requested_neighbours(block.operations, neighbour_key, NEIGHBOUR_REACH)
+            if neighbour_key
+            else []
+        )
+        if all(
+            adjacent(block.operations, first, second)
+            for first, second in (*pairs, *neighbours)
+        ):
             continue
         if liveness is None:
             liveness = compute_liveness(set(), function)
@@ -686,6 +703,108 @@ def schedule_adjacent(
             )
             if rebased is not None:
                 problem, initial, baseline = rebased
+        if neighbours:
+            _Suffix(block.operations, problem, initial).cluster(neighbours, limits)
+
+
+class _Suffix:
+    """The walk's states of a block's order from the bottom up, kept for
+    reorders that permute one window: outside it the live values stay the
+    same, so only the window is stepped again, and above it only until the
+    states agree on what decides loop-edge copies. `states[k]` is the state
+    above operation k; those from `valid` down are those of the order."""
+
+    __slots__ = ("initial", "operations", "positions", "problem", "states", "valid")
+
+    def __init__(
+        self, operations: list[Operation], problem: _BlockProblem, initial: _State
+    ) -> None:
+        self.operations = operations
+        self.problem = problem
+        self.initial = initial
+        self.positions = {op: index for index, op in enumerate(problem.operations)}
+        self.states: list[_State | None] = [None] * len(operations)
+        self.valid = len(operations)
+
+    def _step(self, state: _State, op: Operation) -> _State | None:
+        if op.has_trait(UNSCHEDULED):
+            return state
+        return self.problem.step(state, self.positions[op])
+
+    def at(self, k: int) -> _State:
+        """The state above operation `k` in the current order."""
+        if k >= len(self.operations):
+            return self.initial
+        while self.valid > k:
+            below = (
+                self.states[self.valid] if self.valid < len(self.operations) else None
+            )
+            index = self.valid - 1
+            state = self._step(below or self.initial, self.operations[index])
+            assert state is not None
+            self.states[index] = state
+            self.valid = index
+        state = self.states[k]
+        assert state is not None
+        return state
+
+    def cluster(
+        self, pairs: list[tuple[Operation, Operation]], limits: tuple[int, ...]
+    ) -> None:
+        """Bring each pair together where no bank's peak passes its limit
+        and no copy on a loop edge is added, from the bottom up."""
+        operations = self.operations
+        index = {op: k for k, op in enumerate(operations)}
+        pairs = sorted(pairs, key=lambda pair: -index[pair[1]])
+        for first, second in pairs:
+            if adjacent(operations, first, second):
+                continue
+            candidate = neighbour_order(operations, first, second)
+            if candidate is None:
+                continue
+            start = operations.index(first)
+            end = operations.index(second)
+            window = self._window(candidate, start, end)
+            if window is None or not self._fits(candidate, start, window, limits):
+                continue
+            operations[:] = candidate
+            self.states[start : end + 1] = window
+            self.valid = start
+
+    def _window(
+        self, candidate: list[Operation], start: int, end: int
+    ) -> list[_State | None] | None:
+        states: list[_State | None] = [None] * (end - start + 1)
+        state = self.at(end + 1)
+        for k in range(end, start - 1, -1):
+            stepped = self._step(state, candidate[k])
+            if stepped is None:
+                return None
+            state = stepped
+            states[k - start] = state
+        return states
+
+    def _fits(
+        self,
+        candidate: list[Operation],
+        start: int,
+        window: list[_State | None],
+        limits: tuple[int, ...],
+    ) -> bool:
+        new = window[0]
+        assert new is not None
+        # Above the window the same values are live, so the peaks there
+        # stay below the limits they met before.
+        if any(peak > limit for peak, limit in zip(new.peaks, limits, strict=True)):
+            return False
+        old = self.at(start)
+        k = start
+        while new.carried_watch != old.carried_watch and k > 0:
+            k -= 1
+            stepped = self._step(new, candidate[k])
+            assert stepped is not None
+            new, old = stepped, self.at(k)
+        return new.carried_copies <= old.carried_copies
 
 
 def _acceptable(
