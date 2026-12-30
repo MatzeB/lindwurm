@@ -90,6 +90,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 
 ## Backend coverage and next steps
 
+- For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
+  and FMOV with NEON and implicit FP enabled. Keep the integer fallback.
+
 - Try AArch64 CCMP across blocks (doc/aarch64_isel.md). Measure cycles on
   hardware to weigh fewer mispredictions against speculative work.
 
