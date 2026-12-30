@@ -84,6 +84,8 @@ from ..gen.instructions import (
     I_MOVPQIto64rr,
     I_SHL32ri,
     I_SHR32ri,
+    I_VMOV64toPQIZrr,
+    I_VMOVDI2PDIZrr,
     I_VMOVPDI2DIZrr,
     I_VMOVPQIto64Zrr,
 )
@@ -289,8 +291,8 @@ def _binding_for(
             else (I_MOV64toPQIrr, I_MOVPQIto64rr)
         )
         if location not in CLS_VR128:
-            # The output move reads the fixed register itself, before
-            # allocation can copy it to the low sixteen.
+            # Only EVEX transfers reach the high sixteen, even without VL.
+            read = I_VMOVDI2PDIZrr if bits == 32 else I_VMOV64toPQIZrr
             write = I_VMOVPDI2DIZrr if bits == 32 else I_VMOVPQIto64Zrr
     return _RegisterBinding(location, part, typ, bits, read, write)
 

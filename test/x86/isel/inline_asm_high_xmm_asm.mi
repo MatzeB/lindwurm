@@ -5,6 +5,8 @@ data {
 declare i64 @quad() "target-features"="+avx512f"
 declare i32 @word() "target-features"="+avx512f"
 declare ptr @address() "target-features"="+avx512f"
+declare i64 @tied(i64) "target-features"="+avx512f"
+declare void @inputs(i32, ptr) "target-features"="+avx512f"
 }
 g = import generic
 func @quad {
@@ -55,6 +57,42 @@ func @address {
 // 	#APP
 // 	#NO_APP
 // 	vmovq	%xmm31, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tied {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %x:llvm<i64>):
+    %v:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"", constraints=b"={xmm17},0", function_type=llvm<"i64 (i64)">] %x, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// tied:
+// 	.cfi_startproc
+// 	vmovq	%rdi, %xmm17
+// 	#APP
+// 	#NO_APP
+// 	vmovq	%xmm17, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @inputs {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:state = g.inline_asm_call [asm_string=b"", constraints=b"{xmm16},{xmm30}", function_type=llvm<"void (i32, ptr)">, side_effects=true] %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// inputs:
+// 	.cfi_startproc
+// 	vmovd	%edi, %xmm16
+// 	vmovq	%rsi, %xmm30
+// 	#APP
+// 	#NO_APP
 // 	retq
 // 	.cfi_endproc
 // ```
