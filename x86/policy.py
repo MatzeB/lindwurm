@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
+from typing import NoReturn
 
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -25,6 +26,7 @@ from llvm_ir.function import Function
 from llvm_ir.instructions import CallBase
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
+from llvm_ir.target_features import apply_target_features
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -674,27 +676,20 @@ def subtarget_features(
     features = _cpu(target_cpu)[0] | _cpu(tune_cpu)[1]
     if target_cpu == "generic":
         features |= BASELINE_FEATURES
-    for flag in filter(None, feature_string.split(",")):
-        sign, name = flag[0], flag[1:]
-        member = FEATURE_NAMES.get(name)
-        if sign == "-" and member is None:
-            # Newer than our tables, and turned off: nothing we know implies
-            # it, and turning it off enables nothing. Clang lists every
-            # feature it knows this way.
-            continue
-        if sign not in "+-" or member is None:
-            raise UnsupportedAttributeError(
-                f"unknown target feature '{flag}'; x86/gen/features.py may be older "
-                "than the IR"
-            )
-        if sign == "+":
-            features |= member | IMPLIES.get(member, NO_FEATURES)
-        else:
-            features &= ~member
-            for other, implied in IMPLIES.items():
-                if member in implied:
-                    features &= ~other
-    return features
+    return apply_target_features(
+        features, feature_string, FEATURE_NAMES, _IMPLIES_BY_NAME, _unknown_feature
+    )
+
+
+_IMPLIES_BY_NAME = {
+    name: IMPLIES[member] for name, member in FEATURE_NAMES.items() if member in IMPLIES
+}
+
+
+def _unknown_feature(flag: str) -> NoReturn:
+    raise UnsupportedAttributeError(
+        f"unknown target feature '{flag}'; x86/gen/features.py may be older than the IR"
+    )
 
 
 # Target features that ask for a mitigation we do not generate: thunks for
