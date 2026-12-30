@@ -72,6 +72,33 @@ pub(crate) struct TailCaller<'a> {
     pub returns_void: bool,
 }
 
+/// Only the protector writes this slot and loads read it. Its address cannot
+/// escape to a callee, so the guard check may be followed by a tail jump.
+fn guard_slot(cx: &Context, alloca: OperationId) -> bool {
+    let slot = matchers::result_value(cx, alloca);
+    let mut protector = 0;
+    for &usage in matchers::data_uses(cx, slot) {
+        let crate::ir::OperandOwner::Operation(user) = cx.operand(usage).owner else {
+            return false;
+        };
+        let operands = cx.operation(user).operands();
+        if cx.opcode(user) == GenericOp::Load.id() && operands.first() == Some(&usage) {
+            continue;
+        }
+        if cx.opcode(user) == GenericOp::BuiltinCall.id()
+            && matchers::builtin_record(cx, user)
+                .is_some_and(|call| call.callee_name.as_bytes() == b"llvm.stackprotector")
+            && operands.get(1) == Some(&usage)
+            && cx.operand(operands[0]).value != Some(slot)
+        {
+            protector += 1;
+            continue;
+        }
+        return false;
+    }
+    protector == 1
+}
+
 /// Check the shared conditions before looking at the target's register and stack locations.
 pub(crate) fn tail_call_obstacle(
     cx: &Context,
@@ -173,7 +200,7 @@ pub(crate) fn tail_call_obstacle(
             cx.block(b)
                 .operations()
                 .iter()
-                .any(|&op| cx.opcode(op) == GenericOp::Alloca.id())
+                .any(|&op| cx.opcode(op) == GenericOp::Alloca.id() && !guard_slot(cx, op))
         })
     {
         return Some("the function has an alloca");
