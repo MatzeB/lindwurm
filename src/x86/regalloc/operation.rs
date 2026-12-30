@@ -856,7 +856,7 @@ fn pin_fixed_and_tied(
             continue;
         }
 
-        if let Some(Type::Class(_)) = constraint {
+        if let Some(Type::Class(input)) = constraint {
             let Some(tied_to) = tied_result_of(env.cx, operation, index) else {
                 continue;
             };
@@ -1047,6 +1047,33 @@ fn pin_fixed_and_tied(
                 current_register = Some(reload_register);
                 env.cx.set_operand(operand, Some(current_value));
                 pinned.insert(current_value);
+            }
+
+            // Keep the next iteration's argument in its header register.
+            // This operation still reads the old location, later readers
+            // use a copy in a free register.
+            if !last_use
+                && shared.is_empty()
+                && let Some(register) = current_register
+                && desired == Some(register)
+                && input.class.contains(register)
+                && tied_constraint.class.contains(register)
+                && !env.cx.has_trait(operation, &Trait::Clobbers)
+                && !constraints
+                    .iter()
+                    .any(|c| matches!(c, Some(Type::Register(_))))
+                && !narrower(
+                    env.cx,
+                    origin(&env.ctx, operand_value),
+                    Some(tied_constraint.class),
+                )
+                && carried_back(env.cx, &env.ctx, state, tied_result, operand_value)
+                && read_later_in_loop(env.cx, &env.ctx, state, origin(&env.ctx, operand_value))
+                && try_preserve(env, state, origin(&env.ctx, operand_value), operation, None)
+            {
+                assign_register(env, state, tied_result, register);
+                pinned.insert(tied_result);
+                continue;
             }
 
             // Grab new or desired_register register and copy into.
@@ -1285,6 +1312,14 @@ fn resolve_operands(
             }
             continue;
         }
+        if matches!(constraint, Some(Type::Class(_)))
+            && let Some(tie) = tied_result_of(env.cx, operation, index)
+            && pinned.contains(&results[tie])
+        {
+            // Pass one assigned the carried result. Remapping the input
+            // now would read the preserved copy instead.
+            continue;
+        }
         let (mut current_value, mut current_register) = remap_operand(env, state, operand);
 
         if let Some(Type::Register(expected)) = constraint {
@@ -1410,6 +1445,39 @@ fn resolve_operands(
         }
     }
     dying
+}
+
+/// Only pending instructions in this loop need a preservation register.
+/// The cursor follows the original schedule, excluding inserted copies.
+fn read_later_in_loop(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    state: &RegAllocState,
+    argument: ValueId,
+) -> bool {
+    let flow = ctx.flow.as_ref().expect("lookahead");
+    let members = &ctx.loop_members[&flow.loops.node_to_loop[&state.block]];
+    let cursor = &state.next_uses;
+    for &id in cx.value(argument).uses() {
+        let OperandOwner::Operation(owner) = cx.operand(id).owner else {
+            continue;
+        };
+        let Some(block) = cx.operation(owner).block else {
+            continue;
+        };
+        if block == state.block {
+            if cursor
+                .block_positions()
+                .get(&owner)
+                .is_some_and(|&at| at > cursor.position)
+            {
+                return true;
+            }
+        } else if members.contains(&block) && !ctx.allocated_blocks.contains(&block) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether `result` flows back into `dying`, an argument of the header of the loop being
