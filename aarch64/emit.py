@@ -35,13 +35,13 @@ from mir.registers import Register, assigned_register
 from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
-from .atomics import ATOMIC_OPCODES, BARRIERS
 from .branches import CONDITIONS, emits_instruction, plan_branches
 from .calls import BL, BLR, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
 from .instruction_lists import BIT_TESTS, INDEX_SHIFT, POST_INDEXED
-from .jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
+from .isel.atomics import ATOMIC_OPCODES, BARRIERS
+from .isel.jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
 from .operands import (
     Displacement,
     ExtendOperand,
@@ -96,7 +96,7 @@ def _anchor(table_label: str) -> str:
 
 
 def _jump_table_dest(op: Operation, format: AssemblyFormat, table: str) -> str:
-    """The five instructions of aarch64/jump_tables.py."""
+    """The five instructions of aarch64/isel/jump_tables.py."""
     index = _input(op, 0)
     dst, scratch = (
         encoded_register(v.type, assigned_register(v)) for v in op.results[:2]

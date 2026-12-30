@@ -27,7 +27,7 @@ from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
-from .jump_tables import JUMP_TABLE_DESTS
+from .isel.jump_tables import JUMP_TABLE_DESTS
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import (
     ImmediateOperand,

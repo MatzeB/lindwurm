@@ -59,7 +59,7 @@ is: `lifetime_scoped` when every access lies within its regions, and
 Frame lowering removes the markers after layout has read them.
 
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` are lowered before the
-leaf check (`aarch64/memory_calls.py`). Constant sizes within llc's limits
+leaf check (`aarch64/isel/memory_calls.py`). Constant sizes within llc's limits
 without NEON, 16 stores for a copy or move and 32 for a set, expand into
 loads and stores of up to 8 bytes with an overlapping last chunk, through
 the shared `isel/lower_memops.py`. The rest become calls of the C library,
@@ -174,6 +174,20 @@ loop strength reduction on LLVM IR and transfer. In functions with loops,
 prepare scalar GEPs as byte additions, including constant expressions.
 `aarch64/strength_reduction.py` then supplies the target policy for the
 shared solver (doc/strength_reduction.md).
+
+Selection lives in `aarch64/isel/`. `__init__.py` holds the pass, the leaf
+check and the rule table from generic operations to their selectors;
+`context.py` the selection context and what every part builds with
+(instructions from their operand classes, constants, page references, the
+extensions a carrier needs or holds); `matchers.py` the queries on generic
+MIR that select nothing; `arithmetic.py` arithmetic, shifts, bit fields,
+carry chains, intrinsics and the constants of operands; `conditions.py`
+compares, CCMP chains, overflow flags, selects and branches; `memory.py`
+transfers, atomics, allocas and jump tables; `calls.py` calls, returns and
+variadic arguments. Each imports only those before it in this order:
+matchers, context, conditions, arithmetic; memory and calls take context.
+The ABI planning (`leaf.py`, `boundary.py`), overflow bits, memory calls,
+atomics and jump tables before or beside selection live there as well.
 
 As in LLVM's AArch64 TTI, rank register count before instruction count,
 then base additions, recurrence updates, IV multiplies, scaling, immediate
@@ -345,7 +359,7 @@ saturation from a comparison. Later selection can use flag-setting
 ADDS or SUBS with CSINV or CSEL for saturation.
 
 Take `llvm.{s,u}{add,sub,mul}.with.overflow` apart where `extractvalue`
-reads it (aarch64/overflow.py). Of 32 or 64 bits the result becomes the
+reads it (aarch64/isel/overflow.py). Of 32 or 64 bits the result becomes the
 plain `add`, `sub` or `mul` and the overflow bit a builtin of its own,
 `aarch64.overflow.<kind>` on the same operands. Selection makes the bit
 NZCV at its reader, as a compare: a single reader in its block, a
@@ -671,7 +685,7 @@ Refuse a B outside signed 26-bit reach until there is a long jump sequence.
 
 ### Atomic operations
 
-The instructions are those llc takes with LSE (`aarch64/atomics.py`). An
+The instructions are those llc takes with LSE (`aarch64/isel/atomics.py`). An
 unordered or monotonic load or store is a plain transfer with every
 addressing mode. An acquire load is LDAPR where the processor has RCPC,
 LDAR otherwise; a sequentially consistent load is LDAR. A release or
@@ -697,7 +711,7 @@ an acquiring form that writes the zero register need not acquire.
 The old value of a byte or halfword LSE instruction, and what LDARB,
 LDAPRB and their halfword forms load, arrive zero-extended in their W
 register; scalar legalization declares this in their types
-(aarch64/atomics.py), so that a following `zext` costs nothing. The old
+(aarch64/isel/atomics.py), so that a following `zext` costs nothing. The old
 value of a CAS is zero-extended as well but not declared: the success
 comparison of a CAS loop would then read the expected value after the CAS,
 and the allocator answers that with a copy on the back edge. An
@@ -729,7 +743,7 @@ The shared planner (doc/switch_lowering.md) makes a jump table of ten
 clusters or more, llc's minimum on every processor; its density and size
 limits are the shared defaults, which are LLVM's. The dispatch block ends
 in `JUMP_TABLE_DEST64` (or `DEST32` for a W index) and BR on its result
-(aarch64/jump_tables.py): ADRP and ADD of the table, LDRSW of the entry,
+(aarch64/isel/jump_tables.py): ADRP and ADD of the table, LDRSW of the entry,
 ADR of an anchor label right behind and ADD. Each entry is a word, the
 distance of its target from that anchor, in the constant section after
 the function: the form llc uses without compression, and on Darwin as on
@@ -909,7 +923,7 @@ Refuse `musttail` and unsupported conventions.
 
 LLVM passes each leaf of a struct or array on its own and an i128 as two
 i64 halves, low first, and AAPCS64 places some of them together
-(`aarch64/boundary.py`). `split_aarch64_boundaries()` gives the entry,
+(`aarch64/isel/boundary.py`). `split_aarch64_boundaries()` gives the entry,
 the exit and each call one value for each register or stack slot before
 `split_aggregates()` runs: an `insertvalue` chain or a join of limbs
 rebuilds the whole value where it arrives, and `extractvalue`,

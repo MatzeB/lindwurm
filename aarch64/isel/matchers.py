@@ -1,0 +1,268 @@
+"""Generic MIR patterns shared by AArch64 arithmetic and addressing modes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from ir.ir import Operation, OperationName, OpOperand, Value
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.simplify.predicates import swapped
+from llvm_ir.gep import signed_index
+from llvm_ir.instructions import Predicate
+from llvm_ir.types import IntegerType
+
+from .overflow import OVERFLOW_BIT
+
+
+def left_shift(value: Value) -> tuple[Value, int] | None:
+    """Recognize a logical left shift, including a scale introduced by GEP."""
+    if not g.matches(value, ops.I_Shl, ops.I_Mul):
+        return None
+    source, amount = g.data_inputs(g.operation(value))
+    bits = g.integer_bits(value)
+    if value.owner.name is ops.I_Mul:
+        if g.int_constant(source) is not None:
+            source, amount = amount, source
+        factor = g.int_constant(amount)
+        if factor is None:
+            return None
+        factor &= (1 << bits) - 1
+        if factor.bit_count() != 1:
+            return None
+        return source, factor.bit_length() - 1
+    n = g.int_constant(amount)
+    return (source, n) if n is not None and 0 <= n < bits else None
+
+
+def _bits(value: Value) -> int:
+    return 64 if g.pointer_address_space(value) is not None else g.integer_bits(value)
+
+
+def _width(value: Value) -> int:
+    return 32 if _bits(value) <= 32 else 64
+
+
+_SHIFT_CODE: dict[OperationName, int] = {ops.I_LShr: 64, ops.I_AShr: 128}
+
+
+def native_funnel(op: Operation) -> tuple[Value, Value, int | Value] | None:
+    """Keep register counts unchanged, normalize constants for EXTR as
+    a right shift of the concatenation high:low modulo the word width.
+    Leave zero to generic expansion: fshl by zero returns high, not low.
+    """
+    props = g.call_properties(op)
+    typ = props.function_type.return_type
+    if not isinstance(typ, IntegerType) or typ.bits not in (32, 64) or props.bundles:
+        return None
+    name = op.props(ops.BuiltinCallProperties).callee_name
+    left = name == f"llvm.fshl.i{typ.bits}"
+    if not left and name != f"llvm.fshr.i{typ.bits}":
+        return None
+    args = g.call_arguments(op)
+    if len(args) != 3 or any(g.value_type(v) != typ for v in args):
+        return None
+    high, low, amount = args
+    n = g.int_constant(amount)
+    if n is None:
+        return high, low, amount
+    if n % typ.bits == 0:
+        return None
+    return high, low, (-n if left else n) % typ.bits
+
+
+def _shifted(value: Value) -> tuple[Value, int] | None:
+    name = value.owner.name
+    if len(value.uses) != 1:
+        return None
+    if shifted := left_shift(value):
+        return shifted
+    if name not in _SHIFT_CODE or g.integer_bits(value) != _width(value):
+        return None
+    source, amount = g.data_inputs(g.operation(value))
+    n = g.int_constant(amount)
+    if n is None or not 0 <= n < _width(value):
+        return None
+    return source, _SHIFT_CODE[name] + n
+
+
+def _extension(bits: int, signed: bool) -> int:
+    # LLVM encodes UXTB, UXTH, UXTW in bits 4:3 and sign in bit 5.
+    return {8: 0, 16: 8, 32: 16}[bits] | (32 if signed else 0)
+
+
+def _extended(value: Value) -> tuple[Value, int] | None:
+    if len(value.uses) != 1:
+        return None
+    shift = 0
+    if scaled := left_shift(value):
+        value, shift = scaled
+        if shift > 4 or len(value.uses) != 1:
+            return None
+    name = value.owner.name
+    if name in (ops.I_ZExt, ops.I_SExt):
+        (source,) = g.data_inputs(g.operation(value))
+        bits = _bits(source)
+        # A load can supply its own extension. A W result already
+        # clears the high half of its X register.
+        if g.matches(source, ops.I_Load) and len(source.uses) == 1:
+            return None
+        if name is ops.I_ZExt and bits == 32 and _writes_w(source):
+            return None
+    elif name is ops.I_And:
+        source, mask = g.data_inputs(g.operation(value))
+        if g.int_constant(source) is not None:
+            source, mask = mask, source
+        n = g.int_constant(mask)
+        if n is None or n <= 0 or n & (n + 1):
+            return None
+        bits = n.bit_length()
+    else:
+        return None
+    if bits not in (8, 16, 32) or bits >= _bits(value):
+        return None
+    return source, _extension(bits, name is ops.I_SExt) | shift
+
+
+def _writes_w(source: Value) -> bool:
+    """Whether the i32 definition writes W and thus clears the high half."""
+    return isinstance(source.owner, Operation) and source.owner.name not in (
+        ops.I_Trunc,
+        ops.I_PtrToInt,
+        ops.I_Freeze,
+        ops.I_Call,
+    )
+
+
+def _shift_count(count: Value, width: int) -> Value:
+    """Register shifts and rotates only read the low five or six bits."""
+    if g.matches(count, ops.I_And):
+        source, mask = g.data_inputs(g.operation(count))
+        if g.int_constant(source) is not None:
+            mask, source = source, mask
+        n = g.int_constant(mask)
+        if n is not None and n & (width - 1) == width - 1:
+            return source
+    return count
+
+
+def _overflow_bit(value: Value) -> Operation | None:
+    """The `OVERFLOW_BIT` builtin that defines `value` (aarch64/isel/overflow.py)."""
+    if not g.matches(value, ops.I_BuiltinCall):
+        return None
+    op = g.operation(value)
+    name = op.props(ops.BuiltinCallProperties).callee_name
+    return op if name.startswith(OVERFLOW_BIT) else None
+
+
+def _sibling_overflow_bit(op: Operation) -> Operation | None:
+    """The overflow bit (aarch64/isel/overflow.py) of `add` or `sub` `op`: of the
+    same operands in its block, which its ADDS or SUBS also computes."""
+    lhs, rhs = g.data_inputs(op)
+    kinds = ("sadd", "uadd") if op.name is ops.I_Add else ("ssub", "usub")
+    for use in lhs.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        bit = use.owner
+        if (
+            bit.block is op.block
+            and (call := _overflow_bit(bit.results[0])) is not None
+            and call.props(ops.BuiltinCallProperties).callee_name.removeprefix(
+                OVERFLOW_BIT
+            )
+            in kinds
+        ):
+            inputs = tuple(g.call_arguments(bit))
+            if inputs == (lhs, rhs) or (op.name is ops.I_Add and inputs == (rhs, lhs)):
+                return bit
+    return None
+
+
+def _compare_inputs(op: Operation) -> tuple[Predicate, Value, Value, bool, int | None]:
+    """Put constants on the right and extend them as the predicate requires."""
+    pred = op.props(ops.CompareProperties).pred
+    lhs, rhs = g.data_inputs(op)
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+        pred = swapped(pred)
+    width = _width(lhs)
+    bits = _bits(lhs)
+    signed = pred in (Predicate.SGT, Predicate.SGE, Predicate.SLT, Predicate.SLE)
+    number = g.int_constant(rhs)
+    if number is not None and bits < width:
+        # i1 true is stored as 1 but compares as -1.
+        number = signed_index(number, bits) if signed else number & ((1 << bits) - 1)
+    return pred, lhs, rhs, signed, number
+
+
+def _compares_and_with_zero(pred: Predicate, lhs: Value, number: int | None) -> bool:
+    return (
+        number == 0
+        and pred in (Predicate.EQ, Predicate.NE)
+        and len(lhs.uses) == 1
+        and g.matches(lhs, ops.I_And)
+    )
+
+
+@dataclass(slots=True)
+class _CompareChain:
+    first: Operation
+    # The comparison and whether it is joined by OR instead of AND.
+    links: list[tuple[Operation, bool]] = field(default_factory=list)
+
+    def can_follow(self, either: bool) -> bool:
+        return all(link == either for _, link in self.links)
+
+    def prefer_first(self) -> bool:
+        pred, lhs, _, _, number = _compare_inputs(self.first)
+        return _compares_and_with_zero(pred, lhs, number) or (
+            number is not None and abs(number) >= 32
+        )
+
+
+def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
+    """Flatten a private boolean tree to a left fold, as LLVM's
+    canEmitConjunction and emitConjunctionRec do. A mixed subtree must
+    go first: only a run of the parent connective can be appended to
+    the accumulated flags. For OR invert the gate and fallback instead
+    of negating all the leaves. Keep LLVM's depth bound."""
+    if len(value.uses) != 1:
+        return None
+    if depth and g.matches(value, ops.I_ICmp):
+        return _CompareChain(g.operation(value))
+    if depth > 6:
+        return None
+    kind = value.owner.name
+    if kind not in (ops.I_And, ops.I_Or, ops.I_Select) or _bits(value) != 1:
+        return None
+    op = g.operation(value)
+    if kind is ops.I_Select:
+        a, yes, no = g.data_inputs(op)
+        # Both compares already execute in this block. Even a poison
+        # input gives a concrete machine bit, which cannot change false
+        # AND it or true OR it. Either order works without speculating
+        # the inputs or inferring anything about the ignored arm.
+        if g.int_constant(no) == 0:
+            b, either = yes, False
+        elif g.int_constant(yes) == 1:
+            b, either = no, True
+        else:
+            return None
+    else:
+        a, b = g.data_inputs(op)
+        either = kind is ops.I_Or
+    left = _compare_chain(a, depth + 1)
+    if left is None or left.first.block is not op.block:
+        return None
+    right = _compare_chain(b, depth + 1)
+    if right is None or right.first.block is not op.block:
+        return None
+    if not right.can_follow(either):
+        if not left.can_follow(either):
+            return None
+        left, right = right, left
+    elif left.can_follow(either) and right.prefer_first() and not left.prefer_first():
+        left, right = right, left
+    left.links.append((right.first, either))
+    left.links.extend(right.links)
+    return left

@@ -32,10 +32,10 @@ from mir.mistate import type_state
 from mir.registers import Register
 from passes.refusal import RefusedInputError
 
+from ..gen import registers as r
+from ..policy import AArch64Policy
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
-from .gen import registers as r
-from .policy import AArch64Policy
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -185,7 +185,7 @@ def _locations(
     attributes: list[tuple[Attribute, ...]],
     fixed: int | None = None,
 ) -> list[Register | StackBlock]:
-    """One location for each part of `types` (aarch64/boundary.py)."""
+    """One location for each part of `types` (aarch64/isel/boundary.py)."""
     if convention not in (C, FAST):
         name = CALLING_CONVENTION_NAMES.get(convention, str(convention))
         raise RefusedInputError(
@@ -281,7 +281,7 @@ def _hidden(function: MIFunction, call: Operation) -> int:
 def _call_types(function: MIFunction, call: Operation) -> tuple[LLVMType, ...]:
     """The types of a call's LLVM arguments: its parameters', whose parts
     are its first operands behind the pointer to a result in memory
-    (aarch64/boundary.py), then those of the operands a variadic call
+    (aarch64/isel/boundary.py), then those of the operands a variadic call
     passes beyond them."""
     parameters = tuple(g.call_properties(call).function_type.parameter_types)
     passed = _hidden(function, call) + sum(

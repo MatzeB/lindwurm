@@ -1,0 +1,542 @@
+"""AArch64 selection of comparisons and their readers: compares and tests,
+CCMP chains, overflow flags, CSEL, CSET and conditional branches, the
+condition codes they share."""
+
+from __future__ import annotations
+
+from ir.ir import Block, Operation, OpOperand, Value
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.extensions import ExtensionKind
+from isel.generic_ext_ops import (
+    I_WideCompare,
+)
+from isel.simplify.predicates import swapped
+from llvm_ir.gep import signed_index
+from llvm_ir.instructions import Predicate
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationName,
+    add_mi_operand,
+    new_mi_operation,
+)
+
+from ..gen import instructions as i
+from ..gen import registers as r
+from ..operands import encode_logical
+from .context import (
+    _SHIFT,
+    Context,
+    _compare_imm,
+    _extend,
+    _flags,
+    _inputs,
+    _instruction,
+    _materialize,
+)
+from .matchers import (
+    _bits,
+    _compare_chain,
+    _compare_inputs,
+    _compares_and_with_zero,
+    _extended,
+    _extension,
+    _overflow_bit,
+    _shift_count,
+    _shifted,
+    _width,
+)
+from .overflow import OVERFLOW_BIT
+
+# Signed overflow sets V; an unsigned sum carries, a difference borrows.
+_OVERFLOW_ARITHMETIC = {
+    "sadd": (i.I_ADDSWrs, i.I_ADDSXrs, 6),
+    "uadd": (i.I_ADDSWrs, i.I_ADDSXrs, 2),
+    "ssub": (i.I_SUBSWrs, i.I_SUBSXrs, 6),
+    "usub": (i.I_SUBSWrs, i.I_SUBSXrs, 3),
+}
+# ASR #63 in a shifted-register operand: type 2 in bits 7:6.
+_SIGN_SHIFT = 128 + 63
+
+
+def _overflow_result(ctx: Context, bit: Operation) -> Value:
+    """The ADDS or SUBS of the overflow bit `bit`, made once."""
+    if (result := ctx.overflow_results.get(bit)) is None:
+        kind = bit.props(ops.BuiltinCallProperties).callee_name.removeprefix(
+            OVERFLOW_BIT
+        )
+        lhs, rhs = g.call_arguments(bit)
+        w, x, _cond = _OVERFLOW_ARITHMETIC[kind]
+        name = w if _width(lhs) == 32 else x
+        result = _instruction(ctx, name, lhs, rhs, shift=0)
+        ctx.overflow_results[bit] = result
+    return result
+
+
+def _overflow_flags(ctx: Context, op: Operation) -> tuple[Value, int]:
+    """NZCV and the condition that say an `OVERFLOW_BIT` is set, as llc:
+    ADDS or SUBS; the high half of a 64-bit product against zero or the
+    low half's sign; a 32-bit product, from UMULL or SMULL, against its
+    zero- or sign-extended low half."""
+    kind = op.props(ops.BuiltinCallProperties).callee_name.removeprefix(OVERFLOW_BIT)
+    lhs, rhs = g.call_arguments(op)
+    word = _width(lhs) == 32
+    if kind in _OVERFLOW_ARITHMETIC:
+        return _flags(_overflow_result(ctx, op)), _OVERFLOW_ARITHMETIC[kind][2]
+    signed = kind == "smul"
+    if word:
+        long = i.I_SMADDLrrr if signed else i.I_UMADDLrrr
+        product = _instruction(ctx, long, lhs, rhs, None)
+        if signed:
+            extend = _extension(32, True)
+            compare = _instruction(ctx, i.I_SUBSXrx, product, product, extend=extend)
+        else:
+            high = encode_logical(0xFFFF_FFFF_0000_0000, 64)
+            assert high is not None
+            compare = _instruction(ctx, i.I_ANDSXri, product, imm=high)
+        return _flags(compare), _CONDITIONS[Predicate.NE]
+    if not signed:
+        high = _instruction(ctx, i.I_UMULHrr, lhs, rhs)
+        flags = _compare_imm(ctx, high, 0, 64)
+        assert flags is not None
+        return flags, _CONDITIONS[Predicate.NE]
+    high = _instruction(ctx, i.I_SMULHrr, lhs, rhs)
+    low = _instruction(ctx, i.I_MADDXrrr, lhs, rhs, None)
+    compare = _instruction(ctx, i.I_SUBSXrs, high, low, shift=_SIGN_SHIFT)
+    return _flags(compare), _CONDITIONS[Predicate.NE]
+
+
+# ARM encodes a condition and its inverse in adjacent slots.
+_CONDITIONS = {
+    Predicate.EQ: 0,
+    Predicate.NE: 1,
+    Predicate.UGE: 2,
+    Predicate.ULT: 3,
+    Predicate.UGT: 8,
+    Predicate.ULE: 9,
+    Predicate.SGE: 10,
+    Predicate.SLT: 11,
+    Predicate.SGT: 12,
+    Predicate.SLE: 13,
+}
+
+
+def _wide_flags(ctx: Context, compare: Operation) -> tuple[Value, int]:
+    """NZCV and condition of a `g.wide_compare`: CMP of the low limbs and
+    SBCS of each pair above, once for all its readers."""
+    pred = compare.props(ops.CompareProperties).pred
+    if (flags := ctx.wide_flags.get(compare)) is None:
+        inputs = g.data_inputs(compare)
+        count = len(inputs) // 2
+        # A zero limb is XZR.
+        left, right = (
+            [None if g.int_constant(v) == 0 else v for v in side]
+            for side in (inputs[:count], inputs[count:])
+        )
+        flags = _flags(_instruction(ctx, i.I_SUBSXrs, left[0], right[0], shift=0))
+        for lhs, rhs in zip(left[1:], right[1:], strict=True):
+            flags = _flags(_instruction(ctx, i.I_SBCSXr, lhs, rhs, flags))
+        ctx.wide_flags[compare] = flags
+    return flags, _CONDITIONS[pred]
+
+
+def _wide_boolean(ctx: Context, op: Operation) -> Value:
+    flags, cond = _wide_flags(ctx, op)
+    return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+
+
+def _zero_filled_load(value: Value) -> bool:
+    """A direct LDRB or LDRH defines the whole W register. A rounded
+    load such as i7 can still have padding inside the byte."""
+    if not g.matches(value, ops.I_Load) or _bits(value) not in (8, 16):
+        return False
+    access = g.operation(value).props(ops.LoadProperties)
+    return access.extension is not ExtensionKind.SIGN and (
+        access.memory_bits or _bits(value)
+    ) <= _bits(value)
+
+
+def _compare_operand(ctx: Context, value: Value, signed: bool) -> Value:
+    if not signed and _zero_filled_load(value):
+        return value
+    return _extend(ctx, value, _bits(value), _width(value), signed)
+
+
+def _sign_test(pred: Predicate, number: int | None) -> bool:
+    return (number == 0 and pred in (Predicate.SLT, Predicate.SGE)) or (
+        number == -1 and pred in (Predicate.SLE, Predicate.SGT)
+    )
+
+
+def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
+    pred, lhs, rhs, signed, number = _compare_inputs(op)
+    width = _width(lhs)
+    bits = _bits(lhs)
+    if _compares_and_with_zero(pred, lhs, number):
+        flags = _test_and(ctx, *g.data_inputs(g.operation(lhs)))
+        if flags is not None:
+            return flags, _CONDITIONS[pred]
+    extended = None
+    if bits < width:
+        if _sign_test(pred, number):
+            # Test the logical sign bit, ignoring the carrier padding.
+            imm = encode_logical(1 << (bits - 1), width)
+            assert imm is not None
+            name = i.I_ANDSWri if width == 32 else i.I_ANDSXri
+            flags = _flags(_instruction(ctx, name, lhs, imm=imm))
+            return flags, _CONDITIONS[
+                Predicate.NE if pred in (Predicate.SLT, Predicate.SLE) else Predicate.EQ
+            ]
+        # CMP can extend its right operand for free. Keep the load on
+        # the left when the other operand needs that extension.
+        if not signed and _zero_filled_load(rhs) and not _zero_filled_load(lhs):
+            lhs, rhs = rhs, lhs
+            pred = swapped(pred)
+        lhs = _compare_operand(ctx, lhs, signed)
+        if number is None:
+            if bits in (8, 16):
+                extended = rhs, _extension(bits, signed)
+            else:
+                rhs = _compare_operand(ctx, rhs, signed)
+    elif number is None:
+        extended = _extended(rhs)
+        if extended is None and (extended := _extended(lhs)) is not None:
+            pred = swapped(pred)
+            lhs = rhs
+    if extended is not None:
+        source, extend = extended
+        name = i.I_SUBSWrx if width == 32 else i.I_SUBSXrx
+        return _flags(_instruction(ctx, name, lhs, source, extend=extend)), _CONDITIONS[
+            pred
+        ]
+    if number is not None:
+        flags = _compare_imm(ctx, lhs, number, width)
+        if flags is not None:
+            return flags, _CONDITIONS[pred]
+        # Exchange a strict signed bound for an inclusive neighbour when
+        # that exposes an immediate, e.g. x > -4097 becomes x >= -4096.
+        if pred in (Predicate.SGT, Predicate.SLT):
+            greater = pred is Predicate.SGT
+            flags = _compare_imm(ctx, lhs, number + (1 if greater else -1), width)
+            if flags is not None:
+                return flags, _CONDITIONS[Predicate.SGE if greater else Predicate.SLE]
+        if bits < width:
+            rhs = _materialize(ctx, number, width)
+    name = i.I_SUBSWrs if width == 32 else i.I_SUBSXrs
+    return _flags(_instruction(ctx, name, lhs, rhs, shift=0)), _CONDITIONS[pred]
+
+
+def _test_bit(ctx: Context, value: Value, bit: int, nonzero: bool) -> None:
+    if g.matches(value, ops.I_Trunc):
+        (value,) = g.data_inputs(g.operation(value))
+    if g.matches(value, ops.I_LShr) or g.matches(value, ops.I_AShr):
+        source, shift = g.data_inputs(g.operation(value))
+        amount = g.int_constant(shift)
+        bits = _bits(source)
+        # A shared arithmetic shift still has to run. Keep testing
+        # its sign fill there instead of extending the input lifetime.
+        sign_fill = g.matches(value, ops.I_AShr) and len(value.uses) == 1
+        limit = bits if sign_fill else bits - bit
+        if amount is not None and 0 <= amount < limit:
+            bit = min(bit + amount, bits - 1)
+            value = source
+    if bit < 32:
+        name = i.I_TBNZW if nonzero else i.I_TBZW
+    else:
+        name = i.I_TBNZX if nonzero else i.I_TBZX
+    branch = new_mi_operation(name, ctx.block, name.properties_type(bit_off=bit))
+    _inputs(ctx, branch, (value,))
+
+
+def _test_and(ctx: Context, source: Value, mask: Value) -> Value | None:
+    """Select TST for a private AND, ignoring carrier padding."""
+    if g.int_constant(source) is not None:
+        mask, source = source, mask
+    width = _width(source)
+    bits = _bits(source)
+    if (n := g.int_constant(mask)) is not None:
+        imm = encode_logical(n & ((1 << bits) - 1), width)
+        if imm is None:
+            return None
+        name = i.I_ANDSWri if width == 32 else i.I_ANDSXri
+        result = _instruction(ctx, name, source, imm=imm)
+    elif bits == width:
+        name = i.I_ANDSWrs if width == 32 else i.I_ANDSXrs
+        amount = 0
+        if folded := _shifted(mask):
+            mask, amount = folded
+        elif folded := _shifted(source):
+            source = mask
+            mask, amount = folded
+        result = _instruction(ctx, name, source, mask, shift=amount)
+    else:
+        return None
+    return _flags(result)
+
+
+def _branch_on_and(ctx: Context, source: Value, mask: Value, nonzero: bool) -> bool:
+    width = _width(source)
+    if _bits(source) == width and g.int_constant(mask) is None:
+        # A private 1 << count needs no one in a register. Shift the
+        # tested bit down instead and branch on bit zero.
+        for data, bit in ((source, mask), (mask, source)):
+            if len(bit.uses) == 1 and g.matches(bit, ops.I_Shl):
+                one, count = g.data_inputs(g.operation(bit))
+                if g.int_constant(one) == 1 and g.int_constant(count) is None:
+                    shift = _SHIFT[ops.I_LShr][int(width == 64)]
+                    low = _instruction(ctx, shift, data, _shift_count(count, width))
+                    _test_bit(ctx, low, 0, nonzero)
+                    return True
+    flags = _test_and(ctx, source, mask)
+    if flags is None:
+        return False
+    _flag_branch(ctx, flags, int(nonzero))
+    return True
+
+
+def _compare_branch(ctx: Context, op: Operation) -> bool:
+    pred = op.props(ops.CompareProperties).pred
+    lhs, rhs = g.data_inputs(op)
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+        pred = swapped(pred)
+    number = g.int_constant(rhs)
+    if number is None:
+        return False
+    bits = _bits(lhs)
+    number = signed_index(number, bits)
+    if _sign_test(pred, number):
+        _test_bit(ctx, lhs, bits - 1, pred in (Predicate.SLT, Predicate.SLE))
+        return True
+    if pred not in (Predicate.EQ, Predicate.NE):
+        return False
+    nonzero = pred is Predicate.NE
+    if bits == 1:
+        _test_bit(ctx, lhs, 0, nonzero != (number != 0))
+        return True
+    if g.matches(lhs, ops.I_And):
+        source, mask = g.data_inputs(g.operation(lhs))
+        if g.int_constant(source) is not None:
+            mask, source = source, mask
+        n = g.int_constant(mask)
+        if n is not None and number in (0, signed_index(n, bits)):
+            n &= (1 << bits) - 1
+            if n.bit_count() == 1:
+                _test_bit(ctx, source, n.bit_length() - 1, nonzero != (number != 0))
+                return True
+        if (
+            number == 0
+            and len(lhs.uses) == len(op.results[0].uses) == 1
+            and g.operation(lhs).block is op.block
+            and _branch_on_and(ctx, source, mask, nonzero)
+        ):
+            return True
+    if number != 0:
+        return False
+    if g.matches(lhs, ops.I_ZExt) and len(lhs.uses) == 1:
+        (test,) = g.data_inputs(g.operation(lhs))
+        if (
+            g.matches(test, ops.I_ICmp)
+            and len(test.uses) == 1
+            and g.operation(test).block is op.block
+        ):
+            flags, cond = _icmp(ctx, g.operation(test))
+            _flag_branch(ctx, flags, cond if nonzero else cond ^ 1)
+            return True
+    width = _width(lhs)
+    if bits < width:
+        lhs = _compare_operand(ctx, lhs, False)
+    if width == 32:
+        name = i.I_CBNZW if nonzero else i.I_CBZW
+    else:
+        name = i.I_CBNZX if nonzero else i.I_CBZX
+    _inputs(ctx, new_mi_operation(name, ctx.block), (lhs,))
+    return True
+
+
+# One NZCV literal satisfying each condition from EQ through LE.
+# Toggling the condition's low bit gives its inverse.
+_TRUE_FLAGS = (4, 0, 2, 0, 8, 0, 1, 0, 2, 0, 0, 8, 0, 4)
+
+
+def _conditional_compare(
+    ctx: Context, value: Value, block: Block
+) -> tuple[Value, int] | None:
+    """Keep the whole chain in NZCV with one reader of each definition."""
+    chain = _compare_chain(value)
+    if chain is None or chain.first.block is not block:
+        return None
+    flags, cond = _icmp(ctx, chain.first)
+    for compare, either in chain.links:
+        flags, cond = _compare_link(ctx, compare, either, flags, cond)
+    return flags, cond
+
+
+def _compare_link(
+    ctx: Context, second: Operation, either: bool, flags: Value, cond: int
+) -> tuple[Value, int]:
+    pred, lhs, rhs, signed, number = _compare_inputs(second)
+    bits = _bits(lhs)
+    width = _width(lhs)
+    # For AND compare again if the first test passed, else supply
+    # flags making the second test false. OR reverses both choices.
+    result = _CONDITIONS[pred]
+    fallback = _TRUE_FLAGS[result if either else result ^ 1]
+    if bits < width:
+        lhs = _compare_operand(ctx, lhs, signed)
+    if number is None or abs(number) >= 32:
+        if number is not None:
+            rhs = _materialize(ctx, number, width)
+        elif bits < width:
+            rhs = _compare_operand(ctx, rhs, signed)
+        name = i.I_CCMPWr if width == 32 else i.I_CCMPXr
+        props = name.properties_type(nzcv=fallback, cond=cond ^ either)
+        inputs = (lhs, rhs, flags)
+    else:
+        if number < 0:
+            name = i.I_CCMNWi if width == 32 else i.I_CCMNXi
+        else:
+            name = i.I_CCMPWi if width == 32 else i.I_CCMPXi
+        props = name.properties_type(imm=abs(number), nzcv=fallback, cond=cond ^ either)
+        inputs = (lhs, flags)
+    selected = new_mi_operation(name, ctx.block, props)
+    _inputs(ctx, selected, inputs)
+    return selected.add_result(FixedRegisterResult(r.R_NZCV)), result
+
+
+def _branch(ctx: Context, value: Value, source: Block) -> None:
+    if len(value.uses) == 1 and (pair := _conditional_compare(ctx, value, source)):
+        _flag_branch(ctx, *pair)
+        return
+    bit = _overflow_bit(value)
+    if bit is not None and len(value.uses) == 1 and bit.block is source:
+        props = bit.props(ops.BuiltinCallProperties)
+        if (
+            props.callee_name == OVERFLOW_BIT + "umul"
+            and _width(g.call_arguments(bit)[0]) == 64
+        ):
+            # The high half of the product is not zero.
+            high = _instruction(ctx, i.I_UMULHrr, *g.call_arguments(bit))
+            _inputs(ctx, new_mi_operation(i.I_CBNZX, ctx.block), (high,))
+            return
+        _flag_branch(ctx, *_overflow_flags(ctx, bit))
+        return
+    if (
+        g.matches(value, I_WideCompare)
+        and len(value.uses) == 1
+        and g.operation(value).block is source
+    ):
+        _flag_branch(ctx, *_wide_flags(ctx, g.operation(value)))
+        return
+    # A materialized i1 can have arbitrary bits above bit zero.
+    if not g.matches(value, ops.I_ICmp) or not _condition_readers(value):
+        _test_bit(ctx, value, 0, True)
+    elif not _compare_branch(ctx, g.operation(value)):
+        _flag_branch(ctx, *_icmp(ctx, g.operation(value)))
+
+
+def _flag_branch(ctx: Context, flags: Value, cond: int) -> None:
+    branch = new_mi_operation(i.I_Bcc, ctx.block, i.BccProperties(cond))
+    add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
+
+
+def _condition_readers(value: Value) -> bool:
+    """Whether each reader can compare for itself, even in another block.
+
+    The inputs already dominate the readers. Only the test follows them,
+    as in LLVM's sinkCmpExpression. Edge and data uses need a boolean.
+    Within a block reuse_aarch64_flags drops a compare NZCV still holds.
+    """
+    for use in value.uses:
+        if not isinstance(use, OpOperand):
+            return False
+        owner = use.owner
+        block = owner.block
+        if owner.name is ops.I_Select:
+            test, lhs, rhs = g.data_inputs(owner)
+            if test is not value or lhs is value or rhs is value:
+                return False
+        elif owner is not block.terminator() or len(block.outs) != 2:
+            return False
+    return True
+
+
+def _local_condition(
+    ctx: Context, value: Value, block: Block
+) -> tuple[Value, int] | None:
+    """Keep NZCV local and give it exactly one reader."""
+    if g.matches(value, ops.I_ICmp) and _condition_readers(value):
+        return _icmp(ctx, g.operation(value))
+    if len(value.uses) != 1:
+        return None
+    if g.matches(value, ops.I_ICmp) and g.operation(value).block is block:
+        return _icmp(ctx, g.operation(value))
+    if (bit := _overflow_bit(value)) is not None and bit.block is block:
+        return _overflow_flags(ctx, bit)
+    if g.matches(value, I_WideCompare) and g.operation(value).block is block:
+        return _wide_flags(ctx, g.operation(value))
+    return _conditional_compare(ctx, value, block)
+
+
+def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
+    if condition := _local_condition(ctx, value, block):
+        return condition
+    # Other uses take the integer boolean. A passed i1 can have dirty high bits.
+    if g.matches(value, ops.I_ICmp):
+        return _flags(_instruction(ctx, i.I_SUBSWri, value, imm=0, shift=0)), 1
+    # N:immr:imms = 0 encodes the mask 1 at word width.
+    return _flags(_instruction(ctx, i.I_ANDSWri, value, imm=0)), 1
+
+
+def _boolean(ctx: Context, op: Operation) -> Value:
+    flags, cond = _icmp(ctx, op)
+    return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+
+
+def _select_arm(value: Value) -> tuple[MIOperationName, Value | None] | None:
+    """A transform CSEL can apply to its false input, including ZR."""
+    word = _width(value) == 32
+    inc = i.I_CSINCWr if word else i.I_CSINCXr
+    inv = i.I_CSINVWr if word else i.I_CSINVXr
+    number = g.int_constant(value)
+    if number == 1:
+        return inc, None
+    if number == -1:
+        return inv, None
+    if len(value.uses) != 1:
+        return None
+    name = value.owner.name
+    if name not in (ops.I_Add, ops.I_Xor, ops.I_Sub):
+        return None
+    lhs, rhs = g.data_inputs(g.operation(value))
+    if name is ops.I_Sub:
+        if g.int_constant(lhs) == 0:
+            return (i.I_CSNEGWr if word else i.I_CSNEGXr), rhs
+        return None
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    if name is ops.I_Add and g.int_constant(rhs) == 1:
+        return inc, lhs
+    if name is ops.I_Xor and g.int_constant(rhs) == -1:
+        return inv, lhs
+    return None
+
+
+def _select(ctx: Context, op: Operation) -> Value:
+    if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
+        flags, cond = pair
+        return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+    test, lhs, rhs = g.data_inputs(op)
+    flags, cond = _condition(ctx, test, op.block)
+    name = i.I_CSELWr if _width(lhs) == 32 else i.I_CSELXr
+    arm = _select_arm(rhs)
+    if arm is None and (arm := _select_arm(lhs)) is not None:
+        lhs = rhs
+        cond ^= 1
+    if arm is not None:
+        name, other = arm
+    else:
+        other = None if g.int_constant(rhs) == 0 else rhs
+    first = None if g.int_constant(lhs) == 0 else lhs
+    return _instruction(ctx, name, first, other, flags, cond=cond)

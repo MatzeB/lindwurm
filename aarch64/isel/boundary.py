@@ -3,7 +3,7 @@ each register (`split_aarch64_boundaries()`).
 
 LLVM passes each leaf of a struct or array argument or result on its own and
 an i128 as two i64 halves, low first; `abi_groups()` says which, in the
-groups AAPCS64 places together (`_locations()` in aarch64/leaf.py):
+groups AAPCS64 places together (`_locations()` in aarch64/isel/leaf.py):
 
     i64, ptr, i8            one register or stack slot each
     i128                    a pair: an even register first on Linux, or 16

@@ -28,7 +28,7 @@ from mir.mioperation import (
     mioperation_name,
 )
 
-from .gen import registers as r
+from ..gen import registers as r
 
 
 def _dest(bits: int) -> MIOperationName:

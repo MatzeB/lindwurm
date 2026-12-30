@@ -25,7 +25,7 @@ from isel.rewrite_utils import replace_call
 from llvm_ir.types import IntegerType
 from mir.mifunction import MIFunction
 
-from .policy import AArch64Policy
+from ..policy import AArch64Policy
 
 
 def _memory_call(_ctx: RewriteContext, operation: Operation) -> bool:

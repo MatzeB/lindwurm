@@ -1,4 +1,4 @@
-// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+// RUN: --start-before=split_aarch64_boundaries --asm=body --check-regalloc --verify-each
 // The 30 addresses and the destination exceed the register bank. Keep
 // bases in preserved registers across rounds and rebuild what cannot fit.
 target triple = "aarch64-unknown-linux-gnu"

@@ -1,4 +1,4 @@
-// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body
+// RUN: --start-before=split_aarch64_boundaries --asm=body
 // Keep the coefficient pair together, but read each indexed operand at
 // its multiply-add. All three loads must still precede the index update.
 target triple = "aarch64-unknown-linux-gnu"

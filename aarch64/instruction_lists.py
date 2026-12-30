@@ -6,7 +6,7 @@ which forms pair or write their base back, which instructions are pure,
 which set flags — is collected here, as LLVM keeps it in AArch64InstrInfo.
 Where one list is part of another, it is derived from it. Maps from generic
 operations to instructions are selection rules and stay with the selection
-(aarch64/select.py).
+(aarch64/isel/).
 
 ## Transfers
 

@@ -3,7 +3,7 @@
 Of 32 or 64 bits, the result becomes the plain `add`, `sub` or `mul`, and
 the overflow bit a builtin of its own, `aarch64.overflow.<kind>`, with the
 same operands and an i1 result (`OVERFLOW_BIT`). Selection makes that bit
-NZCV at its reader, as compares are made (aarch64/select.py), and
+NZCV at its reader, as compares are made (aarch64/isel/conditions.py), and
 reuse_aarch64_flags() lets the ADDS or SUBS of the bit set the result too,
 as llc's single ADDS does. Narrower and odd widths compute in a wider
 integer, and those of 65 to 128 bits in i128 limbs (isel/overflow.py).

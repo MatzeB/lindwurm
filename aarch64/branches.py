@@ -16,7 +16,7 @@ from passes.refusal import RefusedInputError
 
 from .gen import instructions as i
 from .instruction_lists import BIT_TESTS, REGISTER_CONDITIONS
-from .jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
+from .isel.jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
 
 CONDITIONS = (
     "eq",

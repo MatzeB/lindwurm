@@ -9,7 +9,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from mir.mioperation import MIOperationName
 
 from .instruction_lists import Forms
-from .matchers import left_shift
+from .isel.matchers import left_shift
 
 
 def address(

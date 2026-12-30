@@ -32,7 +32,7 @@ from llvm_ir.instructions import AtomicOrdering, Predicate
 from llvm_ir.types import IntegerType, PointerType, Type, typ_i1
 from mir.mioperation import MIOperationName
 
-from .gen import instructions as i
+from ..gen import instructions as i
 
 _SIZES = {8: "B", 16: "H", 32: "W", 64: "X"}
 _ORDERED = ("LDAR", "LDAPR", "STLR")
@@ -184,7 +184,7 @@ def _declare_zero_extended(
     return True
 
 
-# For the scalar legalization of aarch64/leaf.py.
+# For the scalar legalization of aarch64/isel/leaf.py.
 R_DECLARE_ATOMIC_EXTENSION = RewriteRule(
     _declare_zero_extended, operations=(ops.I_AtomicRMW,)
 )

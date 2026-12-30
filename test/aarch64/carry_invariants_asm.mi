@@ -1,4 +1,4 @@
-// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+// RUN: --start-before=split_aarch64_boundaries --asm=body --check-regalloc --verify-each
 // Use the same string base through both paths of the loop. The call
 // clobbers X0, so keep the pointer in a preserved register.
 target triple = "aarch64-unknown-linux-gnu"

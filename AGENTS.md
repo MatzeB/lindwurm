@@ -30,7 +30,9 @@ MIR, legalizes and rewrites that; `mir/` is the machine IR, built on the
 generic `ir/`, with its text form in `mir_parse/` and `mir_print/`;
 `ir_transform/` (placement, CSE), `scheduler/`, `regalloc/` and `graph/`
 (CFG analyses) are target-independent; `x86/` is the target (selection,
-combine, allocation hooks, frame, emission); `debuginfo/` writes DWARF for
+combine, allocation hooks, frame, emission), `aarch64/` the second one (its
+selection in `aarch64/isel/`, instruction lists in
+`aarch64/instruction_lists.py`); `debuginfo/` writes DWARF for
 emission behind a small target protocol and reads it back for tests;
 `asm_emit/` writes what an object format (ELF, Mach-O) needs around a
 target's instructions: sections, symbols, data; `passes/` runs the stages.

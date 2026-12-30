@@ -1,0 +1,357 @@
+"""AArch64 selection of memory: loads and stores, ordered and atomic
+transfers, fences, stack slots of allocas and their lifetimes, jump tables."""
+
+from __future__ import annotations
+
+from functools import partial
+
+from ir.ir import Block, Operation, OpOperand, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.alloca_lifetime import reachable_states, scoped_lifetime
+from isel.extensions import ExtensionKind
+from isel.generic_ext_ops import (
+    I_PtrAdd,
+)
+from llvm_ir.instructions import AtomicOrdering
+from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
+from mir.mifunction import (
+    MIFunction,
+    get_stack_object_name,
+)
+from mir.mioperation import (
+    RegisterClassResult,
+    WriteRegister,
+    add_mi_operand,
+    new_mi_operation,
+)
+from mir.mistack import StackObject, frame_setup
+from mir.mistate import (
+    optional_input_state,
+    type_state,
+)
+from passes.refusal import RefusedInputError
+
+from .. import memory
+from ..gen import instructions as i
+from ..gen import registers as r
+from ..instruction_lists import LOADS, SIGNED_LOADS, STORES
+from ..policy import AArch64Policy
+from ..stack import (
+    LIFETIME_END,
+    LIFETIME_MARKERS,
+    LIFETIME_START,
+    STACK_ADDRESS,
+    StackProperties,
+)
+from .atomics import (
+    DMB_ISH,
+    DMB_ISHLD,
+    RMW_FAMILIES,
+    STLUR,
+    acquires,
+    atomic_bits,
+    atomic_opcode,
+    releases,
+)
+from .context import Context, _direct_page, _inputs, _instruction, _materialize, _result
+from .jump_tables import JUMP_TABLE_DEST32, JUMP_TABLE_DEST64
+from .matchers import _bits, _width
+
+
+def _fixed_slot(function: MIFunction, op: Operation) -> StackObject:
+    props = op.props(ops.AllocaProperties)
+    count = op.operands[0].value
+    n = g.int_constant(count)
+    if props.align > 16:
+        raise RefusedInputError(
+            f"@{function.name}: unsupported alloca alignment {props.align}"
+        )
+    if (
+        op.block is not function.entry()
+        or n is None
+        or optional_input_state(op) is not None
+        or props.inalloca
+        or props.swifterror
+    ):
+        raise RefusedInputError(f"@{function.name}: unsupported AArch64 alloca")
+    layout = function.data_layout
+    size = layout.alloc_size(props.allocated_type) * (n & ((1 << _bits(count)) - 1))
+    align = props.align or layout.abi_alignment(props.allocated_type)
+    if size >= 1 << 31 or align > 16:
+        raise RefusedInputError(
+            f"@{function.name}: unsupported alloca size {size}, alignment {align}"
+        )
+    return StackObject(max(1, size), align)
+
+
+def _source_states(ctx: Context) -> set[Value]:
+    if ctx.source_states is None:
+        ctx.source_states = reachable_states(ctx.source)
+    return ctx.source_states
+
+
+def _alloca_slot(ctx: Context, op: Operation) -> StackObject:
+    """As x86: an alloca shares storage only by its proven lifetime regions
+    (isel/alloca_lifetime.py)."""
+    slot = ctx.alloca_slots.get(op)
+    if slot is None:
+        slot = ctx.alloca_slots[op] = _fixed_slot(ctx.source, op)
+        slot.lifetime_scoped, slot.does_not_escape = scoped_lifetime(
+            ctx.source, op.results[0], slot.size_bytes, partial(_source_states, ctx)
+        )
+    return slot
+
+
+def _lifetime(ctx: Context, op: Operation, state: Value) -> Value:
+    """A marker of a whole alloca in state order, or nothing: unknown pointers
+    and partial extents stay opaque."""
+    args = g.call_arguments(op)
+    pointer = args[-1]
+    if not g.matches(pointer, ops.I_Alloca):
+        return state
+    slot = _alloca_slot(ctx, g.operation(pointer))
+    size = g.int_constant(args[0]) if len(args) == 2 else -1
+    if size not in (-1, slot.size_bytes):
+        return state
+    name = op.props(ops.BuiltinCallProperties).callee_name
+    opcode = LIFETIME_START if name.startswith("llvm.lifetime.start") else LIFETIME_END
+    props = StackProperties()
+    props.slot = slot
+    marker = new_mi_operation(opcode, ctx.block, props)
+    add_mi_operand(marker, type_state, state)
+    return marker.add_result(type_state)
+
+
+def _discard_unused_lifetimes(function: MIFunction) -> None:
+    """Give no storage to an alloca nothing but its markers refers to."""
+    used = {
+        op.props(StackProperties).slot
+        for block in function.blocks
+        for op in block.operations
+        if op.name is STACK_ADDRESS
+    }
+    for block in function.blocks:
+        for op in list(block.operations):
+            if op.name in LIFETIME_MARKERS:
+                slot = op.props(StackProperties).slot
+                if slot in used:
+                    get_stack_object_name(function, slot)
+                    continue
+                replace_uses_with(op.results[0], op.operands[0].value)
+                invalidate_operation(op)
+
+
+def _alloca(ctx: Context, op: Operation) -> Value:
+    props = StackProperties()
+    props.slot = _alloca_slot(ctx, op)
+    get_stack_object_name(ctx.function, props.slot)
+    address = new_mi_operation(STACK_ADDRESS, ctx.entry, props)
+    add_mi_operand(address, type_state, frame_setup(ctx.function))
+    return address.add_result(RegisterClassResult(r.CLS_GPR64))
+
+
+def _ordered_transfer(
+    ctx: Context, op: Operation, ordering: AtomicOrdering, bits: int, state: Value
+) -> Value:
+    """An acquiring load or a releasing store, of one base register. An
+    acquire load takes LDAPR where the processor has it, as llc."""
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    if op.name is ops.I_Load:
+        family = "LDAR"
+        if ordering is AtomicOrdering.ACQUIRE and "rcpc" in policy.features:
+            family = "LDAPR"
+        name = atomic_opcode(family, bits)
+        selected = new_mi_operation(name, ctx.block)
+        _inputs(ctx, selected, (op.operands[0].value,))
+        rt = name.RES_Rt
+        assert isinstance(rt, WriteRegister)
+        ctx.value_map[op.results[0]] = _result(selected, rt)
+    else:
+        data, pointer = op.operands[0].value, op.operands[1].value
+        offset = _signed_offset(pointer) if "rcpc-immo" in policy.features else None
+        if offset is None:
+            selected = new_mi_operation(atomic_opcode("STLR", bits), ctx.block)
+        else:
+            name = STLUR[bits]
+            pointer, displacement = offset
+            selected = new_mi_operation(
+                name, ctx.block, name.properties_type(offset=displacement)
+            )
+        _inputs(ctx, selected, (None if g.int_constant(data) == 0 else data, pointer))
+    add_mi_operand(selected, type_state, state)
+    return selected.add_result(type_state)
+
+
+def _signed_offset(pointer: Value) -> tuple[Value, int] | None:
+    """The base and nonzero nine-bit byte offset of a pointer, as STLUR
+    takes them."""
+    if not g.matches(pointer, I_PtrAdd):
+        return None
+    base, index = g.data_inputs(g.operation(pointer))
+    constant = g.int_constant(index)
+    if constant is None or constant == 0 or not -256 <= constant < 256:
+        return None
+    return base, constant
+
+
+def _atomic_rmw(ctx: Context, op: Operation, state: Value) -> Value:
+    """One LSE instruction; `sub` adds the negated value, `and` clears its
+    complement."""
+    props = op.props(ops.AtomicRMWProperties)
+    bits = atomic_bits(g.value_type(op.results[0]))
+    assert bits is not None
+    pointer, value = op.operands[0].value, op.operands[1].value
+    wide = bits == 64
+    width = 64 if wide else 32
+    operand: Value | None = None if g.int_constant(value) == 0 else value
+    constant = g.int_constant(value)
+    if props.operation in ("sub", "and") and constant is not None:
+        # Negated or complemented here, as llc does.
+        changed = -constant if props.operation == "sub" else ~constant
+        mask = (1 << width) - 1
+        operand = (
+            None if changed & mask == 0 else _materialize(ctx, changed & mask, width)
+        )
+    elif props.operation == "sub" and operand is not None:
+        operand = _instruction(
+            ctx, i.I_SUBXrs if wide else i.I_SUBWrs, None, operand, shift=0
+        )
+    elif props.operation == "and":
+        operand = _instruction(
+            ctx, i.I_ORNXrs if wide else i.I_ORNWrs, None, operand, shift=0
+        )
+    name = atomic_opcode(
+        RMW_FAMILIES[props.operation],
+        bits,
+        acquire=acquires(props.ordering),
+        release=releases(props.ordering),
+    )
+    selected = new_mi_operation(name, ctx.block)
+    _inputs(ctx, selected, (operand, pointer))
+    add_mi_operand(selected, type_state, state)
+    rt = name.RES_Rt
+    assert isinstance(rt, WriteRegister)
+    ctx.value_map[op.results[0]] = _result(selected, rt)
+    return selected.add_result(type_state)
+
+
+def _cmpxchg(ctx: Context, op: Operation, state: Value) -> Value:
+    """CAS; its result is the old value, which `extractvalue 0` reads. The
+    orderings merge as llc's: acquire if either acquires, release if the
+    success releases or the failure is sequentially consistent."""
+    props = op.props(ops.AtomicCmpXchgProperties)
+    pointer, expected, new = (o.value for o in op.operands[:3])
+    bits = atomic_bits(g.value_type(expected))
+    assert bits is not None
+    name = atomic_opcode(
+        "CAS",
+        bits,
+        acquire=acquires(props.success_ordering) or acquires(props.failure_ordering),
+        release=releases(props.success_ordering)
+        or props.failure_ordering is AtomicOrdering.SEQUENTIALLY_CONSISTENT,
+    )
+    selected = new_mi_operation(name, ctx.block)
+    out = name.RES_out
+    assert isinstance(out, WriteRegister)
+    _inputs(
+        ctx,
+        selected,
+        # The result is tied to the expected value, which needs a register.
+        (expected, None if g.int_constant(new) == 0 else new, pointer),
+        out,
+    )
+    add_mi_operand(selected, type_state, state)
+    ctx.value_map[op.results[0]] = _result(selected, out)
+    return selected.add_result(type_state)
+
+
+def _fence(ctx: Context, op: Operation, state: Value) -> Value:
+    """DMB ISHLD orders earlier loads, DMB ISH all accesses, as llc. A fence
+    within one thread makes no code: the state chain orders it."""
+    props = op.props(ops.FenceProperties)
+    if props.sync_scope == b"singlethread":
+        return state
+    option = DMB_ISHLD if props.ordering is AtomicOrdering.ACQUIRE else DMB_ISH
+    barrier = new_mi_operation(i.I_DMB, ctx.block, i.DMBProperties(CRm=option))
+    add_mi_operand(barrier, type_state, state)
+    return barrier.add_result(type_state)
+
+
+def _jump_table(ctx: Context, source: Block, term: Operation) -> None:
+    """The destination of the table entry, then BR (aarch64/isel/jump_tables.py).
+    The table moves to the selected block, its slots the same edges."""
+    table = block_jump_table(source)
+    assert table is not None
+    set_block_jump_table(ctx.block, MIJumpTable(table.entries))
+    index = term.operands[0].value
+    name = JUMP_TABLE_DEST32 if _width(index) == 32 else JUMP_TABLE_DEST64
+    dest = new_mi_operation(name, ctx.block)
+    _inputs(ctx, dest, (index,))
+    dst, scratch = name.RES_dst, name.RES_scratch
+    assert isinstance(dst, WriteRegister) and isinstance(scratch, WriteRegister)
+    target = _result(dest, dst)
+    _result(dest, scratch)
+    _inputs(ctx, new_mi_operation(i.I_BR, ctx.block), (target,))
+
+
+def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
+    load = op.name is ops.I_Load
+    data = op.results[0] if load else op.operands[0].value
+    access = op.props(ops.MemoryAccessProperties)
+    bits = access.memory_bits or _bits(data)
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    alignment = access.align or ctx.source.data_layout.abi_alignment(g.value_type(data))
+    # Unordered and monotonic accesses are plain ones, as llc's; the state
+    # chain keeps them in place.
+    ordering = access.ordering
+    if ordering is not None and ordering not in (
+        AtomicOrdering.UNORDERED,
+        AtomicOrdering.MONOTONIC,
+    ):
+        return _ordered_transfer(ctx, op, ordering, bits, state)
+    if "strict-align" in policy.features and alignment < bits // 8:
+        raise RefusedInputError(
+            f"@{ctx.source.name}: unaligned {op.name.name} with strict-align"
+        )
+    # Shared extensions can be part of the legalized load. Fold a
+    # single local user here, without changing the width of the access.
+    dest = data
+    signed = load and op.props(ops.LoadProperties).extension is ExtensionKind.SIGN
+    if load and bits == _bits(data) and len(data.uses) == 1:
+        (use,) = data.uses
+        if isinstance(use, OpOperand) and use.owner.name in (ops.I_SExt, ops.I_ZExt):
+            dest = use.owner.results[0]
+            signed = use.owner.name is ops.I_SExt
+    if signed:
+        forms = SIGNED_LOADS[bits, _width(dest)]
+    else:
+        forms = (LOADS if load else STORES)[bits]
+    pointer = op.operands[0 if load else 1].value
+    if ref := _direct_page(ctx, pointer, bits // 8):
+        name = forms.scaled
+        inputs = (_instruction(ctx, i.I_ADRP, label=ref),)
+        props = name.properties_type(
+            offset=ref, align=alignment, volatile=access.volatile
+        )
+    else:
+        name, inputs, fields = memory.address(pointer, forms, bits // 8)
+        props = name.properties_type(
+            **fields, align=alignment, volatile=access.volatile
+        )
+    selected = new_mi_operation(name, ctx.block, props)
+    if not load:
+        inputs = (None if g.int_constant(data) == 0 else data, *inputs)
+    _inputs(ctx, selected, inputs)
+    add_mi_operand(selected, type_state, state)
+    if load:
+        rt = name.RES_Rt
+        assert isinstance(rt, WriteRegister)
+        ctx.value_map[dest] = _result(selected, rt)
+        # An indexed address can use the original W index even when
+        # its extension was folded into this load.
+        ctx.value_map[data] = ctx.value_map[dest]
+    return selected.add_result(type_state)

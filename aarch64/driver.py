@@ -27,7 +27,7 @@ from scheduler.edge_moves import hoist_edge_moves
 from .dialect import AARCH64_DIALECT
 from .emit import aarch64_emit_function
 from .gen import registers as r
-from .leaf import CARRIERS, plan_aarch64_abi
+from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .parse import parse_mir
 from .passes import AArch64Options, pipeline_stages
 from .policy import (

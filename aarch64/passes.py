@@ -62,24 +62,25 @@ from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.schedule import schedule_function
 
-from .atomics import ATOMIC_REWRITES
-from .boundary import split_aarch64_boundaries, split_aarch64_call
 from .emit import aarch64_emit_function
 from .flags import reuse_aarch64_flags
 from .frame import lower_aarch64_frame
 from .gen import instructions as i
 from .gen import registers as r
 from .instruction_lists import UNORDERED_LOADS
-from .leaf import CARRIERS, plan_aarch64_abi
-from .memory_calls import lower_aarch64_memory_calls
+from .isel import aarch64_select_instructions, check_aarch64_leaf
+from .isel.atomics import ATOMIC_REWRITES
+from .isel.boundary import split_aarch64_boundaries, split_aarch64_call
+from .isel.leaf import CARRIERS, plan_aarch64_abi
+from .isel.matchers import native_funnel
+from .isel.memory_calls import lower_aarch64_memory_calls
+from .isel.overflow import OVERFLOW_REWRITES
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
-from .overflow import OVERFLOW_REWRITES
 from .pairs import neighbour_key, pair_aarch64_accesses, place_aarch64_updates
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
-from .select import aarch64_select_instructions, check_aarch64_leaf, native_funnel
 from .strength_reduction import aarch64_strength_reduce
 
 
