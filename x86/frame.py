@@ -40,6 +40,7 @@ from regalloc.callee_saves import (
     CalleeSave,
     SpillSlot,
     callee_saves,
+    drop_unwritten,
 )
 from regalloc.frame_layout import (
     Reference,
@@ -336,6 +337,7 @@ def _pushes(
         for save in callee_saves(function, slots, X86_CALLEE_SAVE_HOOKS)
         if not (policy.has_frame_pointer and save.register is R_RBP)
     ]
+    saves = drop_unwritten(function, saves, slots)
     if not saves:
         return []
     setup_state = frame_setup(function)

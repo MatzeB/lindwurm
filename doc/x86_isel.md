@@ -3988,7 +3988,10 @@ at the top of the frame, below a frame record if present and otherwise below
 the return address, in LLVM's order (RBP, R15, R14, R13, R12, RBX). A frame
 record already saves RBP and the other saves start at R15. The prologue pushes
 before it subtracts the rest. The rest shrinks by eight bytes per push, and a frame of
-nothing but an odd number of pushes needs no SUB/ADD at all.
+nothing but an odd number of pushes needs no SUB/ADD at all. Before
+choosing, `_pushes()` drops the saves of registers nothing but the
+caller's value occupies (`drop_unwritten()`, doc/regalloc.md, "Callee-saved
+registers in the prologue").
 
 The push goes where the frame is set up, so it saves the register on paths
 where the allocator did not, and the pop restores it on every path leaving

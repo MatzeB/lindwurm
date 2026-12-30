@@ -8,11 +8,13 @@ prologue can save the register there instead and every epilogue restore it
 
 This module finds such slots (`callee_saves()`), and once the saves and
 restores are in place removes the spills, reloads and copies they replace
-(`remove_spills()`, `remove_unused()`). What it needs to know of the target's
-instructions and registers comes in `CalleeSaveHooks`. The target's frame
-layout decides which slots are saved; its prologue/epilogue lowering emits
-the instructions. The x86 design is in doc/x86_isel.md, "Pushing
-callee-saved registers".
+(`remove_spills()`, `remove_unused()`). A save whose register nothing but
+the caller's value ever occupies is no save at all: `drop_unwritten()`
+removes its spills and reloads before the frame is laid out. What it needs
+to know of the target's instructions and registers comes in
+`CalleeSaveHooks`. The target's frame layout decides which slots are saved;
+its prologue/epilogue lowering emits the instructions. The x86 design is in
+doc/x86_isel.md, "Pushing callee-saved registers".
 """
 
 from __future__ import annotations
@@ -29,10 +31,12 @@ from ir.ir import (
     Value,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, is_landing_pad
+from mir.mioperation import MI_CLOBBERS, clobbered_register_units
 from mir.mistack import StackObject
-from mir.mistate import input_state, state_result
+from mir.mistate import StateType, input_state, optional_input_state, state_result
 from mir.registers import Register, assigned_register
+from mir.returns_twice import dispatch_block
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,3 +283,91 @@ def remove_unused(
         for operation in unused:
             invalidate_operation(operation)
             pending.remove(operation)
+
+
+def drop_unwritten(
+    function: MIFunction,
+    saves: list[CalleeSave],
+    slots: dict[StackObject, SpillSlot],
+) -> list[CalleeSave]:
+    """Remove the saves whose register keeps the caller's value throughout,
+    with their spills and reloads, and return the others.
+
+    That is a register no value other than the caller's value occupies, in
+    whole or in part, and no operation clobbers. The allocator leaves such a
+    save behind where it evicted the caller's value for a value that then
+    went elsewhere. Functions with landing pads or abnormal edges keep their
+    saves: there the unwinder or a second return restores registers.
+    """
+    if any(is_landing_pad(block) for block in function.blocks) or (
+        dispatch_block(function) is not None
+    ):
+        return saves
+    kept: list[CalleeSave] = []
+    for save in saves:
+        if _unwritten(function, save, slots[save.slot]):
+            _fold_into_entry(function, save, slots.pop(save.slot))
+        else:
+            kept.append(save)
+    return kept
+
+
+def _unwritten(function: MIFunction, save: CalleeSave, slot: SpillSlot) -> bool:
+    units = save.register.register_units
+    for block in function.blocks:
+        for value in block.arguments:
+            if overlaps(value, save.register) and value not in save.values:
+                return False
+        for operation in block.operations:
+            if operation.has_trait(MI_CLOBBERS) and (
+                clobbered_register_units(operation) & units
+            ):
+                return False
+            for value in operation.results:
+                if overlaps(value, save.register) and value not in save.values:
+                    return False
+    # A reload into another register would need a copy in its place, and
+    # what the stores leave in the slot must reach nothing but the reloads.
+    loads = set(slot.loads)
+    return all(
+        overlaps(result, save.register)
+        for load in slot.loads
+        for result in load.results
+        if result.uses and not isinstance(result.type, StateType)
+    ) and all(
+        isinstance(use, OpOperand) and use.owner in loads
+        for store in slot.stores
+        for result in store.results
+        if not isinstance(result.type, StateType)
+        for use in result.uses
+    )
+
+
+def _fold_into_entry(function: MIFunction, save: CalleeSave, slot: SpillSlot) -> None:
+    """Replace every value of `save.register` holding the caller's value by
+    the entry argument, which stays in that register to the exit."""
+    entry, exit_ = function.entry(), function.exit()
+    (incoming,) = (
+        argument
+        for argument in entry.arguments
+        if assigned_register(argument) is save.register
+    )
+    for value in save.values:
+        if value is incoming or not overlaps(value, save.register):
+            continue
+        owner = value.owner
+        if isinstance(owner, Block):
+            if owner is exit_:
+                continue
+            replace_uses_with(value, incoming)
+            remove_block_argument(value)
+        else:
+            assert isinstance(owner, Operation)
+            replace_uses_with(value, incoming)
+            if optional_input_state(owner) is not None:
+                replace_uses_with(state_result(owner), input_state(owner))
+            invalidate_operation(owner)
+    remove_spills(slot)
+    function.stack_objects[:] = [
+        slot for slot in function.stack_objects if slot is not save.slot
+    ]

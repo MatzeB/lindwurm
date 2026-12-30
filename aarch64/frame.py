@@ -51,6 +51,7 @@ from regalloc.callee_saves import (
     CalleeSaveHooks,
     SpillSlot,
     callee_saves,
+    drop_unwritten,
     remove_spills,
     remove_unused,
     saved_value,
@@ -316,6 +317,7 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             elif _overwrites_link(op):
                 calls = True
     saves = callee_saves(function, spills, _HOOKS) if spills else []
+    saves = drop_unwritten(function, saves, spills)
     # The save area takes no part: its slots are no spills of the body.
     reconstruct_stack_contents(
         function, _spill_accesses(function, {save.slot for save in saves})
@@ -762,7 +764,10 @@ def lower_aarch64_frame(function: MIFunction) -> None:
     function.add_property(FRAME_LAYOUTED)
     remove_stack_contents(function)
     _remove_lifetimes(function)
-    if function.stack_objects:
+    # drop_unwritten() can leave a frame setup without any stack object.
+    if function.stack_objects or any(
+        op.name is FRAME_SETUP for block in function.blocks for op in block.operations
+    ):
         scratch = _scratch(function)
         if frame.size:
             sp, state = _prologue(function, frame)

@@ -1,0 +1,502 @@
+// Placement hoists the case constants out of the loop, the allocator evicts
+// callee-saved entry values for them, and the loop entry then recreates
+// each constant at its use. No other value takes x19 to x25 afterwards, so
+// the frame saves none of them (drop_unwritten() in regalloc/callee_saves.py).
+// RUN: --start-before=aarch64.isel.boundary.split_aarch64_boundaries --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @cases(i32, i64, ptr)
+}
+g = import generic
+func @cases {
+  ^entry(%0:state, %start:llvm<i32>, %initial:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %6:llvm<i32> = g.iconst [5]
+    %7:llvm<i32> = g.iconst [6]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [8]
+    %10:llvm<i32> = g.iconst [9]
+    %11:llvm<i32> = g.iconst [10]
+    %12:llvm<i32> = g.iconst [11]
+    %13:llvm<i32> = g.iconst [12]
+    %14:llvm<i32> = g.iconst [13]
+    %15:llvm<i32> = g.iconst [14]
+    %16:llvm<i32> = g.iconst [15]
+    %17:llvm<i32> = g.iconst [16]
+    %18:llvm<i32> = g.iconst [17]
+    %19:llvm<i32> = g.iconst [18]
+    %20:llvm<i32> = g.iconst [19]
+    %21:llvm<i32> = g.iconst [20]
+    %22:llvm<i32> = g.iconst [21]
+    %23:llvm<i32> = g.iconst [22]
+    %24:llvm<i32> = g.iconst [23]
+    %25:llvm<i32> = g.iconst [24]
+    %26:llvm<i32> = g.iconst [25]
+    %27:llvm<i32> = g.iconst [26]
+    %28:llvm<i32> = g.iconst [27]
+    %29:llvm<i32> = g.iconst [28]
+    %30:llvm<i32> = g.iconst [29]
+    %31:llvm<i64> = g.iconst [100]
+    %32:llvm<i64> = g.iconst [1]
+    %33:llvm<i64> = g.iconst [101]
+    %34:llvm<i64> = g.iconst [2]
+    %35:llvm<i64> = g.iconst [102]
+    %36:llvm<i64> = g.iconst [3]
+    %37:llvm<i64> = g.iconst [103]
+    %38:llvm<i64> = g.iconst [4]
+    %39:llvm<i64> = g.iconst [104]
+    %40:llvm<i64> = g.iconst [5]
+    %41:llvm<i64> = g.iconst [105]
+    %42:llvm<i64> = g.iconst [6]
+    %43:llvm<i64> = g.iconst [106]
+    %44:llvm<i64> = g.iconst [7]
+    %45:llvm<i64> = g.iconst [107]
+    %46:llvm<i64> = g.iconst [8]
+    %47:llvm<i64> = g.iconst [108]
+    %48:llvm<i64> = g.iconst [9]
+    %49:llvm<i64> = g.iconst [109]
+    %50:llvm<i64> = g.iconst [10]
+    %51:llvm<i64> = g.iconst [110]
+    %52:llvm<i64> = g.iconst [11]
+    %53:llvm<i64> = g.iconst [111]
+    %54:llvm<i64> = g.iconst [12]
+    %55:llvm<i64> = g.iconst [112]
+    %56:llvm<i64> = g.iconst [13]
+    %57:llvm<i64> = g.iconst [113]
+    %58:llvm<i64> = g.iconst [14]
+    %59:llvm<i64> = g.iconst [114]
+    %60:llvm<i64> = g.iconst [15]
+    %61:llvm<i64> = g.iconst [115]
+    %62:llvm<i64> = g.iconst [16]
+    %63:llvm<i64> = g.iconst [116]
+    %64:llvm<i64> = g.iconst [17]
+    %65:llvm<i64> = g.iconst [117]
+    %66:llvm<i64> = g.iconst [18]
+    %67:llvm<i64> = g.iconst [118]
+    %68:llvm<i64> = g.iconst [19]
+    %69:llvm<i64> = g.iconst [119]
+    %70:llvm<i64> = g.iconst [20]
+    %71:llvm<i64> = g.iconst [120]
+    %72:llvm<i64> = g.iconst [21]
+    %73:llvm<i64> = g.iconst [121]
+    %74:llvm<i64> = g.iconst [22]
+    %75:llvm<i64> = g.iconst [122]
+    %76:llvm<i64> = g.iconst [23]
+    %77:llvm<i64> = g.iconst [123]
+    %78:llvm<i64> = g.iconst [24]
+    %79:llvm<i64> = g.iconst [124]
+    %80:llvm<i64> = g.iconst [25]
+    %81:llvm<i64> = g.iconst [125]
+    %82:llvm<i64> = g.iconst [26]
+    %83:llvm<i64> = g.iconst [126]
+    %84:llvm<i64> = g.iconst [27]
+    %85:llvm<i64> = g.iconst [127]
+    %86:llvm<i64> = g.iconst [28]
+    %87:llvm<i64> = g.iconst [128]
+    %88:llvm<i64> = g.iconst [29]
+    %89:llvm<i64> = g.iconst [129]
+    %90:llvm<i64> = g.iconst [30]
+    g.br
+    > ^header %0, %start, %initial
+  ^header(%91:state, %index:llvm<i32>, %sum:llvm<i64>):
+    g.switch [probabilities=(0x00233252, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec, 0x044317ec)] %index, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16, %17, %18, %19, %20, %21, %22, %23, %24, %25, %26, %27, %28, %29, %30
+    > ^exit %91
+    > ^c0 %91
+    > ^c1 %91
+    > ^c2 %91
+    > ^c3 %91
+    > ^c4 %91
+    > ^c5 %91
+    > ^c6 %91
+    > ^c7 %91
+    > ^c8 %91
+    > ^c9 %91
+    > ^c10 %91
+    > ^c11 %91
+    > ^c12 %91
+    > ^c13 %91
+    > ^c14 %91
+    > ^c15 %91
+    > ^c16 %91
+    > ^c17 %91
+    > ^c18 %91
+    > ^c19 %91
+    > ^c20 %91
+    > ^c21 %91
+    > ^c22 %91
+    > ^c23 %91
+    > ^c24 %91
+    > ^c25 %91
+    > ^c26 %91
+    > ^c27 %91
+    > ^c28 %91
+    > ^c29 %91
+  ^c0(%92:state):
+    %93:state = g.store [volatile=true] %31, %p, %92
+    %v0:llvm<i64> = g.add %sum, %32
+    g.br
+    > ^back %93, %v0
+  ^c1(%94:state):
+    %95:state = g.store [volatile=true] %33, %p, %94
+    %v1:llvm<i64> = g.add %sum, %34
+    g.br
+    > ^back %95, %v1
+  ^c2(%96:state):
+    %97:state = g.store [volatile=true] %35, %p, %96
+    %v2:llvm<i64> = g.add %sum, %36
+    g.br
+    > ^back %97, %v2
+  ^c3(%98:state):
+    %99:state = g.store [volatile=true] %37, %p, %98
+    %v3:llvm<i64> = g.add %sum, %38
+    g.br
+    > ^back %99, %v3
+  ^c4(%100:state):
+    %101:state = g.store [volatile=true] %39, %p, %100
+    %v4:llvm<i64> = g.add %sum, %40
+    g.br
+    > ^back %101, %v4
+  ^c5(%102:state):
+    %103:state = g.store [volatile=true] %41, %p, %102
+    %v5:llvm<i64> = g.add %sum, %42
+    g.br
+    > ^back %103, %v5
+  ^c6(%104:state):
+    %105:state = g.store [volatile=true] %43, %p, %104
+    %v6:llvm<i64> = g.add %sum, %44
+    g.br
+    > ^back %105, %v6
+  ^c7(%106:state):
+    %107:state = g.store [volatile=true] %45, %p, %106
+    %v7:llvm<i64> = g.add %sum, %46
+    g.br
+    > ^back %107, %v7
+  ^c8(%108:state):
+    %109:state = g.store [volatile=true] %47, %p, %108
+    %v8:llvm<i64> = g.add %sum, %48
+    g.br
+    > ^back %109, %v8
+  ^c9(%110:state):
+    %111:state = g.store [volatile=true] %49, %p, %110
+    %v9:llvm<i64> = g.add %sum, %50
+    g.br
+    > ^back %111, %v9
+  ^c10(%112:state):
+    %113:state = g.store [volatile=true] %51, %p, %112
+    %v10:llvm<i64> = g.add %sum, %52
+    g.br
+    > ^back %113, %v10
+  ^c11(%114:state):
+    %115:state = g.store [volatile=true] %53, %p, %114
+    %v11:llvm<i64> = g.add %sum, %54
+    g.br
+    > ^back %115, %v11
+  ^c12(%116:state):
+    %117:state = g.store [volatile=true] %55, %p, %116
+    %v12:llvm<i64> = g.add %sum, %56
+    g.br
+    > ^back %117, %v12
+  ^c13(%118:state):
+    %119:state = g.store [volatile=true] %57, %p, %118
+    %v13:llvm<i64> = g.add %sum, %58
+    g.br
+    > ^back %119, %v13
+  ^c14(%120:state):
+    %121:state = g.store [volatile=true] %59, %p, %120
+    %v14:llvm<i64> = g.add %sum, %60
+    g.br
+    > ^back %121, %v14
+  ^c15(%122:state):
+    %123:state = g.store [volatile=true] %61, %p, %122
+    %v15:llvm<i64> = g.add %sum, %62
+    g.br
+    > ^back %123, %v15
+  ^c16(%124:state):
+    %125:state = g.store [volatile=true] %63, %p, %124
+    %v16:llvm<i64> = g.add %sum, %64
+    g.br
+    > ^back %125, %v16
+  ^c17(%126:state):
+    %127:state = g.store [volatile=true] %65, %p, %126
+    %v17:llvm<i64> = g.add %sum, %66
+    g.br
+    > ^back %127, %v17
+  ^c18(%128:state):
+    %129:state = g.store [volatile=true] %67, %p, %128
+    %v18:llvm<i64> = g.add %sum, %68
+    g.br
+    > ^back %129, %v18
+  ^c19(%130:state):
+    %131:state = g.store [volatile=true] %69, %p, %130
+    %v19:llvm<i64> = g.add %sum, %70
+    g.br
+    > ^back %131, %v19
+  ^c20(%132:state):
+    %133:state = g.store [volatile=true] %71, %p, %132
+    %v20:llvm<i64> = g.add %sum, %72
+    g.br
+    > ^back %133, %v20
+  ^c21(%134:state):
+    %135:state = g.store [volatile=true] %73, %p, %134
+    %v21:llvm<i64> = g.add %sum, %74
+    g.br
+    > ^back %135, %v21
+  ^c22(%136:state):
+    %137:state = g.store [volatile=true] %75, %p, %136
+    %v22:llvm<i64> = g.add %sum, %76
+    g.br
+    > ^back %137, %v22
+  ^c23(%138:state):
+    %139:state = g.store [volatile=true] %77, %p, %138
+    %v23:llvm<i64> = g.add %sum, %78
+    g.br
+    > ^back %139, %v23
+  ^c24(%140:state):
+    %141:state = g.store [volatile=true] %79, %p, %140
+    %v24:llvm<i64> = g.add %sum, %80
+    g.br
+    > ^back %141, %v24
+  ^c25(%142:state):
+    %143:state = g.store [volatile=true] %81, %p, %142
+    %v25:llvm<i64> = g.add %sum, %82
+    g.br
+    > ^back %143, %v25
+  ^c26(%144:state):
+    %145:state = g.store [volatile=true] %83, %p, %144
+    %v26:llvm<i64> = g.add %sum, %84
+    g.br
+    > ^back %145, %v26
+  ^c27(%146:state):
+    %147:state = g.store [volatile=true] %85, %p, %146
+    %v27:llvm<i64> = g.add %sum, %86
+    g.br
+    > ^back %147, %v27
+  ^c28(%148:state):
+    %149:state = g.store [volatile=true] %87, %p, %148
+    %v28:llvm<i64> = g.add %sum, %88
+    g.br
+    > ^back %149, %v28
+  ^c29(%150:state):
+    %151:state = g.store [volatile=true] %89, %p, %150
+    %v29:llvm<i64> = g.add %sum, %90
+    g.br
+    > ^back %151, %v29
+  ^back(%152:state, %total:llvm<i64>):
+    %next:llvm<i32> = g.add %index, %2
+    g.br
+    > ^header %152, %next, %total
+  ^exit(%153:state):
+    g.return
+    > ^abi_exit %153, %sum
+  ^abi_exit(%154:state, %155:llvm<i64>):
+}
+// ```output
+// cases:
+// 	.cfi_startproc
+// 	b	.LBB0_32
+// .LBB0_1:
+// 	movz	w0, #100
+// 	str	x0, [x2]
+// 	add	x1, x1, #1
+// 	b	.LBB0_31
+// .LBB0_2:
+// 	movz	w0, #101
+// 	str	x0, [x2]
+// 	add	x1, x1, #2
+// 	b	.LBB0_31
+// .LBB0_3:
+// 	movz	w0, #102
+// 	str	x0, [x2]
+// 	add	x1, x1, #3
+// 	b	.LBB0_31
+// .LBB0_4:
+// 	movz	w0, #103
+// 	str	x0, [x2]
+// 	add	x1, x1, #4
+// 	b	.LBB0_31
+// .LBB0_5:
+// 	movz	w0, #104
+// 	str	x0, [x2]
+// 	add	x1, x1, #5
+// 	b	.LBB0_31
+// .LBB0_6:
+// 	movz	w0, #105
+// 	str	x0, [x2]
+// 	add	x1, x1, #6
+// 	b	.LBB0_31
+// .LBB0_7:
+// 	movz	w0, #106
+// 	str	x0, [x2]
+// 	add	x1, x1, #7
+// 	b	.LBB0_31
+// .LBB0_8:
+// 	movz	w0, #107
+// 	str	x0, [x2]
+// 	add	x1, x1, #8
+// 	b	.LBB0_31
+// .LBB0_9:
+// 	movz	w0, #108
+// 	str	x0, [x2]
+// 	add	x1, x1, #9
+// 	b	.LBB0_31
+// .LBB0_10:
+// 	movz	w0, #109
+// 	str	x0, [x2]
+// 	add	x1, x1, #10
+// 	b	.LBB0_31
+// .LBB0_11:
+// 	movz	w0, #110
+// 	str	x0, [x2]
+// 	add	x1, x1, #11
+// 	b	.LBB0_31
+// .LBB0_12:
+// 	movz	w0, #111
+// 	str	x0, [x2]
+// 	add	x1, x1, #12
+// 	b	.LBB0_31
+// .LBB0_13:
+// 	movz	w0, #112
+// 	str	x0, [x2]
+// 	add	x1, x1, #13
+// 	b	.LBB0_31
+// .LBB0_14:
+// 	movz	w0, #113
+// 	str	x0, [x2]
+// 	add	x1, x1, #14
+// 	b	.LBB0_31
+// .LBB0_15:
+// 	movz	w0, #114
+// 	str	x0, [x2]
+// 	add	x1, x1, #15
+// 	b	.LBB0_31
+// .LBB0_16:
+// 	movz	w0, #115
+// 	str	x0, [x2]
+// 	add	x1, x1, #16
+// 	b	.LBB0_31
+// .LBB0_17:
+// 	movz	w0, #116
+// 	str	x0, [x2]
+// 	add	x1, x1, #17
+// 	b	.LBB0_31
+// .LBB0_18:
+// 	movz	w0, #117
+// 	str	x0, [x2]
+// 	add	x1, x1, #18
+// 	b	.LBB0_31
+// .LBB0_19:
+// 	movz	w0, #118
+// 	str	x0, [x2]
+// 	add	x1, x1, #19
+// 	b	.LBB0_31
+// .LBB0_20:
+// 	movz	w0, #119
+// 	str	x0, [x2]
+// 	add	x1, x1, #20
+// 	b	.LBB0_31
+// .LBB0_21:
+// 	movz	w0, #120
+// 	str	x0, [x2]
+// 	add	x1, x1, #21
+// 	b	.LBB0_31
+// .LBB0_22:
+// 	movz	w0, #121
+// 	str	x0, [x2]
+// 	add	x1, x1, #22
+// 	b	.LBB0_31
+// .LBB0_23:
+// 	movz	w0, #122
+// 	str	x0, [x2]
+// 	add	x1, x1, #23
+// 	b	.LBB0_31
+// .LBB0_24:
+// 	movz	w0, #123
+// 	str	x0, [x2]
+// 	add	x1, x1, #24
+// 	b	.LBB0_31
+// .LBB0_25:
+// 	movz	w0, #124
+// 	str	x0, [x2]
+// 	add	x1, x1, #25
+// 	b	.LBB0_31
+// .LBB0_26:
+// 	movz	w0, #125
+// 	str	x0, [x2]
+// 	add	x1, x1, #26
+// 	b	.LBB0_31
+// .LBB0_27:
+// 	movz	w0, #126
+// 	str	x0, [x2]
+// 	add	x1, x1, #27
+// 	b	.LBB0_31
+// .LBB0_28:
+// 	movz	w0, #127
+// 	str	x0, [x2]
+// 	add	x1, x1, #28
+// 	b	.LBB0_31
+// .LBB0_29:
+// 	movz	w0, #128
+// 	str	x0, [x2]
+// 	add	x1, x1, #29
+// 	b	.LBB0_31
+// .LBB0_30:
+// 	movz	w0, #129
+// 	str	x0, [x2]
+// 	add	x1, x1, #30
+// .LBB0_31:
+// 	mov	w0, w3
+// .LBB0_32:
+// 	cmp	w0, #29
+// 	b.hi	.LBB0_34
+// 	add	w3, w0, #1
+// 	mov	w0, w0
+// 	adrp	x4, .LJTI0_0
+// 	add	x4, x4, :lo12:.LJTI0_0
+// 	ldrsw	x5, [x4, x0, lsl #2]
+// .LJTI0_0_anchor:
+// 	adr	x4, .LJTI0_0_anchor
+// 	add	x4, x4, x5
+// 	br	x4
+// .LBB0_34:
+// 	mov	x0, x1
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// 	.p2align	2, 0x0
+// .LJTI0_0:
+// 	.word	.LBB0_1-.LJTI0_0_anchor
+// 	.word	.LBB0_2-.LJTI0_0_anchor
+// 	.word	.LBB0_3-.LJTI0_0_anchor
+// 	.word	.LBB0_4-.LJTI0_0_anchor
+// 	.word	.LBB0_5-.LJTI0_0_anchor
+// 	.word	.LBB0_6-.LJTI0_0_anchor
+// 	.word	.LBB0_7-.LJTI0_0_anchor
+// 	.word	.LBB0_8-.LJTI0_0_anchor
+// 	.word	.LBB0_9-.LJTI0_0_anchor
+// 	.word	.LBB0_10-.LJTI0_0_anchor
+// 	.word	.LBB0_11-.LJTI0_0_anchor
+// 	.word	.LBB0_12-.LJTI0_0_anchor
+// 	.word	.LBB0_13-.LJTI0_0_anchor
+// 	.word	.LBB0_14-.LJTI0_0_anchor
+// 	.word	.LBB0_15-.LJTI0_0_anchor
+// 	.word	.LBB0_16-.LJTI0_0_anchor
+// 	.word	.LBB0_17-.LJTI0_0_anchor
+// 	.word	.LBB0_18-.LJTI0_0_anchor
+// 	.word	.LBB0_19-.LJTI0_0_anchor
+// 	.word	.LBB0_20-.LJTI0_0_anchor
+// 	.word	.LBB0_21-.LJTI0_0_anchor
+// 	.word	.LBB0_22-.LJTI0_0_anchor
+// 	.word	.LBB0_23-.LJTI0_0_anchor
+// 	.word	.LBB0_24-.LJTI0_0_anchor
+// 	.word	.LBB0_25-.LJTI0_0_anchor
+// 	.word	.LBB0_26-.LJTI0_0_anchor
+// 	.word	.LBB0_27-.LJTI0_0_anchor
+// 	.word	.LBB0_28-.LJTI0_0_anchor
+// 	.word	.LBB0_29-.LJTI0_0_anchor
+// 	.word	.LBB0_30-.LJTI0_0_anchor
+// ```

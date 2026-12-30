@@ -2224,6 +2224,20 @@ whole such register, the source of a register copy, and the value a spill
 stores and a reload defines. Removing a spill needs nothing more: the
 spill's state result is replaced by its state input (mir/mistate.py).
 
+A save slot can also be no save at all. Placement hoists loop constants
+into the preheader, the walk evicts a callee-saved register's caller's
+value for one, and the loop entry then recreates the constant at each use
+in the loop: the eviction stays, with a spill and reloads, though nothing
+else is ever put in the register. `drop_unwritten()` finds such registers
+in the final allocation, before the frame is laid out: no value but the
+caller's value occupies any part of the register and no operation
+clobbers it. It replaces the members in that register by the entry
+argument and deletes the spills, reloads and the slot, so that frame
+size, saves and call frame information follow without a later rewrite.
+It is derived from the allocation, not carried by the walk. Functions
+with landing pads or abnormal edges keep their saves, as the unwinder
+and a second return restore registers there.
+
 ## Frame placement after allocation
 
 A target supplies the blocks needing its frame and the ordinary

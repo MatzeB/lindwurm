@@ -375,6 +375,13 @@ def test_pushed_callee_save_slot_is_not_shared() -> None:
         ^exit(%e:state, %caller:x.rbx):
       frame {{ {_FRAME} }}
     }}""".replace("%va:x.gr64[x.rax]", "%va:x.gr64[x.rbx]")
+        # Another value in RBX makes it a save (drop_unwritten()).
+        .replace(
+            "%la:state,",
+            "%z:x.gr64[x.rbx] = x.MOV64rr %y:x.gr64\n"
+            "    %sz:state = x.MOV64mr [b] %f:state, %z:x.gr64\n"
+            "    %la:state,",
+        )
     )
     _layout(function)
     a, b = _slots(function)
