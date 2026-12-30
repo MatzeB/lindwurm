@@ -325,6 +325,16 @@ See doc/regalloc.md and doc/regalloc_ideas.md.
   without breaking joins.
 - If revisiting low vector register reserves, target evictions costing
   a store or a chain. Try mask selects for perlin (doc/x86_isel.md).
+- Revisit evicting first the values a loop entry drops (`_evict_register()`
+  in regalloc/state.py) only on an AArch64 machine or within work on
+  callee-saved registers. Placement hoists loop constants into the
+  preheader; the walk evicts a callee-saved register's entry value for
+  one, the loop entry then rematerializes the constant at each use, and
+  the save stays without anything in the register. Ranking such constants
+  as doomed takes no register for them: on x86 under PGO and ThinLTO,
+  0.5% fewer stack accesses at 0.001% more instructions; on AArch64, no
+  change. Not understood: the losses in a range decoder (`do_deari`) and
+  sqlite3RunParser.
 
 ### Stack-passed parameters
 
