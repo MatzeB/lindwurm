@@ -1,0 +1,43 @@
+// RUN: --start-after=llvm2mir
+// One operand with an empty alternative is still an operand: x reaches
+// the register of the other alternative.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @fixed_or_empty(i32)
+declare void @empty_or_register(i32)
+}
+g = import generic
+func @fixed_or_empty {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.inline_asm_call [asm_string=b"movl %eax, 0", constraints=b"{ax}|", function_type=llvm<"void (i32)">, side_effects=true] %x, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// fixed_or_empty:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	#APP
+// 	movl %eax, 0
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @empty_or_register {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.inline_asm_call [asm_string=b"movl $0, 0", constraints=b"|r", function_type=llvm<"void (i32)">, side_effects=true] %x, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// empty_or_register:
+// 	.cfi_startproc
+// 	#APP
+// 	movl %edi, 0
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
