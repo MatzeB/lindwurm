@@ -24,7 +24,8 @@ repeats one; `--keep DIR` keeps the modules of the cases that failed, or of
 all with `--emit-only`, which writes them without compiling. `--compiler`
 runs another compiler instead of this one, as `COMMAND INPUT.ll -o OUT.s`.
 `--cpu neoverse-v2` makes AArch64 Linux cases of integer types, run under
-QEMU inside the flake's `aarch64` shell (scripts/aarch64_run.py).
+QEMU inside the flake's `aarch64` shell (scripts/aarch64_run.py);
+`--cpu neoverse-v2-float` adds float types and variadic calls to them.
 doc/abi_fuzz.md describes the cases and what they do not cover.
 """
 
@@ -67,7 +68,13 @@ CPUS: dict[str, tuple[int, str]] = {
 }
 # AArch64 CPUs and their triples, whose code QEMU runs
 # (scripts/aarch64_run.py): integer types and the C conventions only.
-AARCH64_CPUS: dict[str, str] = {"neoverse-v2": "aarch64-unknown-linux-gnu"}
+AARCH64_CPUS: dict[str, str] = {
+    "neoverse-v2": "aarch64-unknown-linux-gnu",
+    "neoverse-v2-float": "aarch64-unknown-linux-gnu",
+}
+# Opt-in names for cases with float, double, homogeneous float aggregates
+# and variadic calls mixing them with integers, and the CPU they compile for.
+AARCH64_FLOAT_CPUS: dict[str, str] = {"neoverse-v2-float": "neoverse-v2"}
 AARCH64_LAYOUT = (
     "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128"
     "-n32:64-S128-Fn32"
@@ -508,8 +515,33 @@ AARCH64_SCALARS = (
 )
 
 
-def aarch64_type(rng: random.Random) -> Type:
-    """A scalar, an i128 or a struct or array of them."""
+AARCH64_FLOATS = (FLOAT, DOUBLE)
+
+
+def aarch64_float_type(rng: random.Random) -> Type:
+    """A float or double, a homogeneous aggregate of one to four of them,
+    an aggregate of five, or one mixing them with integers."""
+    kind = rng.random()
+    scalar = rng.choice(AARCH64_FLOATS)
+    if kind < 0.35:
+        return scalar
+    if kind < 0.55:
+        return array(rng.randint(1, 4), scalar)
+    if kind < 0.75:
+        return struct([scalar] * rng.randint(1, 4))
+    if kind < 0.8:
+        return struct([scalar] * 5)
+    if kind < 0.85:
+        return struct([array(2, scalar), scalar])
+    pool = [*AARCH64_FLOATS, *AARCH64_SCALARS[:7]]
+    return struct([rng.choice(pool) for _ in range(rng.randint(2, 4))])
+
+
+def aarch64_type(rng: random.Random, *, floating: bool = False) -> Type:
+    """A scalar, an i128 or a struct or array of them; with `floating`,
+    half the time a float type of aarch64_float_type()."""
+    if floating and rng.random() < 0.5:
+        return aarch64_float_type(rng)
     kind = rng.random()
     if kind < 0.55:
         return rng.choice(AARCH64_SCALARS)
@@ -531,11 +563,13 @@ def _wide_members(rng: random.Random) -> list[Type]:
 
 
 def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
-    """A case of the integer subset the AArch64 target compiles."""
+    """A case of the integer subset the AArch64 target compiles, or with an
+    AARCH64_FLOAT_CPUS name of float types and variadic calls too."""
+    floating = cpu in AARCH64_FLOAT_CPUS
     convention = rng.choice(("ccc", "ccc", "ccc", "fastcc"))
     arguments = []
     for index in range(rng.choice((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14))):
-        argument = make_argument(rng, f"a{index}", aarch64_type(rng))
+        argument = make_argument(rng, f"a{index}", aarch64_type(rng, floating=floating))
         arguments.append(argument)
     result = None
     if rng.random() < 0.1:
@@ -547,15 +581,27 @@ def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
         result_memory.align = 8
         arguments.insert(0, result_memory)
     elif rng.random() < 0.85:
-        result = make_argument(rng, "result", aarch64_type(rng))
+        result = make_argument(rng, "result", aarch64_type(rng, floating=floating))
         # A result for which X0 through X7 do not suffice returns in memory.
         # Its own generator leaves the cases of `rng` as they were.
         wide = random.Random(repr(rng.getstate()))  # noqa: S311
         if wide.random() < 0.1:
             result = make_argument(wide, "result", struct(_wide_members(wide)))
     call = rng.choice(("direct", "direct", "pointer", "tail"))
+    if floating and convention == "ccc" and rng.random() < 0.3:
+        for index in range(rng.randint(1, 12)):
+            typ = rng.choice((integer(32), integer(64), DOUBLE, DOUBLE, POINTER))
+            argument = make_argument(rng, f"v{index}", typ)
+            argument.variadic, argument.in_memory = True, False
+            arguments.append(argument)
+        if call == "tail":
+            call = "direct"
     live = [
-        make_argument(rng, f"live{i}", integer(64))
+        make_argument(
+            rng,
+            f"live{i}",
+            rng.choice((integer(64), integer(64), DOUBLE)) if floating else integer(64),
+        )
         for i in range(rng.choice((0, 2, 5, 9)))
     ]
     return Case(
@@ -569,7 +615,7 @@ def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
         live,
         False,
         False,
-        f'noinline "target-cpu"="{cpu}"',
+        f'noinline "target-cpu"="{AARCH64_FLOAT_CPUS.get(cpu, cpu)}"',
         rng.getrandbits(32),
     )
 
@@ -814,6 +860,33 @@ declare void @llvm.va_end.p0(ptr)
 CLOBBERED = ("rbx", "r12", "r13", "r14", "r15")
 
 
+def aapcs_va_arg(w: Writer, va_list: str, typ: Type) -> str:
+    """The next variadic `typ`, a scalar of at most eight bytes, read from
+    an AAPCS64 va_list as Clang reads it: from the general or the FP/SIMD
+    register save area while its offset is negative, else from the stack.
+    LLVM's own va_arg takes the list for a pointer."""
+    floating = typ.kind == "float"
+    # __stack, __gr_top, __vr_top, __gr_offs, __vr_offs
+    top = w.value(f"getelementptr i8, ptr {va_list}, i64 {16 if floating else 8}")
+    offs = w.value(f"getelementptr i8, ptr {va_list}, i64 {28 if floating else 24}")
+    offset = w.value(f"load i32, ptr {offs}")
+    in_area = w.value(f"icmp slt i32 {offset}, 0")
+    after = w.value(f"add i32 {offset}, {16 if floating else 8}")
+    fits = w.value(f"icmp sle i32 {after}, 0")
+    from_area = w.value(f"and i1 {in_area}, {fits}")
+    kept = w.value(f"select i1 {in_area}, i32 {after}, i32 {offset}")
+    w.emit(f"store i32 {kept}, ptr {offs}")
+    base = w.value(f"load ptr, ptr {top}")
+    wide = w.value(f"sext i32 {offset} to i64")
+    saved = w.value(f"getelementptr i8, ptr {base}, i64 {wide}")
+    stack = w.value(f"load ptr, ptr {va_list}")
+    following = w.value(f"getelementptr i8, ptr {stack}, i64 8")
+    address = w.value(f"select i1 {from_area}, ptr {saved}, ptr {stack}")
+    next_stack = w.value(f"select i1 {from_area}, ptr {stack}, ptr {following}")
+    w.emit(f"store ptr {next_stack}, ptr {va_list}")
+    return w.value(f"load {typ.text}, ptr {address}")
+
+
 def definition_parameters(case: Case) -> str:
     parameters = [
         f"{a.parameter_type()} %{a.name}" for a in case.arguments if not a.variadic
@@ -1022,12 +1095,17 @@ def callee_module(case: Case) -> str:
         if argument.role == "byval" and case.write_byval:
             w.emit(f"store i8 85, ptr %{argument.name}, align 1")
     if case.variadic:
-        arguments = w.value("alloca [24 x i8], align 16")
+        size = 32 if case.cpu in AARCH64_CPUS else 24
+        arguments = w.value(f"alloca [{size} x i8], align 16")
         w.emit(f"call void @llvm.va_start.p0(ptr {arguments})")
         for argument in case.arguments:
-            if argument.variadic:
+            if not argument.variadic:
+                continue
+            if case.cpu in AARCH64_CPUS:
+                operand = aapcs_va_arg(w, arguments, argument.typ)
+            else:
                 operand = w.value(f"va_arg ptr {arguments}, {argument.typ.text}")
-                check_value(w, argument, operand, where)
+            check_value(w, argument, operand, where)
         w.emit(f"call void @llvm.va_end.p0(ptr {arguments})")
     for argument in case.arguments:
         if argument.role == "sret":
@@ -1709,7 +1787,7 @@ def main(argv: list[str] | None = None) -> int:
         "--cpu",
         action="append",
         choices=[*CPUS, *AARCH64_CPUS],
-        help="x86 CPUs by default; neoverse-v2 for AArch64 Linux under QEMU",
+        help="x86 CPUs by default; neoverse-v2 (-float) for AArch64 Linux under QEMU",
     )
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--batch", type=int, default=25, help="cases linked together")

@@ -86,6 +86,18 @@ ones among them, i128, pointers, and structs and arrays of these, and an
 calls. There are no variadic cases in this generator, no
 x87 check and no registers to clobber.
 
+`--cpu neoverse-v2-float` makes the same cases for the same CPU, with float
+types added: half of the arguments and results are a float or double, a
+homogeneous aggregate of one to four of them (structs, arrays and nested
+arrays), a struct of five, which is no such aggregate, or a struct mixing
+them with integers; some values the caller keeps across the call are
+doubles. Three in ten C cases are variadic, with `i32`, `i64`, double and
+pointer arguments after the fixed ones. The callee reads them from an
+AAPCS64 `va_list` as Clang does (`aapcs_va_arg()`): LLVM's own `va_arg`
+takes the list for a pointer. Its `va_list` is 32 bytes. Its cases are
+only made on request, since the target compiles no float yet; variadic
+aggregates and `half` are left out.
+
 Each AArch64 case also checks plain boolean transfers between separately
 compiled modules. The producer truncates a word with nonzero upper bits to
 `i1`. The consumer declares the same argument or result as `i8` to check
