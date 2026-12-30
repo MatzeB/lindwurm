@@ -12,7 +12,7 @@ from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
-from isel.generic_ext_ops import I_PtrAdd
+from isel.generic_ext_ops import I_JoinIntegers, I_PtrAdd
 from isel.isel import (
     Forward,
     ISelContext,
@@ -23,6 +23,7 @@ from isel.isel import (
 )
 from isel.phases import GenericPhase
 from isel.simplify.predicates import swapped
+from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.data_layout import LayoutError
 from llvm_ir.function import Function
 from llvm_ir.gep import signed_index
@@ -67,9 +68,11 @@ from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
 from .leaf import (
+    ARGUMENT_REGISTERS,
     CARRIERS,
     boundary,
     call_locations,
+    call_part_arguments,
     check_leaf_types,
     leaf_convention,
     only_without_code,
@@ -700,7 +703,7 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
 def _check_leaf(function: MIFunction, *, before_legalization: bool) -> None:
     """Reject unsupported consumers before their address or global operands.
     A standalone selection may have skipped the earlier check."""
-    check_leaf_types(function)
+    check_leaf_types(function, wide=before_legalization)
     order = definition_order(function.blocks)
     for block in function.blocks[:-1]:
         for op in reversed(order[block]):
@@ -722,11 +725,18 @@ def _check_operation(
         return
     if op.results and all(only_without_code(v) for v in op.results):
         return
+    if op.name is I_JoinIntegers and (before_legalization or not op.results[0].uses):
+        # The parts of an i128 that arrives in registers, which wide integer
+        # lowering passes to its users.
+        return
     if op.name in (ops.I_Load, ops.I_Store):
         access = op.props(ops.MemoryAccessProperties)
         data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
         bits = access.memory_bits or _bits(data)
         width = CARRIERS.memory_bits(bits) if before_legalization else bits
+        if before_legalization and 64 < bits <= MAX_WIDE_BITS:
+            # Wide integer lowering splits it into words.
+            width = 64
         if access.ordering is not None or width is None or width not in memory.LOADS:
             reason = "atomic" if access.ordering is not None else f"i{bits}"
             raise RefusedInputError(
@@ -893,7 +903,9 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
         isel_set_or_enqueue(
             ctx, add_mi_operand(call, RegisterClassOperand(r.CLS_GPR64)), target
         )
-    for index, (arg, reg) in enumerate(zip(g.call_arguments(op), regs, strict=True)):
+    for index, arg, reg in zip(
+        call_part_arguments(ctx.source, op), g.call_arguments(op), regs, strict=True
+    ):
         ext = next(
             (
                 a.name
@@ -922,11 +934,9 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
     dependency.set(state)
     after = call.add_result(type_state)
     call.add_result(FixedRegisterResult(r.R_LR))
-    for result in op.results:
-        if result.type is not type_state:
-            ctx.value_map[result] = call.add_result(
-                boundary(ctx.source, result, r.R_X0)
-            )
+    data = [result for result in op.results if result.type is not type_state]
+    for result, reg in zip(data, ARGUMENT_REGISTERS, strict=False):
+        ctx.value_map[result] = call.add_result(boundary(ctx.source, result, reg))
     return after
 
 

@@ -1,0 +1,216 @@
+// RUN: --run-pass=aarch64.boundary.split_aarch64_boundaries
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i128 @wide(i32, i128)
+declare void @late(i64, i64, i64, i64, i64, i64, i64, i128, i64)
+declare void @block(i64, i64, i64, i64, i64, i64, i64, [2 x i64], i64)
+declare void @split(i64, i64, i64, i64, i64, i64, i64, { i64, i64 }, i64)
+declare void @narrow(i64, i64, i64, i64, i64, i64, i64, [3 x i32], i8)
+declare i128 @add(i32, i128, i128) nounwind
+declare [2 x i64] @swap([2 x i64]) nounwind
+declare i64 @second(i64, i64, i64, i64, i64, i64, i64, { i64, i64 }, i64) nounwind
+declare i64 @stacked(i64, i64, i64, i64, i64, i64, i64, i128, i64) nounwind
+declare i128 @calls(i128, ptr)
+}
+g = import generic
+func @add {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %a:llvm<i128>, %b:llvm<i128>):
+    %s:llvm<i128> = g.add %a, %b
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// func @add {
+//   attributes nounwind
+//   ^entry(%0:state, %x:llvm<i32>, %1:llvm<i64>, %2:llvm<i64>, %3:llvm<i64>, %4:llvm<i64>):
+//     %5:llvm<i128> = g.join_integers %1, %2
+//     %6:llvm<i128> = g.join_integers %3, %4
+//     %s:llvm<i128> = g.add %5, %6
+//     %7:llvm<i64> = g.trunc %s
+//     %8:llvm<i128> = g.iconst [64]
+//     %9:llvm<i128> = g.lshr %s, %8
+//     %10:llvm<i64> = g.trunc %9
+//     g.return
+//     > ^exit %0, %7, %10
+//   ^exit(%11:state, %12:llvm<i64>, %13:llvm<i64>):
+// }
+// ```
+func @swap {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<[2 x i64]>):
+    %1:llvm<[2 x i64]> = g.poison
+    %y:llvm<i64> = g.extract_value [indices=(1)] %a
+    %r0:llvm<[2 x i64]> = g.insert_value [indices=(0)] %1, %y
+    %x:llvm<i64> = g.extract_value [indices=(0)] %a
+    %r1:llvm<[2 x i64]> = g.insert_value [indices=(1)] %r0, %x
+    g.return
+    > ^exit %0, %r1
+  ^exit(%2:state, %3:llvm<[2 x i64]>):
+}
+// ```output
+// func @swap {
+//   attributes nounwind
+//   ^entry(%0:state, %1:llvm<i64>, %2:llvm<i64>):
+//     %3:llvm<[2 x i64]> = g.poison
+//     %4:llvm<[2 x i64]> = g.poison
+//     %5:llvm<[2 x i64]> = g.insert_value [indices=(0)] %4, %1
+//     %6:llvm<[2 x i64]> = g.insert_value [indices=(1)] %5, %2
+//     %y:llvm<i64> = g.extract_value [indices=(1)] %6
+//     %r0:llvm<[2 x i64]> = g.insert_value [indices=(0)] %3, %y
+//     %x:llvm<i64> = g.extract_value [indices=(0)] %6
+//     %r1:llvm<[2 x i64]> = g.insert_value [indices=(1)] %r0, %x
+//     %7:llvm<i64> = g.extract_value [indices=(0)] %r1
+//     %8:llvm<i64> = g.extract_value [indices=(1)] %r1
+//     g.return
+//     > ^exit %0, %7, %8
+//   ^exit(%9:state, %10:llvm<i64>, %11:llvm<i64>):
+// }
+// ```
+func @second {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %s:llvm<{ i64, i64 }>, %h:llvm<i64>):
+    %x:llvm<i64> = g.extract_value [indices=(1)] %s
+    %y:llvm<i64> = g.add %x, %h
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// func @second {
+//   attributes nounwind
+//   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %1:llvm<i64>, %2:llvm<i64>, %h:llvm<i64>):
+//     %3:llvm<{ i64, i64 }> = g.poison
+//     %4:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %3, %1
+//     %5:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %4, %2
+//     %x:llvm<i64> = g.extract_value [indices=(1)] %5
+//     %y:llvm<i64> = g.add %x, %h
+//     g.return
+//     > ^exit %0, %y
+//   ^exit(%6:state, %7:llvm<i64>):
+// }
+// ```
+func @stacked {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %w:llvm<i128>, %h:llvm<i64>):
+    %t:llvm<i64> = g.trunc %w
+    %y:llvm<i64> = g.add %t, %h
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// func @stacked {
+//   attributes nounwind
+//   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %1:llvm<i64>, %2:llvm<i64>, %h:llvm<i64>):
+//     %3:llvm<i128> = g.join_integers %1, %2
+//     %t:llvm<i64> = g.trunc %3
+//     %y:llvm<i64> = g.add %t, %h
+//     g.return
+//     > ^exit %0, %y
+//   ^exit(%4:state, %5:llvm<i64>):
+// }
+// ```
+func @calls {
+  ^entry(%0:state, %a:llvm<i128>, %p:llvm<ptr>):
+    %wide:llvm<ptr> = g.global [@wide]
+    %1:llvm<i32> = g.iconst [1]
+    %r:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i32, i128)">] %wide, %1, %a, %0
+    %3:llvm<[2 x i64]> = g.constant [constant="[2 x i64] [i64 2, i64 3]"]
+    %4:llvm<{ i64, i64 }> = g.constant [constant="{ i64, i64 } { i64 4, i64 5 }"]
+    %m:llvm<{ i64, i128 }>, %5:state = g.call [function_type=llvm<"{ i64, i128 } ([2 x i64], { i64, i64 })">] %p, %3, %4, %2
+    %late:llvm<ptr> = g.global [@late]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [3]
+    %9:llvm<i64> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [5]
+    %11:llvm<i64> = g.iconst [6]
+    %12:llvm<i64> = g.iconst [7]
+    %13:llvm<i64> = g.iconst [9]
+    %14:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, i128, i64)">] %late, %6, %7, %8, %9, %10, %11, %12, %a, %13, %5
+    %block:llvm<ptr> = g.global [@block]
+    %15:llvm<[2 x i64]> = g.constant [constant="[2 x i64] [i64 8, i64 9]"]
+    %16:llvm<i64> = g.iconst [10]
+    %17:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, [2 x i64], i64)">] %block, %6, %7, %8, %9, %10, %11, %12, %15, %16, %14
+    %split:llvm<ptr> = g.global [@split]
+    %18:llvm<{ i64, i64 }> = g.constant [constant="{ i64, i64 } { i64 8, i64 9 }"]
+    %19:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, { i64, i64 }, i64)">] %split, %6, %7, %8, %9, %10, %11, %12, %18, %16, %17
+    %narrow:llvm<ptr> = g.global [@narrow]
+    %20:llvm<[3 x i32]> = g.constant [constant="[3 x i32] [i32 8, i32 9, i32 10]"]
+    %21:llvm<i8> = g.iconst [11]
+    %22:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, [3 x i32], i8)">] %narrow, %6, %7, %8, %9, %10, %11, %12, %20, %21, %19
+    %w:llvm<i128> = g.extract_value [indices=(1)] %m
+    %s:llvm<i128> = g.add %r, %w
+    g.return
+    > ^exit %22, %s
+  ^exit(%23:state, %24:llvm<i128>):
+}
+// ```output
+// func @calls {
+//   ^entry(%0:state, %1:llvm<i64>, %2:llvm<i64>, %p:llvm<ptr>):
+//     %wide:llvm<ptr> = g.global [@wide]
+//     %3:llvm<i32> = g.iconst [1]
+//     %4:llvm<i128> = g.join_integers %1, %2
+//     %5:llvm<i64> = g.trunc %4
+//     %6:llvm<i128> = g.iconst [64]
+//     %7:llvm<i128> = g.lshr %4, %6
+//     %8:llvm<i64> = g.trunc %7
+//     %9:llvm<i64>, %10:llvm<i64>, %11:state = g.call [function_type=llvm<"i128 (i32, i128)">] %wide, %3, %5, %8, %0
+//     %12:llvm<i64> = g.iconst [2]
+//     %13:llvm<i64> = g.iconst [3]
+//     %14:llvm<i64> = g.iconst [4]
+//     %15:llvm<i64> = g.iconst [5]
+//     %16:llvm<i64>, %17:llvm<i64>, %18:llvm<i64>, %19:state = g.call [function_type=llvm<"{ i64, i128 } ([2 x i64], { i64, i64 })">] %p, %12, %13, %14, %15, %11
+//     %late:llvm<ptr> = g.global [@late]
+//     %20:llvm<i64> = g.iconst [1]
+//     %21:llvm<i64> = g.iconst [2]
+//     %22:llvm<i64> = g.iconst [3]
+//     %23:llvm<i64> = g.iconst [4]
+//     %24:llvm<i64> = g.iconst [5]
+//     %25:llvm<i64> = g.iconst [6]
+//     %26:llvm<i64> = g.iconst [7]
+//     %27:llvm<i64> = g.trunc %4
+//     %28:llvm<i128> = g.iconst [64]
+//     %29:llvm<i128> = g.lshr %4, %28
+//     %30:llvm<i64> = g.trunc %29
+//     %31:llvm<i64> = g.iconst [9]
+//     %32:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, i128, i64)">] %late, %20, %21, %22, %23, %24, %25, %26, %27, %30, %31, %19
+//     %block:llvm<ptr> = g.global [@block]
+//     %33:llvm<i64> = g.iconst [8]
+//     %34:llvm<i64> = g.iconst [9]
+//     %35:llvm<i64> = g.iconst [10]
+//     %36:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, [2 x i64], i64)">] %block, %20, %21, %22, %23, %24, %25, %26, %33, %34, %35, %32
+//     %split:llvm<ptr> = g.global [@split]
+//     %37:llvm<i64> = g.iconst [8]
+//     %38:llvm<i64> = g.iconst [9]
+//     %39:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, { i64, i64 }, i64)">] %split, %20, %21, %22, %23, %24, %25, %26, %37, %38, %35, %36
+//     %narrow:llvm<ptr> = g.global [@narrow]
+//     %40:llvm<i32> = g.iconst [8]
+//     %41:llvm<i32> = g.iconst [9]
+//     %42:llvm<i32> = g.iconst [10]
+//     %43:llvm<i8> = g.iconst [11]
+//     %44:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, [3 x i32], i8)">] %narrow, %20, %21, %22, %23, %24, %25, %26, %40, %41, %42, %43, %39
+//     %45:llvm<i128> = g.join_integers %9, %10
+//     %46:llvm<{ i64, i128 }> = g.poison
+//     %47:llvm<{ i64, i128 }> = g.insert_value [indices=(0)] %46, %16
+//     %48:llvm<i128> = g.join_integers %17, %18
+//     %49:llvm<{ i64, i128 }> = g.insert_value [indices=(1)] %47, %48
+//     %w:llvm<i128> = g.extract_value [indices=(1)] %49
+//     %s:llvm<i128> = g.add %45, %w
+//     %50:llvm<i64> = g.trunc %s
+//     %51:llvm<i128> = g.iconst [64]
+//     %52:llvm<i128> = g.lshr %s, %51
+//     %53:llvm<i64> = g.trunc %52
+//     %54:llvm<[2 x i64]> = g.constant [constant="[2 x i64] [i64 2, i64 3]"]
+//     %55:llvm<{ i64, i64 }> = g.constant [constant="{ i64, i64 } { i64 4, i64 5 }"]
+//     %56:llvm<[2 x i64]> = g.constant [constant="[2 x i64] [i64 8, i64 9]"]
+//     %57:llvm<{ i64, i64 }> = g.constant [constant="{ i64, i64 } { i64 8, i64 9 }"]
+//     %58:llvm<[3 x i32]> = g.constant [constant="[3 x i32] [i32 8, i32 9, i32 10]"]
+//     g.return
+//     > ^exit %44, %50, %53
+//   ^exit(%59:state, %60:llvm<i64>, %61:llvm<i64>):
+// }
+// ```

@@ -1,0 +1,220 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i128 @wide(i32, i128)
+declare void @late(i64, i64, i64, i64, i64, i64, i64, i128, i64)
+declare void @block(i64, i64, i64, i64, i64, i64, i64, [2 x i64], i64)
+declare void @split(i64, i64, i64, i64, i64, i64, i64, { i64, i64 }, i64)
+declare void @narrow(i64, i64, i64, i64, i64, i64, i64, [3 x i32], i8)
+declare i128 @add(i32, i128, i128) nounwind
+declare [2 x i64] @swap([2 x i64]) nounwind
+declare i64 @second(i64, i64, i64, i64, i64, i64, i64, { i64, i64 }, i64) nounwind
+declare i64 @stacked(i64, i64, i64, i64, i64, i64, i64, i128, i64) nounwind
+declare i128 @calls(i128, ptr)
+}
+g = import generic
+func @add {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %a:llvm<i128>, %b:llvm<i128>):
+    %s:llvm<i128> = g.add %a, %b
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// add:
+// 	add	x0, x2, x4
+// 	add	x3, x3, x5
+// 	cmp	x0, x2
+// 	cset	w1, lo
+// 	add	x1, x3, x1
+// 	ret
+// ```
+func @swap {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<[2 x i64]>):
+    %1:llvm<[2 x i64]> = g.poison
+    %y:llvm<i64> = g.extract_value [indices=(1)] %a
+    %r0:llvm<[2 x i64]> = g.insert_value [indices=(0)] %1, %y
+    %x:llvm<i64> = g.extract_value [indices=(0)] %a
+    %r1:llvm<[2 x i64]> = g.insert_value [indices=(1)] %r0, %x
+    g.return
+    > ^exit %0, %r1
+  ^exit(%2:state, %3:llvm<[2 x i64]>):
+}
+// ```output
+// swap:
+// 	sub	sp, sp, #16
+// 	str	x1, [sp]
+// 	mov	x1, x0
+// 	ldr	x0, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// ```
+func @second {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %s:llvm<{ i64, i64 }>, %h:llvm<i64>):
+    %x:llvm<i64> = g.extract_value [indices=(1)] %s
+    %y:llvm<i64> = g.add %x, %h
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// second:
+// 	ldr	x0, [sp]
+// 	ldr	x1, [sp, #8]
+// 	add	x0, x0, x1
+// 	ret
+// ```
+func @stacked {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %w:llvm<i128>, %h:llvm<i64>):
+    %t:llvm<i64> = g.trunc %w
+    %y:llvm<i64> = g.add %t, %h
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// stacked:
+// 	ldr	x0, [sp]
+// 	ldr	x1, [sp, #16]
+// 	add	x0, x0, x1
+// 	ret
+// ```
+func @calls {
+  ^entry(%0:state, %a:llvm<i128>, %p:llvm<ptr>):
+    %wide:llvm<ptr> = g.global [@wide]
+    %1:llvm<i32> = g.iconst [1]
+    %r:llvm<i128>, %2:state = g.call [function_type=llvm<"i128 (i32, i128)">] %wide, %1, %a, %0
+    %3:llvm<[2 x i64]> = g.constant [constant="[2 x i64] [i64 2, i64 3]"]
+    %4:llvm<{ i64, i64 }> = g.constant [constant="{ i64, i64 } { i64 4, i64 5 }"]
+    %m:llvm<{ i64, i128 }>, %5:state = g.call [function_type=llvm<"{ i64, i128 } ([2 x i64], { i64, i64 })">] %p, %3, %4, %2
+    %late:llvm<ptr> = g.global [@late]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [3]
+    %9:llvm<i64> = g.iconst [4]
+    %10:llvm<i64> = g.iconst [5]
+    %11:llvm<i64> = g.iconst [6]
+    %12:llvm<i64> = g.iconst [7]
+    %13:llvm<i64> = g.iconst [9]
+    %14:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, i128, i64)">] %late, %6, %7, %8, %9, %10, %11, %12, %a, %13, %5
+    %block:llvm<ptr> = g.global [@block]
+    %15:llvm<[2 x i64]> = g.constant [constant="[2 x i64] [i64 8, i64 9]"]
+    %16:llvm<i64> = g.iconst [10]
+    %17:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, [2 x i64], i64)">] %block, %6, %7, %8, %9, %10, %11, %12, %15, %16, %14
+    %split:llvm<ptr> = g.global [@split]
+    %18:llvm<{ i64, i64 }> = g.constant [constant="{ i64, i64 } { i64 8, i64 9 }"]
+    %19:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, { i64, i64 }, i64)">] %split, %6, %7, %8, %9, %10, %11, %12, %18, %16, %17
+    %narrow:llvm<ptr> = g.global [@narrow]
+    %20:llvm<[3 x i32]> = g.constant [constant="[3 x i32] [i32 8, i32 9, i32 10]"]
+    %21:llvm<i8> = g.iconst [11]
+    %22:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, [3 x i32], i8)">] %narrow, %6, %7, %8, %9, %10, %11, %12, %20, %21, %19
+    %w:llvm<i128> = g.extract_value [indices=(1)] %m
+    %s:llvm<i128> = g.add %r, %w
+    g.return
+    > ^exit %22, %s
+  ^exit(%23:state, %24:llvm<i128>):
+}
+// ```output
+// calls:
+// 	.cfi_startproc
+// 	sub	sp, sp, #112
+// 	stp	x29, x30, [sp, #80]
+// 	str	x19, [sp, #96]
+// 	add	x29, sp, #80
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x0, [sp, #48]
+// 	mov	x3, x0
+// 	movz	w0, #1
+// 	str	x2, [sp, #24]
+// 	mov	x2, x3
+// 	mov	x3, x1
+// 	str	x1, [sp, #56]
+// 	bl	wide
+// 	str	x0, [sp, #32]
+// 	movz	w0, #2
+// 	str	x1, [sp, #40]
+// 	movz	w1, #3
+// 	movz	w2, #4
+// 	movz	w3, #5
+// 	ldr	x6, [sp, #24]
+// 	blr	x6
+// 	ldr	x0, [sp, #32]
+// 	add	x19, x0, x1
+// 	ldr	x1, [sp, #40]
+// 	add	x1, x1, x2
+// 	cmp	x19, x0
+// 	cset	w0, lo
+// 	add	x0, x1, x0
+// 	movz	w5, #6
+// 	movz	w6, #7
+// 	movz	w3, #9
+// 	ldr	x4, [sp, #48]
+// 	str	x4, [sp]
+// 	ldr	x4, [sp, #56]
+// 	str	x4, [sp, #8]
+// 	str	x3, [sp, #16]
+// 	str	x0, [sp, #64]
+// 	movz	w0, #1
+// 	movz	w1, #2
+// 	movz	w2, #3
+// 	movz	w3, #4
+// 	movz	w4, #5
+// 	bl	late
+// 	movz	w0, #8
+// 	str	x0, [sp]
+// 	movz	w1, #9
+// 	str	x1, [sp, #8]
+// 	movz	w2, #10
+// 	str	x2, [sp, #16]
+// 	movz	w0, #1
+// 	movz	w1, #2
+// 	movz	w2, #3
+// 	movz	w3, #4
+// 	movz	w4, #5
+// 	movz	w5, #6
+// 	movz	w6, #7
+// 	bl	block
+// 	movz	w0, #9
+// 	str	x0, [sp]
+// 	movz	w1, #10
+// 	str	x1, [sp, #8]
+// 	movz	w0, #1
+// 	movz	w1, #2
+// 	movz	w2, #3
+// 	movz	w3, #4
+// 	movz	w4, #5
+// 	movz	w5, #6
+// 	movz	w6, #7
+// 	movz	w7, #8
+// 	bl	split
+// 	movz	w0, #9
+// 	str	w0, [sp]
+// 	movz	w0, #10
+// 	str	w0, [sp, #8]
+// 	movz	w0, #11
+// 	strb	w0, [sp, #16]
+// 	movz	w0, #1
+// 	movz	w1, #2
+// 	movz	w2, #3
+// 	movz	w3, #4
+// 	movz	w4, #5
+// 	movz	w5, #6
+// 	movz	w6, #7
+// 	movz	w7, #8
+// 	bl	narrow
+// 	mov	x0, x19
+// 	ldr	x1, [sp, #64]
+// 	ldr	x19, [sp, #96]
+// 	ldp	x29, x30, [sp, #80]
+// 	add	sp, sp, #112
+// 	ret
+// 	.cfi_endproc
+// ```

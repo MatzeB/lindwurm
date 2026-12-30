@@ -7,7 +7,7 @@ from dataclasses import replace
 from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_signature import call_argument_attributes, call_argument_types
+from isel.call_signature import call_argument_attributes
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic
 from isel.extensions import ExtensionKind
@@ -17,6 +17,7 @@ from isel.legalize import (
     SCALAR_LEGALIZATION_RULES,
     ScalarLegalizationPolicy,
 )
+from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, FAST, C
 from llvm_ir.data_layout import DataLayout
@@ -31,6 +32,7 @@ from mir.mistate import type_state
 from mir.registers import Register
 from passes.refusal import RefusedInputError
 
+from .boundary import GroupKind, abi_groups, abi_parts
 from .gen import registers as r
 from .policy import AArch64Policy
 
@@ -69,7 +71,9 @@ CARRIERS = IntegerCarriers(
 )
 
 
-def _width(function: MIFunction, where: str, value: Value) -> int:
+def _width(
+    function: MIFunction, where: str, value: Value, *, wide: bool = False
+) -> int:
     typ = value.type
     if isinstance(typ, ops.LLVMValueType):
         typ = typ.llvm_type
@@ -79,23 +83,26 @@ def _width(function: MIFunction, where: str, value: Value) -> int:
         raise RefusedInputError(f"@{function.name}: expected a generic {where}")
     if isinstance(typ, PointerType) and typ.address_space_id == 0:
         return 64
-    if isinstance(typ, IntegerType) and 1 <= typ.bits <= 64:
+    if isinstance(typ, IntegerType) and 1 <= typ.bits <= (
+        MAX_WIDE_BITS if wide else 64
+    ):
         return typ.bits
     raise RefusedInputError(
         f"@{function.name}: unsupported AArch64 {where} type {type_text(typ)}"
     )
 
 
-def check_leaf_types(function: MIFunction) -> None:
-    """Leave no vectors or wide values for the scalar stages."""
+def check_leaf_types(function: MIFunction, *, wide: bool = False) -> None:
+    """Leave no vectors or wide values for the scalar stages; `wide`, before
+    wide integer lowering, accepts the integers it lowers."""
     for block in function.blocks:
         for arg in block.arguments:
             if arg.type is not type_state:
-                _width(function, "block argument", arg)
+                _width(function, "block argument", arg, wide=wide)
         for op in block.operations:
             for value in op.results:
                 if value.type is not type_state and not only_without_code(value):
-                    _width(function, op.name.name, value)
+                    _width(function, op.name.name, value, wide=wide)
 
 
 def only_without_code(value: Value) -> bool:
@@ -113,7 +120,7 @@ def only_without_code(value: Value) -> bool:
 
 
 # ABI numbers are independent of TableGen's allocation order.
-_ARGUMENTS = (r.R_X0, r.R_X1, r.R_X2, r.R_X3, r.R_X4, r.R_X5, r.R_X6, r.R_X7)
+ARGUMENT_REGISTERS = (r.R_X0, r.R_X1, r.R_X2, r.R_X3, r.R_X4, r.R_X5, r.R_X6, r.R_X7)
 _SAVED = (
     r.R_X19,
     r.R_X20,
@@ -147,6 +154,19 @@ _ARGUMENT_ATTRIBUTES = FACT_PARAMETER_ATTRIBUTES | {
 }
 
 
+def _stack_slot(
+    typ: LLVMType, offset: int, *, darwin: bool, unnamed: bool
+) -> tuple[StackBlock, int]:
+    # The slot spacing and the width actually accessed are separate.
+    bits = typ.bits if isinstance(typ, IntegerType) else 64
+    # LLVM preserves i1, i8 and i16 specifically. Other short integers
+    # first legalize to a word, even on the packed ABI.
+    size = 1 if bits in (1, 8) else 2 if bits == 16 else 4 if bits <= 32 else 8
+    align = size if darwin and not unnamed else 8
+    offset = (offset + align - 1) & -align
+    return StackBlock(offset, size, align), offset + align
+
+
 def _locations(
     function: MIFunction,
     convention: int,
@@ -155,20 +175,18 @@ def _locations(
     attributes: list[tuple[Attribute, ...]],
     fixed: int | None = None,
 ) -> list[Register | StackBlock]:
+    """One location for each part of `types` (aarch64/boundary.py)."""
     if convention not in (C, FAST):
         name = CALLING_CONVENTION_NAMES.get(convention, str(convention))
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 calling convention {name}"
         )
-    for typ in (*types, result):
-        if typ is typ_void or (
-            isinstance(typ, PointerType) and typ.address_space_id == 0
-        ):
-            continue
-        if not isinstance(typ, IntegerType) or typ.bits > 64:
-            raise RefusedInputError(
-                f"@{function.name}: unsupported ABI type {type_text(typ)}"
-            )
+    if result is not typ_void and len(abi_parts(function.name, result)) > len(
+        ARGUMENT_REGISTERS
+    ):
+        raise RefusedInputError(
+            f"@{function.name}: unsupported AArch64 return in memory"
+        )
     policy = function.policy
     darwin = isinstance(policy, AArch64Policy) and policy.darwin
     regs: list[Register | StackBlock] = []
@@ -180,6 +198,7 @@ def _locations(
                 raise RefusedInputError(
                     f"@{function.name}: unsupported argument attribute {attr.name}"
                 )
+        groups = abi_groups(function.name, typ)
         if any(attr.name == "sret" for attr in attrs):
             if (
                 r.R_X8 in regs
@@ -188,21 +207,27 @@ def _locations(
             ):
                 raise RefusedInputError(f"@{function.name}: unsupported sret signature")
             regs.append(r.R_X8)
-        else:
-            unnamed = darwin and fixed is not None and index >= fixed
-            if ordinary < len(_ARGUMENTS) and not unnamed:
-                regs.append(_ARGUMENTS[ordinary])
-                ordinary += 1
+            continue
+        unnamed = darwin and fixed is not None and index >= fixed
+        for group in groups:
+            count = len(group.parts)
+            if group.kind is GroupKind.PAIR and not darwin:
+                # Linux starts an i128 at an even register.
+                ordinary += ordinary & 1
+            if not unnamed and ordinary + count <= len(ARGUMENT_REGISTERS):
+                regs.extend(ARGUMENT_REGISTERS[ordinary : ordinary + count])
+                ordinary += count
                 continue
-            # The slot spacing and the width actually accessed are separate.
-            bits = typ.bits if isinstance(typ, IntegerType) else 64
-            # LLVM preserves i1, i8 and i16 specifically. Other short
-            # integers first legalize to a word, even on the packed ABI.
-            size = 1 if bits in (1, 8) else 2 if bits == 16 else 4 if bits <= 32 else 8
-            align = size if darwin and not unnamed else 8
-            offset = (offset + align - 1) & -align
-            regs.append(StackBlock(offset, size, align))
-            offset += align
+            if group.kind is not GroupKind.SINGLE:
+                # A pair or a block goes to the stack whole and leaves no
+                # register to later arguments.
+                ordinary = len(ARGUMENT_REGISTERS)
+            if group.kind is not GroupKind.SINGLE:
+                align = group.stack_align
+                offset = (offset + align - 1) & -align
+            for part in group.parts:
+                slot, offset = _stack_slot(part, offset, darwin=darwin, unnamed=unnamed)
+                regs.append(slot)
     return regs
 
 
@@ -227,7 +252,7 @@ def call_locations(
             raise RefusedInputError(
                 f"@{function.name}: unsupported AArch64 callee {name}"
             )
-    types = tuple(call_argument_types(call))
+    types = _call_types(function, call)
     return _locations(
         function,
         props.calling_convention,
@@ -238,6 +263,26 @@ def call_locations(
         if props.function_type.variable_arguments
         else None,
     )
+
+
+def _call_types(function: MIFunction, call: Operation) -> tuple[LLVMType, ...]:
+    """The types of a call's LLVM arguments: its parameters', whose parts
+    are its first operands (aarch64/boundary.py), then those of the
+    operands a variadic call passes beyond them."""
+    parameters = tuple(g.call_properties(call).function_type.parameter_types)
+    passed = sum(len(abi_parts(function.name, t)) for t in parameters)
+    extra = tuple(g.value_type(a) for a in g.call_arguments(call)[passed:])
+    return parameters + extra
+
+
+def call_part_arguments(function: MIFunction, call: Operation) -> list[int]:
+    """For each argument operand of `call`, the LLVM argument it is a part
+    of, whose attributes it has."""
+    return [
+        index
+        for index, typ in enumerate(_call_types(function, call))
+        for _ in abi_parts(function.name, typ)
+    ]
 
 
 def leaf_convention(function: MIFunction) -> CallingConvention:
@@ -263,14 +308,14 @@ def leaf_convention(function: MIFunction) -> CallingConvention:
             typ_void,
             [() for _ in args],
         )
-    if len(args) != len(inputs) or len(results) > 1:
+    if len(args) != len(inputs) or len(results) > len(ARGUMENT_REGISTERS):
         raise RefusedInputError(
             f"@{function.name}: mismatched AArch64 ABI parameters or multiple returns"
         )
     return CallingConvention(
         arguments=[reg for reg in inputs if isinstance(reg, Register)],
         argument_locations=list(inputs),
-        return_values=list(_ARGUMENTS[: len(results)]),
+        return_values=list(ARGUMENT_REGISTERS[: len(results)]),
         callee_saves=list(_SAVED),
         clobbers=0,
     )

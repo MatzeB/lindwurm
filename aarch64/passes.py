@@ -44,6 +44,7 @@ from passes.stages import (
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
 
+from .boundary import split_aarch64_boundaries
 from .emit import aarch64_emit_function
 from .frame import lower_aarch64_frame
 from .gen import instructions as i
@@ -191,6 +192,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda: PHASE_STAGES,
             lambda state: state.options.strip_definitions,
         ),
+        Stage(split_aarch64_boundaries, StageContext.mir),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
         Stage(lower_aarch64_addresses, StageContext.mir),
         Stage(lower_aarch64_intrinsics, StageContext.mir),

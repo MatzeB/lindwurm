@@ -152,14 +152,16 @@ opcode descriptions, so the namespace chooses the property syntax.
 ## Integer functions
 
 The pipeline in `aarch64/passes.py` starts with debug and probe detachment
-and transfer. It runs no loop strength reduction. After aggregate splitting
-and expansion of address calculations and integer intrinsics, the target
-check refuses unsupported types and control flow. This establishes
+and transfer. It runs no loop strength reduction. After the split of
+values in several registers, aggregate splitting and expansion of address
+calculations and integer intrinsics, the target check refuses unsupported
+types and control flow; integers wider than 64 bits pass, which wide
+integer lowering takes apart, and selection checks again. This establishes
 the vector phase. The ordinary constant, wide-integer and scalar stages
 can then use the same phase checks as other targets.
 
 The first eight integer and pointer arguments occupy W0 through W7 or their X registers,
-and a result uses W0 or X0. The ABI stage marks the boundary arguments.
+and a result uses W0 or X0, one in several parts X0 onwards. The ABI stage marks the boundary arguments.
 Selection recovers the assignment from a standalone function too. Transfers and the
 return edge request their data operands on one worklist. Select each
 demanded value once. Reject unsupported operations even when unused.
@@ -433,7 +435,35 @@ saves it in a dedicated symbolic slot before the calls and restores it
 at each return. This splits the live range across the clobbers. Once
 the frame record takes over, remove both transfers, including the old
 reload's state dependency. A tail hint still emits a call and a return.
-Refuse `musttail`, unsupported conventions and multi-register returns.
+Refuse `musttail` and unsupported conventions.
+
+## Values in several registers
+
+LLVM passes each leaf of a struct or array on its own and an i128 as two
+i64 halves, low first, and AAPCS64 places some of them together
+(`aarch64/boundary.py`). `split_aarch64_boundaries()` gives the entry,
+the exit and each call one value for each register or stack slot before
+`split_aggregates()` runs: an `insertvalue` chain or a join of limbs
+rebuilds the whole value where it arrives, and `extractvalue`,
+truncations and shifts take it apart where it leaves. A call keeps its
+LLVM function type, and its locations follow from that type, so that
+attributes stay with the argument they belong to.
+
+- An i128 is a pair. On Linux it starts at an even register, on Darwin at
+  the next one. If both halves do not fit, it goes to the stack, aligned
+  to 16 bytes.
+- An array of one integer type of more than 32 bits or of pointers is a
+  block in consecutive registers, an array of i128 one of their halves
+  without the even start. A block that does not fit goes to the stack
+  whole.
+- Every other leaf is placed on its own, the members of a struct and
+  those of an array of narrower integers too: such a value can end in X7
+  and continue on the stack.
+- A pair or a block on the stack leaves no register to later arguments;
+  a single leaf there does.
+- Results use X0 through X7 in leaf order with neither rule. A result in
+  more registers would return in memory, which is refused, as are
+  aggregates and i128 among the unnamed arguments of a variadic call.
 
 ## Integer stack arguments
 
