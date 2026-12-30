@@ -2648,12 +2648,26 @@ fn finish_module(
         .check_metadata_scopes()
         .and_then(|()| graph.check_argument_list_users())
         .map_err(|err| error(1, format!("{err:?}")))?;
+    let verification_error = |graph: &Module, err| {
+        if err == crate::llvm_ir::IrError::InterposableAlias
+            && let Some((id, _)) = graph.alias_failure(!verify)
+            && let Ok(Some(name)) = graph.value_name(id)
+        {
+            return error(
+                0,
+                format!("Alias cannot point to an interposable alias: @{name}"),
+            );
+        }
+        error(1, format!("{err:?}"))
+    };
     if verify {
         graph
             .bind_type_names()
             .map_err(|err| error(1, format!("{err:?}")))?;
         graph.defer_instruction_metadata_contracts(false);
-        graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
+        graph
+            .verify()
+            .map_err(|err| verification_error(&graph, err))?;
     } else {
         graph
             .bind_known_type_names()
@@ -2661,6 +2675,11 @@ fn finish_module(
         graph
             .verify_links()
             .map_err(|err| error(1, format!("{err:?}")))?;
+        // MIR data can refer to definitions supplied by the MIR functions.
+        // Recheck interposition now that the flags are complete, allowing declarations.
+        graph
+            .check_aliases(true)
+            .map_err(|err| verification_error(&graph, err))?;
         graph.defer_instruction_metadata_contracts(false);
     }
     graph.share_call_attributes();

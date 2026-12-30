@@ -3,6 +3,20 @@
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
 is removed once Python's fix is ported.
 
+## Interposable alias targets
+
+- [ ] Python accepts an alias of a preemptable alias with semantic interposition enabled.
+  LLVM 23 rejects this module with `Alias cannot point to an interposable alias` for `@c`.
+  A PIC level alone allows the chain.
+
+  ```llvm
+  @a = global i32 5
+  @b = alias i32, ptr @a
+  @c = alias i32, ptr @b
+  !llvm.module.flags = !{!0}
+  !0 = !{i32 1, !"SemanticInterposition", i32 1}
+  ```
+
 ## Implicit intrinsic signatures
 
 - [ ] Handle mismatched implicit intrinsic declarations before lowering.

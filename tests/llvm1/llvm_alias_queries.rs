@@ -259,3 +259,46 @@ fn available_externally_alias_property_edits_validate_final_targets_and_roll_bac
         .unwrap();
     stable(&module);
 }
+
+#[test]
+fn alias_chains_wait_for_module_flags() {
+    let input = include_str!("../fixtures/alias_chain.ll");
+    stable(&llvm_parse::parse_module(input).unwrap());
+    let invalid =
+        input.replace("!{!0}", "!{!0, !1}") + "!1 = !{i32 1, !\"SemanticInterposition\", i32 1}\n";
+    for (source, name) in [
+        (invalid.clone(), "c"),
+        (
+            invalid.replace("@c = alias i32, ptr @b", "@c = alias i32, ptr @a"),
+            "h",
+        ),
+    ] {
+        let error = llvm_parse::parse_module(source).unwrap_err();
+        assert_eq!(
+            error.message,
+            format!("Alias cannot point to an interposable alias: @{name}")
+        );
+    }
+}
+
+#[test]
+fn alias_chains_in_mir_data_resolve_flags_with_function_declarations() {
+    let source = include_str!("../fixtures/alias_chain.mi");
+    let options = llparse::driver::Options {
+        selection: llparse::driver::Selection {
+            start_after: Some("llvm2mir".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    llparse::driver::run_mir(source, &options).unwrap();
+    let invalid = source.replace("!{!0}", "!{!0, !1}").replace(
+        "!0 = ",
+        "!1 = !{i32 1, !\"SemanticInterposition\", i32 1}\n!0 = ",
+    );
+    let error = llparse::driver::run_mir(invalid, &options).unwrap_err();
+    assert!(
+        format!("{error:?}").contains("Alias cannot point to an interposable alias: @c"),
+        "{error:?}"
+    );
+}

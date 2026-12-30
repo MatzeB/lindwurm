@@ -2628,6 +2628,7 @@ pub enum IrError {
     InvalidModuleFlag,
     InvalidAttribute,
     InvalidIndirectSymbol,
+    InterposableAlias,
     InvalidFunctionProperties,
     InvalidArgumentList,
     InvalidAtomic,
@@ -10767,7 +10768,7 @@ impl Module {
             )?;
         }
         self.check_ifunc_resolvers(false)?;
-        self.check_aliases()?;
+        self.check_aliases(false)?;
         for (function_id, function) in self.functions() {
             self.verify_function_definition(function_id, function)?;
         }

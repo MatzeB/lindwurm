@@ -170,13 +170,24 @@ impl Module {
         Ok(results.pop().unwrap())
     }
 
-    pub(super) fn check_aliases(&self) -> Result<(), IrError> {
+    pub(crate) fn check_aliases(&self, allow_pending: bool) -> Result<(), IrError> {
+        self.alias_failure(allow_pending)
+            .map_or(Ok(()), |(_, err)| Err(err))
+    }
+
+    // Keep the global IrError fieldless. A diagnostic can recover the alias
+    // by repeating just this check on failure.
+    pub(crate) fn alias_failure(&self, allow_pending: bool) -> Option<(ValueId, IrError)> {
         for (id, symbol) in self.indirect_symbols() {
-            if symbol.kind == IndirectSymbolKind::Alias {
-                self.check_alias_target(id, self.operand(symbol.target)?.value, false)?;
+            if symbol.kind == IndirectSymbolKind::Alias
+                && let Err(err) = self
+                    .operand(symbol.target)
+                    .and_then(|operand| self.check_alias_target(id, operand.value, allow_pending))
+            {
+                return Some((symbol.value, err));
             }
         }
-        Ok(())
+        None
     }
 
     pub(super) fn check_alias_target(
@@ -249,8 +260,18 @@ impl Module {
                 if symbol.kind != IndirectSymbolKind::Alias {
                     continue;
                 }
-                if self.global_value_is_interposable(value)? {
+                if symbol.properties.linkage.is_interposable() {
                     return Err(IrError::InvalidIndirectSymbol);
+                }
+                // While resolving aliases the module flag slots may still be empty.
+                // Only defer that lookup. check_aliases repeats it on the final graph.
+                if !self.global_value_is_dso_local(value)? {
+                    match self.semantic_interposition() {
+                        Ok(true) => return Err(IrError::InterposableAlias),
+                        Ok(false) => {}
+                        Err(IrError::BrokenLink) if allow_pending => {}
+                        Err(err) => return Err(err),
+                    }
                 }
                 active.insert(value);
                 pending.push((value, true));
