@@ -133,7 +133,7 @@ func @pair scheduled registers_assigned {
 // 	cmp	x2, #0
 // 	b.ne	.LBB3_2
 // 	mov	x0, x1
-// 	b	.LBB3_3
+// 	ret
 // .LBB3_2:
 // 	madd	x0, x2, x1, xzr
 // .LBB3_3:

@@ -51,7 +51,7 @@ func @save_async scheduled registers_assigned frame_layouted frame_lowered block
 // 	.cfi_startproc
 // 	cbnz	x0, .LBB0_2
 // 	mov	x0, xzr
-// 	b	.LBB0_3
+// 	ret
 // .LBB0_2:
 // 	sub	sp, sp, #32
 // 	.cfi_def_cfa_offset 32
@@ -115,7 +115,7 @@ func @save_sync scheduled registers_assigned frame_layouted frame_lowered blocks
 // 	.cfi_startproc
 // 	cbnz	x0, .LBB1_2
 // 	mov	x0, xzr
-// 	b	.LBB1_3
+// 	ret
 // .LBB1_2:
 // 	sub	sp, sp, #32
 // 	stp	x29, x30, [sp, #16]
@@ -177,7 +177,7 @@ func @split_async scheduled registers_assigned frame_layouted frame_lowered bloc
 // 	.cfi_startproc
 // 	cbnz	x0, .LBB2_2
 // 	mov	x0, xzr
-// 	b	.LBB2_3
+// 	ret
 // .LBB2_2:
 // 	sub	sp, sp, #32
 // 	.cfi_def_cfa_offset 32
@@ -202,7 +202,7 @@ func @split_async scheduled registers_assigned frame_layouted frame_lowered bloc
 // 	.cfi_def_cfa_offset 32
 // 	add	sp, sp, #32
 // 	.cfi_def_cfa_offset 0
-// 	b	.LBB2_3
+// 	ret
 // 	.cfi_endproc
 // ```
 
@@ -249,7 +249,7 @@ func @split_sync scheduled registers_assigned frame_layouted frame_lowered block
 // 	.cfi_startproc
 // 	cbnz	x0, .LBB3_2
 // 	mov	x0, xzr
-// 	b	.LBB3_3
+// 	ret
 // .LBB3_2:
 // 	sub	sp, sp, #32
 // 	stp	x29, x30, [sp, #16]
@@ -267,7 +267,7 @@ func @split_sync scheduled registers_assigned frame_layouted frame_lowered block
 // 	ret
 // .LBB3_4:
 // 	add	sp, sp, #32
-// 	b	.LBB3_3
+// 	ret
 // 	.cfi_endproc
 // ```
 
@@ -316,7 +316,7 @@ func @twice_async scheduled registers_assigned frame_layouted frame_lowered bloc
 // 	.cfi_startproc
 // 	cbnz	x0, .LBB4_2
 // 	mov	x0, xzr
-// 	b	.LBB4_3
+// 	ret
 // .LBB4_2:
 // 	sub	sp, sp, #32
 // 	.cfi_def_cfa_offset 32
@@ -396,7 +396,7 @@ func @twice_sync scheduled registers_assigned frame_layouted frame_lowered block
 // 	.cfi_startproc
 // 	cbnz	x0, .LBB5_2
 // 	mov	x0, xzr
-// 	b	.LBB5_3
+// 	ret
 // .LBB5_2:
 // 	sub	sp, sp, #32
 // 	stp	x29, x30, [sp, #16]

@@ -875,6 +875,14 @@ shared end starts only where the frame is the same in front of it
 (`unwind_state_after()`). Copying return blocks into their predecessors in
 front of it, as x86 does, adds more instructions than merging then saves.
 
+After layout and branch relaxation, emit the target's RET in place of
+an unconditional B to a block that emits only that RET. This includes
+the final B after a conditional branch. No epilogue intervenes, so the
+return register and frame state are already correct. Both instructions
+occupy four bytes. The target stays in place for other paths. Earlier
+tail duplication could also copy a RET onto a fallthrough and grow the
+function.
+
 Lead: cases of a switch that end with the same effect, such as a store to
 one global, schedule it at different places among their other
 instructions, so their ends differ and nothing is shared. llc puts the

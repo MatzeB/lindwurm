@@ -93,7 +93,7 @@ func @diamond {
 // 	cmp	x0, x1
 // 	b.lo	.LBB2_2
 // 	add	x0, x0, x2
-// 	b	.LBB2_3
+// 	ret
 // .LBB2_2:
 // 	sub	x0, x1, x2
 // .LBB2_3:

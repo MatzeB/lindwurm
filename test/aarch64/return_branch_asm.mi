@@ -1,0 +1,50 @@
+// RUN: --start-before=aarch64.emit.aarch64_emit_function --asm=body --verify-each
+// A final B after CBZ can return directly. The framed path must branch
+// to the restore first. Its return after restoring SP is already in place.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @paths(i64) uwtable
+}
+a = import aarch64
+func @paths scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable
+  ^entry(%s:state, %x:a.x0, %lr:a.lr, %sp:a.sp):
+    a.CBZX %x:a.gpr64
+    > ^frame %s
+    > ^done %s
+  ^restore(%s1:state):
+    %restored:a.sp = a.ADDXri [16, 0] %base:a.sp
+    a.RET %lr:a.lr
+    > ^exit %s1, %lr, %restored
+  ^frame(%s2:state):
+    %base:a.sp = a.SUBXri [16, 0] %sp:a.sp
+    a.B
+    > ^restore %s2
+  ^done(%s3:state):
+    a.RET %lr:a.lr
+    > ^exit %s3, %lr, %sp
+  ^exit(%s4:state, %l:a.lr, %p:a.sp):
+  frame {
+    size=16
+  }
+}
+// ```output
+// paths:
+// 	.cfi_startproc
+// 	cbz	x0, .LBB0_2
+// 	ret
+// .LBB0_1:
+// 	.cfi_def_cfa_offset 16
+// 	add	sp, sp, #16
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// .LBB0_2:
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa_offset 16
+// 	b	.LBB0_1
+// .LBB0_3:
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```

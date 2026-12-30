@@ -355,6 +355,15 @@ def aarch64_emit_function(
         block: format.private_label(f"BB{function_number}_{index}")
         for index, block in enumerate(branches)
     }
+    # A branch to a bare RET already has the right register and frame
+    # state. Emit that exact RET in the four bytes reserved for B. Keep
+    # fallthroughs, conditional targets and unwind rows as planned.
+    returns = {
+        block: instruction_text(block.terminator(), format)
+        for block in branches
+        if block.terminator().name is i.I_RET
+        and not any(emits_instruction(op) for op in block.operations[:-1])
+    }
     targets = {branch.target for group in branches.values() for branch in group}
     tables = {
         block: (format.private_label(f"JTI{function_number}_{n}"), table)
@@ -385,7 +394,8 @@ def aarch64_emit_function(
         for branch in group:
             target = labels[branch.target]
             if branch.cond is None:
-                out.write(f"\tb\t{target}\n")
+                instruction = returns.get(branch.target, f"b\t{target}")
+                out.write(f"\t{instruction}\n")
             elif branch.expanded:
                 skip = labels[block] + "_skip"
                 out.write(

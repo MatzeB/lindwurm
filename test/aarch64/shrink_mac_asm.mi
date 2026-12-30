@@ -71,7 +71,7 @@ func @pair {
 // 	ret
 // LBB0_6:
 // 	movz	w0, #1
-// 	b	LBB0_5
+// 	ret
 // 	.cfi_endproc
 // ```
 func @async {
