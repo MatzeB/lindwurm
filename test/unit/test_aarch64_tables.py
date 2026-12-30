@@ -9,7 +9,7 @@ import pytest
 from aarch64.copies import copy_form
 from aarch64.gen import instructions as i
 from aarch64.gen import registers as r
-from aarch64.operands import ImmediateOperand, ShiftOperand
+from aarch64.operands import ExtendOperand, ImmediateOperand, ShiftOperand
 from aarch64.policy import (
     RESERVED,
     UnsupportedAttributeError,
@@ -41,6 +41,11 @@ def test_integer_operands() -> None:
     mov = i.I_MOVKXi.OP_shift
     assert isinstance(mov, ImmediateOperand)
     assert mov.accepts(48) and not mov.accepts(8) and not mov.accepts(64)
+    extend = i.I_SUBSXrx.OP_extend
+    assert isinstance(extend, ExtendOperand)
+    assert extend.accepts(0) and extend.accepts(48 + 4)
+    assert not extend.accepts(5) and not extend.accepts(24)
+    assert not extend.accepts(-1) and not extend.accepts(64)
     add = i.I_ADDWrs.OP_shift
     logical = i.I_ORRWrs.OP_shift
     assert isinstance(add, ShiftOperand) and isinstance(logical, ShiftOperand)

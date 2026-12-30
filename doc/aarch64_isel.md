@@ -85,7 +85,10 @@ instruction cannot copy between SP and the zero register.
 
 A shifted register contributes one register use and an integer property
 with the shift kind in bits 7:6 and amount in bits 5:0. Only the logical
-forms allow rotate right. ADD immediate has a 12-bit value and a shift
+forms allow rotate right. An extended register reads W. Bit 5 selects
+sign extension, bits 4:3 select byte, halfword or word, and bits 2:0
+hold a left shift from zero through four. Reject doubleword extensions
+in these W-input forms. ADD immediate has a 12-bit value and a shift
 of 0 or 12. MOVZ and MOVK shift a 16-bit field by multiples of 16.
 `operands.py` checks these encodings.
 
@@ -262,6 +265,15 @@ the operation permits it. An immediate ADD or SUB takes either twelve
 low bits or twelve bits shifted left by twelve. Negating a constant can
 exchange ADD and SUB. Prefer the cheaper materialization, with addition
 winning ties.
+
+ADD, SUB and CMP can absorb extension of a byte, halfword or word in
+their second operand. Recognize explicit extensions and low masks.
+Commute ADD or swap the comparison predicate to put the extension
+second. For a narrow compare extend the first input explicitly and
+the second in CMP if the width permits. Prefer a load that can supply
+its own extension. An i32 definition that already writes W needs no
+zero extension. Keep subtraction from zero on the shifted-register
+form because the extended form reads SP for register 31.
 
 A right shift followed by a low mask is UBFM when every retained bit
 comes from the input. A left shift by L followed by a right shift by R

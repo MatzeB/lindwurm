@@ -41,8 +41,7 @@ func @cmp {
 // cmp:
 // 	.cfi_startproc
 // 	sbfm	w0, w0, #0, #7
-// 	sbfm	w1, w1, #0, #7
-// 	cmp	w0, w1
+// 	cmp	w0, w1, sxtb
 // 	cset	w0, ge
 // 	ret
 // 	.cfi_endproc

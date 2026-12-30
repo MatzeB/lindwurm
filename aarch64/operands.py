@@ -56,6 +56,14 @@ class ImmediateOperand(MIOperandSpec):
 
 
 @dataclass(slots=True, frozen=True)
+class ExtendOperand(ImmediateOperand):
+    """A W input extended before a shift of zero through four bits."""
+
+    def accepts(self, value: int) -> bool:
+        return 0 <= value < 64 and value & 7 <= 4 and (value >> 3) & 3 != 3
+
+
+@dataclass(slots=True, frozen=True)
 class LowOperand(ImmediateOperand):
     """Also accepts the low twelve bits of a symbol."""
 

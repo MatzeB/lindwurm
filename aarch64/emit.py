@@ -41,6 +41,7 @@ from .gen import registers as r
 from .memory import INDEX_SHIFT
 from .operands import (
     Displacement,
+    ExtendOperand,
     ImmediateOperand,
     LogicalImmediateOperand,
     PageOperand,
@@ -188,6 +189,11 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
                 args.append(f"{kind} #{field & 63}")
             elif name in (i.I_ORRWrs, i.I_ORRXrs) and inputs[0] in (r.R_WZR, r.R_XZR):
                 return f"mov\t{rd.asmname}, {inputs[1].asmname}"
+        elif isinstance(spec, ExtendOperand):
+            kind = "sxt" if field & 32 else "uxt"
+            suffix = "bhw"[(field >> 3) & 3]
+            shift = field & 7
+            args.append(kind + suffix + (f" #{shift}" if shift else ""))
         elif isinstance(spec, LogicalImmediateOperand):
             mask = decode_logical(field, spec.width)
             assert mask is not None

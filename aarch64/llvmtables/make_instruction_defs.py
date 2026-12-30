@@ -54,14 +54,20 @@ OPCODES = (
     "ADRP",
     "ADDWrs",
     "ADDXrs",
+    "ADDWrx",
+    "ADDXrx",
     "ADDWri",
     "ADDXri",
     "SUBWrs",
     "SUBXrs",
+    "SUBWrx",
+    "SUBXrx",
     "SUBWri",
     "SUBXri",
     "SUBSWrs",
     "SUBSXrs",
+    "SUBSWrx",
+    "SUBSXrx",
     "ANDWrs",
     "ANDXrs",
     "ANDWri",
@@ -136,12 +142,15 @@ OPCODES = (
     "RET",
 )
 
-# Split the two machine operands hidden in a shifted register or immediate.
-_SHIFTED = {
-    "arith_shifted_reg32": "ShiftOperand('shift', 32, False)",
-    "arith_shifted_reg64": "ShiftOperand('shift', 64, False)",
-    "logical_shifted_reg32": "ShiftOperand('shift', 32, True)",
-    "logical_shifted_reg64": "ShiftOperand('shift', 64, True)",
+# Split the two machine operands hidden in a shifted or extended register.
+_MODIFIED = {
+    "arith_extended_reg32_i32": ("extend", "ExtendOperand('extend', 6)"),
+    "arith_extended_reg32_i64": ("extend", "ExtendOperand('extend', 6)"),
+    "arith_extended_reg32to64_i64": ("extend", "ExtendOperand('extend', 6)"),
+    "arith_shifted_reg32": ("shift", "ShiftOperand('shift', 32, False)"),
+    "arith_shifted_reg64": ("shift", "ShiftOperand('shift', 64, False)"),
+    "logical_shifted_reg32": ("shift", "ShiftOperand('shift', 32, True)"),
+    "logical_shifted_reg64": ("shift", "ShiftOperand('shift', 64, True)"),
 }
 _IMMEDIATES = {
     "tbz_imm0_31_diag": (5, 1),
@@ -185,7 +194,7 @@ def write_instruction(
     inputs: dict[str, int] = {}
     for arg, key in operands(record, "ins"):
         kind = operand_def(arg)
-        if key is None or (kind not in _SHIFTED and arg["kind"] != "def"):
+        if key is None or (kind not in _MODIFIED and arg["kind"] != "def"):
             raise ValueError(f"{name}: unsupported input {arg}")
         if flow and kind in ("am_b_target", "am_brcond", "am_tbrcond"):
             continue
@@ -248,18 +257,20 @@ def write_instruction(
             fields.extend((key, "shift"))
             continue
         cls = register_class(data, data[kind])["!name"]
-        if kind in _SHIFTED:
+        if kind in _MODIFIED:
             cls = data[kind]["MIOperandInfo"]["args"][0][0]["def"]
-            if arg.get("args") != [[None, "Rm"], [None, "shift"]]:
-                raise ValueError(f"{name}: unsupported shifted operand {arg}")
+            field, _ = _MODIFIED[kind]
+            if arg.get("args") != [[None, "Rm"], [None, field]]:
+                raise ValueError(f"{name}: unsupported register operand {arg}")
             key = "Rm"
         if cls not in CLASSES:
             raise ValueError(f"{name}: unsupported input {kind}")
         specs.append(f"OP_{key}=ReadRegister({key!r}, {len(inputs)}, r.CLS_{cls})")
         inputs[key] = len(inputs)
-        if kind in _SHIFTED:
-            specs.append(f"OP_shift={_SHIFTED[kind]}")
-            fields.append("shift")
+        if kind in _MODIFIED:
+            field, spec = _MODIFIED[kind]
+            specs.append(f"OP_{field}={spec}")
+            fields.append(field)
     for reg in implicit_registers(record, "Uses"):
         if reg != "NZCV":
             raise ValueError(f"{name}: unsupported implicit use")
@@ -310,7 +321,7 @@ from ir.ir import TERMINATOR
 from mir.mioperation import (ControlFlowShape, MIOperationProperties,
     ReadRegister, WriteRegister, ReadState, WriteState, mioperation_name)
 from aarch64.operands import (ImmediateOperand, LogicalImmediateOperand, ShiftOperand,
-    PageOperand,LowOperand,PageReference,MemoryProperties)
+    PageOperand,LowOperand,PageReference,MemoryProperties,ExtendOperand)
 from aarch64.gen import registers as r
 """)
     for name in OPCODES:

@@ -423,6 +423,39 @@ def _logical(
     return _instruction(ctx, name, tmp, imm=b)
 
 
+def _extension(bits: int, signed: bool) -> int:
+    # LLVM encodes UXTB, UXTH, UXTW in bits 4:3 and sign in bit 5.
+    return {8: 0, 16: 8, 32: 16}[bits] | (32 if signed else 0)
+
+
+def _extended(value: Value) -> tuple[Value, int] | None:
+    if len(value.uses) != 1:
+        return None
+    name = value.owner.name
+    if name in (ops.I_ZExt, ops.I_SExt):
+        (source,) = g.data_inputs(g.operation(value))
+        bits = _bits(source)
+        # A load can supply its own extension. A W result already
+        # clears the high half of its X register.
+        if g.matches(source, ops.I_Load) and len(source.uses) == 1:
+            return None
+        if name is ops.I_ZExt and bits == 32 and _writes_w(source):
+            return None
+    elif name is ops.I_And:
+        source, mask = g.data_inputs(g.operation(value))
+        if g.int_constant(source) is not None:
+            source, mask = mask, source
+        n = g.int_constant(mask)
+        if n is None or n <= 0 or n & (n + 1):
+            return None
+        bits = n.bit_length()
+    else:
+        return None
+    if bits not in (8, 16, 32) or bits >= _bits(value):
+        return None
+    return source, _extension(bits, name is ops.I_SExt)
+
+
 def _binary(ctx: Context, op: Operation) -> Value:
     if op.name is I_PtrAdd and (ref := _direct_page(ctx, op.results[0], 1)):
         page = _instruction(ctx, i.I_ADRP, label=ref)
@@ -437,6 +470,20 @@ def _binary(ctx: Context, op: Operation) -> Value:
         immediate = _arithmetic if kind in (ops.I_Add, ops.I_Sub) else _logical
         if (result := immediate(ctx, kind, lhs, rhs, number)) is not None:
             return result
+    elif kind in (ops.I_Add, ops.I_Sub) and g.int_constant(lhs) is None:
+        extended = _extended(rhs)
+        if extended is None and kind is ops.I_Add:
+            extended = _extended(lhs)
+            if extended is not None:
+                lhs = rhs
+        if extended is not None:
+            source, extend = extended
+            forms = (
+                (i.I_ADDWrx, i.I_ADDXrx)
+                if kind is ops.I_Add
+                else (i.I_SUBWrx, i.I_SUBXrx)
+            )
+            return _instruction(ctx, forms[x], lhs, source, extend=extend)
     name = _REG[kind][x]
     shift = 0
     if folded := _shifted(rhs):
@@ -462,6 +509,16 @@ def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) ->
     return _instruction(ctx, i.I_ANDWri if width == 32 else i.I_ANDXri, source, imm=imm)
 
 
+def _writes_w(source: Value) -> bool:
+    """Whether the i32 definition writes W and thus clears the high half."""
+    return isinstance(source.owner, Operation) and source.owner.name not in (
+        ops.I_Trunc,
+        ops.I_PtrToInt,
+        ops.I_Freeze,
+        ops.I_Call,
+    )
+
+
 def _cast(ctx: Context, op: Operation) -> Value | Forward:
     (source,) = g.data_inputs(op)
     dest = op.results[0]
@@ -474,12 +531,7 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
     # Truncation does not write W. Incoming arguments and call results have
     # unspecified high bits. Every other i32 definition writes W.
     if op.name in (ops.I_ZExt, ops.I_IntToPtr) and g.integer_bits(source) == 32:
-        if isinstance(source.owner, Operation) and source.owner.name not in (
-            ops.I_Trunc,
-            ops.I_PtrToInt,
-            ops.I_Freeze,
-            ops.I_Call,
-        ):
+        if _writes_w(source):
             return Forward(source)
         return _instruction(ctx, i.I_ORRWrs, None, source, shift=0)
     return _extend(
@@ -641,15 +693,30 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     bits = _bits(lhs)
     signed = pred in (Predicate.SGT, Predicate.SGE, Predicate.SLT, Predicate.SLE)
     number = g.int_constant(rhs)
+    extended = None
     if bits < width:
         lhs = _extend(ctx, lhs, bits, width, signed)
         if number is None:
-            rhs = _extend(ctx, rhs, bits, width, signed)
+            if bits in (8, 16):
+                extended = rhs, _extension(bits, signed)
+            else:
+                rhs = _extend(ctx, rhs, bits, width, signed)
         elif signed:
             # i1 true is stored as 1 but compares as -1.
             number = signed_index(number, bits)
         else:
             number &= (1 << bits) - 1
+    elif number is None:
+        extended = _extended(rhs)
+        if extended is None and (extended := _extended(lhs)) is not None:
+            pred = swapped(pred)
+            lhs = rhs
+    if extended is not None:
+        source, extend = extended
+        name = i.I_SUBSWrx if width == 32 else i.I_SUBSXrx
+        return _flags(_instruction(ctx, name, lhs, source, extend=extend)), _CONDITIONS[
+            pred
+        ]
     if number is not None:
         flags = _compare_imm(ctx, lhs, number, width)
         if flags is not None:

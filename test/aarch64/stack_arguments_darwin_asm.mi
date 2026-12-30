@@ -67,11 +67,9 @@ func @get {
 // 	ldrb	w0, [sp]
 // 	and	x0, x0, #0xff
 // 	ldrh	w1, [sp, #2]
-// 	and	x1, x1, #0xffff
-// 	add	x0, x0, x1
+// 	add	x0, x0, w1, uxth
 // 	ldr	w1, [sp, #4]
-// 	mov	w1, w1
-// 	add	x0, x0, x1
+// 	add	x0, x0, w1, uxtw
 // 	ldr	x1, [sp, #8]
 // 	add	x0, x0, x1
 // 	ret
