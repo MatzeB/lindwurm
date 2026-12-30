@@ -159,7 +159,9 @@ def expand_odd_bitreverse(value: Operation) -> Value | None:
     return build_value(block, generic_ops.I_Trunc, typ, (shifted,), CastProperties())
 
 
-def expand_integer_intrinsic(value: Operation) -> Value | None:
+def expand_integer_intrinsic(
+    value: Operation, *, use_signed_overflow: bool = True
+) -> Value | None:
     """Baseline expansions for saturating addition and subtraction and for
     population count, of integers up to 64 bits.
 
@@ -169,8 +171,10 @@ def expand_integer_intrinsic(value: Operation) -> Value | None:
     operand; the signed ones of 8 to 64 bits take the overflow bit of
     `{s}{add,sub}.with.overflow` and the bound from the wrapped result's
     sign, as LLVM's expandAddSubSat() does where SADDO/SSUBO are legal,
-    and those of other widths derive overflow from the signs. Operands
-    read twice are frozen.
+    and those of other widths derive overflow from the signs. By default
+    `use_signed_overflow` is true. Set it to false to use signs at all
+    widths when the target cannot lower signed overflow intrinsics.
+    Operands read twice are frozen.
     """
     block = value.block
     if not isinstance(g.call_properties(value).function_type.return_type, IntegerType):
@@ -202,7 +206,7 @@ def expand_integer_intrinsic(value: Operation) -> Value | None:
     ]
     if stem == "llvm.ctpop":
         return _population_count(block, operands[0], typ)
-    return _saturating(block, stem, operands[0], operands[1], typ)
+    return _saturating(block, stem, operands[0], operands[1], typ, use_signed_overflow)
 
 
 def _population_count(block: Block, operand: Value, typ: IntegerType) -> Value:
@@ -475,14 +479,19 @@ def _signed_saturating_by_overflow(
 
 
 def _saturating(
-    block: Block, stem: str, lhs: Value, rhs: Value, typ: IntegerType
+    block: Block,
+    stem: str,
+    lhs: Value,
+    rhs: Value,
+    typ: IntegerType,
+    use_signed_overflow: bool,
 ) -> Value:
     function = function_of(block)
     signed = stem.startswith("llvm.s")
     adding = stem.endswith("add.sat")
     arithmetic = generic_ops.I_Add if adding else generic_ops.I_Sub
     bits = typ.bits
-    if signed and bits in (8, 16, 32, 64):
+    if signed and use_signed_overflow and bits in (8, 16, 32, 64):
         return _signed_saturating_by_overflow(block, adding, lhs, rhs, typ)
     result = build_value(block, arithmetic, typ, (lhs, rhs), BinOpProperties())
     if not signed:
@@ -868,13 +877,21 @@ def count_in_width(block: Block, count: Value, bits: int) -> Value:
 
 
 def expand_non_native_funnel_shift(value: Operation) -> Value | None:
-    """Use two ordinary shifts to funnel an integer without an x86 form: of up
-    to 64 bits, or wider by a constant. Others shift limbs
-    (`expand_wide_funnel_shift()` in isel/wide_integers.py). The count is
-    taken modulo the width; a count of zero selects one input, as the other's
-    shift by the whole width is poison."""
+    """Leave native widths of 8, 16, 32 and 64 bits to selection."""
     typ = g.call_properties(value).function_type.return_type
     if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
+        return None
+    return expand_funnel_shift(value)
+
+
+def expand_funnel_shift(value: Operation) -> Value | None:
+    """Use two ordinary shifts for integers up to 64 bits or wider by a
+    constant. Other widths need limb shifts in expand_wide_funnel_shift().
+    Reduce the count modulo the width. At zero select one input because
+    the other shift by the whole width produces poison.
+    """
+    typ = g.call_properties(value).function_type.return_type
+    if not isinstance(typ, IntegerType):
         return None
     bits = typ.bits
     first, second, count = g.call_arguments(value)
