@@ -76,11 +76,6 @@ pub enum Props {
     None,
     Op(OperationId),
     Query(QueryProperties),
-    /// The property record of an existing operation, where Python passes
-    /// `operation.properties` rather than the operation: neither an `Operation` nor
-    /// `QueryProperties`, so it has no flags and no predicate, and rules that want an
-    /// `Operation` do not see one; only what reads the record itself (`builtin_name()`) does.
-    Record(OperationId),
 }
 
 impl From<QueryProperties> for Props {
@@ -438,7 +433,7 @@ pub fn property_flags(sx: &Sx<'_>, subject: Props) -> u32 {
             _ => 0,
         },
         Props::Query(query) => query.flags,
-        Props::None | Props::Record(_) => 0,
+        Props::None => 0,
     }
 }
 
@@ -450,7 +445,7 @@ pub fn property_predicate(sx: &Sx<'_>, subject: Props) -> Option<Predicate> {
             _ => None,
         },
         Props::Query(query) => query.predicate,
-        Props::None | Props::Record(_) => None,
+        Props::None => None,
     }
 }
 

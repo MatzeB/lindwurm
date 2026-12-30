@@ -54,7 +54,6 @@ pub fn aggregate_constant(fields: Vec<C>, ty: &LlvmType) -> C {
 }
 
 fn indices_of(sx: &Sx<'_>, properties: Props) -> Option<Vec<i64>> {
-    // Python's `isinstance(properties, Operation)`: a property record is none.
     let Props::Op(operation) = properties else {
         return None;
     };
@@ -173,9 +172,7 @@ pub fn simplify_insertvalue(
     }
     // insertvalue.extract-roundtrip
     if let Some(extract) = producer(sx, value, GenericOp::ExtractValue)
-        // Python passes `extract.properties`, which has no indices: this never holds.
-        && indices_of(sx, Props::Record(extract)).as_ref()
-            == Some(&indices)
+        && indices_of(sx, Props::Op(extract)).as_ref() == Some(&indices)
     {
         let source = Term::Value(sx.operand(extract, 0));
         if term_type(sx, &source) == term_type(sx, aggregate) {
@@ -212,8 +209,7 @@ pub fn simplify_extractvalue(
             break;
         }
         seen.push(current.clone());
-        // Python passes `insertion.properties`, which has no indices: the chain ends here.
-        let Some(inserted) = indices_of(sx, Props::Record(insertion)) else {
+        let Some(inserted) = indices_of(sx, Props::Op(insertion)) else {
             break;
         };
         let common = inserted.len().min(indices.len());

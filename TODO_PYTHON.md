@@ -29,8 +29,6 @@ those modules import.
 
 Found while porting `isel/simplify/`. Rust copies each until Python changes it.
 
-- [ ] `insert_extract_value.py` passes properties instead of operations to `_indices`,
-  losing the index paths for insert and extract. Rust mirrors this with `Props::Record`.
 - [ ] `fp_arithmetic.fma_fmul` and `floating.cannot_be_negative_zero` call `fp_class` without the
   context, so `nofpclass` arguments are not used there (LLVM's computeKnownFPClass uses them).
 - [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`
