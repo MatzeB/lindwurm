@@ -286,6 +286,9 @@ fn insertion_point(
     {
         return branch;
     }
+    if clobbered_register_units(cx, producer).intersects(&written) {
+        return branch;
+    }
     for &operand in cx.operation(producer).operands() {
         if units(cx, value_of_operand(cx, operand)).intersects(&written) {
             return branch;
@@ -954,4 +957,28 @@ pub fn hoist_edge_moves(
     // A hoisted `arbitrary` that the edge it stays on reads needs one there.
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
+}
+
+#[test]
+fn insertion_around_clobbers() {
+    use crate::x86::registers::{R_RBX, R_RCX};
+    // The insertion test needs only a producer followed by an operation
+    // whose first operand reads its result.
+    let source = "declare i64 @g()
+    define i64 @f() {
+      %x = notail call i64 @g()
+      %y = add i64 %x, 3
+      ret i64 %y
+    }";
+    let mut options = crate::driver::Options::default();
+    options.selection.stop_after = Some("regalloc".into());
+    let text = crate::driver::compile_llvm(source, &options).unwrap();
+    let m = crate::mir_parse::parse_file(&text).unwrap();
+    let cx = &m.contexts[0];
+    let block = m.functions[0].entry(cx).unwrap();
+    let [_, call, user, _] = *cx.block(block).operations() else {
+        panic!("{text:?}")
+    };
+    assert_eq!(insertion_point(cx, block, user, &[], R_RCX.units()), user);
+    assert_eq!(insertion_point(cx, block, user, &[], R_RBX.units()), call);
 }
