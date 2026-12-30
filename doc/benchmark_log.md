@@ -5,6 +5,43 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Join ties and carried registers
+
+At joins `173214e13` leaves a tied register for an argument that arrives
+in it. Loop entries keep their lazy order. The whole-file Python reference
+was `04a9fb237` with `regalloc/entry.py` from `08dec0a12`. At `bdb806504`
+a carried register gets first choice among registers vacated by dying
+operands. Its reference was `92947e59c` with `08dec0a12` applied directly.
+This isolates the two changes from the intervening target refactorings.
+
+Each row compares against the preceding compiler, starting at the output
+of `5faef79c4`. The sweep binaries used the same allocator code on the
+earlier base, whose output hashes matched that revision throughout.
+Instruction, stack access and register copy counts cover changed functions.
+Text is the total executable section size in bytes over all successful
+inputs, assembled with llvm-mc. Default and static keep the original CPU.
+
+| Change | Target | Files | Functions | Instructions before / after | RSP | RBP | Copies | Text | Text change |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Join | Haswell / znver4 | 457 | 831 | 557,246 / 556,837 (-409) | 76,874 / 76,660 (-214) | 9,762 / 9,741 (-21) | 57,107 / 56,394 (-713) | 152,930,211 | +1,583 |
+| Reuse | Haswell / znver4 | 105 | 126 | 272,645 / 272,421 (-224) | 28,057 / 28,057 (+0) | 993 / 993 (+0) | 27,849 / 27,648 (-201) | 152,929,185 | -1,026 |
+| Join | default | 479 | 811 | 522,808 / 522,382 (-426) | 68,603 / 68,390 (-213) | 5,244 / 5,223 (-21) | 56,955 / 56,222 (-733) | 140,844,453 | +1,244 |
+| Reuse | default | 105 | 126 | 259,652 / 259,431 (-221) | 26,786 / 26,786 (+0) | 1,026 / 1,026 (+0) | 27,542 / 27,341 (-201) | 140,843,043 | -1,410 |
+| Join | static | 466 | 809 | 524,911 / 524,673 (-238) | 68,455 / 68,230 (-225) | 5,367 / 5,354 (-13) | 58,135 / 57,401 (-734) | 139,003,101 | +2,370 |
+| Reuse | static | 89 | 110 | 214,803 / 214,573 (-230) | 21,744 / 21,744 (+0) | 1,000 / 1,000 (+0) | 20,511 / 20,296 (-215) | 139,002,273 | -828 |
+
+All changed files matched Python byte for byte and produced the same
+assembly with register allocation checking enabled. The 11 definitions
+of `eval`, seven of `gtp_worm_data` and seven of `SeqfileFormat` stayed
+unchanged. On Haswell tuned for znver4 the largest instruction increases
+were 36 in `ggc_mark_trees` at the join change and 11 in `inflate` at the
+reuse change. Fixing the loop entry order up front would have changed
+1,041 functions in 602 files instead of 831 in 457.
+
+The three dist builds on the nine inputs with static relocation used
+271,968,221,148, 271,961,927,070 and 271,959,578,618 user instructions
+respectively.
+
 ## Shared backend modules
 
 Moving code out of x86 through `fc7910b68` preserved assembly, diagnostics
