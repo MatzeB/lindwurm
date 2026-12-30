@@ -94,10 +94,6 @@ pub struct ValueFlowSnapshot {
     twins: HashMap<ValueId, Contents>,
 }
 impl ValueFlowSnapshot {
-    /// Reading MIR back creates distinct identities for all operations.
-    pub fn removed_by_reparse(&self, cx: &Context) -> Vec<String> {
-        self.missing(cx, |_| false)
-    }
     fn missing(&self, cx: &Context, present: impl Fn(OperationId) -> bool) -> Vec<String> {
         let mut errors = vec![];
         for &op in &self.order {
@@ -221,7 +217,13 @@ fn sibling_twins(
     f: &MIFunction,
     s: &ValueFlowSnapshot,
 ) -> HashMap<ValueId, Contents> {
-    type Groups = HashMap<(BlockId, OpId, Vec<ValueId>), Vec<Vec<OperationId>>>;
+    use crate::mir::verify_registers::assigned_register;
+    use crate::x86::registers::Register;
+    type Groups =
+        HashMap<(BlockId, OpId, Vec<ValueId>, Vec<Option<Register>>), Vec<Vec<OperationId>>>;
+    let allocated = f
+        .properties
+        .contains(&crate::mir::FunctionProperty::RegistersAssigned);
     let mut groups = Groups::default();
     for &b in f.blocks(cx) {
         let [e] = cx.block(b).incoming() else {
@@ -244,8 +246,18 @@ fn sibling_twins(
             else {
                 continue;
             };
+            // Allocated siblings may copy a single source to several
+            // destinations in different orders. Match by destination too.
+            let writes = if allocated {
+                o.results()
+                    .iter()
+                    .map(|&v| assigned_register(cx, v))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let candidates = groups
-                .entry((cx.edge(*e).source, o.name, read))
+                .entry((cx.edge(*e).source, o.name, read, writes))
                 .or_default();
             if let Some(g) = candidates.iter_mut().find(|g| {
                 cx.operation(g[0]).block != Some(b) && properties(cx, g[0]) == properties(cx, op)

@@ -1651,7 +1651,6 @@ fn run_stages(
     const ALLOCATE: &str = "x86.regalloc.x86_allocate_registers";
     const HOIST: &str = "scheduler.edge_moves.hoist_edge_moves";
     let mut snapshot = None;
-    let mut reparsed = None;
     let verification = Verification::current();
     // A resumed capture was checked on input. A pass invalidates that check.
     let mut checked = true;
@@ -1671,12 +1670,11 @@ fn run_stages(
             check_selection_input(module, index, verification)?;
         }
         checked = false;
-        if overrides.check_regalloc && name == ALLOCATE {
+        if overrides.check_regalloc && (name == ALLOCATE || (name == HOIST && snapshot.is_none())) {
             snapshot = Some(Box::new(snapshot_value_flow(
                 &module.contexts[index],
                 &module.functions[index],
             )));
-            reparsed = None;
         }
         // Transfer::next has already produced this function.
         if name == "x86.emit.x86_emit_function" {
@@ -1735,13 +1733,8 @@ fn run_stages(
         }
         if overrides.check_regalloc && matches!(name, ALLOCATE | HOIST) {
             let f = &module.functions[index];
-            let errors = if let Some(errors) = reparsed.take() {
-                errors
-            } else if let Some(before) = &snapshot {
-                check_value_flow(&module.contexts[index], f, before)
-            } else {
-                return fail("--check-regalloc requires a snapshot before register allocation");
-            };
+            let before = snapshot.as_ref().expect("snapshot before the checked pass");
+            let errors = check_value_flow(&module.contexts[index], f, before);
             if name == HOIST {
                 snapshot = None;
             }
@@ -1753,12 +1746,10 @@ fn run_stages(
                 )));
             }
         }
-        if reparse && let Some(before) = snapshot.take() {
-            // A reparse replaces the whole Context. Equal numeric IDs no
-            // longer name the original operations, even at the same position.
-            reparsed = Some(before.removed_by_reparse(&module.contexts[index]));
-        }
         if reparse {
+            // The new Context gives every SSA value a new identity. Check
+            // edge moves against a fresh snapshot of that function.
+            snapshot = None;
             run.forget();
             maybe_reparse(module, index, stage)?;
             if let Some(policy) = &mut module.functions[index].policy {

@@ -521,3 +521,61 @@ fn folded_asm_must_read_the_original_slot() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn reparse_before_edge_moves_preserves_the_value_check() {
+    let source = "declare void @work()
+    define i64 @choose(i64 %a, i64 %b, i1 %c) {
+      br i1 %c, label %call, label %out
+    call:
+      call void @work()
+      %sum = add i64 %a, %b
+      br label %out
+    out:
+      %r = phi i64 [ %sum, %call ], [ %b, %0 ]
+      ret i64 %r
+    }";
+    let mut options = crate::driver::Options::default();
+    options.selection.policy.check_regalloc = true;
+    options.selection.reparse_after = Some(vec!["all".into()]);
+    crate::driver::compile_llvm(source, &options).unwrap();
+}
+
+#[test]
+fn wrong_edge_copy_after_reparse() {
+    let source = "define i64 @pick(i64 %a, i64 %b, i1 %cond) {
+      br i1 %cond, label %left, label %right
+    left:
+      ret i64 %a
+    right:
+      ret i64 %b
+    }";
+    let mut options = crate::driver::Options::default();
+    options.selection.stop_before = Some("hoist_edge_moves".into());
+    let text = crate::driver::compile_llvm(source, &options).unwrap();
+    let mut m = crate::mir_parse::parse_file(text).unwrap();
+    let f = &m.functions[0];
+    let cx = &mut m.contexts[0];
+    let before = snapshot_value_flow(cx, f);
+    crate::x86::edge_moves::hoist_edge_moves(
+        cx,
+        f,
+        None,
+        &mut crate::passes::run::PassRunContext::default().analyses(),
+    )
+    .unwrap();
+    assert!(check_value_flow(cx, f, &before).is_empty());
+    let args = cx.block(f.entry(cx).unwrap()).arguments();
+    let (first, second) = (args[1], args[2]);
+    let read = f
+        .blocks(cx)
+        .iter()
+        .flat_map(|&b| cx.block(b).operations())
+        .flat_map(|&op| cx.operation(op).operands())
+        .find(|&&o| value_of_operand(cx, o) == second)
+        .copied()
+        .unwrap();
+    cx.set_operand(read, Some(first));
+    let errors = check_value_flow(cx, f, &before);
+    assert!(errors.iter().any(|s| s.contains("expected")), "{errors:?}");
+}

@@ -22,10 +22,10 @@ copies, reloads and a path where a store was missing when available.
 
 The driver snapshots the function immediately before allocation. It checks
 the result against that snapshot after `x86_allocate_registers` and again
-after `hoist_edge_moves`. Keep allocation in the pipeline and avoid
-reparsing between these stages. Within a context, operations, edges, blocks
-and values have append-only IDs. Deletion never reassigns an ID. Reparsing
-creates a different context and loses the original identities.
+after `hoist_edge_moves`. A reparse replaces the context and its SSA
+identities. The driver checks allocation before reparsing, then takes a
+fresh snapshot immediately before edge moves. It also takes that snapshot
+when the run starts from allocated MIR and skips allocation.
 
 The [checker](../src/x86/regalloc/check.rs) follows the original register
 reads and edge arguments through the allocated MIR, independently of the
