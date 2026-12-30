@@ -190,8 +190,11 @@ A register index can be an X register or a sign or zero extended W
 register. Absorb multiplication by the access size into the scale bit.
 Base register 31 means SP, while an index or stored register 31 means zero.
 
-Select the state graph in definition order. Carry parallel loads, joins
-and volatile ordering through scheduling. Divisions pass state through.
+Select the state graph in definition order. Keep the state mapping for
+the function because any block can use the entry's unordered state, for
+example for division by a nonzero constant. Carry parallel loads, joins
+and volatile ordering through scheduling. Ordered divisions pass state
+through. An unordered division has no state result to select.
 Accept byte, halfword, word and doubleword transfers, including pointers
 in the default address space. Refuse atomics and unaligned transfers
 under strict alignment. No addressing mode writes back the base yet.
@@ -343,7 +346,8 @@ Represent incoming arguments relative to the entry SP. Frame lowering
 adds the frame size to reach them from the body's SP. Reserve the largest
 outgoing area once at offset zero. Stores feed the call state. Thread
 that state between calls in definition order even where attributes leave
-the calls independent, as they can use the same outgoing bytes.
+the calls independent, as they can use the same outgoing bytes. Restore
+LR after the last call even if the call has no memory effects.
 
 ## Blocks without a successor
 

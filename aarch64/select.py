@@ -860,13 +860,14 @@ def _va_start(ctx: Context, op: Operation, state: Value) -> Value:
     return store.add_result(type_state)
 
 
-def _effects(ctx: Context, entry: Block, order: list[Operation]) -> dict[Value, Value]:
-    """Build the state DAG in definition order. The data inputs of
-    every transfer use the same worklist as the returned value."""
-    states = {entry.arguments[0]: ctx.block.arguments[0]}
+def _effects(
+    ctx: Context, entry: Block, order: list[Operation], states: dict[Value, Value]
+) -> Value | None:
+    """Map states in definition order and return the last call's state."""
+    states[entry.arguments[0]] = ctx.block.arguments[0]
     if entry is ctx.source.entry() and ctx.saved_link is not None:
         states[entry.arguments[0]] = ctx.saved_link
-    previous_call = states[entry.arguments[0]]
+    initial = previous_call = states[entry.arguments[0]]
     for op in order:
         if op.name is ops.I_BuiltinCall:
             state = states[input_state(op)]
@@ -892,14 +893,12 @@ def _effects(ctx: Context, entry: Block, order: list[Operation]) -> dict[Value, 
             state = arbitrary_state(ctx.function)
         elif op.name in (ops.I_Load, ops.I_Store):
             state = _transfer(ctx, op, states[input_state(op)])
-        elif (
-            op.name in (ops.I_SDiv, ops.I_UDiv) and optional_input_state(op) is not None
-        ):
+        elif op.name in (ops.I_SDiv, ops.I_UDiv) and len(op.results) == 2:
             state = states[input_state(op)]
         else:
             continue
         states[state_result(op)] = state
-    return states
+    return None if previous_call is initial else previous_call
 
 
 def _return(ctx: Context, source_block: Block, state: Value) -> None:
@@ -954,13 +953,19 @@ def _control_flow(ctx: Context) -> None:
             if _width(arg) == 32:
                 result.subregister_index = r.AArch64SubReg.sub_32
             ctx.value_map[arg] = block.add_argument(result)
+    # ARBITRARY_STATE lives in the entry block and can feed any block.
+    states: dict[Value, Value] = {}
     order = definition_order(ctx.source.blocks)
     for source in blocks:
         ctx.block = isel_block(ctx, source)
-        states = _effects(ctx, source, order[source])
+        last_call = _effects(ctx, source, order[source], states)
         term = source.terminator()
         if term.name is ops.I_Return:
-            _return(ctx, source, states[source.outs[0].operands[0].value])
+            state = states[source.outs[0].operands[0].value]
+            # Even a call outside the memory chain overwrites LR.
+            if last_call is not None:
+                state = join_states(ctx.block, (state, last_call))
+            _return(ctx, source, state)
             continue
         if term.name is ops.I_Unreachable:
             dependency = input_state(term)
