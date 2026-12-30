@@ -421,3 +421,14 @@ define zeroext i1 @f(i32 %x) {
         "{error}"
     );
 }
+
+#[test]
+fn marked_calls_jump_from_frames_unless_they_pass_a_local() {
+    let source = include_str!("../fixtures/tail_marker_frames.ll");
+    let asm = driver::compile_llvm(source, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    assert_eq!(asm.matches("jmp\tfill@PLT").count(), 3, "{asm}");
+    assert_eq!(asm.matches("callq\tread_first@PLT").count(), 1, "{asm}");
+}

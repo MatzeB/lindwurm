@@ -99,6 +99,58 @@ fn guard_slot(cx: &Context, alloca: OperationId) -> bool {
     protector == 1
 }
 
+/// A marked tail call promises not to access the caller's frame. Keep a
+/// call if an argument visibly comes from an alloca despite that promise,
+/// or if the walk runs out of work (Python `_passes_alloca`).
+fn passes_alloca(cx: &Context, call: OperationId) -> bool {
+    use crate::ir::ValueProducer;
+    const ARGUMENT_WORK: usize = 64;
+    const PASS_ADDRESS: &[GenericOp] = &[
+        GenericOp::PtrAdd,
+        GenericOp::Gep,
+        GenericOp::Select,
+        GenericOp::Freeze,
+        GenericOp::Inttoptr,
+        GenericOp::Ptrtoint,
+        GenericOp::AddrSpaceCast,
+        GenericOp::Add,
+        GenericOp::Sub,
+        GenericOp::And,
+        GenericOp::Or,
+        GenericOp::Xor,
+    ];
+    let mut pending = matchers::call_arguments(cx, call);
+    let mut seen: crate::hash::HashSet<_> = pending.iter().copied().collect();
+    let mut work = ARGUMENT_WORK;
+    while let Some(value) = pending.pop() {
+        if work == 0 {
+            return true;
+        }
+        work -= 1;
+        let inputs = match cx.value(value).owner {
+            ValueProducer::Block(block) => cx
+                .block(block)
+                .incoming()
+                .iter()
+                .map(|&edge| {
+                    matchers::operand_value(cx, cx.edge(edge).operands()[cx.value(value).number()])
+                })
+                .collect(),
+            ValueProducer::Operation(op) if cx.opcode(op) == GenericOp::Alloca.id() => return true,
+            ValueProducer::Operation(op) if matchers::matches(cx, value, PASS_ADDRESS) => {
+                matchers::data_inputs(cx, op)
+            }
+            ValueProducer::Operation(_) => continue,
+        };
+        for input in inputs {
+            if seen.insert(input) {
+                pending.push(input);
+            }
+        }
+    }
+    false
+}
+
 /// Check the shared conditions before looking at the target's register and stack locations.
 pub(crate) fn tail_call_obstacle(
     cx: &Context,
@@ -202,6 +254,7 @@ pub(crate) fn tail_call_obstacle(
                 .iter()
                 .any(|&op| cx.opcode(op) == GenericOp::Alloca.id() && !guard_slot(cx, op))
         })
+        && (view.tail_kind != TailCallKind::Tail || passes_alloca(cx, call))
     {
         return Some("the function has an alloca");
     }
