@@ -29,6 +29,7 @@ from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
+from .inline_asm import INLINEASM, AsmProperties, Bindings, parse_binding, restore_ties
 from .instruction_lists import TLS_LENGTHS
 from .isel.jump_tables import JUMP_TABLE_DESTS
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
@@ -133,6 +134,21 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
     if name.namespace != AARCH64_DIALECT.name:
         return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
+    if name is INLINEASM:
+        parse.expect(LBRACKET)
+        template = parse.expect_name("the inline asm template")
+        parse.expect(COMMA)
+        units = parse.expect_number("the clobbered register units")
+        entries = []
+        while parse.maybe(COMMA):
+            try:
+                entries.append(
+                    parse_binding(parse.expect_name("an inline asm operand"))
+                )
+            except ValueError as e:
+                raise parse.fail(str(e)) from e
+        parse.expect(RBRACKET)
+        return AsmProperties(template, Bindings(tuple(entries)), units)
     if name in (BL, BL_INVOKE):
         parse.expect(LBRACKET)
         private = parse.maybe_name("private")
@@ -217,6 +233,12 @@ def finish_operation(parse: Parser, op: Operation) -> None:
         generic_parse.finish_operation(parse, op)
         return
     assert isinstance(name, MIOperationName)
+    if name is INLINEASM:
+        try:
+            restore_ties(op)
+        except ValueError as e:
+            raise parse.fail(str(e)) from e
+        return
     for spec in name.operands_results:
         if not isinstance(spec, WriteRegister) or spec.tied_to is None:
             continue
@@ -256,6 +278,7 @@ def parse_context() -> ParseContext:
             "aarch64": {
                 **_OPERATIONS,
                 **{name.name: name for name in TLS_LENGTHS},
+                INLINEASM.name: INLINEASM,
                 BL.name: BL,
                 BL_INVOKE.name: BL_INVOKE,
                 BLR_INVOKE.name: BLR_INVOKE,

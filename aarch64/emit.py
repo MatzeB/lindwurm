@@ -55,11 +55,18 @@ from mir.registers import Register, assigned_register
 from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
-from .branches import CONDITIONS, emits_instruction, plan_branches
+from .branches import emits_instruction, plan_branches
 from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
-from .instruction_lists import BIT_TESTS, INDEX_SHIFT, POST_INDEXED, TLS_LENGTHS
+from .inline_asm import INLINEASM, assembly
+from .instruction_lists import (
+    BIT_TESTS,
+    CONDITIONS,
+    INDEX_SHIFT,
+    POST_INDEXED,
+    TLS_LENGTHS,
+)
 from .isel.atomics import ATOMIC_OPCODES, BARRIERS
 from .isel.jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
 from .operands import (
@@ -528,6 +535,7 @@ def aarch64_emit_function(
         targets.update(landing_block(pad) for pad in plan.pads)
     for block in tables:
         targets.update(edge.dest for edge in block.outs)
+    asm_index = 0
     for block, group in branches.items():
         if block in targets:
             out.write(f"{labels[block]}:\n")
@@ -539,7 +547,10 @@ def aarch64_emit_function(
                 for directive in rows.at_top.get(block, ())
             )
         for index, op in enumerate(block):
-            if is_jump_table_dest(op):
+            if op.name is INLINEASM:
+                out.write(assembly(op, format, (function_number << 32) + asm_index))
+                asm_index += 1
+            elif is_jump_table_dest(op):
                 out.write(_jump_table_dest(op, format, tables[block][0]))
             elif plan is not None and op.has_trait(IS_CALL):
                 begin = labels[block] + f"_call{index}"

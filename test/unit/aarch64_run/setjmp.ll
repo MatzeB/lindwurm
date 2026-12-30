@@ -41,7 +41,8 @@ done:
   %delta_tls = load volatile i64, ptr @return_delta
   %from_cell = load volatile i64, ptr %cell
   %changed = add i64 %from_cell, %delta_tls
-  %code = zext i32 %r to i64
+  %after = call i32 asm sideeffect "add ${0:w}, ${1:w}, #0", "=r,r,~{cc}"(i32 %r)
+  %code = zext i32 %after to i64
   %t = add i64 %changed, %code
   %u = add i64 %t, %e
   %result = add i64 %u, %f

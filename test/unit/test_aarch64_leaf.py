@@ -458,3 +458,48 @@ define i32 @sum() {
         assert ".tlsdesccall" not in asm
         assert ":tprel_hi12:local" in asm
         assert ":gottprel:ext" in asm
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ('call void asm sideeffect "", "w"(i64 %x)', "constraint w"),
+        ('call void asm sideeffect "", "r"(i128 0)', "register pair i128"),
+        ('call void asm sideeffect "", "~{sp}"()', "clobber of sp"),
+        ('call void asm sideeffect "", "~{x29}"()', "register x29"),
+        ('call void asm sideeffect "", "{x29}"(i64 %x)', "register x29"),
+        (
+            '%p = alloca i8, i64 %x\n call i64 asm sideeffect "", "={x16}"()',
+            "register x16",
+        ),
+        (
+            '%p = alloca i8, i64 %x\n call void asm sideeffect "", "{x16}"(ptr %p)',
+            "register x16",
+        ),
+        ('call void asm sideeffect inteldialect "", ""()', "inteldialect"),
+        ('call void asm sideeffect "", "I"(i32 4097)', "constraint I"),
+        ('call void asm sideeffect "", "K"(i32 0)', "constraint K"),
+        ('call void asm sideeffect "", "M"(i32 1234567)', "constraint M"),
+    ],
+)
+def test_asm_refusals(body: str, message: str) -> None:
+    with pytest.raises(RefusedInputError, match=message):
+        compile_leaf(
+            f'define void @f(i64 %x) "frame-pointer"="all" {{ {body}\n ret void }}'
+        )
+
+
+@pytest.mark.parametrize(
+    ("triple", "attrs"),
+    [
+        ("arm64-apple-macosx14", ""),
+        ("aarch64-linux-gnu", '"target-features"="+reserve-x18"'),
+    ],
+)
+def test_asm_reserved_x18(triple: str, attrs: str) -> None:
+    with pytest.raises(RefusedInputError, match="register x18"):
+        compile_leaf(
+            f"define void @f() {attrs} {{ "
+            'call void asm sideeffect "", "~{x18}"()\n ret void }',
+            triple,
+        )

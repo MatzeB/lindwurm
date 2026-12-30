@@ -528,3 +528,22 @@ REGISTER_CONDITIONS: Mapping[OperationName, int] = frozendict(
         I_TBNZX: 1,
     }
 )
+
+CONDITIONS = (
+    "eq",
+    "ne",
+    "hs",
+    "lo",
+    "mi",
+    "pl",
+    "vs",
+    "vc",
+    "hi",
+    "ls",
+    "ge",
+    "lt",
+    "gt",
+    "le",
+    "al",
+    "nv",
+)

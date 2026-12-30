@@ -1,0 +1,26 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @repeat(i64)
+}
+g = import generic
+func @repeat {
+  ^entry(%0:state, %v:llvm<i64>):
+    %x:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"add $0, $0, #7 %% sub $0, $0, #4 ; two updates", constraints=b"=r,0", function_type=llvm<"i64 (i64)">, side_effects=true] %v, %0
+    g.return
+    > ^exit %1, %x
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	_repeat
+// .p2align	2
+// _repeat:
+// 	.cfi_startproc
+// 	; InlineAsm Start
+// 	add x0, x0, #7 %% sub x0, x0, #4 ; two updates
+// 	; InlineAsm End
+// 	ret
+// 	.cfi_endproc
+// ```

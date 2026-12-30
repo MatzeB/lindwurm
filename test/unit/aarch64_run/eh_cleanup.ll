@@ -38,6 +38,7 @@ end:
   ret void
 cleanup:
   %pad = landingpad { ptr, i32 } cleanup
+  call void asm sideeffect "mov x0, xzr", "~{x0},~{cc}"()
   call void @before_resume()
   %sum0 = load i64, ptr %next
   %saved = load volatile i64, ptr %vla

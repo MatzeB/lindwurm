@@ -11,6 +11,7 @@ from isel import generic_print
 from mir.arbitrary import ArbitraryProperties
 from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName
+from mir_parse.scan import quote_string
 from mir_print.print import (
     MIPrintContext,
     format_stack_object_name,
@@ -20,6 +21,7 @@ from mir_print.print import print_context as mir_print_context
 
 from .calls import CallProperties
 from .dialect import AARCH64_DIALECT
+from .inline_asm import AsmProperties
 from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
@@ -44,6 +46,9 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     assert isinstance(name, MIOperationName)
     props = operation.props(name.properties_type)
     values = []
+    if isinstance(props, AsmProperties):
+        values.extend([quote_string(props.template), str(props.clobbers)])
+        values.extend(quote_string(b.text()) for b in props.asm.entries)
     for spec in name.operands_results:
         if isinstance(
             spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand, PageOperand)

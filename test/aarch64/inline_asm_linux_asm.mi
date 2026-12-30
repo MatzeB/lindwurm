@@ -1,0 +1,366 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@here = external global i8
+declare i64 @readwrite(i64)
+declare i32 @logical(i32)
+declare i64 @masks()
+declare i64 @names(i64)
+declare i32 @zero(ptr)
+declare i32 @alt(i32, ptr)
+declare i64 @flag(i64, i64)
+declare i64 @offsets(i64)
+declare i64 @frame(i64) uwtable
+declare i32 @two_flags(i64, i64)
+declare void @scratch(i64)
+}
+g = import generic
+func @readwrite {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i32> = g.iconst [4096]
+    %y:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"add $0, $0, ${1:c}", constraints=b"=r,I,0,~{cc}", function_type=llvm<"i64 (i32, i64)">, side_effects=true] %1, %x, %0
+    %3:llvm<i32> = g.iconst [-9]
+    %z:llvm<i64>, %4:state = g.inline_asm_call [asm_string=b"sub $0, $1, ${2:n}", constraints=b"=r,r,J", function_type=llvm<"i64 (i64, i32)">, side_effects=true] %y, %3, %2
+    g.return
+    > ^exit %4, %z
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	readwrite
+// .p2align	2
+// .type	readwrite,@function
+// readwrite:
+// 	.cfi_startproc
+// 	//APP
+// 	add x0, x0, 4096
+// 	//NO_APP
+// 	//APP
+// 	sub x0, x0, 9
+// 	//NO_APP
+// 	ret
+// .Lfunc_end0:
+// .size	readwrite, .Lfunc_end0-readwrite
+// 	.cfi_endproc
+// ```
+func @logical {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [255]
+    %a:llvm<i32>, %2:state = g.inline_asm_call [asm_string=b"and ${0:w}, ${1:w}, $2", constraints=b"=r,r,K", function_type=llvm<"i32 (i32, i32)">] %x, %1, %0
+    %3:llvm<i32> = g.iconst [305397760]
+    %b:llvm<i32>, %4:state = g.inline_asm_call [asm_string=b"mov ${0:w}, $1", constraints=b"=r,M", function_type=llvm<"i32 (i32)">] %3, %2
+    %c:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %4, %c
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	logical
+// .p2align	2
+// .type	logical,@function
+// logical:
+// 	.cfi_startproc
+// 	//APP
+// 	and w0, w0, 255
+// 	//NO_APP
+// 	//APP
+// 	mov w1, 305397760
+// 	//NO_APP
+// 	add	w0, w0, w1
+// 	ret
+// .Lfunc_end1:
+// .size	logical, .Lfunc_end1-logical
+// 	.cfi_endproc
+// ```
+func @masks {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [1311673391471656960]
+    %a:llvm<i64>, %2:state = g.inline_asm_call [asm_string=b"mov ${0:x}, $1", constraints=b"=r,N", function_type=llvm<"i64 (i64)">] %1, %0
+    %3:llvm<i64> = g.iconst [4294967295]
+    %b:llvm<i64>, %4:state = g.inline_asm_call [asm_string=b"eor ${0:x}, ${1:x}, $2", constraints=b"=r,r,L", function_type=llvm<"i64 (i64, i64)">] %a, %3, %2
+    g.return
+    > ^exit %4, %b
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	masks
+// .p2align	2
+// .type	masks,@function
+// masks:
+// 	.cfi_startproc
+// 	//APP
+// 	mov x0, 1311673391471656960
+// 	//NO_APP
+// 	//APP
+// 	eor x0, x0, 4294967295
+// 	//NO_APP
+// 	ret
+// .Lfunc_end2:
+// .size	masks, .Lfunc_end2-masks
+// 	.cfi_endproc
+// ```
+func @names {
+  ^entry(%0:state, %x:llvm<i64>):
+    %a:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"mov $0, $1", constraints=b"={x18},{x2}", function_type=llvm<"i64 (i64)">] %x, %0
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @here, i64 8)"]
+    %3:state = g.inline_asm_call [asm_string=b".pushsection .rodata\n.quad ${0:c}\n.popsection", constraints=b"S", function_type=llvm<"void (ptr)">, side_effects=true] %2, %1
+    g.return
+    > ^exit %3, %a
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	names
+// .p2align	2
+// .type	names,@function
+// names:
+// 	.cfi_startproc
+// 	mov	x2, x0
+// 	//APP
+// 	mov x18, x2
+// 	//NO_APP
+// 	//APP
+// 	.pushsection .rodata
+// 	.quad here+8
+// 	.popsection
+// 	//NO_APP
+// 	mov	x0, x18
+// 	ret
+// .Lfunc_end3:
+// .size	names, .Lfunc_end3-names
+// 	.cfi_endproc
+// ```
+func @zero {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:state = g.inline_asm_call [asm_string=b"str ${1:w}, ${0:a}", constraints=b"r,rZ,~{memory}", function_type=llvm<"void (ptr, i32)">, side_effects=true] %p, %1, %0
+    %z:llvm<i32>, %3:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false))), asm_string=b"ldr ${0:w}, $1", constraints=b"=r,*Q", function_type=llvm<"i32 (ptr)">] %p, %2
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	zero
+// .p2align	2
+// .type	zero,@function
+// zero:
+// 	.cfi_startproc
+// 	//APP
+// 	str wzr, [x0]
+// 	//NO_APP
+// 	//APP
+// 	ldr w0, [x0]
+// 	//NO_APP
+// 	ret
+// .Lfunc_end4:
+// .size	zero, .Lfunc_end4-zero
+// 	.cfi_endproc
+// ```
+func @alt {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %a:llvm<i32>, %2:state = g.inline_asm_call [asm_string=b"add ${0:w}, ${1:w}, $2", constraints=b"=r|r,r|r,r|I", function_type=llvm<"i32 (i32, i32)">] %x, %1, %0
+    %3:state = g.store %a, %p, %2
+    %4:state = g.inline_asm_call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false)), ()), asm_string=b"", constraints=b"=*r|m,0", function_type=llvm<"void (ptr, i32)">, side_effects=true] %p, %a, %3
+    %b:llvm<i32>, %5:state = g.load %p, %4
+    g.return
+    > ^exit %5, %b
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	alt
+// .p2align	2
+// .type	alt,@function
+// alt:
+// 	.cfi_startproc
+// 	//APP
+// 	add w0, w0, 1
+// 	//NO_APP
+// 	str	w0, [x1]
+// 	//APP
+// 	//NO_APP
+// 	ldr	w0, [x1]
+// 	ret
+// .Lfunc_end5:
+// .size	alt, .Lfunc_end5-alt
+// 	.cfi_endproc
+// ```
+func @flag {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"cmp $1, $2", constraints=b"={@cceq},r,r", function_type=llvm<"i32 (i64, i64)">] %a, %b, %0
+    %r:llvm<i64> = g.zext %x
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	flag
+// .p2align	2
+// .type	flag,@function
+// flag:
+// 	.cfi_startproc
+// 	//APP
+// 	cmp x0, x1
+// 	//NO_APP
+// 	cset	w0, eq
+// 	ret
+// .Lfunc_end6:
+// .size	flag, .Lfunc_end6-flag
+// 	.cfi_endproc
+// ```
+func @offsets {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [7]
+    %x:llvm<i64>, %3:state = g.inline_asm_call [asm_string=b"add $0, $1, ${2:c}; sub $0, $0, ${3:c}", constraints=b"=&r,r,i,n", function_type=llvm<"i64 (i64, i64, i64)">] %a, %1, %2, %0
+    g.return
+    > ^exit %3, %x
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	offsets
+// .p2align	2
+// .type	offsets,@function
+// offsets:
+// 	.cfi_startproc
+// 	//APP
+// 	add x1, x0, 32; sub x1, x1, 7
+// 	//NO_APP
+// 	mov	x0, x1
+// 	ret
+// .Lfunc_end7:
+// .size	offsets, .Lfunc_end7-offsets
+// 	.cfi_endproc
+// ```
+func @frame {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %early:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    g.br [probabilities=(0x30000000, 0x50000000)] %early
+    > ^zero %0
+    > ^body %0
+  ^zero(%2:state):
+    g.return
+    > ^exit %2, %1
+  ^body(%3:state):
+    %4:state = g.inline_asm_call [asm_string=b"mov x30, xzr\nmov x19, xzr", constraints=b"~{lr},~{x19},~{x0}", function_type=llvm<"void ()">, side_effects=true] %3
+    %y:llvm<i64>, %5:state = g.inline_asm_call [asm_string=b"add $0, $1, #7", constraints=b"={x0},{x0}", function_type=llvm<"i64 (i64)">] %x, %4
+    g.return
+    > ^exit %5, %y
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	frame
+// .p2align	2
+// .type	frame,@function
+// frame:
+// 	.cfi_startproc
+// 	cbz	x0, .LBB8_2
+// 	stp	x29, x30, [sp, #-16]!
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	mov	x1, x19
+// 	mov	x2, x0
+// 	.cfi_register w19, w1
+// 	//APP
+// 	mov x30, xzr
+// 	mov x19, xzr
+// 	//NO_APP
+// 	mov	x0, x2
+// 	//APP
+// 	add x0, x0, #7
+// 	//NO_APP
+// 	mov	x19, x1
+// 	.cfi_restore w19
+// 	ldp	x29, x30, [sp], #16
+// 	.cfi_def_cfa wsp, 0
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	ret
+// .LBB8_2:
+// 	mov	x0, xzr
+// 	ret
+// .Lfunc_end8:
+// .size	frame, .Lfunc_end8-frame
+// 	.cfi_endproc
+// ```
+func @two_flags {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<{ i32, i32 }>, %1:state = g.inline_asm_call [asm_string=b"cmp $2, $3", constraints=b"={@cclt},={@cceq},r,r", function_type=llvm<"{ i32, i32 } (i64, i64)">] %a, %b, %0
+    %lt:llvm<i32> = g.extract_value [indices=(0)] %r
+    %eq:llvm<i32> = g.extract_value [indices=(1)] %r
+    %both:llvm<i32> = g.sub %lt, %eq
+    g.return
+    > ^exit %1, %both
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	two_flags
+// .p2align	2
+// .type	two_flags,@function
+// two_flags:
+// 	.cfi_startproc
+// 	//APP
+// 	cmp x0, x1
+// 	//NO_APP
+// 	cset	w0, lt
+// 	cset	w1, eq
+// 	sub	w0, w0, w1
+// 	ret
+// .Lfunc_end9:
+// .size	two_flags, .Lfunc_end9-two_flags
+// 	.cfi_endproc
+// ```
+func @scratch {
+  ^entry(%0:state, %n:llvm<i64>):
+    %p:llvm<ptr>, %1:state = g.alloca [align=16, allocated_type=llvm<i8>] %n, %0
+    %2:state = g.inline_asm_call [asm_string=b"strb wzr, [$0]", constraints=b"{x17},~{x16},~{memory}", function_type=llvm<"void (ptr)">, side_effects=true] %p, %1
+    %3:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{x16},~{x17}", function_type=llvm<"void ()">, side_effects=true] %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// .text
+// .globl	scratch
+// .p2align	2
+// .type	scratch,@function
+// scratch:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	mov	x1, sp
+// 	add	x0, x0, #15
+// 	and	x0, x0, #0xfffffffffffffff0
+// 	sub	x1, x1, x0
+// 	mov	sp, x1
+// 	mov	x17, sp
+// 	//APP
+// 	strb wzr, [x17]
+// 	//NO_APP
+// 	//APP
+// 	nop
+// 	//NO_APP
+// 	add	sp, x29, #0
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .Lfunc_end10:
+// .size	scratch, .Lfunc_end10-scratch
+// 	.cfi_endproc
+// ```

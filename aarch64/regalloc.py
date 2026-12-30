@@ -19,6 +19,7 @@ from mir.mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     add_mi_operand,
+    operand_constraints,
     stand_in_type,
 )
 from mir.mistate import type_state
@@ -37,6 +38,7 @@ from regalloc.regalloc import allocate_registers
 
 from .gen import instructions as i
 from .gen import registers as r
+from .inline_asm import INLINEASM, AsmProperties
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .policy import RESERVED, AArch64Policy
 from .stack import (
@@ -213,12 +215,41 @@ def aarch64_pressure_banks(function: MIFunction) -> tuple[PressureBank, ...]:
     return _gpr_banks(_policy_units(function))
 
 
+def _check_asm_registers(function: MIFunction, reserved: int) -> None:
+    """A far reload may use X16 after a fixed input is set. The scratch
+    dies at that access, so the asm may still clobber it. LR too can be
+    clobbered but has no ordinary register lifetime."""
+    for block in function.blocks:
+        for op in block:
+            if op.name is not INLINEASM:
+                continue
+            fixed = 0
+            for operand in operand_constraints(op):
+                if isinstance(operand, FixedRegisterOperand):
+                    fixed |= operand.expected_register.register_units
+            for result in op.results:
+                if isinstance(result.type, FixedRegisterResult):
+                    fixed |= result.type.register.register_units
+            clobbers = op.props(AsmProperties).clobbers
+            touched = reserved & (fixed | (clobbers & ~r.R_X16.register_units))
+            for reg in (r.R_X16, r.R_X18, r.R_FP):
+                if touched & reg.register_units:
+                    raise RefusedInputError(
+                        f"@{function.name}: reserved inline asm register {reg.asmname}"
+                    )
+            if fixed & r.R_LR.register_units:
+                raise RefusedInputError(
+                    f"@{function.name}: reserved inline asm register lr"
+                )
+
+
 def aarch64_allocate_registers(function: MIFunction) -> None:
     units = _policy_units(function)
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
     live = compute_liveness(modeled, function)
     if function.has_property(DYNAMIC_STACK) or _needs_scratch(function, live):
         units |= r.R_X16.register_units
+    _check_asm_registers(function, units)
     ctx = RegAllocContext(
         liveness=live,
         unallocatable_units=units,

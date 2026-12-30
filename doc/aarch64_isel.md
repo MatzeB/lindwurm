@@ -1185,6 +1185,45 @@ Emulated TLS is unsupported.
   variadic arguments. The call chain orders them before LR restoration.
   Branch relaxation counts the instructions of each sequence.
 
+## Integer inline assembly
+
+`aarch64/isel/inline_asm.py` uses the shared LLVM syntax in
+`isel/inline_asm.py`. Each direct output becomes a register result.
+For a struct, selection maps the individual extracts to those results.
+An indirect output consumes a pointer like an input. Ties and early
+clobbers have their ordinary MIR meaning. Even an empty template keeps
+its state, register operands and clobber mask. An assembly operation has
+`MI_CLOBBERS` without `IS_CALL`. It has no implicit call ABI.
+
+- `r` takes a general register for an integer or pointer up to 64 bits.
+  Fixed X and W names denote the same allocation. Clang's `{sp}` input
+  with an undefined value reads SP where the template runs. Order the
+  operation with stack changes. Never assign an input to SP.
+- `Q` and `m` take memory through a base register. An indirect argument
+  already has an address. Keep that register out of early writes and
+  clobbers. A tie to indirect memory uses the same initialized memory.
+- Prefer an immediate when it fits. `i` allows a number or a symbol,
+  `n` a number and `S` a symbol or block address with an addend.
+  `I` and `J` test the add immediate and its negation. `K` and `L` test
+  the logical immediate at 32 and 64 bits, `M` and `N` a single MOV
+  at those widths. `Z` takes zero. For `rZ` with a W or X modifier
+  print WZR or XZR directly.
+- `cc` destroys NZCV. Flag outputs such as `={@cceq}` instead
+  share one NZCV result for their CSETs. Clobbering LR requires the same save and
+  restore as a call, including on a shrink-wrapped path. Reserve X29
+  and explicit LR operands, X18 on Darwin or with `+reserve-x18`, and
+  fixed X16 when frame lowering needs scratch space. The scratch dies
+  at each access, so the template may still clobber it. Reject writes to SP,
+  register pairs, FP/vector registers and templates that can unwind.
+
+An unmodified general register prints as X. Modifiers `w` and `x`
+choose a view, `a` brackets the address, `c` prints a constant and
+`n` negates it. ELF comments start with `//` and a semicolon separates
+statements. On Darwin a semicolon begins a comment and `%%` separates
+statements. Reject the Intel dialect. For branch ranges count statements,
+including both kinds of separator. Directives can emit additional data
+and an out-of-range displacement then requires an assembler diagnostic.
+
 ## Code generation options
 
 For ordinary globals `--relocation-model=static` still generates

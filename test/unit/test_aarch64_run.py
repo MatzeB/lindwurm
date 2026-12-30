@@ -276,3 +276,9 @@ def test_tls(tmp_path: Path, dynamic: bool) -> None:
     aarch64_run.link(TOOLS, [INPUTS / "tls_check.ll", source], program, dynamic=dynamic)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, (result.stdout, result.stderr)
+
+
+@needs_tools
+def test_inline_asm(tmp_path: Path) -> None:
+    """Register and memory constraints, flag outputs, LR and a moving SP."""
+    _against_llc(tmp_path, "inline_asm")

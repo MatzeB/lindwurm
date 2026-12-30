@@ -48,6 +48,7 @@ from isel.generic_ops import (
     I_ICmp,
     I_IConst,
     I_IndirectBr,
+    I_InlineAsmCall,
     I_IntToPtr,
     I_Invoke,
     I_Load,
@@ -150,6 +151,7 @@ from .calls import (
 from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
 from .dynamic_stack import stack_effect
+from .inline_asm import constraints, select_asm
 from .leaf import (
     CARRIERS,
     boundary,
@@ -261,6 +263,11 @@ def _check_operation(
             )
         if access.ordering is not None:
             _check_atomic_alignment(function, op, access.align, bits)
+        return
+    if op.name is I_InlineAsmCall:
+        constraints(op)
+        return
+    if op.name is I_ExtractValue and g.matches(op.operands[0].value, I_InlineAsmCall):
         return
     if op.name is I_Fence:
         return
@@ -417,6 +424,11 @@ def _effects(
                 state = _va_copy(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
+        elif op.name is I_InlineAsmCall:
+            dependency = join_states(
+                ctx.block, (states[input_state(op)], previous_call)
+            )
+            previous_call = state = select_asm(ctx, op, dependency)
         elif op.name is I_ThreadLocal:
             previous_call = _thread_local(ctx, op, previous_call)
             continue
@@ -568,7 +580,13 @@ def aarch64_select_instructions(
     ]
     sink_definitions(source, resolvers)
     if resolvers or any(
-        op.name in (I_Call, I_Invoke) for b in source.blocks for op in b
+        op.name in (I_Call, I_Invoke)
+        or (
+            op.name is I_InlineAsmCall
+            and constraints(op).clobbers & r.R_LR.register_units
+        )
+        for b in source.blocks
+        for op in b
     ):
         _save_link(ctx)
     if (

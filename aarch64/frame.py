@@ -73,6 +73,7 @@ from regalloc.stack_ssa import (
 
 from .gen import instructions as i
 from .gen import registers as r
+from .inline_asm import INLINEASM, AsmProperties
 from .instruction_lists import LOADS, STORES
 from .policy import AArch64Policy
 from .stack import (
@@ -185,8 +186,10 @@ def _placement(
             if op.name in (STACK_LOAD, STACK_STORE):
                 if op.props(StackProperties).slot is link:
                     continue
-            elif not op.has_trait(IS_CALL) and not any(
-                assigned_register(v) in slots for v in op.results
+            elif (
+                not op.has_trait(IS_CALL)
+                and op.name is not INLINEASM
+                and not any(assigned_register(v) in slots for v in op.results)
             ):
                 continue
             needed = True
@@ -281,6 +284,13 @@ def _place_locals(
     return end
 
 
+def _overwrites_link(op: Operation) -> bool:
+    return op.has_trait(IS_CALL) or (
+        op.name is INLINEASM
+        and bool(op.props(AsmProperties).clobbers & r.R_LR.register_units)
+    )
+
+
 def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     spills: dict[StackObject, SpillSlot] = {}
     calls = False
@@ -289,7 +299,7 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             if op.name in (STACK_LOAD, STACK_STORE):
                 spill = spills.setdefault(op.props(StackProperties).slot, SpillSlot())
                 (spill.loads if op.name is STACK_LOAD else spill.stores).append(op)
-            elif op.has_trait(IS_CALL):
+            elif _overwrites_link(op):
                 calls = True
     saves = callee_saves(function, spills, _HOOKS) if spills else []
     # The save area takes no part: its slots are no spills of the body.
@@ -310,6 +320,12 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     ):
         for block in function.blocks[:-1]:
             for op in block:
+                if op.name is INLINEASM:
+                    written.update(
+                        reg
+                        for reg in _ORDER
+                        if reg.register_units & op.props(AsmProperties).clobbers
+                    )
                 for result in op.results:
                     if (reg := assigned_register(result)) is not None and reg in _ORDER:
                         written.add(reg)
@@ -571,7 +587,7 @@ def _epilogue(op: Operation, sp: Value, frame: Frame) -> dict[Register, Value]:
         # Return selection already joined the last call. A jump leaving
         # the frame must also restore LR after any speculatable call.
         for call in reversed(block.operations):
-            if call.has_trait(IS_CALL):
+            if _overwrites_link(call):
                 state = join_states(block, (state, state_result(call)))
                 break
     ops: list[Operation] = []

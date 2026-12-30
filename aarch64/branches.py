@@ -18,28 +18,10 @@ from passes.refusal import RefusedInputError
 
 from .calls import BL_INVOKE, BLR_INVOKE
 from .gen import instructions as i
+from .inline_asm import INLINEASM, AsmProperties
 from .instruction_lists import BIT_TESTS, REGISTER_CONDITIONS, TLS_LENGTHS
 from .isel.jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
 from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
-
-CONDITIONS = (
-    "eq",
-    "ne",
-    "hs",
-    "lo",
-    "mi",
-    "pl",
-    "vs",
-    "vc",
-    "hi",
-    "ls",
-    "ge",
-    "lt",
-    "gt",
-    "le",
-    "al",
-    "nv",
-)
 
 
 def emits_instruction(op: Operation) -> bool:
@@ -84,10 +66,18 @@ def _branches(block: Block, following: Block) -> list[Branch]:
     return result
 
 
+def _asm_size(template: str) -> int:
+    """Budget one instruction per statement, like LLVM. Include both
+    separator spellings, even in comments. Directives can emit more."""
+    return 1 + template.count("\n") + template.count(";") + template.count("%%")
+
+
 def _body_size(block: Block) -> int:
     """Emitted instructions before the planned branches."""
     return sum(
-        JUMP_TABLE_DEST_INSTRUCTIONS
+        _asm_size(op.props(AsmProperties).template)
+        if op.name is INLINEASM
+        else JUMP_TABLE_DEST_INSTRUCTIONS
         if is_jump_table_dest(op)
         else VARARG_Q_PAIRS
         if op.name is SAVE_VARARG_Q
