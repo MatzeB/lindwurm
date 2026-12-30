@@ -220,6 +220,10 @@ pass from treating it as an operand-free constant. Sharing one across a
 call can require an earlier callee save and cost an early return its
 frameless path. See the AArch64 placement entry in doc/benchmark_log.md.
 
+Enable `local_selects` in `cse_constants` (doc/cse.md). Sharing identical
+selects before splitting their flag readers avoids duplicate comparisons
+and register copies for equal arguments at a join.
+
 The generic scheduler and allocator run on the placed instructions.
 For ordinary loads already ordered before the update of a loop index,
 leave their placement to the data users (doc/scheduling.md, "Loop-carried

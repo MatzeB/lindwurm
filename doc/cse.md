@@ -15,7 +15,7 @@ argument, and the pipeline passes the target's. See `doc/placement.md` for why
 that point finds every common subexpression.
 
 An earlier `isel.cse.cse_constants()` pass uses the same dominance-aware walker
-with a conservative generic MIR policy, immediately before switch lowering.
+with a conservative generic MIR policy during lowering.
 LLVM-to-MIR transfer creates separate definitions for separately encountered
 constants. Sharing them before lowering lets passes compare SSA operands by
 identity, including switch edges carrying equal constants to a block argument.
@@ -25,11 +25,17 @@ The policy keys scalar integers and floating-point constants by opcode, full MIR
 result type and exact representation. This preserves floating-point signed zero
 and NaN payloads, and native integer carrier bits after legalization. Null
 pointers compare by type; globals by symbol identity and result type. Constants
-with unsupported payloads, undef, poison, and all nonconstant operations remain
-separate. In particular, generic LLVM provenance is not a structural equivalence
-key for arithmetic, calls or memory operations. This initial policy neither
-moves definitions nor changes the state chain; future expression CSE needs
-explicit semantic keys for those operations.
+with unsupported payloads, undef and poison remain separate.
+
+With `local_selects`, identical selects in the same block can also merge.
+The key includes the full result type, the same SSA condition and both
+arms in order, fast-math flags, probabilities and branch hints. This
+makes equal values visible to later block argument elimination before
+selection can give identical selects different flag definitions.
+Other nonconstant operations remain separate. Generic LLVM provenance
+does not establish equivalence for arithmetic, calls or memory
+operations. This policy leaves definitions in place and preserves
+the state chain.
 
 ## The algorithm
 

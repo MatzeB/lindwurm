@@ -1,8 +1,10 @@
-"""Dominance-aware CSE for generic MIR constant definitions.
+"""Dominance-aware CSE for generic MIR constants and optional local selects.
 
 Run before early lowering decisions need to compare SSA operands. Scalar
 constants compare by type and exact representation, globals and thread-local
 addresses by symbol identity.
+A target that duplicates conditions at flag readers can also share
+identical selects in one block before those readers are split.
 Other operations are deliberately excluded: generic instruction properties
 still contain LLVM provenance and cannot use structural CSE as-is. The shared
 function CSE walker supplies dominance and dependency ordering; no definitions
@@ -24,7 +26,21 @@ from mir.mifunction import MIFunction
 
 @dataclass(slots=True)
 class ConstantCSE(StructuralCSE):
+    local_selects: bool = False
+
     def key(self, operation: Operation) -> Hashable | None:
+        if self.local_selects and operation.name is ops.I_Select:
+            props = operation.props(ops.SelectProperties)
+            return (
+                operation.name,
+                operation.block,
+                operation.results[0].type,
+                tuple(operand.value for operand in operation.operands),
+                props.flags,
+                props.probabilities,
+                props.unpredictable,
+                props.profiled,
+            )
         if operation.name not in (
             ops.I_Constant,
             ops.I_IConst,
@@ -53,6 +69,6 @@ class ConstantCSE(StructuralCSE):
         return None
 
 
-def cse_constants(function: MIFunction) -> None:
-    """Share dominating scalar constants and globals before generic lowering."""
-    cse_function(function, ConstantCSE())
+def cse_constants(function: MIFunction, *, local_selects: bool = False) -> None:
+    """Share dominating constants and globals, optionally also local selects."""
+    cse_function(function, ConstantCSE(local_selects=local_selects))

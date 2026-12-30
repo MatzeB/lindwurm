@@ -336,7 +336,9 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(lower_aarch64_memory_calls, StageContext.mir),
         Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
         Stage(remove_unread_loads, StageContext.mir),
-        Stage(cse_constants, StageContext.mir),
+        Stage(
+            cse_constants, StageContext.mir, keywords=lambda _: {"local_selects": True}
+        ),
         Stage(
             lower_wide_integers,
             StageContext.mir,

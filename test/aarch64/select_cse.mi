@@ -1,0 +1,51 @@
+// RUN: --run-pass=isel.cse.cse_constants
+// Share only the first two selects, before selection gives each a compare.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @selects(i1, i1, i32, i32)
+}
+g = import generic
+func @selects {
+  ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<i32> = g.select %c, %x, %y
+    %b:llvm<i32> = g.select %c, %x, %y
+    %other:llvm<i32> = g.select %d, %x, %y
+    %swap:llvm<i32> = g.select %c, %y, %x
+    %hint:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %x, %y
+    %u:llvm<i32> = g.undef
+    %p:llvm<i32> = g.poison
+    %left:llvm<i32> = g.select %c, %u, %y
+    %right:llvm<i32> = g.select %c, %p, %y
+    %sum:llvm<i32> = g.add %a, %b
+    g.br
+    > ^next %s
+  ^next(%s1:state):
+    %later:llvm<i32> = g.select %c, %x, %y
+    %result:llvm<i32> = g.add %sum, %later
+    g.return
+    > ^exit %s1, %result
+  ^exit(%s2:state, %r:llvm<i32>):
+}
+// ```output
+// func @selects {
+//   ^entry(%s:state, %c:llvm<i1>, %d:llvm<i1>, %x:llvm<i32>, %y:llvm<i32>):
+//     %b:llvm<i32> = g.select %c, %x, %y
+//     %sum:llvm<i32> = g.add %b, %b
+//     %other:llvm<i32> = g.select %d, %x, %y
+//     %swap:llvm<i32> = g.select %c, %y, %x
+//     %hint:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %x, %y
+//     %u:llvm<i32> = g.undef
+//     %p:llvm<i32> = g.poison
+//     %left:llvm<i32> = g.select %c, %u, %y
+//     %right:llvm<i32> = g.select %c, %p, %y
+//     g.br
+//     > ^next %s
+//   ^next(%s1:state):
+//     %later:llvm<i32> = g.select %c, %x, %y
+//     %result:llvm<i32> = g.add %sum, %later
+//     g.return
+//     > ^exit %s1, %result
+//   ^exit(%s2:state, %r:llvm<i32>):
+// }
+// ```
