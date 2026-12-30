@@ -13,14 +13,19 @@ from isel import matchers as g
 from isel.alloca_lifetime import reachable_states, scoped_lifetime
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
+from isel.carry_chain import CARRY_OPERATIONS, chained_carry
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import (
+    I_AddCarry,
+    I_ExtractInteger,
     I_JoinIntegers,
     I_JumpTable,
     I_PtrAdd,
     I_SMulHigh,
+    I_SubBorrow,
     I_UMulHigh,
+    I_WideCompare,
 )
 from isel.generic_print import type_text
 from isel.isel import (
@@ -32,6 +37,7 @@ from isel.isel import (
     isel_set_or_enqueue,
 )
 from isel.legalize import known_extended
+from isel.mir_state import standing_states
 from isel.phases import GenericPhase
 from isel.simplify.predicates import swapped
 from isel.wide_integers import MAX_WIDE_BITS
@@ -131,6 +137,14 @@ class Context(ISelContext):
     # The ADDS or SUBS of each overflow bit, made once for the bit and the
     # `add` or `sub` that computes its result, whichever comes first.
     overflow_results: dict[Operation, Value] = field(default_factory=dict, repr=False)
+    # Carry chains (isel/carry_chain.py): the standing states of the source,
+    # made at the first link, local depths, and each link's result and NZCV.
+    standing: dict[Operation, Value | None] | None = field(default=None, repr=False)
+    carry_depths: dict[Operation, int] = field(default_factory=dict, repr=False)
+    carry_links: dict[Operation, tuple[Value, Value]] = field(
+        default_factory=dict, repr=False
+    )
+    wide_flags: dict[Operation, Value] = field(default_factory=dict, repr=False)
     source_states: set[Value] | None = field(default=None, repr=False)
 
 
@@ -677,6 +691,10 @@ def _clears_high_bits(value: Value) -> bool:
         return True
     if _compare_pair(value) is not None or _overflow_bit(value) is not None:
         return True
+    if value.owner.name is I_WideCompare or (
+        value.owner.name in CARRY_OPERATIONS and value.number == 1
+    ):
+        return True
     if value.owner.name is ops.I_And:
         for operand in g.data_inputs(g.operation(value)):
             mask = g.int_constant(operand)
@@ -1058,6 +1076,159 @@ def _flags(result: Value) -> Value:
     return g.operation(result).add_result(FixedRegisterResult(r.R_NZCV))
 
 
+# C is set for a carry out of a sum and clear for a borrow out of a
+# difference: HS and LO.
+_CARRY_SET = _CONDITIONS[Predicate.UGE]
+_BORROW_SET = _CONDITIONS[Predicate.ULT]
+
+
+def _carry_condition(link: Operation) -> int:
+    """The condition under which `link` carries or borrows out."""
+    return _BORROW_SET if link.name is I_SubBorrow else _CARRY_SET
+
+
+def _chained(ctx: Context, carry: Value, link: Operation) -> Operation | None:
+    if ctx.standing is None:
+        ctx.standing = standing_states(ctx.source)
+    return chained_carry(ctx.standing, ctx.carry_depths, carry, link)
+
+
+def _carry_in(ctx: Context, link: Operation, carry: Value) -> Value | None:
+    """The NZCV whose C holds the carry into `link`, set for a carry into a
+    sum and clear for a borrow from a difference, or None for none. It
+    comes from the link before where that is of the same kind; a borrow
+    from an unsigned comparison is the C of its CMP; another carry is a
+    value of 0 or 1, which a compare puts into C."""
+    if g.int_constant(carry) == 0:
+        return None
+    subtract = link.name is I_SubBorrow
+    producer = _chained(ctx, carry, link)
+    if producer is not None and (producer.name is I_SubBorrow) == subtract:
+        return _select_link(ctx, producer)[1]
+    compare = g.defining_op(carry)
+    if (
+        subtract
+        and compare is not None
+        and compare.name is ops.I_ICmp
+        and compare.props(ops.CompareProperties).pred is Predicate.ULT
+        and compare.block is link.block
+        and len(carry.uses) == 1
+        and _width(compare.operands[0].value) == 64
+    ):
+        lhs, rhs = g.data_inputs(compare)
+        return _flags(_instruction(ctx, i.I_SUBSXrs, lhs, rhs, shift=0))
+    if not _clears_high_bits(carry):
+        # N:immr:imms = 0 encodes the mask 1 at word width.
+        carry = _instruction(ctx, i.I_ANDWri, carry, imm=0)
+    if subtract:
+        # 0 - b leaves C set exactly when b is zero.
+        return _flags(_instruction(ctx, i.I_SUBSWrs, None, carry, shift=0))
+    flags = _compare_imm(ctx, carry, 1, 32)
+    assert flags is not None
+    return flags
+
+
+def _carry_increment(ctx: Context, link: Operation) -> Value | None:
+    """`x + 0 + c` or `x - -1 - b`, whose carry out nothing reads, with the
+    carry in from a link of the other kind: CINC on its condition, as a
+    borrow counted in a sum, where C means the opposite."""
+    lhs, rhs, carry = g.data_inputs(link)
+    subtract = link.name is I_SubBorrow
+    if link.results[1].uses or g.int_constant(rhs) != (-1 if subtract else 0):
+        return None
+    producer = _chained(ctx, carry, link)
+    if producer is None or (producer.name is I_SubBorrow) == subtract:
+        return None
+    flags = _select_link(ctx, producer)[1]
+    cond = _carry_condition(producer)
+    # CSINC takes lhs + 1 where its condition fails: without the carry for
+    # a sum, without the borrow for a difference.
+    name = i.I_CSINCWr if _width(lhs) == 32 else i.I_CSINCXr
+    return _instruction(ctx, name, lhs, lhs, flags, cond=cond if subtract else cond ^ 1)
+
+
+def _select_link(ctx: Context, link: Operation) -> tuple[Value, Value]:
+    """The sum or difference of a carry chain link and the NZCV with its
+    carry out: ADDS or SUBS without a carry in, else ADCS or SBCS."""
+    if (selected := ctx.carry_links.get(link)) is not None:
+        return selected
+    if (increment := _carry_increment(ctx, link)) is not None:
+        # Nothing reads its carry out.
+        selected = increment, increment
+        ctx.carry_links[link] = selected
+        return selected
+    lhs, rhs, carry = g.data_inputs(link)
+    subtract = link.name is I_SubBorrow
+    word = _width(lhs) == 32
+    flags = _carry_in(ctx, link, carry)
+    left: Value | None = None if g.int_constant(lhs) == 0 else lhs
+    right: Value | None = None if g.int_constant(rhs) == 0 else rhs
+    if flags is None and not link.results[1].uses:
+        # No carry in or out: MADD or MSUB takes a one-use product.
+        combined = _accumulate(ctx, lhs, rhs, subtract)
+        if combined is None and not subtract:
+            combined = _accumulate(ctx, rhs, lhs, False)
+        if combined is None:
+            name = (i.I_SUBWrs, i.I_SUBXrs) if subtract else (i.I_ADDWrs, i.I_ADDXrs)
+            left = None if g.int_constant(lhs) == 0 else lhs
+            right = None if g.int_constant(rhs) == 0 else rhs
+            if left is None and not subtract:
+                left, right = right, left
+            combined = _instruction(ctx, name[1 - word], left, right, shift=0)
+        # Nothing reads the flags.
+        selected = combined, combined
+        ctx.carry_links[link] = selected
+        return selected
+    if flags is None:
+        if subtract:
+            name = i.I_SUBSWrs if word else i.I_SUBSXrs
+        else:
+            name = i.I_ADDSWrs if word else i.I_ADDSXrs
+        if left is None and not subtract:
+            left, right = right, left
+        result = _instruction(ctx, name, left, right, shift=0)
+    else:
+        if subtract:
+            name = i.I_SBCSWr if word else i.I_SBCSXr
+        else:
+            name = i.I_ADCSWr if word else i.I_ADCSXr
+        result = _instruction(ctx, name, left, right, flags)
+    selected = result, _flags(result)
+    ctx.carry_links[link] = selected
+    return selected
+
+
+def _carry_value(ctx: Context, value: Value) -> Value:
+    """A result of a carry chain link: its sum or difference, or for a
+    reader other than the next link its carry out, CSET."""
+    link = g.operation(value)
+    result, flags = _select_link(ctx, link)
+    if value.number == 0:
+        return result
+    cond = _carry_condition(link)
+    return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+
+
+def _wide_flags(ctx: Context, compare: Operation) -> tuple[Value, int]:
+    """NZCV and condition of a `g.wide_compare`: CMP of the low limbs and
+    SBCS of each pair above, once for all its readers."""
+    pred = compare.props(ops.CompareProperties).pred
+    if (flags := ctx.wide_flags.get(compare)) is None:
+        inputs = g.data_inputs(compare)
+        count = len(inputs) // 2
+        left, right = inputs[:count], inputs[count:]
+        flags = _flags(_instruction(ctx, i.I_SUBSXrs, left[0], right[0], shift=0))
+        for lhs, rhs in zip(left[1:], right[1:], strict=True):
+            flags = _flags(_instruction(ctx, i.I_SBCSXr, lhs, rhs, flags))
+        ctx.wide_flags[compare] = flags
+    return flags, _CONDITIONS[pred]
+
+
+def _wide_boolean(ctx: Context, op: Operation) -> Value:
+    flags, cond = _wide_flags(ctx, op)
+    return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+
+
 def _compare_imm(ctx: Context, lhs: Value, number: int, width: int) -> Value | None:
     magnitude = abs(number)
     shift = 12 if magnitude >= 4096 else 0
@@ -1320,6 +1491,13 @@ def _branch(ctx: Context, value: Value, source: Block) -> None:
             return
         _flag_branch(ctx, *_overflow_flags(ctx, bit))
         return
+    if (
+        g.matches(value, I_WideCompare)
+        and len(value.uses) == 1
+        and g.operation(value).block is source
+    ):
+        _flag_branch(ctx, *_wide_flags(ctx, g.operation(value)))
+        return
     # A materialized i1 can have arbitrary bits above bit zero.
     if (
         not g.matches(value, ops.I_ICmp)
@@ -1346,6 +1524,8 @@ def _local_condition(
         return _icmp(ctx, g.operation(value))
     if (bit := _overflow_bit(value)) is not None and bit.block is block:
         return _overflow_flags(ctx, bit)
+    if g.matches(value, I_WideCompare) and g.operation(value).block is block:
+        return _wide_flags(ctx, g.operation(value))
     return _conditional_compare(ctx, value, block)
 
 
@@ -1505,6 +1685,9 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     ops.I_BuiltinCall: _builtin,
     ops.I_Alloca: _alloca,
     ops.I_ICmp: _boolean,
+    I_WideCompare: _wide_boolean,
+    I_AddCarry: lambda ctx, op: _select_link(ctx, op)[0],
+    I_SubBorrow: lambda ctx, op: _select_link(ctx, op)[0],
     ops.I_Select: _select,
     ops.I_IConst: _constant,
     ops.I_Global: _global,
@@ -1555,7 +1738,9 @@ def _check_operation(
         return
     if op.results and all(only_without_code(v) for v in op.results):
         return
-    if op.name is I_JoinIntegers and (before_legalization or not op.results[0].uses):
+    if op.name in (I_JoinIntegers, I_ExtractInteger) and (
+        before_legalization or not op.results[0].uses
+    ):
         # The parts of an i128 that arrives in registers, which wide integer
         # lowering passes to its users.
         return
@@ -2188,7 +2373,10 @@ def aarch64_select_instructions(
         if result is None:
             op = g.operation(value)
             ctx.block = isel_block(ctx, op.block)
-            selected_value = _RULES[op.name](ctx, op)
+            if op.name in CARRY_OPERATIONS:
+                selected_value = _carry_value(ctx, value)
+            else:
+                selected_value = _RULES[op.name](ctx, op)
             if isinstance(selected_value, Forward):
                 isel_set_or_enqueue(ctx, item.operand, selected_value.source_value)
                 continue

@@ -296,6 +296,19 @@ result does not give the carrier's, or if the carrier overflowed for a
 product of 33 to 63 bits. 65 to 128 bits go into the shared expansion
 of i128 limbs (isel/overflow.py).
 
+Wide integer lowering uses carry operations on AArch64. A link of
+`g.add_carry` is ADDS without a carry in and ADCS with one, `g.sub_borrow`
+SUBS and SBCS; a link whose carry nothing reads and none comes into is
+plain ADD or SUB, or MADD or MSUB of a one-use product. C holds a carry as
+set and a borrow as clear, so a carry stays in NZCV only between links of
+one kind, where isel/carry_chain.py allows it, as on x86. A borrow from an
+unsigned comparison of 64-bit limbs is the C of its CMP. Any other carry
+is a value: CSET makes it, and CMP with 1 (for a sum) or a subtraction
+from zero (for a difference) puts it back into C. A borrow added to a
+counter, `x + 0 + borrow` or `x - -1 - borrow`, is CINC on the borrow's
+condition. `g.wide_compare` is CMP of the low limbs and SBCS of each pair
+above, read in its block as a compare is (LO, HS, LT, GE), else CSET.
+
 ### Combining one-use operands
 
 ADD, SUB and the logical operations can absorb a constant shift of one

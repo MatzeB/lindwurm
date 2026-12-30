@@ -156,3 +156,11 @@ def test_with_overflow(tmp_path: Path) -> None:
     """`with.overflow` with its bit read by a branch, a select, a stored
     byte or the result, and of narrow widths, gives llc's values."""
     _against_llc(tmp_path, "with_overflow")
+
+
+@needs_tools
+def test_wide_carry(tmp_path: Path) -> None:
+    """i128 sums, differences, compares, a counted borrow and the overflow
+    bits, on carry chains of ADDS and ADCS, SUBS and SBCS, give llc's
+    values."""
+    _against_llc(tmp_path, "wide_carry")

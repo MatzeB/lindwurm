@@ -68,45 +68,35 @@ func @mul_i256 {
 // 	ldp	x5, x1, [x1, #16]
 // 	ldp	x6, x7, [x2]
 // 	ldp	x8, x2, [x2, #16]
-// 	madd	x9, x3, x6, xzr
-// 	str	x9, [x0]
-// 	madd	x9, x3, x7, xzr
-// 	umulh	x10, x3, x6
-// 	add	x10, x9, x10
-// 	madd	x11, x4, x6, x10
-// 	str	x11, [x0, #8]
-// 	madd	x12, x3, x8, xzr
-// 	umulh	x13, x3, x7
-// 	add	x13, x12, x13
-// 	cmp	x10, x9
-// 	csinc	x9, x13, x13, hs
-// 	madd	x14, x4, x7, x9
-// 	cmp	x11, x10
-// 	csinc	x10, x14, x14, hs
-// 	umulh	x11, x4, x6
-// 	add	x11, x10, x11
-// 	madd	x15, x5, x6, x11
-// 	str	x15, [x0, #16]
-// 	umulh	x16, x3, x8
-// 	madd	x3, x3, x2, x16
-// 	cmp	x13, x12
-// 	ccmp	x9, x13, #0, hs
-// 	csinc	x3, x3, x3, hs
-// 	madd	x8, x4, x8, x3
-// 	cmp	x14, x9
-// 	ccmp	x10, x14, #0, hs
-// 	csinc	x8, x8, x8, hs
-// 	umulh	x4, x4, x7
-// 	add	x8, x8, x4
-// 	cmp	x11, x10
-// 	csinc	x8, x8, x8, hs
-// 	madd	x7, x5, x7, x8
-// 	cmp	x15, x11
-// 	csinc	x7, x7, x7, hs
+// 	madd	x2, x3, x2, xzr
+// 	umulh	x9, x3, x8
+// 	madd	x10, x3, x8, xzr
+// 	umulh	x11, x3, x7
+// 	madd	x12, x3, x7, xzr
+// 	umulh	x13, x3, x6
+// 	adds	x12, x12, x13
+// 	adcs	x10, x10, x11
+// 	adcs	x2, x2, x9
+// 	madd	x8, x4, x8, xzr
+// 	madd	x9, x4, x7, xzr
+// 	madd	x11, x4, x6, xzr
+// 	adds	x12, x12, x11
+// 	adcs	x10, x10, x9
+// 	adcs	x2, x2, x8
+// 	umulh	x8, x4, x7
+// 	umulh	x4, x4, x6
+// 	adds	x10, x10, x4
+// 	adcs	x2, x2, x8
+// 	madd	x7, x5, x7, xzr
+// 	madd	x4, x5, x6, xzr
+// 	adds	x10, x10, x4
+// 	adcs	x2, x2, x7
+// 	madd	x3, x3, x6, xzr
+// 	stp	x3, x12, [x0]
 // 	umulh	x5, x5, x6
-// 	add	x7, x7, x5
-// 	madd	x1, x1, x6, x7
-// 	str	x1, [x0, #24]
+// 	add	x2, x2, x5
+// 	madd	x1, x1, x6, x2
+// 	stp	x10, x1, [x0, #16]
 // 	ret
 // 	.cfi_endproc
 // ```

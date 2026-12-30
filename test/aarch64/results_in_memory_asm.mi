@@ -281,11 +281,9 @@ func @sum_wide {
 // 	add	x5, x0, #64
 // 	ldr	x5, [x5, #8]
 // 	ldr	x0, [x0, #64]
-// 	add	x4, x2, x4
-// 	eor	x0, x4, x0
-// 	add	x1, x1, x3
-// 	cmp	x4, x2
-// 	csinc	x1, x1, x1, hs
+// 	adds	x2, x2, x4
+// 	adcs	x1, x1, x3
+// 	eor	x0, x2, x0
 // 	eor	x1, x1, x5
 // 	ldp	x29, x30, [sp, #80]
 // 	add	sp, sp, #96

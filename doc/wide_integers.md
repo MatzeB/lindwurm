@@ -186,6 +186,10 @@ uses an eight-bit add of 255 to set CF for any nonzero value. Selection
 materializes the carry when an intervening call or a dependent operand
 computation could require clobbering CF.
 
+The walk that decides whether a carry can stay in the flags is shared
+(`isel/carry_chain.py`); AArch64 selects links as ADDS, ADCS, SUBS and SBCS
+on it (doc/aarch64_isel.md, "Integer intrinsics").
+
 Selection walks back from the next link's other inputs and standing
 state, looking for a path to the producer or a call that might have to
 run between the links. It budgets 64 local values. On exhaustion it

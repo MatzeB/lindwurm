@@ -97,6 +97,10 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   Share quotient and remainder helpers at i128. Consider a generic divrem
   for common operands across blocks or effects and for a shared divisor
   load (doc/x86_isel.md, "Division").
+- AArch64 signed i128 `sadd`/`ssub.with.overflow` compares signs after
+  the chain (EOR, CMP, CCMP, CSET) where llc reads V of the last ADCS or
+  SBCS; the overflow bit could become a builtin on the top link, as the
+  32- and 64-bit ones are (doc/aarch64_isel.md).
 
 ### Calling-convention boundaries
 

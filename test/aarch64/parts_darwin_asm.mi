@@ -24,10 +24,8 @@ func @add {
 }
 // ```output
 // _add:
-// 	add	x0, x1, x3
-// 	add	x2, x2, x4
-// 	cmp	x0, x1
-// 	csinc	x1, x2, x2, hs
+// 	adds	x0, x1, x3
+// 	adcs	x1, x2, x4
 // 	ret
 // ```
 func @swap {
@@ -120,15 +118,12 @@ func @calls {
 // ```output
 // _calls:
 // 	.cfi_startproc
-// 	sub	sp, sp, #96
-// 	stp	x20, x19, [sp, #64]
-// 	stp	x29, x30, [sp, #80]
-// 	add	x29, sp, #80
+// 	sub	sp, sp, #80
+// 	stp	x29, x30, [sp, #64]
+// 	add	x29, sp, #64
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
 // 	.cfi_offset w29, -16
-// 	.cfi_offset w19, -24
-// 	.cfi_offset w20, -32
 // 	str	x0, [sp, #56]
 // 	mov	x3, x0
 // 	movz	w0, #1
@@ -144,18 +139,16 @@ func @calls {
 // 	ldr	x6, [sp, #32]
 // 	blr	x6
 // 	ldr	x0, [sp, #40]
-// 	add	x19, x0, x1
-// 	ldp	x1, x4, [sp, #48]
-// 	add	x1, x1, x2
-// 	cmp	x19, x0
-// 	csinc	x0, x1, x1, hs
+// 	adds	x0, x0, x1
+// 	ldp	x1, x7, [sp, #48]
+// 	adcs	x1, x1, x2
 // 	movz	w5, #6
 // 	movz	w6, #7
-// 	movz	w3, #9
-// 	str	x4, [sp]
-// 	ldr	x4, [sp, #24]
-// 	stp	x4, x3, [sp, #8]
-// 	str	x0, [sp, #24]
+// 	movz	w4, #9
+// 	str	x7, [sp]
+// 	ldr	x7, [sp, #24]
+// 	stp	x7, x4, [sp, #8]
+// 	stp	x0, x1, [sp, #24]
 // 	movz	w0, #1
 // 	movz	w1, #2
 // 	movz	w2, #3
@@ -202,11 +195,9 @@ func @calls {
 // 	movz	w6, #7
 // 	movz	w7, #8
 // 	bl	_narrow
-// 	mov	x0, x19
-// 	ldr	x1, [sp, #24]
-// 	ldp	x29, x30, [sp, #80]
-// 	ldp	x20, x19, [sp, #64]
-// 	add	sp, sp, #96
+// 	ldp	x0, x1, [sp, #24]
+// 	ldp	x29, x30, [sp, #64]
+// 	add	sp, sp, #80
 // 	ret
 // 	.cfi_endproc
 // ```

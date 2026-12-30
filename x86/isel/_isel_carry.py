@@ -16,22 +16,19 @@ the comparison reads comes straight from memory, `cmp` taking either side.
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, OpOperand, Value
+from ir.ir import Block, Operation, Value
 from isel import matchers as g
-from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_WideCompare
-from isel.generic_ops import CompareProperties, I_Call, I_ICmp, I_InlineAsmCall, I_ZExt
+from isel.carry_chain import CARRY_OPERATIONS, chained_carry
+from isel.generic_ext_ops import I_SubBorrow, I_WideCompare
+from isel.generic_ops import CompareProperties, I_ICmp
 from isel.isel import isel_block, isel_map_state, isel_map_value, isel_parent
 from llvm_ir.instructions import Predicate
-from mir.definition_order import definition_order
 from mir.mioperation import new_mi_operation
-from mir.mistate import type_state
 
 from .. import isel
 from ..gen import instructions as insn
 from ..operands import CCODE, add_reg_op, add_reg_res, add_state_res
 from .isel_context import X86ISel
-
-CARRY_OPERATIONS = frozenset((I_AddCarry, I_SubBorrow))
 
 # The register, memory and immediate forms, without and with a carry in.
 _FORMS = {
@@ -44,116 +41,6 @@ _FORMS = {
     (64, True, False): (insn.I_SUB64rr, insn.I_SUB64rm, insn.I_SUB64ri32),
     (64, True, True): (insn.I_SBB64rr, insn.I_SBB64rm, insn.I_SBB64ri32),
 }
-
-
-def _needed_before(producer: Operation, call: Operation) -> bool:
-    """Whether the first link needs this call to have returned."""
-    pending = [operand.value.owner for operand in producer.operands]
-    seen: set[Operation] = set()
-    while pending and len(seen) < 64:
-        owner = pending.pop()
-        if not isinstance(owner, Operation) or owner.block is not call.block:
-            continue
-        if owner is call:
-            return True
-        if owner not in seen:
-            seen.add(owner)
-            pending.extend(operand.value.owner for operand in owner.operands)
-    return False
-
-
-def _record_depths(ctx: X86ISel, block: Block) -> None:
-    """Longest local dependency path, or -1 if a call may be on it.
-
-    Selection builds a separate function, so the source DAG stays fixed.
-    A shallower input cannot depend on the producer. Never skip a path
-    to a call this way: it needs the separate _needed_before check.
-    """
-    depths = ctx.carry_depths
-    for op in definition_order([block])[block]:
-        depth = 0
-        if op.name in (I_Call, I_InlineAsmCall):
-            depth = -1
-        else:
-            for operand in op.operands:
-                owner = operand.value.owner
-                if not isinstance(owner, Operation) or owner.block is not block:
-                    continue
-                parent = depths[owner]
-                if parent < 0:
-                    depth = -1
-                    break
-                depth = max(depth, parent + 1)
-        depths[op] = depth
-
-
-def _chain_can_schedule(ctx: X86ISel, producer: Operation, link: Operation) -> bool:
-    """Check that computing operands or crossing an effect needn't clobber CF."""
-    pending = [
-        value for value in g.data_inputs(link)[:2] if value.owner is not producer
-    ]
-    before = ctx.standing.get(producer)
-    after = ctx.standing.get(link)
-    if after is not None:
-        pending.append(after)
-    depths = ctx.carry_depths
-    limit = depths.get(producer, 0)
-    seen: set[Value] = set()
-    while pending:
-        value = pending.pop()
-        if value is before or value in seen:
-            continue
-        owner = value.owner
-        if not isinstance(owner, Operation) or owner.block is not link.block:
-            continue
-        if owner is producer:
-            return False
-        if limit > 0 and 0 <= depths[owner] < limit:
-            continue
-        if len(seen) == 64:
-            # Pay for the block walk once, only on exhausting the budget.
-            if producer not in depths:
-                _record_depths(ctx, link.block)
-                return _chain_can_schedule(ctx, producer, link)
-            return False
-        seen.add(value)
-        if owner.name in (I_Call, I_InlineAsmCall):
-            if not _needed_before(producer, owner):
-                return False
-            # A call both links need runs before either of them.
-            continue
-        pending.extend(
-            operand.value
-            for operand in owner.operands
-            if value.type is not type_state or operand.value.type is type_state
-        )
-    return True
-
-
-def _chained_carry(ctx: X86ISel, carry: Value, link: Operation) -> Operation | None:
-    """The link whose carry out `link` takes in CF, if it can."""
-    producer = carry.owner
-    if (
-        not isinstance(producer, Operation)
-        or producer.name not in CARRY_OPERATIONS
-        or carry.number != 1
-        or producer.block is not link.block
-    ):
-        return None
-    # Aggregate extraction and comparison simplification may leave the
-    # now-unused byte extension of an intrinsic's carry in the graph.
-    live_uses = 0
-    for use in carry.uses:
-        if (
-            isinstance(use, OpOperand)
-            and use.owner.name is I_ZExt
-            and not use.owner.results[0].uses
-        ):
-            continue
-        live_uses += 1
-        if live_uses > 1:
-            return None
-    return producer if _chain_can_schedule(ctx, producer, link) else None
 
 
 def _carry_in(ctx: X86ISel, link: Operation, carry: Value) -> Value | None:
@@ -178,7 +65,7 @@ def _carry_in(ctx: X86ISel, link: Operation, carry: Value) -> Value | None:
             isel._isel_reg_op(ctx, test, op.OP_src1, lhs)
             add_reg_res(test, op.RES_dst)
             return add_reg_res(test, op.RES_EFLAGS)
-    producer = _chained_carry(ctx, carry, link)
+    producer = chained_carry(ctx.standing, ctx.carry_depths, carry, link)
     if producer is not None:
         return _select_link(ctx, producer)[1]
     producer = g.defining_op(carry)

@@ -178,7 +178,7 @@ def lower_aarch64_intrinsics(function: MIFunction) -> None:
 
 
 # SMULH gives the high limb of a product of two sign-extended limbs.
-_WIDE_INTEGERS = WideIntegerPolicy(signed_high=True)
+_WIDE_INTEGERS = WideIntegerPolicy(carry_operations=True, signed_high=True)
 
 _SWITCH_POLICY = SwitchLoweringPolicy(
     # Counted in clusters as LLVM does; llc makes a table of ten cases.
