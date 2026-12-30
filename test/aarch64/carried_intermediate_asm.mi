@@ -1,0 +1,79 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --verify-each --check-regalloc
+// Read %mid for %b before computing %a, so %a can keep the register of %x.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @two_readers(i64, i64, i64)
+declare i64 @dependent(i64, i64, i64)
+}
+g = import generic
+func @two_readers {
+  ^entry(%s:state, %p:llvm<i64>, %q:llvm<i64>, %n:llvm<i64>):
+    %zero:llvm<i64> = g.iconst [0]
+    %one:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %s, %p, %q, %n
+  ^loop(%s1:state, %x:llvm<i64>, %y:llvm<i64>, %i:llvm<i64>):
+    %mid:llvm<i64> = g.xor %x, %y
+    %a:llvm<i64> = g.add %mid, %one
+    %b:llvm<i64> = g.sub %mid, %y
+    %j:llvm<i64> = g.sub %i, %one
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %j, %zero
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^done %s1
+    > ^loop %s1, %a, %b, %j
+  ^done(%s2:state):
+    %result:llvm<i64> = g.xor %a, %b
+    g.return
+    > ^exit %s2, %result
+  ^exit(%s3:state, %r:llvm<i64>):
+}
+// ```output
+// two_readers:
+// 	.cfi_startproc
+// .LBB0_1:
+// 	eor	x0, x0, x1
+// 	sub	x1, x0, x1
+// 	add	x0, x0, #1
+// 	sub	x2, x2, #1
+// 	cbnz	x2, .LBB0_1
+// 	eor	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+// Here %b needs %a. The preference must not introduce a cycle.
+func @dependent {
+  ^entry(%s:state, %p:llvm<i64>, %q:llvm<i64>, %n:llvm<i64>):
+    %zero:llvm<i64> = g.iconst [0]
+    %one:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %s, %p, %q, %n
+  ^loop(%s1:state, %x:llvm<i64>, %y:llvm<i64>, %i:llvm<i64>):
+    %mid:llvm<i64> = g.xor %x, %y
+    %a:llvm<i64> = g.add %mid, %one
+    %b:llvm<i64> = g.and %mid, %a
+    %j:llvm<i64> = g.sub %i, %one
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %j, %zero
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^done %s1
+    > ^loop %s1, %a, %b, %j
+  ^done(%s2:state):
+    %result:llvm<i64> = g.xor %a, %b
+    g.return
+    > ^exit %s2, %result
+  ^exit(%s3:state, %r:llvm<i64>):
+}
+// ```output
+// dependent:
+// 	.cfi_startproc
+// 	mov	x4, x0
+// .LBB1_1:
+// 	eor	x0, x4, x1
+// 	add	x4, x0, #1
+// 	and	x1, x0, x4
+// 	sub	x2, x2, #1
+// 	cbnz	x2, .LBB1_1
+// 	eor	x0, x4, x1
+// 	ret
+// 	.cfi_endproc
+// ```

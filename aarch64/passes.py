@@ -300,10 +300,11 @@ def _compare_branch(_producer: Operation, branch: Operation) -> bool:
 
 
 def _schedule_keywords(state: State) -> dict[str, object]:
-    # The bank only budgets the neighbours; the walk ignores it, as before.
+    # Budget neighbours and intermediate readers only.
     return {
         "pressure_banks": aarch64_pressure_banks(state.mir()),
         "carried_readers_unreached": False,
+        "carried_intermediates": True,
         "neighbour_key": neighbour_key,
         "defer_carried_loads": UNORDERED_LOADS,
     }

@@ -220,6 +220,14 @@ checks (`_add_tied_chain_order()`,
 reshuffled Salsa20's sixteen state words and copied seven of them on its
 back edge.
 
+With `carried_intermediates`, look through one link even without a tie.
+For example, if `t = x ^ y` and `x.next = t + 1`, the register of `x`
+may hold `t` now. Ordering readers of `x` does nothing for another read
+of `t`. Order that read before `x.next` if independent, so `t` can die
+there. Leave already ordered pairs alone, and use the same waiting-value
+budget as below for a reader that would move. This is a preference only:
+there is no guarantee that the link inherited the register.
+
 It hurts where the reader's operands are a large shared DAG. SHA-1's loop
 is one block of 80 unrolled rounds, and LLVM's reassociation adds the old
 hash word into the last round's sum, `((K + h0) + W[79]) + ...`. That

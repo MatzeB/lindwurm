@@ -224,6 +224,10 @@ The generic scheduler and allocator run on the placed instructions.
 For ordinary loads already ordered before the update of a loop index,
 leave their placement to the data users (doc/scheduling.md, "Loop-carried
 values"). A run of indexed loads need not all be live at once.
+Use `carried_intermediates` to let an update take back the loop argument's
+register through one three-address operation. The GPR bank budgets that
+ordering and adjacent transfers. Readers of the header argument itself
+still keep their usual priority.
 Copies use ORR with the zero register, available as a fixed entry value.
 Before frame lowering, run the shared edge-move pass (doc/block_layout.md).
 Keep a compare and its adjacent B.cond together for fusion. Hoist copies

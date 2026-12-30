@@ -994,6 +994,9 @@ class _ReachedReaders:
             self.reached[definition] = _reached(definition, self.before)
         if reader not in self.reached[definition]:
             return False
+        return self.over_budget(reader)
+
+    def over_budget(self, reader: Operation) -> bool:
         waiting = _waiting_values(reader, self.block, self.before, self.registers)
         return any(
             sum(1 for value in waiting if bank.domain(value.type)) > len(bank.registers)
@@ -1013,6 +1016,41 @@ def _tied_input(operation: Operation) -> Value | None:
         ):
             return operand.value
     return None
+
+
+def _order_intermediate(
+    definition: Operation,
+    argument: Value,
+    index: dict[Operation, int],
+    readers: _ReachedReaders,
+) -> None:
+    """Let a link from a carried argument die at its next definition.
+
+    An input defined directly from the old argument can have taken over
+    its register. Let its other readers go first so the next value can
+    take it back. Unlike ties, nothing requires this reuse. Stop after
+    one link and leave already ordered readers at their normal priority.
+    """
+    if not _holds_register(argument, readers.registers):
+        return
+    before = readers.before
+    for operand in definition.operands:
+        value = operand.value
+        link = value.owner
+        if not (
+            isinstance(link, Operation)
+            and link.block is readers.block
+            and _holds_register(value, readers.registers)
+            and any(op.value is argument for op in link.operands)
+        ):
+            continue
+        for reader in _readers(value, index):
+            if (
+                _reads_first(reader, definition, before)
+                and not _depends_on(definition, reader, before)
+                and not readers.over_budget(reader)
+            ):
+                before[definition].insert(0, reader)
 
 
 def _add_tied_chain_order(
@@ -1069,6 +1107,7 @@ def _add_loop_carried_order(
     index: dict[Operation, int],
     reached_readers: _ReachedReaders | None = None,
     defer_carried_loads: frozenset[OperationName] = frozenset(),
+    intermediate_readers: _ReachedReaders | None = None,
 ) -> None:
     """Read the old value of a block argument before computing its next one.
 
@@ -1113,6 +1152,8 @@ def _add_loop_carried_order(
                         and reader.name in defer_carried_loads
                     ):
                         promoted.append((edge, definition, reader))
+            if intermediate_readers is not None:
+                _order_intermediate(definition, argument, index, intermediate_readers)
             _add_tied_chain_order(
                 block, definition, argument, before, index, reached_readers
             )
@@ -1368,7 +1409,9 @@ def _walk(
 def _schedule_dependencies(
     block: Block,
     registers: frozenset[Register],
-    reached_reader_banks: tuple[PressureBank, ...] = (),
+    pressure_banks: tuple[PressureBank, ...] = (),
+    carried_readers_unreached: bool = True,
+    carried_intermediates: bool = False,
     defer_carried_loads: frozenset[OperationName] = frozenset(),
 ) -> None:
     """Order the operations of `block` the way libfirm's "normal" scheduler
@@ -1431,14 +1474,18 @@ def _schedule_dependencies(
                 tie_order[definition],
             ),
         )
+    readers = (
+        _ReachedReaders(block, before, registers, pressure_banks)
+        if pressure_banks and (carried_readers_unreached or carried_intermediates)
+        else None
+    )
     _add_loop_carried_order(
         block,
         before,
         index,
-        _ReachedReaders(block, before, registers, reached_reader_banks)
-        if reached_reader_banks
-        else None,
+        readers if carried_readers_unreached else None,
         defer_carried_loads,
+        readers if carried_intermediates else None,
     )
     if registers:
         _add_flag_chain_order(block, before, registers)
@@ -1474,6 +1521,7 @@ def schedule_function(
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
     pressure_banks: tuple[PressureBank, ...] = (),
     carried_readers_unreached: bool = True,
+    carried_intermediates: bool = False,
     defer_carried_loads: frozenset[OperationName] = frozenset(),
     clone_properties: CloneProperties = clone_scalar_properties,
     neighbour_key: NeighbourKey | None = None,
@@ -1492,6 +1540,10 @@ def schedule_function(
     next value depends on already where the walk puts it, where putting it
     first would leave more values waiting than a bank of `pressure_banks`
     holds (_add_loop_carried_order()).
+
+    `carried_intermediates` orders independent readers of one intermediate
+    value on the way from a loop argument to its update, within the same
+    pressure budget.
 
     `defer_carried_loads` lets a load already ordered before its index
     update follow its data users instead of promoting it for state too.
@@ -1514,7 +1566,9 @@ def schedule_function(
         _schedule_dependencies(
             block,
             unspillable_registers,
-            pressure_banks if carried_readers_unreached else (),
+            pressure_banks,
+            carried_readers_unreached,
+            carried_intermediates,
             defer_carried_loads,
         )
         _fix_unspillable_register_ranges(block, unspillable_registers)
