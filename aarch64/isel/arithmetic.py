@@ -26,6 +26,7 @@ from isel.generic_ops import (
     I_LShr,
     I_Mul,
     I_Or,
+    I_PtrToAddr,
     I_PtrToInt,
     I_SDiv,
     I_SExt,
@@ -518,7 +519,7 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
     dest = op.results[0]
     if op.name is I_ZExt and _clears_high_bits(ctx, source):
         return Forward(source)
-    if op.name in (I_Trunc, I_PtrToInt):
+    if op.name in (I_Trunc, I_PtrToAddr, I_PtrToInt):
         return Forward(source)
     if op.name is I_IntToPtr and _bits(source) == 64:
         return Forward(source)

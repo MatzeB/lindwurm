@@ -38,6 +38,14 @@ def compile_leaf(body: str, triple: str = "aarch64-unknown-linux-gnu") -> str:
     return out.getvalue()
 
 
+def test_ptrtoaddr_address_space() -> None:
+    with pytest.raises(RefusedInputError, match=r"ptr addrspace\(270\)"):
+        compile_leaf("""define i32 @address(ptr addrspace(270) %p) {
+  %v = ptrtoaddr ptr addrspace(270) %p to i32
+  ret i32 %v
+}""")
+
+
 @pytest.mark.parametrize(("bits", "reg"), [(32, "w"), (64, "x")])
 @pytest.mark.parametrize(
     ("triple", "prefix"), [("aarch64-linux-gnu", ""), ("arm64-apple-macosx14.0.0", "_")]
