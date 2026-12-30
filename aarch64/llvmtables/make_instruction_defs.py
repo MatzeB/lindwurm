@@ -123,6 +123,13 @@ OPCODES = (
     "FMOVSWr",
     "FMOVDXr",
     "MOVID",
+    *(f"{op}v{n}i8" for op in ("NOT", "BSL", "BIF", "BIT") for n in (8, 16)),
+    *(
+        f"{op}v{size // bits}i{bits}"
+        for op in ("CMEQ", "CMGE", "CMGT", "CMHS", "CMHI")
+        for size in (64, 128)
+        for bits in (8, 16, 32, 64)
+    ),
     "EXTv8i8",
     "EXTv16i8",
     *(

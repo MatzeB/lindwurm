@@ -790,3 +790,13 @@ def test_vector_group_refusal(
   ret void
 }}
 declare {result} @{intrinsic}({args})""")
+
+
+def test_packed_compare_needs_no_movmsk() -> None:
+    with pytest.raises(RefusedInputError, match=r"icmp type <4 x i1>"):
+        compile_leaf("""define i4 @packed(ptr %p) {
+  %a = load <4 x i32>, ptr %p
+  %c = icmp slt <4 x i32> %a, zeroinitializer
+  %r = bitcast <4 x i1> %c to i4
+  ret i4 %r
+}""")

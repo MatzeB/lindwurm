@@ -1560,3 +1560,10 @@ After splats, match consecutive lanes as EXT (including rotation of one
 source), byte reversals as REV and interleaving, deinterleaving and
 transposition as ZIP, UZP and TRN. Unspecified result lanes impose no
 constraint. Each of these instructions takes two cycles in the V2 model.
+
+Use the shared integer mask lowering for native NEON compares. A sign
+extension of a vector comparison reads full-width lanes directly. NEON
+has no MOVMSK. A blend of complementary masks takes BSL, or BIT/BIF
+when an arm dies and the mask has more readers. The tied destination
+keeps the destructive use visible to allocation. Neoverse V2 models both
+the compare and the blend as two-cycle operations.

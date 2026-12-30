@@ -15,9 +15,11 @@ from isel.generic_ops import (
     I_AtomicCmpXchg,
     I_BuiltinCall,
     I_Constant,
+    I_ICmp,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
     I_PoisonValue,
+    I_SExt,
     I_UndefValue,
     LegalizedScalarType,
     LLVMValueType,
@@ -49,6 +51,7 @@ from ..thread_local import fast_tls
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
 from .lanes import shuffle_mask
+from .masks import mask_compare
 from .vector_legalize import VECTOR_BINARY, VECTOR_TRANSFERS
 from .vectors import pack_short_store, vector_builtin, vector_width
 
@@ -137,12 +140,17 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
             if wide and neon and op.name is I_Constant:
                 pack_short_store(function, op)
             if neon and (
-                (op.name is I_Constant and shuffle_mask(op.results[0]))
+                mask_compare(op)
+                or (op.name is I_Constant and shuffle_mask(op.results[0]))
                 or (
                     (
                         op.name in VECTOR_TRANSFERS
                         or op.name in VECTOR_BINARY
                         or vector_builtin(op) is not None
+                        or (
+                            op.name is I_SExt
+                            and op.operands[0].value.owner.name is I_ICmp
+                        )
                         or op.name in (I_Constant, I_UndefValue, I_PoisonValue)
                     )
                     and vector_width(op.results[0])

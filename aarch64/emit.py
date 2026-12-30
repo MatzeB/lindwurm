@@ -439,6 +439,9 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         ]
         if size != bits:
             regs = [f"v{reg[1:]}.{size // bits}{suffix}" for reg in regs]
+        if mnemonic in ("bsl", "bif", "bit"):
+            # The first input is tied to the destructive destination.
+            del regs[1]
         if mnemonic == "orr" and regs[1] == regs[2]:
             return f"mov\t{regs[0]}, {regs[1]}"
         if mnemonic == "ext":

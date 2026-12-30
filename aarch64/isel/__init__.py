@@ -180,6 +180,7 @@ from .leaf import (
     leaf_convention,
     only_without_code,
 )
+from .masks import blend, compare, lower_masks
 from .matchers import _bits, _width, native_funnel
 from .memory import (
     _alloca,
@@ -512,6 +513,7 @@ def _check_lse(function: MIFunction, op: Operation) -> None:
 
 def check_aarch64_leaf(function: MIFunction) -> None:
     GenericPhase.VECTOR_PIECES.enter(function)
+    lower_masks(function)
     _, has_vectors = _check_leaf(function, before_legalization=True)
     if has_vectors:
         for block in function.blocks:
@@ -809,7 +811,10 @@ def aarch64_select_instructions(
             ):
                 selected_value = vector_constant(ctx, value)
             elif op.name in VECTOR_BINARY and vector_width(value):
-                selected_value = binary(ctx, op)
+                fused = blend(ctx, op)
+                selected_value = fused or binary(ctx, op)
+            elif op.name is I_SExt and vector_width(value):
+                selected_value = compare(ctx, op)
             elif op.name in CARRY_OPERATIONS:
                 selected_value = _carry_value(ctx, value)
             else:
