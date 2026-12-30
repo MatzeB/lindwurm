@@ -118,7 +118,7 @@ func @select_of_minus_one {
 // 	.cfi_startproc
 // 	movz	w1, #2
 // 	tst	w0, #0x1
-// 	csinv	w1, w1, wzr, eq
+// 	csinc	w1, w1, w1, eq
 // 	and	x0, x1, #0x3
 // 	ret
 // 	.cfi_endproc

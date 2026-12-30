@@ -1,0 +1,150 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --verify-each --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare ptr @next(ptr, i1)
+declare ptr @two_fields(ptr, i1)
+declare i32 @before(i32, i1)
+declare i64 @offset(i1)
+declare ptr @different(ptr, ptr, i1)
+declare ptr @shared(ptr, ptr, i1)
+declare ptr @step(ptr, i1)
+}
+g = import generic
+func @next {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %r:llvm<ptr> = g.select %c, %q, %p
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// next:
+// 	.cfi_startproc
+// 	tst	w1, #0x1
+// 	csinc	x0, x0, x0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_fields {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [2]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:llvm<i64> = g.iconst [3]
+    %s:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %r:llvm<ptr> = g.select %c, %q, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+// ```output
+// two_fields:
+// 	.cfi_startproc
+// 	add	x0, x0, #2
+// 	tst	w1, #0x1
+// 	csinc	x0, x0, x0, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @before {
+  ^entry(%0:state, %x:llvm<i32>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [-4]
+    %s:llvm<i32> = g.add %x, %1
+    %2:llvm<i32> = g.iconst [-5]
+    %q:llvm<i32> = g.add %2, %x
+    %r:llvm<i32> = g.select %c, %s, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// before:
+// 	.cfi_startproc
+// 	sub	w0, w0, #5
+// 	tst	w1, #0x1
+// 	csinc	w0, w0, w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @offset {
+  ^entry(%0:state, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [6]
+    %2:llvm<i64> = g.iconst [7]
+    %r:llvm<i64> = g.select %c, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// offset:
+// 	.cfi_startproc
+// 	movz	w1, #6
+// 	tst	w0, #0x1
+// 	csinc	x0, x1, x1, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @different {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [2]
+    %u:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:llvm<i64> = g.iconst [3]
+    %v:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %2
+    %r:llvm<ptr> = g.select %c, %u, %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+// ```output
+// different:
+// 	.cfi_startproc
+// 	add	x0, x0, #2
+// 	add	x1, x1, #3
+// 	tst	w2, #0x1
+// 	csel	x0, x0, x1, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shared {
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [3]
+    %v:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store %v, %out, %0
+    %3:llvm<i64> = g.iconst [2]
+    %u:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %r:llvm<ptr> = g.select %c, %u, %v
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<ptr>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	add	x3, x0, #3
+// 	str	x3, [x1]
+// 	add	x0, x0, #2
+// 	tst	w2, #0x1
+// 	csel	x0, x0, x3, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @step {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %r:llvm<ptr> = g.select %c, %q, %p
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// step:
+// 	.cfi_startproc
+// 	add	x2, x0, #4
+// 	tst	w1, #0x1
+// 	csel	x0, x2, x0, ne
+// 	ret
+// 	.cfi_endproc
+// ```

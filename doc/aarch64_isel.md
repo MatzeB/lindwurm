@@ -711,6 +711,9 @@ its inputs out of a guard and keep the state dependencies of loads.
 
 CSEL reads the zero register for zero. On its false arm use CSINC for
 a single-use increment, CSINV for a complement or CSNEG for negation.
+An increment can also be a byte step on a pointer. For two constants or
+two offsets from the same base that differ by one, CSINC reads the lower
+value twice when the upper one has no other use.
 The same transforms on zero supply one or minus one. Swap arms and
 invert the condition when the true arm has the transform. The low bits
 are sufficient for narrow results. Adding a zero-extended comparison

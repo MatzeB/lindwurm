@@ -8,6 +8,7 @@ from ir.ir import Block, Operation, OpOperand, Value
 from isel import matchers as g
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import (
+    I_PtrAdd,
     I_WideCompare,
 )
 from isel.generic_ops import (
@@ -568,6 +569,20 @@ def _boolean(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
 
 
+def _select_offset(value: Value) -> tuple[Value | None, int] | None:
+    """The base and constant of an arm, or a literal with no base."""
+    if (number := g.int_constant(value)) is not None:
+        return None, number
+    if not g.matches(value, I_PtrAdd, I_Add):
+        return None
+    base, amount = g.data_inputs(g.operation(value))
+    if g.int_constant(base) is not None:
+        base, amount = amount, base
+    if (number := g.int_constant(amount)) is not None:
+        return base, number
+    return None
+
+
 def _select_arm(value: Value) -> tuple[MIOperationName, Value | None] | None:
     """A transform CSEL can apply to its false input, including ZR."""
     word = _width(value) == 32
@@ -581,7 +596,7 @@ def _select_arm(value: Value) -> tuple[MIOperationName, Value | None] | None:
     if len(value.uses) != 1:
         return None
     name = value.owner.name
-    if name not in (I_Add, I_Xor, I_Sub):
+    if name not in (I_Add, I_PtrAdd, I_Xor, I_Sub):
         return None
     lhs, rhs = g.data_inputs(g.operation(value))
     if name is I_Sub:
@@ -590,7 +605,7 @@ def _select_arm(value: Value) -> tuple[MIOperationName, Value | None] | None:
         return None
     if g.int_constant(lhs) is not None:
         lhs, rhs = rhs, lhs
-    if name is I_Add and g.int_constant(rhs) == 1:
+    if name in (I_Add, I_PtrAdd) and g.int_constant(rhs) == 1:
         return inc, lhs
     if name is I_Xor and g.int_constant(rhs) == -1:
         return inv, lhs
@@ -633,6 +648,16 @@ def _select(ctx: Context, op: Operation) -> Value:
         return clamp
     flags, cond = _condition(ctx, test, op.block)
     name = I_CSELWr if _width(lhs) == 32 else I_CSELXr
+    # Two addresses or integers one apart need only the smaller one.
+    # CSINC increments the false arm. Keep the zero-register forms below.
+    a = _select_offset(lhs)
+    b = _select_offset(rhs)
+    if a is not None and b is not None and a[0] is b[0] and a[1] and b[1]:
+        inc = I_CSINCWr if _width(lhs) == 32 else I_CSINCXr
+        if a[1] == b[1] + 1 and len(lhs.uses) == 1:
+            return _instruction(ctx, inc, rhs, rhs, flags, cond=cond ^ 1)
+        if b[1] == a[1] + 1 and len(rhs.uses) == 1:
+            return _instruction(ctx, inc, lhs, lhs, flags, cond=cond)
     arm = _select_arm(rhs)
     if arm is None and (arm := _select_arm(lhs)) is not None:
         lhs = rhs
