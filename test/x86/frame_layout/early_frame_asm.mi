@@ -1,0 +1,50 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=full
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @helper(i64)
+declare i64 @early(i64) uwtable
+}
+g = import generic
+func @early {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %helper:llvm<ptr> = g.global [@helper]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^done %0, %1
+    > ^call %0
+  ^call(%2:state):
+    %y:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64)">] %helper, %x, %2
+    %s:llvm<i64> = g.add %x, %y
+    g.br
+    > ^done %3, %s
+  ^done(%4:state, %r:llvm<i64>):
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	early
+// .p2align	4, 0x90
+// .type	early,@function
+// early:
+// 	.cfi_startproc
+// 	testq	%rdi, %rdi
+// 	je	.LBB0_2
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	callq	helper@PLT
+// 	addq	(%rsp), %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	xorl	%eax, %eax
+// 	retq
+// .Lfunc_end0:
+// .size	early, .Lfunc_end0-early
+// 	.cfi_endproc
+// ```

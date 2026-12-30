@@ -4149,8 +4149,9 @@ value on the fast path and restores it on the slow path before their join.
 The existing frame-user analysis can consequently move both the callee-save
 push and allocation of local stack objects together.
 
-The frame is only needed on the paths that use it (`save_point()` in
-`x86/frame.py`): the blocks taking
+The [shared frame decision](regalloc.md#frame-placement-after-allocation)
+uses the blocks collected by `save_point()` in
+`x86/frame.py`. They include blocks taking
 `FrameSetup`'s state, which stack accesses and calls do, and those
 addressing a stack object. The pass sets the frame up at the top of their
 nearest common dominator instead of the entry, as LLVM's ShrinkWrap does,

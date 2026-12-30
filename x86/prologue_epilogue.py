@@ -30,7 +30,6 @@ from dataclasses import replace
 from ir.ir import (
     INVALID_BLOCK,
     Block,
-    BlockEdgeOperand,
     Operand,
     Operation,
     OpOperand,
@@ -71,6 +70,7 @@ from regalloc.callee_saves import (
     remove_unused,
     saved_value,
 )
+from regalloc.frame_placement import RegisterValues, dominated
 from regalloc.liveness import compute_liveness
 
 from .callee_saves import X86_CALLEE_SAVE_HOOKS
@@ -78,7 +78,6 @@ from .combine import operand_value
 from .combine import result as result_value
 from .frame import (
     PUSH_SIZE,
-    dominated,
     flags_live_into,
     may_shrink_wrap,
     save_point,
@@ -629,11 +628,11 @@ def _shrink_wrapped_frame(
     replace_uses_with(setup.results[0], frame_state)
     known = set(old_uses)
     setup_uses = [use for use in entry_rsp.uses if use not in known]
-    rsp = _RegisterValues(function, region, entry_rsp, body_rsp)
+    rsp = RegisterValues(function, region, entry_rsp, body_rsp)
     rbp = (
         None
         if caller_rbp is None or body_rbp is None
-        else _RegisterValues(function, region, caller_rbp, body_rbp)
+        else RegisterValues(function, region, caller_rbp, body_rbp)
     )
 
     # Teardown on the edges into blocks that paths without a frame reach too.
@@ -699,92 +698,6 @@ def _entry_register(function: MIFunction, register: Register) -> Value:
     if value is None:
         value = entry.add_argument(FixedRegisterResult(register))
     return value
-
-
-class _RegisterValues:
-    """The SSA values of one register around a shrink-wrapped frame: the
-    entry's value, `body` inside `region`, what a teardown leaves at the
-    end of a block (`at_end`), and block arguments where those meet."""
-
-    def __init__(
-        self, function: MIFunction, region: set[Block], entry: Value, body: Value
-    ) -> None:
-        self.region = region
-        register = assigned_register(entry)
-        assert register is not None
-        self.register = register
-        self.body = body
-        self.at_end: dict[Block, Value] = {}
-        self.at_entry = {function.entry(): entry}
-
-    def _known_end(self, block: Block) -> Value | None:
-        restored = self.at_end.get(block)
-        if restored is not None:
-            return restored
-        return self.body if block in self.region else self.at_entry.get(block)
-
-    def at_end_of(self, block: Block) -> Value:
-        known = self._known_end(block)
-        return known if known is not None else self.at_entry_of(block)
-
-    def at_entry_of(self, block: Block) -> Value:
-        known = self.at_entry.get(block)
-        if known is not None:
-            return known
-
-        # Visit predecessors in edge order. A join publishes its argument
-        # before the walk follows its edges, so a backedge can read it.
-        pending: list[tuple[Block, list[Value]]] = [(block, [])]
-        while pending:
-            current, incoming = pending[-1]
-            edges = current.ins
-            if len(edges) != 1 and current not in self.at_entry:
-                self.at_entry[current] = current.add_argument(
-                    FixedRegisterResult(self.register)
-                )
-            if len(incoming) < len(edges):
-                source = edges[len(incoming)].source
-                value = self._known_end(source)
-                if value is None:
-                    pending.append((source, []))
-                else:
-                    incoming.append(value)
-                continue
-            pending.pop()
-            if len(edges) == 1:
-                self.at_entry[current] = incoming[0]
-            else:
-                argument = self.at_entry[current]
-                for edge, value in zip(edges, incoming, strict=True):
-                    edge.add_operand(value)
-                others = {value for value in incoming if value is not argument}
-                if len(others) == 1:
-                    # Every non-self edge brings the same value.
-                    (value,) = others
-                    _replace_argument(argument, value, self.at_entry)
-        return self.at_entry[block]
-
-    def rename(self, uses: Sequence[Operand]) -> None:
-        """Point `uses`, which read the entry's value, to the value where
-        each is."""
-        for use in uses:
-            if isinstance(use, BlockEdgeOperand):
-                use.set(self.at_end_of(use.owner.source))
-                continue
-            assert isinstance(use, OpOperand)
-            block = use.owner.block
-            use.set(self.body if block in self.region else self.at_entry_of(block))
-
-
-def _replace_argument(
-    argument: Value, value: Value, at_entry: dict[Block, Value]
-) -> None:
-    for use in list(argument.uses):
-        use.set(value)
-    for block, known in at_entry.items():
-        if known is argument:
-            at_entry[block] = value
-    remove_block_argument(argument)
 
 
 def _pushed_values(

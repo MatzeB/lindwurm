@@ -2154,3 +2154,21 @@ What it needs of a target is a record of values and queries,
 whole such register, the source of a register copy, and the value a spill
 stores and a reload defines. Removing a spill needs nothing more: the
 spill's state result is replaced by its state input (mir/mistate.py).
+
+## Frame placement after allocation
+
+A target supplies the blocks needing its frame and the ordinary
+callee saves to `choose_save_point()` in `regalloc/frame_placement.py`.
+Use their nearest common dominator, walking out of loops, only if it
+runs less often than entry. Entry remains the fallback. The region
+contains the reachable blocks dominated by the save point. Its returns
+need teardown. An edge leaving for a shared continuation must be a plain
+jump carrying state, so that teardown can precede the jump. The save
+point must still see the caller's register values and teardown must not
+overwrite another live value.
+
+Targets emit their own saves and restores. `RegisterValues` repairs SSA
+for a fixed register across the region. Record the restored definition
+at each end that leaves it. Where restored values meet each other or
+paths with the original entry value, the walk adds block arguments
+on demand and removes trivial ones.

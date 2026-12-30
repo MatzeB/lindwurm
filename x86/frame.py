@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 
 from analysis.block_frequency import BlockFrequencyInfo
-from graph.dominance import DominatorTree
 from graph.loops import Loop, LoopInfo
 from ir.ir import (
     TERMINATOR,
@@ -29,12 +28,10 @@ from mir.mifunction import (
 )
 from mir.mioperation import (
     IS_CALL,
-    ControlFlowShape,
     MIOperationName,
     is_mi_operation,
 )
 from mir.mistack import FRAME_SETUP, StackObject, frame_setup
-from mir.mistate import StateType
 from mir.registers import assigned_register
 from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
@@ -44,9 +41,8 @@ from regalloc.callee_saves import (
     CalleeSave,
     SpillSlot,
     callee_saves,
-    overlaps,
-    saved_value,
 )
+from regalloc.frame_placement import choose_save_point
 from regalloc.liveness import compute_liveness
 from regalloc.stack_coloring import StackColor, color_stack_objects
 from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
@@ -301,16 +297,6 @@ def flags_live_into(function: MIFunction) -> set[Block]:
     }
 
 
-def dominated(
-    function: MIFunction, dominators: DominatorTree[Block], block: Block
-) -> list[Block]:
-    return [
-        other
-        for other in function.blocks
-        if dominators.is_reachable(other) and dominators.dominates(block, other)
-    ]
-
-
 def save_point(
     function: MIFunction,
     setup: Operation,
@@ -318,90 +304,11 @@ def save_point(
     *,
     analysis: AnalysisManager[MIFunction] | None = None,
 ) -> Block | None:
-    """Where to set the frame up instead of the entry, or None for the entry.
-
-    The nearest block dominating every user of the frame, moved out of any
-    loop it is in, if it runs less often than the entry: a path that needs no
-    frame, such as the base case of a recursion, then does without. Every
-    edge leaving the blocks it dominates towards another block has to be a
-    plain jump, which critical edge splitting provides, to take the teardown.
-    The block also has to be one where the `pushes` fit (`_pushes_fit()`).
-    """
+    """Collect the x86 frame users for the shared region decision."""
     users = _frame_users(function, setup)
-    entry = function.entry()
     if not users:
         return None
-    if analysis is None:
-        analysis = AnalysisManager(function)
-    dominators = analysis.get_analysis(analyses.dominators)
-    if not all(dominators.is_reachable(block) for block in users):
-        return None
-    save = users[0]
-    for block in users[1:]:
-        save = dominators.nearest_common_dominator(save, block)
-    loops = analysis.get_analysis(analyses.loops)
-    loop = loops.node2loop[save]
-    while loop.parent is not None:
-        header = loop.members[0]
-        assert isinstance(header, Block)
-        dominator = dominators.immediate_dominator(header)
-        if dominator is None:
-            return None
-        save = dominator
-        loop = loops.node2loop[save]
-    if save is entry:
-        return None
-    frequencies = analysis.get_analysis(analyses.frequencies)
-    if frequencies.bounded_weight(save) >= frequencies.bounded_weight(entry):
-        return None
-    exit_block = function.exit()
-    region = dominated(function, dominators, save)
-    for block in region:
-        for edge in block.outs:
-            dest = edge.dest
-            if dest is exit_block or dominators.dominates(save, dest):
-                continue
-            name = block.terminator().name
-            assert isinstance(name, MIOperationName)
-            if (
-                len(block.outs) != 1
-                or name.control_flow is not ControlFlowShape.JUMP
-                or not any(
-                    isinstance(operand.value.type, StateType)
-                    for operand in edge.operands
-                )
-            ):
-                return None
-    if pushes and not _pushes_fit(function, save, region, pushes):
-        return None
-    return save
-
-
-def _pushes_fit(
-    function: MIFunction, save: Block, region: list[Block], pushes: Sequence[CalleeSave]
-) -> bool:
-    """Whether each register still holds its caller's value at the top of
-    `save`, where it is pushed, and whether popping it where control leaves
-    the blocks `save` dominates overwrites nothing but that value, which the
-    successor must receive as an edge operand for the pop to replace."""
-    liveness = compute_liveness(set(), function)
-    within = set(region)
-    exit_block = function.exit()
-    at_top = [*save.arguments, *liveness[save].live_in]
-    for push in pushes:
-        if saved_value(push, at_top) is None:
-            return False
-        for block in region:
-            for edge in block.outs:
-                if edge.dest in within or edge.dest is exit_block:
-                    continue
-                arriving = liveness[edge.dest].live_in
-                for value in liveness[block].live_out:
-                    if overlaps(value, push.register) and (
-                        value not in push.values or value in arriving
-                    ):
-                        return False
-    return True
+    return choose_save_point(function, users, pushes, analysis=analysis)
 
 
 def _pushes(
