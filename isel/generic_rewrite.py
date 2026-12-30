@@ -57,7 +57,7 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
 from mir.arbitrary import arbitrary_state
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, is_abnormal_entry, is_landing_pad
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import StateType, type_state
 
@@ -3116,6 +3116,9 @@ def _merge_congruent_arguments(ctx: GenericRewriteContext) -> bool:
     changed = False
     for block in function:
         if block is function.entry() or not block.ins:
+            continue
+        # Distinct values supplied at runtime can have identical placeholders.
+        if is_landing_pad(block) or is_abnormal_entry(block):
             continue
         kept: list[Value] = []
         for argument in list(block.arguments):

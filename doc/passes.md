@@ -388,6 +388,8 @@ unknown and make no claims about earlier passes (doc/mir_verify.md).
   currently runs here too. It has no separate boundary reason and could
   be a rule in the main registry.
 - **D.** Merge offset and congruent arguments across incoming edges.
+  Congruence excludes landing pads and abnormal entries. An arbitrary
+  edge operand there stands for a value supplied at runtime.
   The main fixpoint combines x86 and generic rules, using registration
   priority where they share keys. Afterwards, trace loads left dead by
   insert removal, factor offsets across edges, scale vector inductions,
