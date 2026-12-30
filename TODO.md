@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8401, 8402 and 8403 each match on all 100 files
-(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8404
+With default debug verification, seeds 8501, 8502 and 8503 each match on all 100 files
+(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 8504
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,20 +21,11 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Compared with `dc5d2eed1`, copying bare returns at `4c95775e3` shortened
-the functions below. Preserving zero entry counts at `3811f6c6f` made no
-further assembly changes. Exit status and diagnostics stayed the same.
-
-| Mode | Changed files | Shorter functions | Unchanged files checked by function | Functions checked there |
-| --- | ---: | ---: | ---: | ---: |
-| Haswell tuned for znver4 | 1,616 | 3,942 | 3,168 | 20,978 |
-| Default | 1,617 | 3,951 | 3,167 | 20,975 |
-| Static | 1,597 | 3,903 | 3,187 | 21,159 |
-
-All 4,830 changed file and mode pairs matched Python's whole-file assembly
-byte for byte and passed the release [value-flow check](doc/regalloc_check.md)
-with identical output. In unchanged files, all functions marked optsize,
-minsize or cold or classified as cold by profile matched Python including CFI.
+At `df9c07f10`, assembly, diagnostics and exit status matched `e6c018597`
+in all 43,428 file and mode pairs. All generated x86 tables were identical.
+The target header comparisons matched Python in all 108 cases with
+`cg_test`, `--stop-after=llvm2mir` and `llpc_backend`. The 50 attribute
+refusals matched including exit status, allowing for the backend program name.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -105,6 +96,30 @@ Python commits that change no output but restructure code Rust has a counterpart
   `--[no-]constant-load-state`, `--[no-]pure-call-state`, `--[no-]safe-div-state`,
   `--[no-]fixed-alloca-state`, `--[no-]transparent-intrinsics`, `--[no-]parallel-read-calls`),
   `--register-pressure` and `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`).
+
+## AArch64 groundwork deferred in the Rust port
+
+Until Python compiles hello world for AArch64 end to end, the Rust compiler uses x86
+directly. These Python changes are the starting points for sharing the
+existing Rust code with a second backend.
+
+- `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
+- `23744fb0a` shares register classes and units. Revisit the register generator there if another target uses it.
+- `809099382` shares operand, constraint and effect decoding. Check the instruction generator there when adding another target.
+- `8063f0525` shares feature closure and intrinsic attributes. The Python generators already supply the x86 tables.
+- `d925121b8` passes a dialect to the MIR parser, printer, symbol lookup, verifier and register diagnostics. Rust spells x86 directly in `mir_parse`, `mir_print`, `isel` and `x86`.
+- `ac81e4252` shares ELF sections, stack metadata and address significance. Rust keeps `elf_sections`, `stack_metadata` and `addrsig` under `src/x86`.
+- `153934256` shares object format spelling. Separate it from x86 emission and LSDA handling in `src/x86/emit`.
+- `56ade9816` adds the AArch64 operation alias to `ir/print.py`. Extend Rust's operation name formatting for the new dialect.
+- `e55cd7861` moves copying declaration, metadata and profile flags from x86 selection to `isel_begin_function`. See `src/x86/select/mod.rs`.
+- `08f9df72d` puts generic MIR phases on pipeline stages. Rust uses `src/isel/phases.rs` and stage names in `src/driver.rs`.
+- `2f657b6da` adds a common refusal base class. Rust already has `Raised::RefusedInput` and `DriverError::RefusedInput`.
+- `cdf1039fd` groups x86 options. Rust still parses them in the driver and binaries.
+- `376c8d75c` supplies a `Target` record with dialect, parse context, MIR completion and LLVM defaults. Rust checks the triple only.
+- AArch64 support remains deferred for `dd83ddb9b` (QEMU), `885c6572d` (tables), `9da591313` (policy), `5c6f5a025`, `e5112502e`, `6307309af` (integer operations and wide moves) and the AArch64 dialect of `56ade9816`.
+
+The log update `2021e7ee3` and the Python checkout comparison and import
+report (`da79ffa17`, `21798120a`) need no Rust port.
 
 ## Future region support
 
