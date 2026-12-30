@@ -102,7 +102,12 @@ def _transfer(op: Operation) -> Transfer | None:
     if op.name is STACK_STORE:
         return SlotStore(op.props(StackProperties).slot, 0)
     if op.name is STACK_LOAD:
-        return SlotLoad(op.props(StackProperties).slot, 0)
+        slot = op.props(StackProperties).slot
+        # The allocator stores nothing to an argument's incoming slot: a load
+        # from it recreates the argument, the same slot, the same width.
+        if slot.incoming_offset is not None:
+            return None
+        return SlotLoad(slot, 0)
     if (
         op.name in (i.I_ORRWrs, i.I_ORRXrs)
         and op.props(

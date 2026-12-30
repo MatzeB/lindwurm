@@ -1,0 +1,144 @@
+"""The value flow check of AArch64 allocation (regalloc/check.py): a load of
+an incoming stack argument the allocator recreates is that argument, and
+only that one."""
+
+from __future__ import annotations
+
+from io import StringIO
+
+from aarch64.driver import AARCH64_DRIVER, AArch64Options
+from aarch64.regalloc import VALUE_FLOW, aarch64_allocate_registers
+from aarch64.stack import STACK_LOAD, StackProperties
+from ir.ir import Operation
+from ir.mutate import invalidate_operation, replace_uses_with
+from llvm_parse.parser import parse
+from mir.mifunction import MIFunction
+from mir.mistack import StackObject
+from mir.mistate import input_state, state_result
+from mir.targets import resolve_target
+from passes.driver import CGContext, cg_function
+from passes.run import PassRunContext, pass_name
+from regalloc.check import (
+    SlotLoad,
+    SlotStore,
+    ValueFlowSnapshot,
+    check_value_flow,
+    snapshot_value_flow,
+)
+from scheduler.schedule import schedule_function
+
+# %i and %j arrive on the stack and are read again after the calls; %p
+# lives across the second call in a spill slot.
+SOURCE = """target triple = "aarch64-unknown-linux-gnu"
+declare void @g()
+define i64 @f(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g,
+              i64 %h, i64 %i, i64 %j) nounwind {
+  %1 = add i64 %i, %j
+  %2 = icmp eq i64 %1, %a
+  br i1 %2, label %x, label %y
+x:
+  call void @g()
+  br label %y
+y:
+  %p = phi i64 [ %b, %x ], [ %1, %0 ]
+  call void @g()
+  %3 = add i64 %p, %i
+  %4 = xor i64 %3, %j
+  ret i64 %4
+}
+"""
+
+
+def _allocated() -> tuple[MIFunction, ValueFlowSnapshot]:
+    """`@f` after allocation, and its value flow before."""
+    module = parse(StringIO(SOURCE), resolve_target=resolve_target)
+    assert module is not None
+    scheduled: list[MIFunction] = []
+    run_ctx = PassRunContext(stop_after=pass_name(schedule_function))
+
+    def capture(_ctx: PassRunContext, name: str, value: object) -> None:
+        if name == pass_name(schedule_function):
+            assert isinstance(value, MIFunction)
+            scheduled.append(value)
+
+    run_ctx.hooks_after.append(capture)
+    ctx = CGContext(
+        StringIO(),
+        {},
+        target=AARCH64_DRIVER,
+        options=AArch64Options(),
+        pass_context=run_ctx,
+    )
+    index = next(k for k, fn in enumerate(module.functions) if fn.name == "f")
+    cg_function(ctx, module.functions[index], index)
+    (function,) = scheduled
+    snapshot = snapshot_value_flow(function, VALUE_FLOW)
+    aarch64_allocate_registers(function)
+    return function, snapshot
+
+
+def _operations(function: MIFunction) -> list[Operation]:
+    return [op for block in function.blocks for op in block.operations]
+
+
+def _incoming_loads(function: MIFunction) -> list[Operation]:
+    return [
+        op
+        for op in _operations(function)
+        if op.name is STACK_LOAD
+        and op.props(StackProperties).slot.incoming_offset is not None
+    ]
+
+
+def test_recreated_incoming_argument_is_accepted() -> None:
+    function, snapshot = _allocated()
+    slots = [op.props(StackProperties).slot for op in _incoming_loads(function)]
+    # Both arguments are loaded again after the calls.
+    assert len(slots) > len(set(slots)) == 2
+    assert check_value_flow(function, snapshot, VALUE_FLOW) == []
+
+
+def test_load_of_another_incoming_slot_is_reported() -> None:
+    function, snapshot = _allocated()
+    loads = _incoming_loads(function)
+    first, second = dict.fromkeys(op.props(StackProperties).slot for op in loads)
+    # A load after the calls reads %j's slot where %i was loaded before.
+    recreated = [op for op in loads if op.props(StackProperties).slot is first][-1]
+    recreated.props(StackProperties).slot = second
+    errors = check_value_flow(function, snapshot, VALUE_FLOW)
+    assert errors
+    assert "holding nothing known" in errors[0]
+
+
+def test_load_of_a_narrower_incoming_slot_is_reported() -> None:
+    function, snapshot = _allocated()
+    loads = _incoming_loads(function)
+    slot = loads[-1].props(StackProperties).slot
+    assert isinstance(slot, StackObject)
+    narrow = StackObject(4, 4)
+    narrow.incoming_offset = slot.incoming_offset
+    loads[-1].props(StackProperties).slot = narrow
+    assert check_value_flow(function, snapshot, VALUE_FLOW)
+
+
+def test_reload_without_store_is_reported() -> None:
+    function, snapshot = _allocated()
+    reloaded = {
+        kind.slot
+        for op in _operations(function)
+        if isinstance(kind := VALUE_FLOW.classify(op), SlotLoad)
+    }
+    store = next(
+        op
+        for op in _operations(function)
+        if isinstance(kind := VALUE_FLOW.classify(op), SlotStore)
+        and kind.slot in reloaded
+        # A spill of the allocator, not the save of LR before it.
+        and op not in snapshot.operation_names
+    )
+    # Whatever its state ordered follows the store's own input state.
+    replace_uses_with(state_result(store), input_state(store))
+    invalidate_operation(store)
+    errors = check_value_flow(function, snapshot, VALUE_FLOW)
+    assert errors
+    assert "no store to the slot on the path" in "\n".join(errors)
