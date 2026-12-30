@@ -9,10 +9,9 @@ from __future__ import annotations
 
 from ir.ir import Operation
 from ir.mutate import invalidate_operation
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build, build_iconst, build_value
-from isel.generic_ops import IndicesProperties
+from isel.generic_ops import I_ExtractValue, I_Resume, I_Unreachable, IndicesProperties
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
 from isel.runtime_calls import build_runtime_call
@@ -29,7 +28,7 @@ def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
     block = operation.block
     exception = build_value(
         block,
-        ops.I_ExtractValue,
+        I_ExtractValue,
         PointerType(0),
         (operation.operands[0].value,),
         IndicesProperties(indices=(0,)),
@@ -39,12 +38,12 @@ def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
     state = call.add_result(type_state)
     # Build a fresh terminator rather than retaining parsed Resume operand
     # constraints after replacing its exception/state operands by one state.
-    build(block, ops.I_Unreachable, (state,), MIOperationProperties())
+    build(block, I_Unreachable, (state,), MIOperationProperties())
     invalidate_operation(operation)
     return True
 
 
-R_LOWER_RESUME = RewriteRule(_lower_resume, operations=(ops.I_Resume,))
+R_LOWER_RESUME = RewriteRule(_lower_resume, operations=(I_Resume,))
 
 
 def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
