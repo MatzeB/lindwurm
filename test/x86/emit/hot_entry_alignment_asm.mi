@@ -7,6 +7,7 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
+declare ptr @walk(ptr)
 declare i32 @count(i32)
 declare i32 @count_rare(i32)
 declare i64 @sum_large(ptr)
@@ -218,5 +219,39 @@ func @sum_large profiled hot_entry {
 // 	retq
 // .Lfunc_end2:
 // .size	sum_large, .Lfunc_end2-sum_large
+// 	.cfi_endproc
+// ```
+// Seven loads and a return fit 32 bytes. The unordered state emits nothing.
+func @walk profiled hot_entry {
+  ^entry(%s:state, %p0:llvm<ptr>):
+    %u:state = g.arbitrary_state
+    %p1:llvm<ptr>, %s0:state = g.load [align=8] %p0, %u
+    %p2:llvm<ptr>, %s1:state = g.load [align=8] %p1, %u
+    %p3:llvm<ptr>, %s2:state = g.load [align=8] %p2, %u
+    %p4:llvm<ptr>, %s3:state = g.load [align=8] %p3, %u
+    %p5:llvm<ptr>, %s4:state = g.load [align=8] %p4, %u
+    %p6:llvm<ptr>, %s5:state = g.load [align=8] %p5, %u
+    %p7:llvm<ptr>, %s6:state = g.load [align=8] %p6, %u
+    g.return
+    > ^exit %s, %p7
+  ^exit(%out:state, %r:llvm<ptr>):
+}
+// ```output
+// .text
+// .globl	walk
+// .p2align	5, 0x90
+// .type	walk,@function
+// walk:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movq	(%rdi), %rdi
+// 	movq	(%rdi), %rdi
+// 	movq	(%rdi), %rdi
+// 	movq	(%rdi), %rdi
+// 	movq	(%rdi), %rdi
+// 	movq	(%rdi), %rax
+// 	retq
+// .Lfunc_end3:
+// .size	walk, .Lfunc_end3-walk
 // 	.cfi_endproc
 // ```

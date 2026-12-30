@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from ir.ir import Block
 from mir import analyses
+from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import HOT_ENTRY, MIFunction, block_alignment
 from mir.mioperation import ControlFlowShape, MIOperationName
 from mir.traits import NO_CODE
@@ -44,7 +45,11 @@ def _emitted_instructions(block: Block, next_block: Block | None) -> int:
     count = 0
     for operation in block.operations:
         name = operation.name
-        if not isinstance(name, MIOperationName) or name.has_trait(NO_CODE):
+        if (
+            not isinstance(name, MIOperationName)
+            or name is ARBITRARY_STATE
+            or name.has_trait(NO_CODE)
+        ):
             continue
         if operation is block.terminator():
             targets = [edge.dest for edge in block.outs]
