@@ -1452,12 +1452,20 @@ def report(findings: list[Finding], counts: Counter[str], cases: int) -> int:
     print(f"cases: {cases}")
     for pair, count in sorted(counts.items()):
         print(f"ran {pair}: {count}")
-    for kind in ("refused", "control"):
-        chosen = [f for f in findings if f.kind == kind]
-        by_reason = Counter((f.where, reason(f.detail)) for f in chosen)
-        print(f"{kind}: {len(chosen)}")
-        for (where, text), count in by_reason.most_common():
-            print(f"  {count:5} {where} {text}".rstrip())
+    refused = [f for f in findings if f.kind == "refused"]
+    by_reason = Counter((f.where, reason(f.detail)) for f in refused)
+    print(f"refused: {len(refused)}")
+    for (where, text), count in by_reason.most_common():
+        print(f"  {count:5} {where} {text}".rstrip())
+    # Each one alone, with what repeats it: llc failed on its own, which
+    # says nothing about us.
+    control = [f for f in findings if f.kind == "control"]
+    print(f"control, llc alone: {len(control)}")
+    for f in sorted(control, key=lambda f: (f.number, f.cpu, f.where)):
+        detail = " ".join(f.detail.split())[:200]
+        print(
+            f"  llc alone --seed {f.seed} --case {f.number} --cpu {f.cpu} {f.where}: {detail}"
+        )
     errors = [f for f in findings if f.kind not in ("refused", "control")]
     print(f"errors: {len(errors)}")
     for f in sorted(errors, key=lambda f: (f.kind, f.number, f.cpu, f.where)):

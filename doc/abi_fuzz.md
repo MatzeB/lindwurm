@@ -24,7 +24,9 @@ cases overwrites the registers it has to save. The caller also checks:
 Both modules are compiled by us and by llc, and linked in four ways: llc
 with llc, llc with ours, ours with llc, ours with ours. The first is the
 control. A case that fails there is not counted against us: it is an error
-of LLVM or an invalid case. With llc 23.1 the control fails for `coldcc`
+of LLVM or an invalid case. The summary prints each such case on its own
+line, `llc alone` with the seed and case that repeat it, apart from the
+errors. With llc 23.1 the control fails for `coldcc`
 functions that return in XMM0, which they restore on the way out, and for
 some `tailcc` signatures.
 
