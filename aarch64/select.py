@@ -1340,6 +1340,10 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     pred, lhs, rhs, signed, number = _compare_inputs(op)
     width = _width(lhs)
     bits = _bits(lhs)
+    if _compares_and_with_zero(pred, lhs, number):
+        flags = _test_and(ctx, *g.data_inputs(g.operation(lhs)))
+        if flags is not None:
+            return flags, _CONDITIONS[pred]
     extended = None
     if bits < width:
         if _sign_test(pred, number):
@@ -1412,17 +1416,44 @@ def _test_bit(ctx: Context, value: Value, bit: int, nonzero: bool) -> None:
     _inputs(ctx, branch, (value,))
 
 
-def _branch_on_and(ctx: Context, source: Value, mask: Value, nonzero: bool) -> bool:
-    """Test an AND used only for a branch, ignoring carrier padding."""
+def _compares_and_with_zero(pred: Predicate, lhs: Value, number: int | None) -> bool:
+    return (
+        number == 0
+        and pred in (Predicate.EQ, Predicate.NE)
+        and len(lhs.uses) == 1
+        and g.matches(lhs, ops.I_And)
+    )
+
+
+def _test_and(ctx: Context, source: Value, mask: Value) -> Value | None:
+    """Select TST for a private AND, ignoring carrier padding."""
+    if g.int_constant(source) is not None:
+        mask, source = source, mask
     width = _width(source)
     bits = _bits(source)
     if (n := g.int_constant(mask)) is not None:
         imm = encode_logical(n & ((1 << bits) - 1), width)
         if imm is None:
-            return False
+            return None
         name = i.I_ANDSWri if width == 32 else i.I_ANDSXri
         result = _instruction(ctx, name, source, imm=imm)
     elif bits == width:
+        name = i.I_ANDSWrs if width == 32 else i.I_ANDSXrs
+        amount = 0
+        if folded := _shifted(mask):
+            mask, amount = folded
+        elif folded := _shifted(source):
+            source = mask
+            mask, amount = folded
+        result = _instruction(ctx, name, source, mask, shift=amount)
+    else:
+        return None
+    return _flags(result)
+
+
+def _branch_on_and(ctx: Context, source: Value, mask: Value, nonzero: bool) -> bool:
+    width = _width(source)
+    if _bits(source) == width and g.int_constant(mask) is None:
         # A private 1 << count needs no one in a register. Shift the
         # tested bit down instead and branch on bit zero.
         for data, bit in ((source, mask), (mask, source)):
@@ -1433,17 +1464,10 @@ def _branch_on_and(ctx: Context, source: Value, mask: Value, nonzero: bool) -> b
                     low = _instruction(ctx, shift, data, _shift_count(count, width))
                     _test_bit(ctx, low, 0, nonzero)
                     return True
-        name = i.I_ANDSWrs if width == 32 else i.I_ANDSXrs
-        amount = 0
-        if folded := _shifted(mask):
-            mask, amount = folded
-        elif folded := _shifted(source):
-            source = mask
-            mask, amount = folded
-        result = _instruction(ctx, name, source, mask, shift=amount)
-    else:
+    flags = _test_and(ctx, source, mask)
+    if flags is None:
         return False
-    _flag_branch(ctx, _flags(result), int(nonzero))
+    _flag_branch(ctx, flags, int(nonzero))
     return True
 
 
@@ -1522,8 +1546,10 @@ class _CompareChain:
         return all(link == either for _, link in self.links)
 
     def prefer_first(self) -> bool:
-        number = _compare_inputs(self.first)[-1]
-        return number is not None and abs(number) >= 32
+        pred, lhs, _, _, number = _compare_inputs(self.first)
+        return _compares_and_with_zero(pred, lhs, number) or (
+            number is not None and abs(number) >= 32
+        )
 
 
 def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:

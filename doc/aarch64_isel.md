@@ -573,6 +573,8 @@ subtree first. If neither order works, leave the root separate and try
 the children independently.
 
 Prefer a large immediate first where a plain CMP or CMN can encode it.
+Also prefer a private AND compared with zero first, so TST supplies
+the flags directly. The mask and width rules are those for a branch.
 Later links take a five-bit magnitude (CCMP or CCMN), otherwise a
 register. A local branch, select or conditional increment can read the
 final flags directly. For other uses materialize the combined boolean

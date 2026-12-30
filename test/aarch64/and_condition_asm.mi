@@ -1,0 +1,69 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @first(i64, i64, i64, i64)
+declare i32 @narrow(i8, i32)
+declare i32 @reg(i32, i32)
+}
+g = import generic
+func @first {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>):
+    %x:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %1:llvm<i64> = g.iconst [8]
+    %m:llvm<i64> = g.and %c, %1
+    %2:llvm<i64> = g.iconst [0]
+    %y:llvm<i1> = g.icmp [pred=$g.eq] %m, %2
+    %z:llvm<i1> = g.and %x, %y
+    %r:llvm<i64> = g.select %z, %a, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// first:
+// 	.cfi_startproc
+// 	tst	x2, #0x8
+// 	ccmp	x0, x1, #0, eq
+// 	csel	x0, x0, x3, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @narrow {
+  ^entry(%0:state, %x:llvm<i8>, %y:llvm<i32>):
+    %1:llvm<i8> = g.iconst [-128]
+    %m:llvm<i8> = g.and %x, %1
+    %2:llvm<i8> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.ne] %m, %2
+    %z:llvm<i32> = g.zext %t
+    %r:llvm<i32> = g.add %y, %z
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// narrow:
+// 	.cfi_startproc
+// 	tst	w0, #0x80
+// 	csinc	w0, w1, w1, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @reg {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %m:llvm<i32> = g.and %x, %y
+    %1:llvm<i32> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %t, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// reg:
+// 	.cfi_startproc
+// 	tst	w0, w1
+// 	csel	w0, w0, w1, eq
+// 	ret
+// 	.cfi_endproc
+// ```
