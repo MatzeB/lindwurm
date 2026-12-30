@@ -27,7 +27,7 @@ identities. The driver checks allocation before reparsing, then takes a
 fresh snapshot immediately before edge moves. It also takes that snapshot
 when the run starts from allocated MIR and skips allocation.
 
-The [checker](../src/x86/regalloc/check.rs) follows the original register
+The [checker](../src/regalloc/check.rs) follows the original register
 reads and edge arguments through the allocated MIR, independently of the
 allocator's own liveness, spill and register maps. A fact survives a join
 only if every incoming path supports it. A new loop iteration invalidates

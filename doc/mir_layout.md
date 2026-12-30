@@ -122,7 +122,7 @@ With one function at a time (`08ce13bd`), the peak is in the register allocation
 function. Sampled live heap there, without the parsed module:
 
 - **About 124 MB belongs to that function.** 70 MB of it are the summaries of the allocator's flow
-  analysis (`x86/regalloc/flow.rs`), cloned for every value live in a block where Python shares the
+  analysis (`regalloc/flow.rs`), cloned for every value live in a block where Python shares the
   objects. The function's MIR is only about 15 MB.
 - **About 42 MB accumulates over the functions.** 27 MB of it are a second `ValuePrinter` over the
   whole module, made by the folding of loads from constants, and the constant plan of the first.

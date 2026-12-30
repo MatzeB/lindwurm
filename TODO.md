@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8701, 8702 and 8703 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 8704
+With default debug verification, seeds 8711, 8712 and 8713 each match on all 100 files
+(300 distinct files from the local corpus of 14,476), as do all 50 files of seed 8714
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,9 +21,8 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Against `a9b32b5a3` the same five files changed in each mode. All 15
-outputs matched whole-file Python and stayed identical with `--check-regalloc`.
-The [benchmark log](doc/benchmark_log.md) describes the alias proofs.
+The moves through `fc7910b68` kept assembly, diagnostics and exit status identical
+to `c05463bdb` in all three modes.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -100,41 +99,45 @@ Python commits that change no output but restructure code Rust has a counterpart
   `--[no-]fixed-alloca-state`, `--[no-]transparent-intrinsics`, `--[no-]parallel-read-calls`),
   `--register-pressure` and `--regalloc-cost`/`--emit-cost` (needs `x86/cost.py`).
 
-## AArch64 groundwork deferred in the Rust port
+## Shared target interfaces and AArch64
 
 The Python backend now compiles AArch64. These shared interfaces and
 moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 
 - `8c5b09198`, `b8e75d2d2`, `bfac93ace`, `6a3b562f4` separate the common pass driver, pipeline, stages and copy inventory from x86 driver options and debug target selection. Split `src/driver.rs` and the binaries along those lines, and connect `src/mir/targets.rs` and `src/debuginfo`.
-- `97774eb89`, `a200a3c54`, `b2610debd` move data emission, symbol formatting and the PLT suffix hook to `asm_emit`. Rust uses `src/x86/emit/{data,format,mod}.rs`.
-- `b522e0165` shares call type and attribute readers in `isel/call_signature.py`. See `src/x86/abi.rs` and `src/x86/select`.
-- `967474db4` shares callee-save discovery and spill removal in `regalloc/callee_saves.py`. Separate these from x86 push order in `src/x86/callee_saves.rs`.
-- `798fb695e` shares CFI directives in `asm_emit/cfi.py`. Rust spells registers and computes rows in `src/x86/emit/unwind.rs`.
-- `63608d381`, `78364d502`, `5340b4e26` share integer expansion, odd-width memory lowering and discarded intrinsics in `isel`. See `src/isel/expand.rs`, `src/x86/lower_generic.rs` and `src/x86/select`.
-- `1b8ae6b16` and `b7e4e7369` move fact attributes and target feature application into `llvm_ir`. Rust uses `src/x86/policy.rs`. The `allow_volatile` memory expansion switch of `02db2c317` stays off in `src/isel/lower_memops.rs`.
-- `883e75bad` shares frame save placement and register repair, `03ba1ceba` shares frame slot placement. See `src/x86/frame.rs`, `src/x86/prologue_epilogue.rs` and `src/mir/verify_registers.rs`.
-- `84de15d6d` binds the allocation and edge-move observers in `regalloc/check.py`. Rust retains the checks in `src/driver.rs` and `src/x86/regalloc/check.rs`.
-- `b7fea3153` adds the target choice `keep_long_recreations` to the allocator. It remains off in `src/x86/regalloc/{calls,costs,context}.rs`.
-- `c61e33064` and `a55a0b26a` share the unwind row solver in `asm_emit/unwind_rows.py`. Rust keeps it with x86 frame effects in `src/x86/emit/unwind.rs`.
-- `7dd464c04` moves visit estimates for common tails to `scheduler/block_merging.py`. See `src/x86/block_merging.rs`.
-- `7e0f9b2a3` adds `release_sparse_recipes`, `ccbeb6d1c` charges for rebuilding long recipes, and `589298572` allows a caller's home for a loop address. All three depend on target settings that stay off in `src/x86/regalloc/{context,costs,flow,entry}.rs`.
-- `8e294e01c` groups neighbours by `neighbour_key`. `796e32de6` defers carried indexed loads. See `src/x86/schedule/{adjacency,pressure,normal}.rs`. The target-specific use of `pressure_banks` also waits.
-- `0e96170bb` and `3a567cdd4` share overflow expansion and carry-chain discovery in `isel/overflow.py` and `isel/carry_chain.py`. Rust keeps them in `src/x86/lower_generic.rs` and `src/x86/select/carry.rs`. The `use_signed_overflow` choice of `63608d381` remains enabled on x86.
-- `82241985d` moves runtime call construction to `isel/runtime_calls.py`. Rust uses `src/x86/lower_generic.rs` and `src/x86/half_conversions.rs`. The scalar shift expansion from `758f33ce1` is in `src/isel/expand.rs` for x86.
+- Step 4 needs target hooks for the x86 imports in `src/regalloc`, `src/scheduler` and `src/asm_emit`.
+  These cover register classes and units, instruction tables and target rewrites, spill and copy
+  recognition, unwind registers and constant-pool pruning. Use arrays padded to the maximum over
+  targets, with each target's own counts for iteration and validation. Check IDs against those
+  counts in debug builds and the verifier, and count register-unit limbs for both targets.
+  Three mixed modules stay in `src/x86` until the hooks exist. `false_dependencies.rs` chooses
+  sources and inserts x86 zeroing instructions, `loop_order.rs` reads x86 memory traits and
+  fusion rules, and `stack_ssa.rs` decodes stack addresses and trap reads.
+- Separate frame save decisions and lifetime events from x86 frame effects (`883e75bad`,
+  `03ba1ceba`). Factor the PLT suffix choice out of the format (`b2610debd`).
+- Expose the `use_signed_overflow` choice (`63608d381`, enabled on x86) and scalar shift
+  expansion (`758f33ce1`) for other targets.
+- `b7e4e7369` shares target feature application. Rust still uses x86 features in `src/x86/policy.rs`. The `allow_volatile` memory expansion switch of `02db2c317` stays off in `src/isel/lower_memops.rs`.
+- `84de15d6d` binds the allocation and edge-move observers in `regalloc/check.py`. Rust retains the checks in `src/driver.rs` and `src/regalloc/check.rs`.
+- `b7fea3153` adds the target choice `keep_long_recreations` to the allocator. It remains off in `src/regalloc/{calls,costs,context}.rs`.
+- `7e0f9b2a3` adds `release_sparse_recipes`, `ccbeb6d1c` charges for rebuilding long recipes, and `589298572` allows a caller's home for a loop address. All three depend on target settings that stay off in `src/regalloc/{context,costs,flow,entry}.rs`.
+- `8e294e01c` groups neighbours by `neighbour_key`. `796e32de6` defers carried indexed loads. See `src/scheduler/{adjacency,pressure,normal}.rs`. The target-specific use of `pressure_banks` also waits.
 
+- `e4f559fd0` adds `skip_cold` to block tail copying (off on x86). The AArch64 pipeline
+  also needs `rebuild_loop_invariants` (`0033ce905`) and `isel/carrier_extensions.py` (`d2a045313`).
 - `f5b66bed4` lets `isel/cse.py` share local selects (`local_selects`). See `src/isel/cse.rs`.
-- `11dc62b25` orders readers of carried intermediates (`carried_intermediates`) in `scheduler/schedule.py`. See `src/x86/schedule/normal.rs`.
-- `857c1d82c` adds `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
+- `11dc62b25` orders readers of carried intermediates (`carried_intermediates`) in `scheduler/schedule.py`. See `src/scheduler/normal.rs`.
+- `a64dbcf8a` records `min_object_offset` on loads and stores for AArch64 only. Carry the
+  lower bound from LLVM GEPs and memory instructions through generic MIR, aggregates,
+  odd memory accesses and wide integers to memory disambiguation.
+- `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
 
 - `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
 - `23744fb0a` shares register classes and units. Revisit the register generator there if another target uses it.
 - `809099382` shares operand, constraint and effect decoding. Check the instruction generator there when adding another target.
 - `8063f0525` shares feature closure and intrinsic attributes. The Python generators already supply the x86 tables.
 - `d925121b8` passes a dialect to the MIR parser, printer, symbol lookup, verifier and register diagnostics. Rust spells x86 directly in `mir_parse`, `mir_print`, `isel` and `x86`.
-- `ac81e4252` shares ELF sections, stack metadata and address significance. Rust keeps `elf_sections`, `stack_metadata` and `addrsig` under `src/x86`.
-- `153934256` shares object format spelling. Separate it from x86 emission and LSDA handling in `src/x86/emit`.
 - `56ade9816` adds the AArch64 operation alias to `ir/print.py`. Extend Rust's operation name formatting for the new dialect.
-- `e55cd7861` moves copying declaration, metadata and profile flags from x86 selection to `isel_begin_function`. See `src/x86/select/mod.rs`.
 - `08f9df72d` puts generic MIR phases on pipeline stages. Rust uses `src/isel/phases.rs` and stage names in `src/driver.rs`.
 - `2f657b6da` adds a common refusal base class. Rust already has `Raised::RefusedInput` and `DriverError::RefusedInput`.
 - `cdf1039fd` groups x86 options. Rust still parses them in the driver and binaries.

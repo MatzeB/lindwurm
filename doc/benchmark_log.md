@@ -5,6 +5,14 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Shared backend modules
+
+Moving code out of x86 through `fc7910b68` preserved assembly, diagnostics
+and exit status across 14,476 inputs in each of three modes (Haswell tuned
+for znver4, original target, original target with static relocation).
+On the nine inputs with static relocation the dist build used 272,036,985,419
+user instructions against 272,052,885,161 at `c05463bdb`, down 0.006%.
+
 ## Alias queries through block arguments and selects
 
 At `d83d599cb` against `a9b32b5a3` the same five inputs changed on Haswell

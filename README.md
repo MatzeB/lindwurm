@@ -106,7 +106,10 @@ trailing pseudo-exit block for function results.
 | `llvm_analysis`, `llvm_transform` | `llvm_analysis/`, `llvm_transform/` | IR analyses; IR passes before selection, strength reduction among them ([doc](doc/strength_reduction_development.md)) |
 | `ir`, `graph`, `mir`, `mir_parse`, `mir_print` | `ir/`, `graph/`, `mir/`, `mir_parse/`, `mir_print/` | the generic SSA IR, graph algorithms, machine IR, and the scanner, parser and printer of its `.mi` text format |
 | `isel` | `isel/` | LLVM IR to generic MIR (`llvm2mir`) and the generic rewrites and legalization |
-| `x86` | `x86/`, `regalloc/`, `scheduler/`, `asm2mir/` | x86 selection, the passes after it ([doc](doc/x86_passes.md)), register allocation, scheduling, emission |
+| `regalloc` | `regalloc/` | register allocation and checking, stack coloring and frame placement |
+| `scheduler` | `scheduler/` | scheduling, edge moves, block layout, merging and tail duplication |
+| `asm_emit` | `asm_emit/` | symbols and directives, module data, unwind rows and ELF sections |
+| `x86` | `x86/`, `asm2mir/` | x86 selection, [machine passes](doc/x86_passes.md), target hooks and assembly printing |
 | `debuginfo` | `debuginfo/` | DWARF for units, types, subprograms and globals; the ELF reader, dump and verifier of `--dwarf-dump` |
 | `driver`, `bin/cg_test` | `cg_test.py` | the pass pipeline and its options |
 | `bin/llpc_backend` | `llpc_backend.py` | the backend as Clang's external code generator (below) |

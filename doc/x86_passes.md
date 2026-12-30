@@ -19,23 +19,23 @@ count per file and per function; a pass is right when every function is `exact`.
 | `x86.passes.x86_duplicate_return_blocks` | `x86/passes.rs` | limit from `early_tail_duplication`; the frame-frequency threshold is not ported (0 copies regardless) |
 | `x86.passes.x86_place_operations` | `x86/placement.rs`, `x86/fold.rs` | also folds constant and compared loads |
 | `x86.cmov_conversion.x86_convert_cmovs` | `x86/cmov_conversion.rs` | `--no-cmov-conversion` |
-| `x86.passes.x86_schedule` | `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
+| `x86.passes.x86_schedule` | `scheduler/`, `x86/schedule/` | normal scheduler, flag repair, macro-fusion adjacency, pressure scheduler (`--scheduler=current` stops before it) |
 | `x86.setcc.widen_setcc` | `x86/setcc.rs` | the `SETCC32r` opcode is generated from the extras of the table generator |
-| `x86.regalloc.x86_allocate_registers` | `x86/regalloc/` | the default allocator (`--regalloc current`); includes call exchange; `TRAP_KEEP` has its folded-slots property (`PropKind::TrapSlots`) |
+| `x86.regalloc.x86_allocate_registers` | `regalloc/`, `x86/regalloc/` | the default allocator (`--regalloc current`); includes call exchange; `TRAP_KEEP` has its folded-slots property (`PropKind::TrapSlots`) |
 | `x86.stack_ssa.x86_reconstruct_stack_contents` | `x86/stack_ssa.rs` | contents SSA for private stack slots; `finalize_frame_names` follows the printer's reach order for contents types |
-| `scheduler.edge_moves.hoist_edge_moves` | `x86/edge_moves.rs` | |
-| `x86.frame.x86_layout_frame` | `x86/frame.rs`, `x86/callee_saves.rs`, `x86/stack_coloring.rs` | `--stack-coloring` / `--no-stack-coloring` (default on); includes stack interference and lifetime analysis |
+| `scheduler.edge_moves.hoist_edge_moves` | `scheduler/edge_moves.rs` | |
+| `x86.frame.x86_layout_frame` | `x86/frame.rs`, `x86/callee_saves.rs`, `regalloc/{callee_saves,frame_layout,frame_placement,stack_coloring}.rs` | `--stack-coloring` / `--no-stack-coloring` (default on); includes stack interference and lifetime analysis |
 | `x86.prologue_epilogue.x86_prologue_epilogue` | `x86/prologue_epilogue.rs` | frame setup and teardown, shrink-wrapping, symbolic frame addresses become offsets |
-| `x86.late_combine.x86_late_combine` | `x86/late_combine.rs`, `x86/post_regalloc_liveness.rs`, `x86/flags_late.rs`, `x86/setcc.rs` (`fixup_setcc`) | calls `fixup_setcc` and `reuse_surviving_comparisons` first, as Python does |
-| `x86.passes.x86_duplicate_return_blocks@2` | `x86/tail_duplication.rs`, `x86/passes.rs` | after allocation; Python's `--stop-after` does not accept the `@2` name, so it is checked with `--from-stage` and through the stage after it |
+| `x86.late_combine.x86_late_combine` | `x86/late_combine.rs`, `regalloc/post_regalloc_liveness.rs`, `x86/flags_late.rs`, `x86/setcc.rs` (`fixup_setcc`) | calls `fixup_setcc` and `reuse_surviving_comparisons` first, as Python does |
+| `x86.passes.x86_duplicate_return_blocks@2` | `scheduler/tail_duplication.rs`, `x86/passes.rs` | after allocation; Python's `--stop-after` does not accept the `@2` name, so it is checked with `--from-stage` and through the stage after it |
 | `x86.vzeroupper.x86_insert_vzeroupper` | `x86/vzeroupper.rs` | |
-| `scheduler.block_layout.layout_blocks` | `x86/block_layout.rs` | `loop_alignment` / `function_alignment` from the policy |
-| `x86.passes.x86_duplicate_branch_tails` | `x86/tail_duplication.rs` | `--branch-tail-duplication=N`; conditional tails in loops, after layout |
-| `x86.passes.x86_duplicate_jump_targets` | `x86/tail_duplication.rs` | `--tail-duplication=N` |
-| `x86.passes.x86_duplicate_bare_returns` | `x86/tail_duplication.rs` | replaces taken jumps with a lone `ret` for size and profile-cold functions |
+| `scheduler.block_layout.layout_blocks` | `scheduler/block_layout.rs` | `loop_alignment` / `function_alignment` from the policy |
+| `x86.passes.x86_duplicate_branch_tails` | `scheduler/tail_duplication.rs` | `--branch-tail-duplication=N`; conditional tails in loops, after layout |
+| `x86.passes.x86_duplicate_jump_targets` | `scheduler/tail_duplication.rs` | `--tail-duplication=N` |
+| `x86.passes.x86_duplicate_bare_returns` | `scheduler/tail_duplication.rs` | replaces taken jumps with a lone `ret` for size and profile-cold functions |
 | `x86.false_dependencies.x86_break_false_dependencies` | `x86/false_dependencies.rs` | |
 | `x86.evex.x86_use_evex_forms` | `x86/regalloc/evex.rs` | |
-| `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `format`, `data`, `unwind`, `lsda`, `mod` = writer and module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm`. `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |
+| `x86.emit.x86_emit_function` | `x86/emit/` (`function`, `fp80`, `unwind`, `lsda`, writer), `asm_emit/` (format, data, CFI, unwind solver and module tail) | assembly text; compared whole file with `llvm2mir_compare.py WORKDIR --asm`. `--asm=body` is parsed; MIR input still defaults to full, not Python's `body` |
 
 Known gaps: jump-table numbers are those of selection time (stale if layout reorders two or more table blocks; not hit by the corpus); COFF is rejected as in Python; `X87_CALL__*` result specs are patched in the emitter.
 
@@ -59,7 +59,7 @@ Known gaps: jump-table numbers are those of selection time (stale if layout reor
 Python's `cg_test.py --print-analysis=NAME[,NAME]` prints what analyses say about the MIR as
 `    // name: line` comments under a block's label or after an operation (`mir/notes.py`), so a
 `.mi` test checks them like the rest of the output. Rust has the same mechanism
-(`mir/notes.rs`; the driver's `ANALYSES`, the target-neutral `x86/regalloc/analyses.rs` and its
+(`mir/notes.rs`; the driver's `ANALYSES`, the target-neutral `regalloc/analyses.rs` and its
 x86 bindings `x86/regalloc_analyses.rs`, as Python's `regalloc/analyses.py` and
 `x86/regalloc_analyses.py`). The register allocator's analyses are named
 `regalloc.liveness` (live-in/out per block, in the order liveness found them) and
@@ -74,7 +74,7 @@ Small fixtures: `tests/fixtures/mir_passes/analyses/` (`mir_passes.rs`).
 
 ## Register allocation
 
-In `src/x86/regalloc/`, `mod.rs` supplies the x86 hooks and `driver.rs` runs
+`src/x86/regalloc/mod.rs` supplies the x86 hooks. In `src/regalloc/`, `driver.rs` runs
 `allocate_registers` and the block walk from Python's `regalloc/regalloc.py`.
 The walk requires scheduled MIR with critical edges split and unspillable
 lifetimes repaired. All blocks except the exit must be reachable.

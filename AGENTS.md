@@ -38,7 +38,8 @@ tables; on a fresh checkout or after a pin move it can race, so build twice.
   moved or split modules, removed dead code and experiments. Mirror them on the Rust side where
   the Rust code has a counterpart, so that its names and layout keep following Python's; a pure
   refactoring gets its own pin like any other commit.
-  The AArch64 groundwork listed in TODO.md is deferred until Python compiles hello world end to end.
+  Python now compiles AArch64. Rust is moving common code out of x86 in stages. TODO.md tracks
+  the remaining target interfaces and AArch64 work.
 - Options that change no default output may be skipped; small ones that steer a single pass, such
   as the register allocator's experiments, are worth porting.
 - Output must equal Python's exactly. Rust copies the pinned Python even where it is wrong, until
