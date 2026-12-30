@@ -27,7 +27,7 @@ def test_registers() -> None:
         assert wide.sub_registers[r.AArch64SubReg.sub_32] is narrow
         assert wide.register_units & narrow.register_units == narrow.register_units
     assert not r.R_SP.register_units & r.R_XZR.register_units
-    assert all(reg in RESERVED for reg in (r.R_X16, r.R_LR, r.R_SP, r.R_XZR))
+    assert all(reg in RESERVED for reg in (r.R_LR, r.R_SP, r.R_XZR))
 
 
 def test_integer_operands() -> None:

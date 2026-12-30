@@ -24,7 +24,7 @@ from .gen.features import CPU_FEATURES, IMPLIES
 
 # Reserving X also keeps the overlapping W out of allocation. Keep FP
 # and the incoming return address intact for now. LLVM allocates LR.
-RESERVED = (r.R_X16, r.R_FP, r.R_LR, r.R_SP, r.R_XZR)
+RESERVED = (r.R_FP, r.R_LR, r.R_SP, r.R_XZR)
 
 
 class UnsupportedAttributeError(RefusedInputError):

@@ -27,7 +27,7 @@ from regalloc.check import (
     ValueFlowHooks,
 )
 from regalloc.context import NoRegisterError, RegAllocContext
-from regalloc.liveness import compute_liveness
+from regalloc.liveness import LivenessInfo, compute_liveness
 from regalloc.regalloc import allocate_registers
 
 from .gen import instructions as i
@@ -145,6 +145,39 @@ def _long_recreation(value: Value) -> bool:
     return value.owner.name is MOVaddr
 
 
+def _needs_scratch(function: MIFunction, live: LivenessInfo) -> bool:
+    """Reserve X16 if a scaled stack access could run out of range.
+
+    Count every existing object with padding, both argument areas, twelve
+    saves and rounding of the local and save areas. One eight-byte spill
+    per definition suffices. Each transfer on an edge can also park one
+    register and save one slot to break cycles (regalloc/reconcile.py).
+    """
+    width = 8
+    size = 12 * 8 + 2 * 16
+    incoming = outgoing = 0
+    for slot in function.stack_objects:
+        if slot.incoming_offset is not None:
+            incoming = max(incoming, slot.incoming_offset + slot.size_bytes)
+        elif slot.outgoing_offset is not None:
+            outgoing = max(
+                outgoing, slot.outgoing_offset + max(slot.size_bytes, slot.alignment)
+            )
+        else:
+            size += slot.size_bytes + slot.alignment - 1 + 7
+    size += incoming + outgoing
+    for block in function.blocks:
+        transfers = len(block.ins) * (len(live[block].live_in) + len(block.arguments))
+        size += 8 * (len(block.arguments) + 2 * transfers)
+        for op in block:
+            size += 8 * len(op.results)
+            if op.name in (STACK_LOAD, STACK_STORE):
+                width = min(width, op.props(StackProperties).slot.size_bytes)
+        if size >= width * 4096:
+            return True
+    return False
+
+
 def aarch64_allocate_registers(function: MIFunction) -> None:
     units = 0
     for reg in RESERVED:
@@ -154,8 +187,11 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
     if policy.darwin or "reserve-x18" in policy.features:
         units |= r.R_X18.register_units
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
+    live = compute_liveness(modeled, function)
+    if _needs_scratch(function, live):
+        units |= r.R_X16.register_units
     ctx = RegAllocContext(
-        liveness=compute_liveness(modeled, function),
+        liveness=live,
         unallocatable_units=units,
         unallocatable_modeled=modeled,
         pressure_banks=(

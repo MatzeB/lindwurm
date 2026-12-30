@@ -187,7 +187,9 @@ define i64 @spills(i64 %x) {
   %v6 = call i64 @opaque(i64 %v5)
   %v7 = call i64 @opaque(i64 %v6)
   %v8 = call i64 @opaque(i64 %v7)
-  %v9 = call i64 @opaque(i64 %v8)
+  %byte = trunc i64 %v8 to i8
+  %v9 = call i64 @distant(i64 %v0, i64 %v1, i64 %v2, i64 %v3,
+                           i64 %v4, i64 %v5, i64 %v6, i64 %v7, i8 %byte)
   %v10 = call i64 @opaque(i64 %v9)
   %v11 = call i64 @opaque(i64 %v10)
   %v12 = call i64 @opaque(i64 %v11)
@@ -306,5 +308,24 @@ define i64 @spills(i64 %x) {
   %k13 = xor i32 %k12, %t13
   %narrow = zext i32 %k13 to i64
   %r = add i64 %narrow, %a13
+  ret i64 %r
+}
+
+; The ninth argument lies above the frame, beyond LDRB's 12-bit offset.
+; X16 forms the address above the local array and save area.
+define i64 @distant(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f,
+                    i64 %g, i64 %h, i8 %byte) noinline {
+  %buf = alloca [4096 x i8], align 16
+  call void @fill(ptr %buf, i64 %a)
+  %s = call i64 @sum(ptr %buf)
+  %x = zext i8 %byte to i64
+  %ab = add i64 %s, %b
+  %cd = xor i64 %c, %d
+  %ef = add i64 %e, %f
+  %gh = xor i64 %g, %h
+  %lo = add i64 %ab, %cd
+  %hi = add i64 %ef, %gh
+  %both = xor i64 %lo, %hi
+  %r = add i64 %both, %x
   ret i64 %r
 }

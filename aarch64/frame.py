@@ -7,8 +7,8 @@ regalloc/frame_layout.py: by density, in holes, and sharing storage by
 lifetime regions and spill contents.
 The body sees a constant SP. As llc, a frame of 512 bytes or more, or
 one without locals, moves SP with its first save and last restore
-(pre- and post-indexed), the rest of a large one apart. X16 is reserved
-for addresses that cannot use the load or store's own offset.
+(pre- and post-indexed), the rest of a large one apart. Reserve X16 only
+when a load or store may need a base beyond its own offset range.
 """
 
 from __future__ import annotations
@@ -394,6 +394,7 @@ def _access(
     regs: tuple[Register, ...],
     store: dict[Register, Value] | None = None,
     width: int = 8,
+    scratch: Register | None = None,
 ) -> Operation:
     pair = len(regs) == 2
     if store is not None:
@@ -401,7 +402,12 @@ def _access(
     else:
         name = i.I_LDPXi if pair else LOADS[width * 8].scaled
     if offset >= width * 4096:
-        sp = _add(ops, block, sp, r.R_X16, offset)
+        if scratch is None:
+            assert isinstance(block.parent, MIFunction)
+            raise RefusedInputError(
+                f"@{block.parent.name}: stack offset {offset} needs reserved X16"
+            )
+        sp = _add(ops, block, sp, scratch, offset)
         offset = 0
     op = Operation(name, block, name.properties_type(offset=offset, align=width))
     sub = r.AArch64SubReg.sub_32 if width < 8 else None
@@ -585,7 +591,28 @@ def _replace_setup(op: Operation, state: Value, frame: Frame) -> None:
     invalidate_operation(op)
 
 
-def _lower(op: Operation, sp: Value) -> None:
+def _uses_x16(value: Value) -> bool:
+    reg = assigned_register(value)
+    return reg is not None and bool(reg.register_units & r.R_X16.register_units)
+
+
+def _scratch(function: MIFunction) -> Register | None:
+    """Recheck actual assignments before using X16, including on MIR input."""
+    if not any(
+        slot.offset is not None and slot.offset >= slot.size_bytes * 4096
+        for slot in function.stack_objects
+    ):
+        return None
+    for block in function.blocks:
+        if any(_uses_x16(v) for v in block.arguments):
+            return None
+        for op in block:
+            if any(_uses_x16(v) for v in op.results):
+                return None
+    return r.R_X16
+
+
+def _lower(op: Operation, sp: Value, scratch: Register | None) -> None:
     block = op.block
     ops: list[Operation] = []
     offset = _offset(op.props(StackProperties).slot)
@@ -609,6 +636,7 @@ def _lower(op: Operation, sp: Value) -> None:
             (reg,),
             store,
             op.props(StackProperties).slot.size_bytes,
+            scratch,
         )
         for old, new in zip(op.results, access.results, strict=True):
             replace_uses_with(old, new)
@@ -634,6 +662,7 @@ def lower_aarch64_frame(function: MIFunction) -> None:
     remove_stack_contents(function)
     _remove_lifetimes(function)
     if function.stack_objects:
+        scratch = _scratch(function)
         if frame.size:
             sp, state = _prologue(function, frame)
             _teardowns(function, sp, frame)
@@ -648,5 +677,5 @@ def lower_aarch64_frame(function: MIFunction) -> None:
                 if op.name is FRAME_SETUP:
                     _replace_setup(op, state, frame)
                 elif op.name in (STACK_STORE, STACK_LOAD, STACK_ADDRESS):
-                    _lower(op, sp)
+                    _lower(op, sp, scratch)
     function.add_property(FRAME_LOWERED)

@@ -650,7 +650,13 @@ over the save area (STP or STR pre-indexed) and the last restore moves
 it back (post-indexed), with a separate adjustment for the rest. The
 512-byte limit is llc's, and keeps all save pairs in range. Expand large
 adjustments in shifted and unshifted parts.
-Reserve X16 to form a base for slots beyond the scaled load/store range.
+Reserve X16 for large offsets only if the frame could reach 4096 times
+the narrowest direct stack access. Count both argument areas, padded
+objects, all saves, an eight-byte spill per SSA definition and two
+temporary slots per edge transfer. Spills and saves use eight bytes.
+Taking the address of a local uses the result register as its own
+scratch. Before forming a distant load or store base, check that no
+allocated value uses X16, including when starting from allocated MIR.
 Lower each symbolic operation before block layout and branch relaxation.
 Then `aarch64/pairs.py` joins adjacent loads and stores into LDP and STP
 (doc/aarch64_pairs.md).

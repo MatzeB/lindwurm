@@ -236,42 +236,42 @@ func @main {
 // 	adrp	x15, a10
 // 	add	x15, x15, :lo12:a10
 // 	str	x15, [x1]
-// 	adrp	x17, a11
-// 	add	x17, x17, :lo12:a11
+// 	adrp	x16, a11
+// 	add	x16, x16, :lo12:a11
+// 	str	x16, [x1]
+// 	adrp	x17, a12
+// 	add	x17, x17, :lo12:a12
 // 	str	x17, [x1]
-// 	adrp	x18, a12
-// 	add	x18, x18, :lo12:a12
+// 	adrp	x18, a13
+// 	add	x18, x18, :lo12:a13
 // 	str	x18, [x1]
-// 	adrp	x19, a13
-// 	add	x19, x19, :lo12:a13
+// 	adrp	x19, a14
+// 	add	x19, x19, :lo12:a14
 // 	str	x19, [x1]
-// 	adrp	x20, a14
-// 	add	x20, x20, :lo12:a14
+// 	adrp	x20, a15
+// 	add	x20, x20, :lo12:a15
 // 	str	x20, [x1]
-// 	adrp	x21, a15
-// 	add	x21, x21, :lo12:a15
+// 	adrp	x21, a16
+// 	add	x21, x21, :lo12:a16
 // 	str	x21, [x1]
-// 	adrp	x22, a16
-// 	add	x22, x22, :lo12:a16
+// 	adrp	x22, a17
+// 	add	x22, x22, :lo12:a17
 // 	str	x22, [x1]
-// 	adrp	x23, a17
-// 	add	x23, x23, :lo12:a17
+// 	adrp	x23, a18
+// 	add	x23, x23, :lo12:a18
 // 	str	x23, [x1]
-// 	adrp	x24, a18
-// 	add	x24, x24, :lo12:a18
+// 	adrp	x24, a19
+// 	add	x24, x24, :lo12:a19
 // 	str	x24, [x1]
-// 	adrp	x25, a19
-// 	add	x25, x25, :lo12:a19
+// 	adrp	x25, a20
+// 	add	x25, x25, :lo12:a20
 // 	str	x25, [x1]
-// 	adrp	x26, a20
-// 	add	x26, x26, :lo12:a20
+// 	adrp	x26, a21
+// 	add	x26, x26, :lo12:a21
 // 	str	x26, [x1]
-// 	adrp	x27, a21
-// 	add	x27, x27, :lo12:a21
+// 	adrp	x27, a22
+// 	add	x27, x27, :lo12:a22
 // 	str	x27, [x1]
-// 	adrp	x28, a22
-// 	add	x28, x28, :lo12:a22
-// 	str	x28, [x1]
 // 	adrp	x28, a23
 // 	add	x28, x28, :lo12:a23
 // 	str	x28, [x1]
@@ -296,6 +296,7 @@ func @main {
 // 	str	x13, [x1]
 // 	str	x14, [x1]
 // 	str	x15, [x1]
+// 	str	x16, [x1]
 // 	str	x17, [x1]
 // 	str	x18, [x1]
 // 	str	x19, [x1]
@@ -306,9 +307,6 @@ func @main {
 // 	str	x24, [x1]
 // 	str	x25, [x1]
 // 	str	x26, [x1]
-// 	str	x27, [x1]
-// 	adrp	x27, a22
-// 	add	x27, x27, :lo12:a22
 // 	str	x27, [x1]
 // 	adrp	x27, a23
 // 	add	x27, x27, :lo12:a23
@@ -332,6 +330,7 @@ func @main {
 // 	str	x13, [x1]
 // 	str	x14, [x1]
 // 	str	x15, [x1]
+// 	str	x16, [x1]
 // 	str	x17, [x1]
 // 	str	x18, [x1]
 // 	str	x19, [x1]
@@ -342,9 +341,6 @@ func @main {
 // 	str	x24, [x1]
 // 	str	x25, [x1]
 // 	str	x26, [x1]
-// 	adrp	x0, a21
-// 	add	x0, x0, :lo12:a21
-// 	str	x0, [x1]
 // 	adrp	x0, a22
 // 	add	x0, x0, :lo12:a22
 // 	str	x0, [x1]

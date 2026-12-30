@@ -87,8 +87,8 @@ func @mul_i256 {
 // 	add	x11, x10, x11
 // 	madd	x15, x5, x6, x11
 // 	str	x15, [x0, #16]
-// 	umulh	x17, x3, x8
-// 	madd	x3, x3, x2, x17
+// 	umulh	x16, x3, x8
+// 	madd	x3, x3, x2, x16
 // 	cmp	x13, x12
 // 	ccmp	x9, x13, #0, hs
 // 	csinc	x3, x3, x3, hs

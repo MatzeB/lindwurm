@@ -6,7 +6,10 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i6
 data {
 declare void @temporary() nounwind
 declare void @reserved() nounwind
+declare void @below() nounwind
+declare void @at_limit() nounwind
 }
+g = import generic
 a = import aarch64
 func @temporary scheduled {
   attributes nounwind
@@ -25,11 +28,11 @@ func @temporary scheduled {
 // func @temporary scheduled registers_assigned {
 //   attributes nounwind
 //   ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
-//     %a:a.gpr64[a.x17] = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
-//     %b:a.gpr64[a.x18] = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
-//     %c:a.gpr64[a.x19] = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
-//     %d:a.gpr64[a.x17] = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
-//     %e:a.gpr64[a.x19] = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+//     %a:a.gpr64[a.x16] = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+//     %b:a.gpr64[a.x17] = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+//     %c:a.gpr64[a.x18] = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+//     %d:a.gpr64[a.x16] = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+//     %e:a.gpr64[a.x18] = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
 //     %f:a.gpr64[a.x0] = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
 //     a.RET %lr:a.lr
 //     > ^exit %s, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
@@ -53,14 +56,94 @@ func @reserved scheduled {
 // func @reserved scheduled registers_assigned {
 //   attributes nounwind "target-features"="+reserve-x18"
 //   ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
-//     %a:a.gpr64[a.x17] = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
-//     %b:a.gpr64[a.x19] = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
-//     %c:a.gpr64[a.x20] = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
-//     %d:a.gpr64[a.x17] = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
-//     %e:a.gpr64[a.x20] = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+//     %a:a.gpr64[a.x16] = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+//     %b:a.gpr64[a.x17] = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+//     %c:a.gpr64[a.x19] = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+//     %d:a.gpr64[a.x16] = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+//     %e:a.gpr64[a.x19] = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
 //     %f:a.gpr64[a.x0] = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
 //     a.RET %lr:a.lr
 //     > ^exit %s, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
 //   ^exit(%state:state, %outx0:a.x0, %outx1:a.x1, %outx2:a.x2, %outx3:a.x3, %outx4:a.x4, %outx5:a.x5, %outx6:a.x6, %outx7:a.x7, %outx8:a.x8, %outx9:a.x9, %outx10:a.x10, %outx11:a.x11, %outx12:a.x12, %outx13:a.x13, %outx14:a.x14, %outx15:a.x15):
+// }
+// g = import generic
+// ```
+// A byte store reaches 4096 bytes. Add 128 bytes for saves and
+// alignment and eight each for 44 definitions and 2 * 17 transfers.
+// The last byte brings the estimate to 4095 below and 4096 at_limit.
+func @below scheduled {
+  attributes nounwind
+  ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
+    %fs:state = g.frame_setup %s:state
+    %st:state = a.stack_store [stack] %x0:a.gpr64, %fs:state
+    %a:a.gpr64 = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+    %b:a.gpr64 = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+    %c:a.gpr64 = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+    %d:a.gpr64 = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+    %e:a.gpr64 = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+    %f:a.gpr64 = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
+    a.RET %lr:a.lr
+    > ^exit %st, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
+  ^exit(%state:state, %outx0:a.x0, %outx1:a.x1, %outx2:a.x2, %outx3:a.x3, %outx4:a.x4, %outx5:a.x5, %outx6:a.x6, %outx7:a.x7, %outx8:a.x8, %outx9:a.x9, %outx10:a.x10, %outx11:a.x11, %outx12:a.x12, %outx13:a.x13, %outx14:a.x14, %outx15:a.x15):
+  frame {
+    stack: size=1, align=1, outgoing=3342
+  }
+}
+// ```output
+// func @below scheduled registers_assigned {
+//   attributes nounwind
+//   ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
+//     %fs:state = g.frame_setup %s:state
+//     %st:state = a.stack_store [stack] %x0:a.gpr64, %fs:state
+//     %a:a.gpr64[a.x16] = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+//     %b:a.gpr64[a.x17] = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+//     %c:a.gpr64[a.x18] = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+//     %d:a.gpr64[a.x16] = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+//     %e:a.gpr64[a.x18] = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+//     %f:a.gpr64[a.x0] = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
+//     a.RET %lr:a.lr
+//     > ^exit %st, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
+//   ^exit(%state:state, %outx0:a.x0, %outx1:a.x1, %outx2:a.x2, %outx3:a.x3, %outx4:a.x4, %outx5:a.x5, %outx6:a.x6, %outx7:a.x7, %outx8:a.x8, %outx9:a.x9, %outx10:a.x10, %outx11:a.x11, %outx12:a.x12, %outx13:a.x13, %outx14:a.x14, %outx15:a.x15):
+//   frame {
+//     stack: size=1, align=1, outgoing=3342
+//   }
+// }
+// ```
+func @at_limit scheduled {
+  attributes nounwind
+  ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
+    %fs:state = g.frame_setup %s:state
+    %st:state = a.stack_store [stack] %x0:a.gpr64, %fs:state
+    %a:a.gpr64 = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+    %b:a.gpr64 = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+    %c:a.gpr64 = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+    %d:a.gpr64 = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+    %e:a.gpr64 = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+    %f:a.gpr64 = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
+    a.RET %lr:a.lr
+    > ^exit %st, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
+  ^exit(%state:state, %outx0:a.x0, %outx1:a.x1, %outx2:a.x2, %outx3:a.x3, %outx4:a.x4, %outx5:a.x5, %outx6:a.x6, %outx7:a.x7, %outx8:a.x8, %outx9:a.x9, %outx10:a.x10, %outx11:a.x11, %outx12:a.x12, %outx13:a.x13, %outx14:a.x14, %outx15:a.x15):
+  frame {
+    stack: size=1, align=1, outgoing=3343
+  }
+}
+// ```output
+// func @at_limit scheduled registers_assigned {
+//   attributes nounwind
+//   ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
+//     %fs:state = g.frame_setup %s:state
+//     %st:state = a.stack_store [stack] %x0:a.gpr64, %fs:state
+//     %a:a.gpr64[a.x17] = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+//     %b:a.gpr64[a.x18] = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+//     %c:a.gpr64[a.x19] = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+//     %d:a.gpr64[a.x17] = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+//     %e:a.gpr64[a.x19] = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+//     %f:a.gpr64[a.x0] = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
+//     a.RET %lr:a.lr
+//     > ^exit %st, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
+//   ^exit(%state:state, %outx0:a.x0, %outx1:a.x1, %outx2:a.x2, %outx3:a.x3, %outx4:a.x4, %outx5:a.x5, %outx6:a.x6, %outx7:a.x7, %outx8:a.x8, %outx9:a.x9, %outx10:a.x10, %outx11:a.x11, %outx12:a.x12, %outx13:a.x13, %outx14:a.x14, %outx15:a.x15):
+//   frame {
+//     stack: size=1, align=1, outgoing=3343
+//   }
 // }
 // ```
