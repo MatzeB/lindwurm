@@ -2212,6 +2212,36 @@ fn carried_preferences(
                 .cloned(),
         );
     }
+    if !units.is_empty() {
+        let loop_id = flow.loops.node_to_loop[&block];
+        // A recipe used only by edges can be recreated at the transfer,
+        // after the last clobber. Every pending input must allow this.
+        let mut seen = crate::hash::HashSet::default();
+        if cx
+            .block(block)
+            .incoming()
+            .iter()
+            .copied()
+            .filter(|&edge| !allocated.contains(&cx.edge(edge).source))
+            .map(|edge| value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number()]))
+            .filter(|&value| seen.insert(value))
+            .all(|value| {
+                is_rematerializable(cx, value)
+                    && !ctx.loop_members[&loop_id].contains(&value_block(cx, value))
+                    && !ctx
+                        .loop_rematerialization
+                        .get(&value)
+                        .is_some_and(|m| m.contains_key(&loop_id))
+                    && cx
+                        .value(value)
+                        .uses()
+                        .iter()
+                        .all(|&id| matches!(cx.operand(id).owner, crate::ir::OperandOwner::Edge(_)))
+            })
+        {
+            units = RegisterUnits::EMPTY;
+        }
+    }
     (units, hints)
 }
 
