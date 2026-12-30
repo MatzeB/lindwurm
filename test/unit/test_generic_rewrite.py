@@ -13,6 +13,7 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_rewrite import (
     GENERIC_REWRITES,
     GENERIC_RULES,
+    R_EXTEND_THROUGH_ADD,
     R_FOLD_CONSTANT_SELECT,
     GenericRewriteContext,
     GenericRewritePolicy,
@@ -616,3 +617,35 @@ def test_extensions_of_extensions_fold(
         }}
     """)
     assert operations == expected
+
+
+@pytest.mark.parametrize(
+    ("inner", "expected"),
+    [
+        # The i8 fits the i16: its i64 extension is the i16's, the add widens
+        # (the old trunc is left unread, a new one stands for the narrow add).
+        ("i8", ["sext", "add 1", "trunc", "trunc"]),
+        # The i32 does not: the i16's extension is not the i32's, the add stays.
+        ("i32", ["sext", "trunc", "add 1", "sext"]),
+    ],
+)
+def test_extension_through_add_reuses_only_a_narrower_source(
+    inner: str, expected: list[str]
+) -> None:
+    # The simplifier would fold the trunc of the sext first; the rule alone
+    # must not take the i64 for the extension of the truncated value.
+    assert (
+        _rewritten(
+            f"""
+        define i64 @f({inner} %z) {{
+          %s = sext {inner} %z to i64
+          %t = trunc i64 %s to i16
+          %a = add nsw i16 %t, 1
+          %r = sext i16 %a to i64
+          ret i64 %r
+        }}
+    """,
+            rewrites=rewrites_of(R_EXTEND_THROUGH_ADD),
+        )
+        == expected
+    )

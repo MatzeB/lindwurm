@@ -2407,10 +2407,15 @@ def _only_indexes(value: Value) -> bool:
 def _sign_extended(source: Value, wide: IntegerType) -> Value | None:
     """`source` sign-extended to `wide`, if computed where it dominates
     every reader of `source`: the truncation's operand where `source` truncates a sign
-    extension, or a `sext` of `source` in its own block."""
+    extension of a value no wider than `source`, or a `sext` of `source` in
+    its own block."""
     if g.matches(source, ops.I_Trunc):
         inner = g.operation(source).operands[0].value
-        if g.matches(inner, ops.I_SExt) and g.value_type(inner) == wide:
+        if (
+            g.matches(inner, ops.I_SExt)
+            and g.value_type(inner) == wide
+            and g.integer_bits(g.input_value(inner, 0)) <= g.integer_bits(source)
+        ):
             return inner
     owner = source.owner
     home = owner if isinstance(owner, Block) else g.operation(source).block
