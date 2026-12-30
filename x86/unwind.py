@@ -37,12 +37,12 @@ call some location; none at a call is an error.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from enum import Enum
+from dataclasses import dataclass
 from functools import partial
 from itertools import starmap
 from typing import cast
 
+from asm_emit.cfi import CFIDirective, CFIKind, CFIRows
 from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, Value, successor_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
@@ -84,50 +84,9 @@ from .stack_probe import I_STACK_PROBE_FIXED, StackProbeProperties
 from .traits import MAY_STORE
 
 
-class CFIKind(Enum):
-    # CFA = register + offset.
-    DEF_CFA = "def_cfa"
-    # CFA = the CFA's register + offset.
-    DEF_CFA_OFFSET = "def_cfa_offset"
-    # CFA = register + the CFA's offset.
-    DEF_CFA_REGISTER = "def_cfa_register"
-    # The caller's value of register is at CFA + offset.
-    OFFSET = "offset"
-    # The caller's value of register is in register `other`.
-    REGISTER = "register"
-    # The caller's value of register is in itself, the CIE's rule.
-    RESTORE = "restore"
-    # The caller's value of register is lost.
-    UNDEFINED = "undefined"
-
-
-_WITH_OFFSET = frozenset((CFIKind.DEF_CFA, CFIKind.DEF_CFA_OFFSET, CFIKind.OFFSET))
-
-
-@dataclass(slots=True, frozen=True)
-class CFIDirective:
-    kind: CFIKind
-    register: Register | None = None
-    offset: int = 0
-    other: Register | None = None
-
-    def assembly(self) -> str:
-        arguments = [
-            f"%{register.asmname}"
-            for register in (self.register, self.other)
-            if register is not None
-        ]
-        if self.kind in _WITH_OFFSET:
-            arguments.append(f"{self.offset:d}")
-        return f".cfi_{self.kind.value} {', '.join(arguments)}"
-
-
-@dataclass(slots=True)
-class CFIRows:
-    """The directives at the top of blocks and after operations."""
-
-    at_top: dict[Block, list[CFIDirective]] = field(default_factory=dict)
-    after: dict[Operation, list[CFIDirective]] = field(default_factory=dict)
+def x86_cfi_register(register: Register) -> str:
+    """How `.cfi_*` directives name an x86 register: `%rbp`."""
+    return f"%{register.asmname}"
 
 
 # The return address the call pushed: on entry RSP is 8 below the CFA.
@@ -712,5 +671,5 @@ def cfi_notes(function: MIFunction) -> Notes:
     rows = cfi_rows(function, conditional_tails(function).layout)
     for item, directives in (*rows.at_top.items(), *rows.after.items()):
         for directive in directives:
-            notes.add(item, directive.assembly())
+            notes.add(item, directive.assembly(x86_cfi_register))
     return notes

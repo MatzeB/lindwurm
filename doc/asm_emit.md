@@ -63,6 +63,17 @@ else differs is the target's own: instructions and operands, jump table
 entries, the preamble (x86's `.att_syntax`), and Mach-O's `.build_version`,
 which llc writes for both targets and our x86 emission leaves out.
 
+## Call frame information
+
+A function with unwind tables gets `.cfi_*` directives, which the
+assembler turns into `.eh_frame` (or compact unwind on Mach-O). Their form
+is the same for every target: asm_emit/cfi.py has the kinds
+(`CFIKind`), a directive with its registers and offset (`CFIDirective`)
+and where they go in a laid-out function (`CFIRows`). A directive takes
+the target's spelling of registers when it is written
+(`CFIDirective.assembly()`: `%rbp` on x86, `x29` on AArch64). Which
+directives a function needs is the target's analysis (doc/x86_unwind.md).
+
 ## Module footer
 
 `emit_module_footer()` ends a module. On ELF it declares a non-executable

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TextIO, TypeVar, cast
 
+from asm_emit.cfi import CFIDirective, CFIRows
 from asm_emit.elf_sections import ELFSections, SectionKind
 from asm_emit.format import (
     ASSEMBLY_FORMATS,
@@ -170,7 +171,7 @@ from .stack_probe import (
     StackProbeProperties,
 )
 from .traits import LOCK_PREFIX
-from .unwind import CFIDirective, CFIRows, cfi_rows
+from .unwind import cfi_rows, x86_cfi_register
 
 # x86 fills the padding in front of a function with `nop`s, as llc does.
 _X86_SYNTAX = replace(GENERIC_SYNTAX, code_fill="0x90")
@@ -1175,7 +1176,7 @@ def _emit_conditional(
 
 def _emit_cfi(ctx: _EmitContext, directives: Iterable[CFIDirective]) -> None:
     for directive in directives:
-        ctx.out.write(f"\t{directive.assembly()}\n")
+        ctx.out.write(f"\t{directive.assembly(x86_cfi_register)}\n")
 
 
 # The fetch line a line run is kept within (`MIBlockProperties.line_run`),
