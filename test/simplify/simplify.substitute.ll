@@ -15,3 +15,20 @@ define i1 @implied(i32 %x) {
   %r = and i1 %eq, %ge
   ret i1 %r
 }
+
+; At x = -2 the flagged sum is poison. Replacing the select with that
+; sum would turn a defined result into poison.
+define i8 @keep_guard(i8 %x) {
+  %eq = icmp eq i8 %x, -2
+  %sum = add nuw nsw i8 %x, 4
+  %r = select i1 %eq, i8 2, i8 %sum
+  ret i8 %r
+}
+
+; In the other arm a poison result may be refined.
+define i8 @refine(i8 %x) {
+  %eq = icmp eq i8 %x, -2
+  %sum = add nuw nsw i8 %x, 4
+  %r = select i1 %eq, i8 %sum, i8 2
+  ret i8 %r
+}
