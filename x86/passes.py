@@ -12,20 +12,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import partial
-from math import inf
 from typing import Literal, cast
 
-from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
 from asm_emit.elf_sections import SectionOptions, function_section_prefix
-from graph.loops import LoopInfo, compute_loopinfo
-from ir.ir import (
-    Block,
-    BlockEdge,
-    Operation,
-    Value,
-    predecessor_blocks,
-    successor_blocks,
-)
+from ir.ir import Block, BlockEdge, Operation, Value
 from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
 from isel.aggregates import split_aggregates
@@ -42,7 +32,6 @@ from isel.wide_integers import lower_wide_integers
 from llvm_ir.target import ObjectFormat
 from mir import analyses
 from mir.arbitrary import localize_unallocated_arbitrary
-from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_critical_edges, split_edges
 from mir.emitted_blocks import emits_nothing
 from mir.mifunction import COLD, REGISTERS_ASSIGNED, MIFunction
@@ -56,7 +45,7 @@ from passes.stages import StageContext as GenericStageContext
 from passes.stages import detach_stage, emit_stage, select_stage, transfer_stage
 from regalloc.stack_ssa import remove_stack_contents
 from scheduler.block_layout import LayoutTies, layout_blocks
-from scheduler.block_merging import CommonTails, merge_identical_blocks
+from scheduler.block_merging import CommonTails, block_visits, merge_identical_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.flag_producers import hoist_flag_producers
 from scheduler.pressure import PressureScheduleStatistics, schedule_pressure
@@ -195,24 +184,6 @@ def x86_duplicate_return_blocks(
         analyses.preserve_flow(am)
 
 
-def _visits(
-    loops: LoopInfo[Block], frequencies: BlockFrequencyInfo[Block], block: Block
-) -> float:
-    loop = loops.node2loop.get(block)
-    if loop is None or loop.depth:
-        return inf
-    return frequencies.frequency(block)
-
-
-def _block_visits(function: MIFunction) -> Callable[[Block], float]:
-    """How often each block runs per call of `function` by the static
-    frequencies: at most once outside loops, and unknown in them, where the
-    estimate may be off by a trip count."""
-    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
-    return partial(_visits, loops, frequencies)
-
-
 @managed_pass
 def x86_merge_identical_blocks(
     function: MIFunction,
@@ -236,7 +207,7 @@ def x86_merge_identical_blocks(
         tails = CommonTails(
             common_tails,
             common_tail_frequency,
-            partial(_block_visits, function),
+            partial(block_visits, function),
             partial(unwind_state_after, function),
             make_jump,
         )

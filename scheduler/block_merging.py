@@ -73,9 +73,23 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, fields
+from functools import partial
+from math import inf
 
+from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
 from analysis.branch_probability import probabilities_from_weights
-from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Type, Value
+from graph.loops import LoopInfo, compute_loopinfo
+from ir.ir import (
+    Block,
+    BlockEdge,
+    BlockEdgeOperand,
+    Operation,
+    OpOperand,
+    Type,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
 from ir.mutate import (
     invalidate_operation,
     remove_edge,
@@ -83,6 +97,7 @@ from ir.mutate import (
     set_edge_source,
 )
 from mir.arbitrary import ARBITRARY, localize_unallocated_arbitrary
+from mir.branch_probability import mir_branch_probabilities
 from mir.infinite_loops import never_reached
 from mir.jump_table import block_jump_table, remap_jump_table_edges
 from mir.mifunction import (
@@ -714,6 +729,24 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
                 visits[keeper] += frequency
                 shared += 1
     return shared
+
+
+def _visits(
+    loops: LoopInfo[Block], frequencies: BlockFrequencyInfo[Block], block: Block
+) -> float:
+    loop = loops.node2loop.get(block)
+    if loop is None or loop.depth:
+        return inf
+    return frequencies.frequency(block)
+
+
+def block_visits(function: MIFunction) -> Callable[[Block], float]:
+    """How often each block runs per call of `function` by the static
+    frequencies, for `CommonTails.visits`: at most once outside loops, and
+    unknown in them, where the estimate may be off by a trip count."""
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
+    return partial(_visits, loops, frequencies)
 
 
 def merge_identical_blocks(
