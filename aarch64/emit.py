@@ -93,12 +93,14 @@ from .isel.jump_tables import (
 from .operands import (
     Displacement,
     ExtendOperand,
+    FPImmediateOperand,
     ImmediateOperand,
     LogicalImmediateOperand,
     PageOperand,
     PageReference,
     ShiftOperand,
     decode_logical,
+    fp_immediate_value,
 )
 from .stack import (
     GUARD_DIRECT,
@@ -303,9 +305,9 @@ def _memory(
             if isinstance(offset, PageReference)
             else f"#{offset}"
         )
-    if name in (i.I_STPQi, i.I_STPDi, i.I_STPXi, i.I_STPWi):
+    if name in (i.I_STPQi, i.I_STPDi, i.I_STPSi, i.I_STPXi, i.I_STPWi):
         registers += f", {_input(op, 1).asmname}"
-    elif name in (i.I_LDPQi, i.I_LDPDi, i.I_LDPXi, i.I_LDPWi, i.I_LDPSWi):
+    elif name in (i.I_LDPQi, i.I_LDPDi, i.I_LDPSi, i.I_LDPXi, i.I_LDPWi, i.I_LDPSWi):
         second = encoded_register(op.results[1].type, assigned_register(op.results[1]))
         assert second is not None
         registers += f", {second.asmname}"
@@ -457,6 +459,11 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
                 args.append(f"{kind} #{field & 63}")
             elif name in (i.I_ORRWrs, i.I_ORRXrs) and inputs[0] in (r.R_WZR, r.R_XZR):
                 return f"mov\t{rd.asmname}, {inputs[1].asmname}"
+        elif name is i.I_MOVID:
+            mask = sum(0xFF << (8 * k) for k in range(8) if field >> k & 1)
+            args.append(f"#{mask:#018x}")
+        elif isinstance(spec, FPImmediateOperand):
+            args.append(f"#{fp_immediate_value(field):.8f}")
         elif isinstance(spec, ExtendOperand):
             kind = "sxt" if field & 32 else "uxt"
             suffix = "bhw"[(field >> 3) & 3]

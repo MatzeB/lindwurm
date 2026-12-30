@@ -36,33 +36,38 @@ _MEMORY = (
     "STRW",
     "STRX",
     "STRQ",
+    "LDRS",
+    "LDRD",
+    "STRS",
+    "STRD",
 )
 _WRITEBACK = (
     *(
         base + when
-        for base in (*_MEMORY, "STPQ", "LDPQ", "STPX", "LDPX", "STPW", "LDPW", "LDPSW")
+        for base in (
+            *_MEMORY,
+            "STPQ",
+            "LDPQ",
+            "STPD",
+            "LDPD",
+            "STPS",
+            "LDPS",
+            "STPX",
+            "LDPX",
+            "STPW",
+            "LDPW",
+            "LDPSW",
+        )
         for when in ("pre", "post")
     ),
-    "LDPDpost",
-    "STPDpre",
-    "LDRDpost",
-    "STRDpre",
 )
 _MEMORY_OPCODES = (
-    *(
-        prefix + kind + suffix
-        for kind in "SD"
-        for prefix, suffix in (
-            ("STR", "ui"),
-            ("LDR", "ui"),
-            ("STUR", "i"),
-            ("LDUR", "i"),
-        )
-    ),
     "STPQi",
     "LDPQi",
     "STPDi",
     "LDPDi",
+    "STPSi",
+    "LDPSi",
     "STPXi",
     "LDPXi",
     "STPWi",
@@ -111,6 +116,13 @@ PREFETCH_OPCODES = ("PRFMui", "PRFUMi", "PRFMroW", "PRFMroX")
 OPCODES = (
     "FMOVSr",
     "FMOVDr",
+    "FMOVSi",
+    "FMOVDi",
+    "FMOVWSr",
+    "FMOVXDr",
+    "FMOVSWr",
+    "FMOVDXr",
+    "MOVID",
     "ORRv16i8",
     "MOVIv16b_ns",
     "DUPv16i8gpr",
@@ -270,6 +282,8 @@ _IMMEDIATES = {
     "movimm32_shift": (1, 16),
     "movimm64_shift": (2, 16),
     "barrier_op": (4, 1),
+    # MOVI D: each bit sets one byte of the result.
+    "simdimmtype10": (8, 1),
 }
 
 
@@ -377,6 +391,10 @@ def write_instruction(
                 specs.append(f"OP_{field}=ImmediateOperand({field!r}, 1)")
                 fields.append(field)
             continue
+        if kind in ("fpimm32", "fpimm64"):
+            specs.append(f"OP_{key}=FPImmediateOperand({key!r}, 8)")
+            fields.append(key)
+            continue
         if kind in ("logical_imm32", "logical_imm64"):
             width = 32 if kind == "logical_imm32" else 64
             specs.append(f"OP_{key}=LogicalImmediateOperand({key!r}, {width})")
@@ -469,7 +487,8 @@ from dataclasses import dataclass
 from ir.ir import TERMINATOR
 from mir.mioperation import (ControlFlowShape, MIOperationProperties,
     ReadRegister, WriteRegister, ReadState, WriteState, mioperation_name)
-from aarch64.operands import (ImmediateOperand, LogicalImmediateOperand, ShiftOperand,
+from aarch64.operands import (FPImmediateOperand, ImmediateOperand,
+    LogicalImmediateOperand, ShiftOperand,
     PageOperand,LowOperand,PageReference,MemoryProperties,ExtendOperand)
 from aarch64.gen import registers as r
 """)

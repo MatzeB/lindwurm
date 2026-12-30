@@ -13,7 +13,8 @@ operations to instructions are selection rules and stay with the selection
 `Forms` names the four addressing forms of an integer transfer: base plus
 scaled unsigned immediate, base plus unscaled signed byte displacement,
 base plus W or X index. `LOADS` and `STORES` hold them by width in bits,
-`SIGNED_LOADS` by width in memory and in the register. `WRITEBACK_FORMS`
+`SIGNED_LOADS` by width in memory and in the register, `FLOAT_LOADS` and
+`FLOAT_STORES` those of S and D registers by width. `WRITEBACK_FORMS`
 maps each base-plus-immediate single and pair to its pre- and post-indexed
 form, `POST_INDEXED` collects the latter. `INDEX_SHIFT` gives the shift
 assembly prints for a register-indexed form scaled by its width.
@@ -338,6 +339,20 @@ SIGNED_LOADS: Mapping[tuple[int, int], Forms] = frozendict(
     }
 )
 
+_I = instructions
+FLOAT_LOADS: Mapping[int, Forms] = frozendict(
+    {
+        32: Forms(_I.I_LDRSui, _I.I_LDURSi, _I.I_LDRSroW, _I.I_LDRSroX),
+        64: Forms(_I.I_LDRDui, _I.I_LDURDi, _I.I_LDRDroW, _I.I_LDRDroX),
+    }
+)
+FLOAT_STORES: Mapping[int, Forms] = frozendict(
+    {
+        32: Forms(_I.I_STRSui, _I.I_STURSi, _I.I_STRSroW, _I.I_STRSroX),
+        64: Forms(_I.I_STRDui, _I.I_STURDi, _I.I_STRDroW, _I.I_STRDroX),
+    }
+)
+
 # The scaled and unscaled base-plus-immediate forms share the same
 # pre/post-indexed variants.
 _SINGLE_WRITEBACK = (
@@ -356,6 +371,10 @@ _SINGLE_WRITEBACK = (
     (SIGNED_LOADS[16, 32], I_LDRSHWpre, I_LDRSHWpost),
     (SIGNED_LOADS[16, 64], I_LDRSHXpre, I_LDRSHXpost),
     (SIGNED_LOADS[32, 64], I_LDRSWpre, I_LDRSWpost),
+    (FLOAT_LOADS[32], _I.I_LDRSpre, _I.I_LDRSpost),
+    (FLOAT_LOADS[64], _I.I_LDRDpre, I_LDRDpost),
+    (FLOAT_STORES[32], _I.I_STRSpre, _I.I_STRSpost),
+    (FLOAT_STORES[64], I_STRDpre, _I.I_STRDpost),
 )
 WRITEBACK_FORMS: Mapping[OperationName, tuple[MIOperationName, MIOperationName]] = (
     frozendict(
@@ -366,6 +385,10 @@ WRITEBACK_FORMS: Mapping[OperationName, tuple[MIOperationName, MIOperationName]]
                 for name in (forms.scaled, forms.unscaled)
             },
             I_LDPQi: (I_LDPQpre, I_LDPQpost),
+            _I.I_LDPSi: (_I.I_LDPSpre, _I.I_LDPSpost),
+            _I.I_STPSi: (_I.I_STPSpre, _I.I_STPSpost),
+            I_LDPDi: (_I.I_LDPDpre, I_LDPDpost),
+            I_STPDi: (I_STPDpre, _I.I_STPDpost),
             I_STPQi: (I_STPQpre, I_STPQpost),
             I_LDPXi: (I_LDPXpre, I_LDPXpost),
             I_STPXi: (I_STPXpre, I_STPXpost),
@@ -389,6 +412,8 @@ INDEX_SHIFT: Mapping[OperationName, int] = frozendict(
             *LOADS.items(),
             *STORES.items(),
             *((k[0], v) for k, v in SIGNED_LOADS.items()),
+            *FLOAT_LOADS.items(),
+            *FLOAT_STORES.items(),
         )
         for name in (forms.word, forms.double)
     }
@@ -401,6 +426,16 @@ PAIRED: Mapping[OperationName, tuple[bool, int, MIOperationName]] = frozendict(
             name: (True, bits // 8, pair)
             for bits, pair in ((128, I_LDPQi), (64, I_LDPXi), (32, I_LDPWi))
             for name in (LOADS[bits].scaled, LOADS[bits].unscaled)
+        },
+        **{
+            name: (True, bits // 8, pair)
+            for bits, pair in ((64, I_LDPDi), (32, _I.I_LDPSi))
+            for name in (FLOAT_LOADS[bits].scaled, FLOAT_LOADS[bits].unscaled)
+        },
+        **{
+            name: (False, bits // 8, pair)
+            for bits, pair in ((64, I_STPDi), (32, _I.I_STPSi))
+            for name in (FLOAT_STORES[bits].scaled, FLOAT_STORES[bits].unscaled)
         },
         **dict.fromkeys(
             (SIGNED_LOADS[32, 64].scaled, SIGNED_LOADS[32, 64].unscaled),
@@ -441,6 +476,10 @@ PLAIN_ACCESS_BYTES: Mapping[OperationName, int] = frozendict(
         },
         I_LDPQi: 32,
         I_STPQi: 32,
+        I_LDPDi: 16,
+        I_STPDi: 16,
+        _I.I_LDPSi: 8,
+        _I.I_STPSi: 8,
         I_LDPXi: 16,
         I_STPXi: 16,
         I_LDPWi: 8,

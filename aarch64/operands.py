@@ -56,6 +56,41 @@ class ImmediateOperand(MIOperandSpec):
 
 
 @dataclass(slots=True, frozen=True)
+class FPImmediateOperand(ImmediateOperand):
+    """The eight-bit immediate of FMOV: a sign, three bits of exponent and
+    four of fraction (`encode_fp_immediate()`)."""
+
+
+def encode_fp_immediate(bits: int, width: int) -> int | None:
+    """The FMOV immediate of the float (width 32) or double (64) with these
+    bits, or None if FMOV cannot make it: +-(16 + f) / 16 * 2**e for f in
+    0..15 and e in -3..4."""
+    fraction_bits = 23 if width == 32 else 52
+    exponent_bits = width - 1 - fraction_bits
+    bias = (1 << (exponent_bits - 1)) - 1
+    sign = bits >> (width - 1)
+    exponent = (bits >> fraction_bits) & ((1 << exponent_bits) - 1)
+    fraction = bits & ((1 << fraction_bits) - 1)
+    if fraction & ((1 << (fraction_bits - 4)) - 1) or not -3 <= exponent - bias <= 4:
+        return None
+    # The exponent field is NOT(b):b...b:c:d, so b:c:d is (e - 1) mod 8.
+    return (
+        (sign << 7)
+        | (((exponent - bias - 1) & 7) << 4)
+        | (fraction >> (fraction_bits - 4))
+    )
+
+
+def fp_immediate_value(imm: int) -> float:
+    """The number an FMOV immediate stands for."""
+    fraction = 16 + (imm & 15)
+    exponent = (imm >> 4) & 7
+    exponent = exponent + 1 if exponent <= 3 else exponent - 7
+    value = fraction / 16 * 2.0**exponent
+    return -value if imm >> 7 else value
+
+
+@dataclass(slots=True, frozen=True)
 class ExtendOperand(ImmediateOperand):
     """A W input extended before a shift of zero through four bits."""
 
