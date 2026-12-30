@@ -113,7 +113,19 @@ ATOMIC_OPCODES = (*_ORDERED, *_LSE)
 
 PREFETCH_OPCODES = ("PRFMui", "PRFUMi", "PRFMroW", "PRFMroX")
 
+_HORIZONTAL = tuple(
+    f"{op}Vv{size // bits}i{bits}v"
+    for op in ("ADD", "SMIN", "SMAX", "UMIN", "UMAX")
+    for size in (64, 128)
+    for bits in (8, 16, 32)
+    if size != 2 * bits
+)
+
 OPCODES = (
+    *_HORIZONTAL,
+    *(f"{op}Pv2i32" for op in ("ADD", "SMIN", "SMAX", "UMIN", "UMAX")),
+    "ADDPv2i64p",
+    "ADDPv16i8",
     "FMOVSr",
     "FMOVDr",
     "FMOVSi",
@@ -557,6 +569,10 @@ def write_instruction(
     for i, (arg, key) in enumerate(outputs):
         kind = operand_def(arg)
         cls = register_class(data, data[kind])["!name"]
+        # Horizontal operations write a scalar B, H or S and clear
+        # the rest. Keep the result in D through the low-lane transfer.
+        if name in _HORIZONTAL:
+            cls = "FPR64"
         if low_lane and name.startswith("INSvi"):
             cls = "FPR64"
         if cls not in CLASSES or key is None or arg["kind"] != "def":

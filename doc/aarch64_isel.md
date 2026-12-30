@@ -1573,3 +1573,11 @@ the compare and the blend as two-cycle operations.
 Widen from D to Q with SSHLL or USHLL by zero, and take the low bits
 of Q lanes with XTN. These operate on the same number of lanes at
 twice or half the element width. The V2 latency is two cycles each.
+
+NEON horizontal sums use ADDV for bytes, halfwords and four words.
+Pairs use ADDP instead. The same distinction applies to integer minima
+and maxima up to word lanes. Keep a scalar B, H or S result in a D
+register through its low-lane transfer. LLVM's V2 model gives ADDP
+two cycles, ADDV of 16 bytes six and UMAXV of eight bytes five.
+Without SVE, reduce logical operations by combining halves with EXT
+and the corresponding bitwise operation.

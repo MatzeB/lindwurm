@@ -203,6 +203,7 @@ from .memory import (
     _transfer,
 )
 from .overflow import OVERFLOW_BIT
+from .reductions import reduction
 from .tail_calls import find_tail_calls
 from .vector_legalize import VECTOR_BINARY
 from .vectors import (
@@ -393,7 +394,7 @@ def _check_operation(
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
         if native_funnel(op) is not None or name.startswith(OVERFLOW_BIT):
             return
-        if vector_builtin(op) is not None:
+        if vector_builtin(op) is not None or reduction(op) is not None:
             return
         if name in CRC32:
             policy = function.policy

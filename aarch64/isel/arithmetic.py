@@ -183,6 +183,7 @@ from .matchers import (
     native_funnel,
 )
 from .pages import direct_page
+from .reductions import horizontal, reduction
 from .vectors import vector_builtin, vector_width
 
 
@@ -610,6 +611,8 @@ def _variable_funnel(
 
 
 def _builtin(ctx: Context, op: Operation) -> Value:
+    if form := reduction(op):
+        return horizontal(ctx, g.call_arguments(op)[0], *form)
     if instruction := vector_builtin(op):
         # ABS chooses the wrapping result for INT_MIN even where the
         # intrinsic permits poison. Its second argument is an immarg.

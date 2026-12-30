@@ -83,6 +83,7 @@ from .instruction_lists import (
     INLINE_ASM,
     LANE_OPERATIONS,
     POST_INDEXED,
+    REDUCTION_FORMS,
     TLS_LENGTHS,
     VECTOR_FORMS,
     VECTOR_IMMEDIATES,
@@ -430,6 +431,16 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         if mnemonic == "dup":
             dst = f"v{dst[1:]}.{size // lane}{elem}"
         return f"{mnemonic}\t{dst}, v{source[1:]}.{elem}[{idx}]"
+    if isinstance(name, MIOperationName) and name in REDUCTION_FORMS:
+        kind, size, bits = REDUCTION_FORMS[name]
+        suffix = {8: "b", 16: "h", 32: "s", 64: "d"}[bits]
+        dst = _destination(op)[1:]
+        src = f"v{_input(op, 0).asmname[1:]}.{size // bits}{suffix}"
+        if size == 64 and bits == 32:
+            other = _input(op, 1).asmname[1:]
+            return f"{kind}p\tv{dst}.2s, {src}, v{other}.2s"
+        form = "p" if bits == 64 else "v"
+        return f"{kind}{form}\t{suffix}{dst}, {src}"
     if isinstance(name, MIOperationName) and name in VECTOR_FORMS:
         mnemonic, size, bits = VECTOR_FORMS[name]
         suffix = {8: "b", 16: "h", 32: "s", 64: "d"}[bits]
