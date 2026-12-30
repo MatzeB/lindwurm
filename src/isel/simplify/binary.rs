@@ -266,9 +266,7 @@ pub fn simplify_associative(
     None
 }
 
-/// The two operands of a binary operation, as Python unpacks them: `first, second =
-/// operation.operands` raises ValueError for any other count, a division threading state
-/// among them.
+/// Only subtractions reach this helper. A division can have a third operand for state.
 fn two_operands(sx: &Sx<'_>, operation: OperationId) -> (Term, Term) {
     let operands = sx.operands(operation);
     let [first, second] = operands[..] else {
@@ -349,6 +347,7 @@ pub fn thread_over_select(
         .or_else(|| false_result.clone())
         .expect("one arm simplified");
     let operation = producer(sx, &simplified, name)?;
+    let (first, second) = binary_operands(sx, &simplified, name)?;
     if property_flags(sx, Props::Op(operation)) & POISON_FLAGS != 0 {
         return None;
     }
@@ -359,7 +358,6 @@ pub fn thread_over_select(
     };
     let other_left = if on_left { unsimplified } else { left };
     let other_right = if on_left { right } else { unsimplified };
-    let (first, second) = two_operands(sx, operation);
     if (same(sx, &first, other_left) && same(sx, &second, other_right))
         || (is_commutative(name) && same(sx, &second, other_left) && same(sx, &first, other_right))
     {

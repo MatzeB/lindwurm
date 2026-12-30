@@ -84,8 +84,6 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
   expects the operation, so flags, predicates and indices are lost: an `icmp` never simplifies
   there, and `insertvalue.extract-roundtrip` / `extractvalue.insert-chain` never fire. Rust marks
   these calls `Props::Record`.
-- [ ] `binary.thread_over_select` unpacks `first, second = operation.operands` of an existing
-  operation of the same name; a division that threads state has three operands (ValueError).
 - [ ] `casts.fold_bitcast` raises `LayoutError` on a scalable-vector constant
   (`bitcast <vscale x 4 x i32> zeroinitializer to <vscale x 2 x i64>`): `size_in_bits` does not
   take scalable types. Rust treats the layout error as no fold.

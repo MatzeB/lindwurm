@@ -133,3 +133,25 @@ fn phi_inputs_are_simultaneous() {
 fn phi_backedge() {
     super::run_with_checker("simplify/simplify.phi_backedge", &[]);
 }
+
+#[test]
+fn threading_a_division_over_a_select_ignores_the_inner_divisions_state() {
+    for (op, ty, yes, no) in [
+        ("udiv", "i64", "1", "%b"),
+        ("sdiv", "i32", "%b", "1"),
+        ("urem", "i32", "%a", "%b"),
+        ("srem", "i32", "%a", "7"),
+    ] {
+        let input = format!(
+            r#"target triple = "x86_64-unknown-linux-gnu"
+define {ty} @divide({ty} %x, {ty} %a, {ty} %b, i1 %c) {{
+  %q = {op} {ty} %x, %a
+  %d = select i1 %c, {ty} {yes}, {ty} {no}
+  %r = {op} {ty} %q, %d
+  ret {ty} %r
+}}
+"#
+        );
+        driver::compile_llvm(input, &Default::default()).unwrap();
+    }
+}
