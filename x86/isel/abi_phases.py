@@ -22,13 +22,16 @@ from dataclasses import dataclass, field, replace
 from ir.ir import INVALID_BLOCK, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_signature import (
+    call_argument_attributes,
+    call_return_attributes,
+)
 from isel.calling_convention import CallingConvention
 from isel.extensions import Extension, ExtensionKind
 from isel.generic_ops import CallProperties, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
 from isel.wide_integers import check_wide_integers_lowered
 from llvm_ir.attributes import Attribute
-from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.target import is_darwin
 from llvm_ir.types import (
@@ -104,39 +107,6 @@ def _supported_attributes(attributes: tuple[Attribute, ...]) -> bool:
     return not any(
         not attr.is_string and attr.name in _UNSUPPORTED_ATTRIBUTES
         for attr in attributes
-    )
-
-
-def call_argument_types(call: Operation) -> list[LLVMType]:
-    """The types a call passes its arguments as. An operand has its type but
-    for an extended narrow integer, which is 32 bits wide by then: that one
-    has its parameter's type, as preserve_none chooses registers by width."""
-    types = [g.value_type(argument) for argument in g.call_arguments(call)]
-    parameters = g.call_properties(call).function_type.parameter_types
-    # A variadic call has more arguments than parameters.
-    for index, parameter in enumerate(parameters):
-        if (
-            isinstance(parameter, IntegerType)
-            and parameter.bits < 32
-            and isinstance(types[index], IntegerType)
-        ):
-            types[index] = parameter
-    return types
-
-
-def call_argument_attributes(call: Operation, index: int) -> tuple[Attribute, ...]:
-    all_attributes = g.call_properties(call).argument_attributes
-    attributes = all_attributes[index] if index < len(all_attributes) else ()
-    target = g.payload(call.operands[0].value)
-    if isinstance(target, Function) and index < len(target.arguments):
-        attributes += target.arguments[index].attributes
-    return attributes
-
-
-def _call_return_attributes(call: Operation) -> tuple[Attribute, ...]:
-    target = g.payload(call.operands[0].value)
-    return g.call_properties(call).return_attributes + (
-        target.return_attributes if isinstance(target, Function) else ()
     )
 
 
@@ -232,7 +202,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                 plan.argument_extensions[call] = extensions
             result_extension = _return_extension(
                 g.call_properties(call).function_type.return_type,
-                _call_return_attributes(call),
+                call_return_attributes(call),
                 darwin=darwin,
             )
             if result_extension is not None:
@@ -242,7 +212,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                 or g.call_properties(call).bundles
                 or g.call_properties(call).forwards_variadic_arguments
                 or g.call_properties(call).function_type.variable_arguments
-                or not _supported_attributes(_call_return_attributes(call))
+                or not _supported_attributes(call_return_attributes(call))
                 or any(
                     not _supported_attributes(call_argument_attributes(call, index))
                     for index in range(len(g.call_arguments(call)))

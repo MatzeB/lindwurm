@@ -57,6 +57,7 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
+from isel.call_signature import call_argument_attributes
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.generic_build import (
     build,
@@ -99,7 +100,6 @@ from ..operands import (
     add_reg_res_direct,
 )
 from ..stack_probe import I_STACK_PROBE_DYNAMIC, StackProbeProperties
-from .abi_phases import call_argument_attributes
 from .isel_context import X86ISel
 
 STACK_ALIGNMENT = 16

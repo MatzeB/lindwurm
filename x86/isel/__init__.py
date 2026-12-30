@@ -34,6 +34,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.alloca_lifetime import reachable_states, scoped_lifetime
 from isel.branch_conditions import logical_parts
+from isel.call_signature import call_argument_attributes, call_argument_types
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.calls import callee_name
 from isel.extensions import ExtensionKind
@@ -195,11 +196,7 @@ from x86.division import (
     I_DIV64r_SHORT_DIVIDEND,
     I_IDIV64r_GUARDED,
 )
-from x86.isel.abi_phases import (
-    ABIPlan,
-    call_argument_attributes,
-    call_argument_types,
-)
+from x86.isel.abi_phases import ABIPlan
 from x86.isel.legalize import (
     EXTENDING_LOAD_FORMS,
     pool_name_prefix,
