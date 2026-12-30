@@ -18,6 +18,7 @@ from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import (
     I_AddCarry,
+    I_BitTest,
     I_ExtractInteger,
     I_JoinIntegers,
     I_JumpTable,
@@ -769,6 +770,14 @@ def _shift_count(count: Value, width: int) -> Value:
         if n is not None and n & (width - 1) == width - 1:
             return source
     return count
+
+
+def _bit_test(ctx: Context, op: Operation) -> Value:
+    """Put the indexed bit in bit zero of the i1 carrier for TBZ or TBNZ."""
+    mask, index = g.data_inputs(op)
+    width = _width(mask)
+    shift = _SHIFT[ops.I_LShr][int(width == 64)]
+    return _instruction(ctx, shift, mask, _shift_count(index, width))
 
 
 def _shift(ctx: Context, op: Operation) -> Value:
@@ -1805,6 +1814,7 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     # The old value of a compare-exchange, which `_cmpxchg()` maps.
     ops.I_ExtractValue: lambda _ctx, op: Forward(op.operands[0].value),
     I_PtrAdd: _binary,
+    I_BitTest: _bit_test,
     ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
     **dict.fromkeys(_REG, _binary),
     **dict.fromkeys(_SHIFT, _shift),

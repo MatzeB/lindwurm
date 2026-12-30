@@ -268,10 +268,13 @@ rotate count when it preserves all those bits. Mask the count for i1
 through i4 because the higher bits of an argument or a truncated value
 can be arbitrary. Explicit return attributes can also require an extension.
 
-The shared switch planner builds comparisons, branches and jump tables
-(see "Jump tables") before the target check. Bit tests and computed
-results stay disabled until their target lowering and costs are
-available.
+The shared switch planner builds comparisons, branches, bit tests and
+jump tables (see "Jump tables") before the target check. Use LLVM's
+default bit-test limits within a 64-bit word. One, two or three targets
+need at least three, five or six comparisons respectively, with at least
+two for one target. A variable right shift of the mask (W for ranges
+up to 32, X otherwise) puts the selected bit at bit zero for TBZ or
+TBNZ. Computed results stay disabled.
 
 ### Integer intrinsics
 

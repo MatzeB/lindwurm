@@ -281,7 +281,6 @@ _WIDE_INTEGERS = WideIntegerPolicy(carry_operations=True, signed_high=True)
 _SWITCH_POLICY = SwitchLoweringPolicy(
     # Counted in clusters as LLVM does; llc makes a table of ten cases.
     min_jump_table_cases=10,
-    allow_bit_tests=False,
     allow_value_tables=False,
     allow_packed_values=False,
     allow_affine_values=False,

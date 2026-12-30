@@ -1,0 +1,130 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @word(i32)
+declare i32 @double(i64)
+declare i32 @two(i32)
+}
+g = import generic
+func @word {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [5]
+    %3:llvm<i32> = g.iconst [31]
+    %4:llvm<i32> = g.iconst [42]
+    %5:llvm<i32> = g.iconst [1]
+    g.switch [probabilities=(0x20000000, 0x20000000, 0x20000000, 0x20000000)] %x, %1, %2, %3
+    > ^no %0
+    > ^yes %0
+    > ^yes %0
+    > ^yes %0
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// word:
+// 	.cfi_startproc
+// 	cmp	w0, #31
+// 	b.hi	.LBB0_3
+// 	movz	w1, #33
+// 	movk	w1, #32768, lsl #16
+// 	lsr	w1, w1, w0
+// 	tbz	w1, #0, .LBB0_3
+// 	movz	w0, #42
+// 	ret
+// .LBB0_3:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @double {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [62]
+    %4:llvm<i32> = g.iconst [42]
+    %5:llvm<i32> = g.iconst [1]
+    g.switch [probabilities=(0x20000000, 0x20000000, 0x20000000, 0x20000000)] %x, %1, %2, %3
+    > ^no %0
+    > ^yes %0
+    > ^yes %0
+    > ^yes %0
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %4
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// double:
+// 	.cfi_startproc
+// 	add	x0, x0, #1
+// 	cmp	x0, #63
+// 	b.hi	.LBB1_3
+// 	movz	x1, #257
+// 	movk	x1, #32768, lsl #48
+// 	lsr	x1, x1, x0
+// 	tbz	w1, #0, .LBB1_3
+// 	movz	w0, #42
+// 	ret
+// .LBB1_3:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i32> = g.iconst [5]
+    %4:llvm<i32> = g.iconst [6]
+    %5:llvm<i32> = g.iconst [7]
+    %6:llvm<i32> = g.iconst [9]
+    %7:llvm<i32> = g.iconst [42]
+    g.switch [probabilities=(0x15555555, 0x15555555, 0x15555555, 0x15555555, 0x15555555, 0x15555555)] %x, %1, %2, %3, %4, %5
+    > ^no %0
+    > ^a %0
+    > ^b %0
+    > ^a %0
+    > ^b %0
+    > ^a %0
+  ^a(%8:state):
+    g.return
+    > ^exit %8, %6
+  ^b(%9:state):
+    g.return
+    > ^exit %9, %7
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %1
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// two:
+// 	.cfi_startproc
+// 	cmp	w0, #7
+// 	b.hi	.LBB2_5
+// 	movz	w1, #162
+// 	lsr	w1, w1, w0
+// 	tbz	w1, #0, .LBB2_3
+// 	movz	w0, #9
+// 	ret
+// .LBB2_3:
+// 	movz	w1, #68
+// 	lsr	w1, w1, w0
+// 	tbz	w1, #0, .LBB2_5
+// 	movz	w0, #42
+// 	ret
+// .LBB2_5:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
