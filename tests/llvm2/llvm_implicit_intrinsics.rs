@@ -197,3 +197,44 @@ fn inferred_declaration_uses_default_convention_while_calls_keep_their_own() {
         llparse::llvm_ir::CallingConvention::C
     );
 }
+
+#[test]
+fn implicit_unary_overloads_follow_the_call_type() {
+    let module = stable(
+        "define i16 @swap(i16 %x) {
+      %a = call i32 @llvm.bswap.i16(i32 1)
+      %b = call i16 @llvm.bswap.i32(i16 %x)
+      ret i16 %b
+    }
+    define <2 x float> @abs(<2 x float> %x) {
+      %a = call <2 x float> @llvm.fabs.f64(<2 x float> %x)
+      ret <2 x float> %a
+    }",
+    );
+    let text = llvm_print::print_module(&module).unwrap();
+    for needle in [
+        "call i32 @llvm.bswap.i32(",
+        "call i16 @llvm.bswap.i16(",
+        "call <2 x float> @llvm.fabs.v2f32(",
+    ] {
+        assert!(text.contains(needle), "{text}");
+    }
+}
+
+#[test]
+fn invalid_implicit_unary_intrinsics_fail_in_the_reader() {
+    for call in [
+        "i32 @llvm.fabs.f32(i32 1)",
+        "float @llvm.fabs.f32(double 1.0)",
+        "i8 @llvm.bswap.i32(i8 1)",
+    ] {
+        let err = llvm_parse::parse_module(format!(
+            "define void @f() {{\n  %a = call {call}\n  ret void\n}}\n"
+        ))
+        .unwrap_err();
+        assert!(
+            err.to_string().starts_with("Invalid signature for @llvm."),
+            "{err}"
+        );
+    }
+}

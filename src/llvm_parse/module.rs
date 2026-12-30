@@ -469,12 +469,41 @@ fn infer_intrinsic_declarations(
             } else {
                 parameters.first().copied().unwrap_or(TypeRef::VOID)
             };
-            let name = if overloaded {
+            let base = name
+                .to_str()
+                .and_then(crate::llvm_ir::IntrinsicAttributes::lookup)
+                .map_or(name.as_slice(), |known| known.name().as_bytes());
+            // Resolve each spelling independently: two pending calls can
+            // have each other's canonical name.
+            let unary = matches!(base, b"llvm.fabs" | b"llvm.bswap");
+            if unary {
+                let (valid, expected) = if base == b"llvm.fabs" {
+                    (
+                        floating_type(graph.types(), graph.ty(result)),
+                        "floating-point elements",
+                    )
+                } else {
+                    let element = match graph.ty(result) {
+                        Type::Vector { element, .. } => graph.ty(*element),
+                        ty => ty,
+                    };
+                    (
+                        matches!(element,Type::Integer(bits) if bits % 16 == 0),
+                        "integer width divisible by 16",
+                    )
+                };
+                if !valid || variadic || parameters.as_slice() != [result] {
+                    return Err(error(
+                        0,
+                        format!(
+                            "Invalid signature for @{}, expected T (T) with {expected}",
+                            name.escaped()
+                        ),
+                    ));
+                }
+            }
+            let name = if unary || overloaded {
                 // The suffix replaces one the name was written with.
-                let base = name
-                    .to_str()
-                    .and_then(crate::llvm_ir::IntrinsicAttributes::lookup)
-                    .map_or(name.as_slice(), |known| known.name().as_bytes());
                 [
                     base,
                     b".",

@@ -17,26 +17,6 @@ is removed once Python's fix is ported.
   !0 = !{i32 1, !"SemanticInterposition", i32 1}
   ```
 
-## Implicit intrinsic signatures
-
-- [ ] Handle mismatched implicit intrinsic declarations before lowering.
-  Both readers accept these calls without a declaration. Python raises
-  `ValueError` and Rust panics during lowering. LLVM 23.1.0 rejects the
-  integer `fabs` at the call and canonicalizes the byte swap to
-  `llvm.bswap.i16` (`opt -passes=verify -S`).
-
-```llvm
-define i32 @absolute(i32 %x) {
-  %v = call i32 @llvm.fabs.f32(i32 %x)
-  ret i32 %v
-}
-
-define i16 @swap(i16 %x) {
-  %v = call i16 @llvm.bswap.i32(i16 %x)
-  ret i16 %v
-}
-```
-
 ## Assembly trimming (`--asm=body`)
 
 `cg_test.py` drops the framing lines (`.text`, `.globl`, `.p2align`, `.type`, `.size`,
