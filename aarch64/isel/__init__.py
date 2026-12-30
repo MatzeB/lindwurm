@@ -5,20 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
-from ir.mutate import invalidate_operation as invalidate_operation
-from ir.mutate import replace_uses_with as replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.alloca_lifetime import reachable_states as reachable_states
-from isel.alloca_lifetime import scoped_lifetime as scoped_lifetime
-from isel.call_signature import call_argument_attributes as call_argument_attributes
 from isel.calling_convention import StackBlock
-from isel.carrier_extensions import carrier_extensions as carrier_extensions
 from isel.carry_chain import CARRY_OPERATIONS
-from isel.carry_chain import chained_carry as chained_carry
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
-from isel.extensions import Extension as Extension
-from isel.extensions import ExtensionKind as ExtensionKind
 from isel.generic_ext_ops import (
     I_AddCarry,
     I_BitTest,
@@ -39,41 +30,14 @@ from isel.isel import (
     isel_block,
     isel_set_or_enqueue,
 )
-from isel.isel import (
-    ISelContext as ISelContext,
-)
-from isel.legalize import known_extended as known_extended
-from isel.mir_state import standing_states as standing_states
 from isel.phases import GenericPhase
-from isel.simplify.predicates import swapped as swapped
 from isel.wide_integers import MAX_WIDE_BITS
-from llvm_ir.constants import BlockAddress as BlockAddress
-from llvm_ir.data_layout import LayoutError as LayoutError
-from llvm_ir.function import Function as Function
-from llvm_ir.gep import signed_index as signed_index
-from llvm_ir.globals import GlobalValue as GlobalValue
-from llvm_ir.globals import GlobalVariable as GlobalVariable
-from llvm_ir.instructions import AtomicOrdering as AtomicOrdering
-from llvm_ir.instructions import Predicate as Predicate
-from llvm_ir.linkage import Linkage as Linkage
 from llvm_ir.types import FunctionType, IntegerType, typ_void
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
-from mir.block_address import (
-    constant_block_address_symbol as constant_block_address_symbol,
-)
 from mir.definition_order import definition_order
-from mir.jump_table import MIJumpTable as MIJumpTable
-from mir.jump_table import block_jump_table as block_jump_table
-from mir.jump_table import set_block_jump_table as set_block_jump_table
 from mir.mifunction import (
     MIFunction,
     copy_successor_probabilities,
-)
-from mir.mifunction import (
-    get_stack_object_name as get_stack_object_name,
-)
-from mir.mioperation import (
-    FixedRegisterOperand as FixedRegisterOperand,
 )
 from mir.mioperation import (
     FixedRegisterResult,
@@ -81,20 +45,6 @@ from mir.mioperation import (
     add_mi_operand,
     new_mi_operation,
 )
-from mir.mioperation import (
-    MIOperationName as MIOperationName,
-)
-from mir.mioperation import (
-    ReadRegister as ReadRegister,
-)
-from mir.mioperation import (
-    RegisterClassOperand as RegisterClassOperand,
-)
-from mir.mioperation import (
-    WriteRegister as WriteRegister,
-)
-from mir.mistack import StackObject as StackObject
-from mir.mistack import frame_setup as frame_setup
 from mir.mistate import (
     STATE_JOIN,
     input_state,
@@ -103,53 +53,13 @@ from mir.mistate import (
     state_result,
     type_state,
 )
-from mir.registers import RegisterClass as RegisterClass
-from mir.registers import assigned_register as assigned_register
-from mir.symbol import SymbolName as SymbolName
 from passes.refusal import RefusedInputError
 
-from .. import memory as memory
-from ..calls import BL as BL
-from ..calls import BLR as BLR
 from ..calls import TRAP, UNREACHABLE
-from ..calls import CallProperties as CallProperties
-from ..constants import materialize as materialize
 from ..gen import instructions as i
 from ..gen import registers as r
 from ..instruction_lists import LOADS
-from ..instruction_lists import SIGNED_LOADS as SIGNED_LOADS
-from ..instruction_lists import STORES as STORES
-from ..moves import MOVaddr as MOVaddr
-from ..moves import MOVi32imm as MOVi32imm
-from ..moves import MOVi64imm as MOVi64imm
-from ..operands import LogicalImmediateOperand as LogicalImmediateOperand
-from ..operands import PageReference as PageReference
-from ..operands import encode_logical as encode_logical
 from ..policy import AArch64Policy
-from ..stack import (
-    LIFETIME_END as LIFETIME_END,
-)
-from ..stack import (
-    LIFETIME_MARKERS as LIFETIME_MARKERS,
-)
-from ..stack import (
-    LIFETIME_START as LIFETIME_START,
-)
-from ..stack import (
-    STACK_ADDRESS as STACK_ADDRESS,
-)
-from ..stack import (
-    STACK_LOAD as STACK_LOAD,
-)
-from ..stack import (
-    STACK_STORE as STACK_STORE,
-)
-from ..stack import (
-    StackProperties as StackProperties,
-)
-from ..stack import (
-    make_spill_slot as make_spill_slot,
-)
 from .arithmetic import (
     _DIVISION,
     _REG,
@@ -169,29 +79,8 @@ from .arithmetic import (
     _shift,
 )
 from .atomics import (
-    DMB_ISH as DMB_ISH,
-)
-from .atomics import (
-    DMB_ISHLD as DMB_ISHLD,
-)
-from .atomics import (
-    RMW_FAMILIES as RMW_FAMILIES,
-)
-from .atomics import (
-    STLUR as STLUR,
-)
-from .atomics import (
-    acquires as acquires,
-)
-from .atomics import (
     atomic_bits,
     native_atomic_rmw,
-)
-from .atomics import (
-    atomic_opcode as atomic_opcode,
-)
-from .atomics import (
-    releases as releases,
 )
 from .calls import (
     _call,
@@ -204,11 +93,6 @@ from .calls import (
 )
 from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
-from .jump_tables import JUMP_TABLE_DEST32 as JUMP_TABLE_DEST32
-from .jump_tables import JUMP_TABLE_DEST64 as JUMP_TABLE_DEST64
-from .leaf import (
-    ARGUMENT_REGISTERS as ARGUMENT_REGISTERS,
-)
 from .leaf import (
     CARRIERS,
     boundary,
@@ -217,11 +101,7 @@ from .leaf import (
     leaf_convention,
     only_without_code,
 )
-from .leaf import (
-    call_part_arguments as call_part_arguments,
-)
 from .matchers import _bits, _width, native_funnel
-from .matchers import left_shift as left_shift
 from .memory import (
     _alloca,
     _atomic_rmw,
