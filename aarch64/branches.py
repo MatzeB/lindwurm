@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from ir.ir import Block, Operation
 from mir.arbitrary import ARBITRARY_STATE
 from mir.emitted_blocks import emitted_blocks
+from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import MIFunction
 from mir.traits import NO_CODE
 from passes.refusal import RefusedInputError
@@ -32,7 +33,7 @@ from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
 
 def emits_instruction(op: Operation) -> bool:
     return (
-        op.name not in (ARBITRARY_STATE, i.I_B, i.I_Bcc)
+        op.name not in (ARBITRARY_STATE, LOOP_INFINITE, i.I_B, i.I_Bcc)
         and op.name not in REGISTER_CONDITIONS
         and not op.has_trait(NO_CODE)
     )
@@ -65,7 +66,7 @@ def _branches(block: Block, following: Block) -> list[Branch]:
                 cond ^= 1
             result.append(Branch(target, cond))
             target = other
-    elif term.name not in (i.I_B, BL_INVOKE, BLR_INVOKE, INLINEASM_BR):
+    elif term.name not in (i.I_B, LOOP_INFINITE, BL_INVOKE, BLR_INVOKE, INLINEASM_BR):
         raise RefusedInputError(f"unsupported AArch64 terminator {term.name.name}")
     if target is not following:
         result.append(Branch(target))

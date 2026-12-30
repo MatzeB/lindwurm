@@ -1233,6 +1233,11 @@ because its normal edge must reach the arrival block directly.
 
 ## Blocks without a successor
 
+Keep both edges of `g.loop_infinite` through allocation and layout
+(see [infinite loops](infinite_loops.md)). Plan an unconditional jump
+or fallthrough to the first successor. The shared block filter drops
+the trap behind the second edge.
+
 Select `unreachable` as a terminator consuming the final state and
 having no edges. As in LLVM, emit no instruction on Linux. On Darwin
 emit `brk #1` unless the state comes from a call marked `noreturn`.

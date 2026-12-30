@@ -7,6 +7,7 @@ from typing import TextIO
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from isel import generic_parse
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
+from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import set_successor_probabilities
 from mir.mimodule import MIModule
 from mir.mioperation import (
@@ -325,6 +326,7 @@ def parse_context() -> ParseContext:
                 **generic_parse.OPERATIONS,
                 STATE_JOIN.name: STATE_JOIN,
                 ABNORMAL_DISPATCH.name: ABNORMAL_DISPATCH,
+                LOOP_INFINITE.name: LOOP_INFINITE,
                 FRAME_SETUP.name: FRAME_SETUP,
                 ARBITRARY.name: ARBITRARY,
                 ARBITRARY_STATE.name: ARBITRARY_STATE,

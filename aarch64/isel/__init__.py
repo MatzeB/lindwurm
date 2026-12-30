@@ -85,6 +85,7 @@ from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state, new_arbitrary
 from mir.definition_order import definition_order
+from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     DYNAMIC_STACK,
     MIFunction,
@@ -249,6 +250,7 @@ def _check_operation(
         STATE_JOIN,
         ARBITRARY_STATE,
         ABNORMAL_DISPATCH,
+        LOOP_INFINITE,
     ):
         return
     if before_legalization and op.name in (I_UndefValue, I_PoisonValue):
@@ -585,6 +587,8 @@ def _control_flow(ctx: Context) -> None:
             continue
         if term.name is ABNORMAL_DISPATCH:
             new_mi_operation(ABNORMAL_DISPATCH, ctx.block)
+        elif term.name is LOOP_INFINITE:
+            new_mi_operation(LOOP_INFINITE, ctx.block)
         elif term.name in (I_Invoke, I_InlineAsmCallBr):
             # The call emitted by _effects already ends this block.
             pass
