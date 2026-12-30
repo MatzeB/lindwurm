@@ -1,0 +1,56 @@
+// RUN: --start-after=llvm2mir --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @llvm.prefetch.p0(ptr, i32 immarg, i32 immarg, i32 immarg)
+declare void @pref(ptr, i64)
+declare void @fields(ptr, i32)
+}
+g = import generic
+func @pref {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %i
+    %1:llvm<i32> = g.iconst [1]
+    %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %q, %1, %1, %1, %0
+    %3:llvm<i32> = g.iconst [0]
+    %4:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %p, %1, %1, %3, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// pref:
+// 	.cfi_startproc
+// 	prfm	pstl3keep, [x0, x1, lsl #3]
+// 	prfm	#28, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fields {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i32>):
+    %ext:llvm<i64> = g.sext %i
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %ext
+    %1:llvm<i32> = g.iconst [0]
+    %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %r, %1, %1, %1, %0
+    %3:llvm<i64> = g.iconst [-9]
+    %s:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [1]
+    %6:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %s, %1, %4, %5, %2
+    %7:llvm<i64> = g.iconst [32760]
+    %t:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %8:llvm<i32> = g.iconst [2]
+    %9:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false)), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %t, %5, %8, %5, %6
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// fields:
+// 	.cfi_startproc
+// 	prfm	plil1strm, [x0, w1, sxtw #3]
+// 	prfum	pldl1keep, [x0, #-9]
+// 	prfm	pstl2keep, [x0, #32760]
+// 	ret
+// 	.cfi_endproc
+// ```

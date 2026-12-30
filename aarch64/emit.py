@@ -250,6 +250,18 @@ def _writeback(op: Operation, name: MIOperationName, mnemonic: str) -> str:
     return f"{mnemonic}\t{', '.join(data)}, {address}"
 
 
+class _Prefetch(Protocol):
+    Rt: int
+
+
+def _hint(code: int) -> str:
+    kind, level = code >> 3, (code >> 1) & 3
+    if kind == 3 or level == 3:
+        return f"#{code}"
+    operation = ("pld", "pli", "pst")[kind]
+    return f"{operation}l{level + 1}{'strm' if code & 1 else 'keep'}"
+
+
 def _memory(
     op: Operation, name: MIOperationName, mnemonic: str, format: AssemblyFormat
 ) -> str:
@@ -259,8 +271,11 @@ def _memory(
     if isinstance(rt, WriteRegister):
         data = encoded_register(op.results[0].type, assigned_register(op.results[0]))
         assert data is not None
+        registers = data.asmname
+    elif isinstance(getattr(name, "OP_Rt", None), ImmediateOperand):
+        registers = _hint(cast(_Prefetch, op.props(name.properties_type)).Rt)
     else:
-        data = _input(op, 0)
+        registers = _input(op, 0).asmname
     rn = name.OP_Rn
     assert isinstance(rn, ReadRegister)
     base = _input(op, rn.operand_index)
@@ -286,7 +301,6 @@ def _memory(
             if isinstance(offset, PageReference)
             else f"#{offset}"
         )
-    registers = data.asmname
     if name in (i.I_STPXi, i.I_STPWi):
         registers += f", {_input(op, 1).asmname}"
     elif name in (i.I_LDPXi, i.I_LDPWi, i.I_LDPSWi):

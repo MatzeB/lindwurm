@@ -63,7 +63,7 @@ from ..gen.instructions import (
     I_SUBWrs,
     I_SUBXrs,
 )
-from ..instruction_lists import LOADS, SIGNED_LOADS, STORES
+from ..instruction_lists import LOADS, PREFETCH, SIGNED_LOADS, STORES
 from ..policy import AArch64Policy
 from ..stack import (
     GUARD_DIRECT,
@@ -304,6 +304,23 @@ def _cmpxchg(ctx: Context, op: Operation, state: Value) -> Value:
     )
     add_mi_operand(selected, type_state, state)
     ctx.value_map[op.results[0]] = _result(selected, out)
+    return selected.add_result(type_state)
+
+
+def _prefetch(ctx: Context, op: Operation, state: Value) -> Value:
+    """Encode the access kind, cache level and streaming hint as in LowerPREFETCH."""
+    pointer, rw, locality, cache = g.call_arguments(op)
+    write = g.int_constant(rw)
+    level = g.int_constant(locality)
+    data = g.int_constant(cache)
+    assert write is not None and level is not None and data is not None
+    hint = (write << 4) | ((1 - data) << 3) | (2 * (3 - level) if level else 1)
+    name, inputs, fields = memory.address(pointer, PREFETCH, 8)
+    selected = new_mi_operation(
+        name, ctx.block, name.properties_type(Rt=hint, **fields)
+    )
+    _inputs(ctx, selected, inputs)
+    add_mi_operand(selected, type_state, state)
     return selected.add_result(type_state)
 
 

@@ -84,7 +84,10 @@ _LSE = tuple(
 )
 ATOMIC_OPCODES = (*_ORDERED, *_LSE)
 
+PREFETCH_OPCODES = ("PRFMui", "PRFUMi", "PRFMroW", "PRFMroX")
+
 OPCODES = (
+    *PREFETCH_OPCODES,
     *_MEMORY_OPCODES,
     *ATOMIC_OPCODES,
     "DMB",
@@ -220,6 +223,7 @@ _MODIFIED = {
     "logical_shifted_reg64": ("shift", "ShiftOperand('shift', 64, True)"),
 }
 _IMMEDIATES = {
+    "prfop": (5, 1),
     "tbz_imm0_31_diag": (5, 1),
     "ccode": (4, 1),
     "imm32_0_15": (4, 1),
@@ -274,7 +278,11 @@ def write_instruction(
         or (
             flow is None
             and (
-                (record["hasSideEffects"] and not ordered)
+                (
+                    record["hasSideEffects"]
+                    and not ordered
+                    and name not in PREFETCH_OPCODES
+                )
                 or record["isTerminator"]
                 or record["isCall"]
             )
@@ -389,7 +397,7 @@ def write_instruction(
         if reg != "NZCV":
             raise ValueError(f"{name}: unsupported definition {reg}")
         specs.append(f"RES_{reg}=WriteRegister(None, {i}, r.R_{reg})")
-    if memory or ordered:
+    if memory or ordered or name in PREFETCH_OPCODES:
         specs.append(f"OP_state=ReadState(None,{len(inputs)})")
         specs.append(f"RES_state=WriteState(None,{len(outputs)})")
     properties = "MIOperationProperties"

@@ -503,6 +503,13 @@ ones and the disjoint remainder. Both masks must be encodable.
 
 ### Integer memory operations
 
+`llvm.prefetch.p0` uses PRFM or PRFUM with the address modes of a
+doubleword access. Keep the state edge for the hint. Locality zero
+requests streaming at L1, and localities 1, 2, 3 select L3, L2, L1.
+Encode reads, instruction fetches and writes in the top two bits of
+the five-bit hint as LLVM does. Print the numeric encoding for a
+write to the instruction cache.
+
 Record lower bounds on object offsets before strength reduction drops
 inbounds GEPs, or before transfer in functions without loops. This lets
 load raising distinguish accesses to later fields from accesses at the

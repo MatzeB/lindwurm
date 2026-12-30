@@ -179,6 +179,10 @@ from .gen.instructions import (
     I_ORRWrs,
     I_ORRXri,
     I_ORRXrs,
+    I_PRFMroW,
+    I_PRFMroX,
+    I_PRFMui,
+    I_PRFUMi,
     I_RBITWr,
     I_RBITXr,
     I_REV16Wr,
@@ -257,6 +261,8 @@ class Forms:
     double: MIOperationName
 
 
+PREFETCH = Forms(I_PRFMui, I_PRFUMi, I_PRFMroW, I_PRFMroX)
+
 LOADS: Mapping[int, Forms] = frozendict(
     {
         8: Forms(I_LDRBBui, I_LDURBBi, I_LDRBBroW, I_LDRBBroX),
@@ -323,6 +329,7 @@ INDEX_SHIFT: Mapping[OperationName, int] = frozendict(
     {
         name: bits.bit_length() - 4
         for bits, forms in (
+            (64, PREFETCH),
             *LOADS.items(),
             *STORES.items(),
             *((k[0], v) for k, v in SIGNED_LOADS.items()),

@@ -179,6 +179,7 @@ from .memory import (
     _fixed_slot,
     _jump_table,
     _lifetime,
+    _prefetch,
     _protect_arrays,
     _protect_stack,
     _transfer,
@@ -324,6 +325,17 @@ def _check_operation(
             return
         if trap_immediate(op) is not None:
             return
+        if name == "llvm.prefetch.p0":
+            args = g.call_arguments(op)
+            if (
+                len(args) == 4
+                and g.pointer_address_space(args[0]) == 0
+                and g.int_constant(args[1]) in (0, 1)
+                and g.int_constant(args[2]) in (0, 1, 2, 3)
+                and g.int_constant(args[3]) in (0, 1)
+                and not g.call_properties(op).bundles
+            ):
+                return
         if name == "llvm.stackprotector" and len(g.call_arguments(op)) == 2:
             return
         if name == "llvm.frameaddress.p0" or _is_return_address(name):
@@ -466,6 +478,8 @@ def _effects(
                 state = _frame_address(
                     ctx, op, state, return_address=_is_return_address(callee)
                 )
+            elif callee == "llvm.prefetch.p0":
+                state = _prefetch(ctx, op, state)
             elif callee == "llvm.stackprotector":
                 state = _protect_stack(ctx, op, state)
             elif is_lifetime_marker(callee):
