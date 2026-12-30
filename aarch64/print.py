@@ -7,6 +7,7 @@ from typing import TextIO
 from ir.ir import Operation
 from ir.print import PrintContext, format_name
 from isel import generic_print
+from mir.arbitrary import ArbitraryProperties
 from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName
 from mir_print.print import MIPrintContext, format_stack_object_name
@@ -27,6 +28,11 @@ from .stack import StackProperties
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
     name = operation.name
+    if isinstance(operation.properties, ArbitraryProperties):
+        cls = operation.properties.register_class
+        if cls is not None:
+            out.write(f" [{AARCH64_DIALECT.register_class(cls)}]")
+        return
     if name.namespace != AARCH64_DIALECT.name:
         generic_print.print_attributes(out, operation)
         return

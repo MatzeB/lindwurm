@@ -36,7 +36,7 @@ from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
 from .branches import CONDITIONS, emits_instruction, plan_branches
-from .calls import BL, BLR, TRAP, CallProperties
+from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
 from .instruction_lists import BIT_TESTS, INDEX_SHIFT, POST_INDEXED
@@ -229,9 +229,9 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             f"stp\tq{2 * n}, q{2 * n + 1}, [{base}, #{32 * n}]"
             for n in range(VARARG_Q_PAIRS)
         )
-    if name is BLR:
+    if name in (BLR, BLR_INVOKE):
         return f"blr\t{_input(op, 1).asmname}"
-    if name is BL:
+    if name in (BL, BL_INVOKE):
         props = op.props(CallProperties)
         assert props.symbol is not None
         target = format.symbol_name(

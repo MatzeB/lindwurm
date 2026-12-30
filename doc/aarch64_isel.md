@@ -919,6 +919,28 @@ the frame record takes over, remove both transfers, including the old
 reload's state dependency. A tail hint still emits a call and a return.
 Refuse `musttail` and unsupported conventions.
 
+## Calls that return twice
+
+The shared [abnormal edges](returns_twice.md) model handles `setjmp`.
+A call with a dispatch successor becomes `BL_INVOKE` or `BLR_INVOKE`.
+Both define LR like ordinary calls. Only the normal edge needs a branch
+or fallthrough in assembly. The dispatch emits no code and requires no
+exception table. An invoke with a landing pad is still unsupported.
+
+The second return supplies the scalar result in W0 or X0, fixed on the
+arrival block argument. The dispatch edge carries a placeholder for it.
+A `returns_twice` call may also return void. Multipart results are refused
+for that call. Other calls with an abnormal edge can return several parts
+or use a result slot through X8. Only their normal continuation rebuilds
+or loads the result.
+
+Keep the frame at entry so both returns find the same stack and saved
+registers, including saves at the bottom of the frame. The allocator
+disables loop carrying here and recovers live values from their slots
+on arrival, even those in preserved registers. Skip pointer update
+placement across blocks. Pairing and writeback stay within one block
+and cannot cross the terminating call.
+
 ## Values in several registers
 
 LLVM passes each leaf of a struct or array on its own and an i128 as two

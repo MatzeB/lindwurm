@@ -330,3 +330,15 @@ exit:
   ret i64 %sum
 }}""")
     assert "[sp" not in text
+
+
+def test_returns_twice_multipart_result() -> None:
+    with pytest.raises(
+        RefusedInputError, match=r"@bad: unsupported returns_twice result"
+    ):
+        compile_leaf("""define i64 @bad(ptr %p) {
+  %pair = call { i64, i64 } @multi(ptr %p)
+  %v = extractvalue { i64, i64 } %pair, 0
+  ret i64 %v
+}
+declare { i64, i64 } @multi(ptr) returns_twice""")

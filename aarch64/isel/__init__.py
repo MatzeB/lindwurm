@@ -40,6 +40,7 @@ from isel.generic_ops import (
     I_IConst,
     I_IndirectBr,
     I_IntToPtr,
+    I_Invoke,
     I_Load,
     I_Mul,
     I_PoisonValue,
@@ -65,9 +66,10 @@ from isel.isel import (
     isel_set_or_enqueue,
 )
 from isel.phases import GenericPhase
+from isel.returns_twice import arrival_call
 from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.types import FunctionType, IntegerType, typ_void
-from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state, new_arbitrary
 from mir.definition_order import definition_order
 from mir.mifunction import (
     MIFunction,
@@ -87,6 +89,7 @@ from mir.mistate import (
     state_result,
     type_state,
 )
+from mir.returns_twice import ABNORMAL_DISPATCH, is_dispatch
 from passes.refusal import RefusedInputError
 
 from ..calls import TRAP, UNREACHABLE
@@ -215,6 +218,7 @@ def _check_operation(
         I_JumpTable,
         STATE_JOIN,
         ARBITRARY_STATE,
+        ABNORMAL_DISPATCH,
     ):
         return
     if before_legalization and op.name in (I_UndefValue, I_PoisonValue):
@@ -287,7 +291,11 @@ def _check_operation(
             ):
                 return
         raise RefusedInputError(f"@{function.name}: unsupported AArch64 call @{name}")
-    if op.name is I_Call:
+    if op.name is I_Call or (
+        op.name is I_Invoke
+        and len(op.block.outs) == 2
+        and is_dispatch(op.block.outs[1].dest)
+    ):
         call_locations(function, op)
         return
     if op.name is I_Alloca:
@@ -369,7 +377,7 @@ def _effects(
                 state = _va_copy(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
-        elif op.name is I_Call:
+        elif op.name in (I_Call, I_Invoke):
             # Otherwise independent calls can reuse the same outgoing slots.
             source = optional_input_state(op)
             dependency = (
@@ -405,7 +413,13 @@ def _control_flow(ctx: Context) -> None:
     for source in blocks[1:]:
         block = isel_block(ctx, source)
         block.add_argument(type_state)
+        call = arrival_call(source)
         for arg in source.arguments[1:]:
+            if call is not None and g.incoming_value(arg, call.block).owner is call:
+                ctx.value_map[arg] = block.add_argument(
+                    boundary(ctx.source, arg, r.R_X0)
+                )
+                continue
             result = RegisterClassResult(r.CLS_GPR64)
             if _width(arg) == 32:
                 result.subregister_index = r.AArch64SubReg.sub_32
@@ -435,7 +449,12 @@ def _control_flow(ctx: Context) -> None:
             add_mi_operand(stop, type_state, states[dependency])
             stop.add_result(type_state)
             continue
-        if term.name is I_IndirectBr:
+        if term.name is ABNORMAL_DISPATCH:
+            new_mi_operation(ABNORMAL_DISPATCH, ctx.block)
+        elif term.name is I_Invoke:
+            # The call emitted by _effects already ends this block.
+            pass
+        elif term.name is I_IndirectBr:
             _inputs(ctx, new_mi_operation(I_BR, ctx.block), (term.operands[0].value,))
         elif term.name is I_JumpTable:
             _jump_table(ctx, source, term)
@@ -447,7 +466,13 @@ def _control_flow(ctx: Context) -> None:
             dest = isel_block(ctx, old.dest)
             edge = ctx.block.add_successor(dest, [states[old.operands[0].value]])
             for operand in old.operands[1:]:
-                isel_set_or_enqueue(ctx, edge.add_operand(), operand.value)
+                if (
+                    term.name is ABNORMAL_DISPATCH
+                    and operand.value.owner.name is ARBITRARY
+                ):
+                    edge.add_operand(new_arbitrary(ctx.block, r.CLS_GPR64))
+                else:
+                    isel_set_or_enqueue(ctx, edge.add_operand(), operand.value)
         copy_successor_probabilities(source, ctx.block)
 
 
@@ -478,7 +503,7 @@ def aarch64_select_instructions(
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected
-    if any(op.name is I_Call for b in source.blocks for op in b):
+    if any(op.name in (I_Call, I_Invoke) for b in source.blocks for op in b):
         _save_link(ctx)
     if (
         not policy.darwin

@@ -7,6 +7,7 @@ from ir.ir import Block, Operation, Value
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
+from isel.generic_ops import I_Invoke
 from isel.isel import (
     isel_set_or_enqueue,
 )
@@ -30,7 +31,7 @@ from mir.mistate import (
 from mir.registers import assigned_register
 from mir.symbol import SymbolName
 
-from ..calls import BL, BLR, CallProperties
+from ..calls import BL, BL_INVOKE, BLR, BLR_INVOKE, CallProperties
 from ..gen import registers as r
 from ..gen.instructions import (
     I_RET,
@@ -106,19 +107,20 @@ def _outgoing(ctx: Context, arg: Value, loc: StackBlock, state: Value) -> Value:
 
 
 def _call(ctx: Context, op: Operation, state: Value) -> Value:
+    invoke = op.name is I_Invoke
     regs = call_locations(ctx.source, op)
     target = op.operands[0].value
     symbol = g.payload(target)
     if isinstance(symbol, Function):
         call = new_mi_operation(
-            BL,
+            BL_INVOKE if invoke else BL,
             ctx.block,
             CallProperties(SymbolName(symbol.name), symbol.linkage is Linkage.PRIVATE),
         )
     else:
-        call = new_mi_operation(BLR, ctx.block)
+        call = new_mi_operation(BLR_INVOKE if invoke else BLR, ctx.block)
     dependency = add_mi_operand(call, type_state, state)
-    if call.name is BLR:
+    if call.name in (BLR, BLR_INVOKE):
         isel_set_or_enqueue(
             ctx, add_mi_operand(call, RegisterClassOperand(r.CLS_GPR64)), target
         )

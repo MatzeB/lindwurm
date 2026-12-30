@@ -51,6 +51,8 @@ _NO_EFFECT = FACT_FUNCTION_ATTRIBUTES | frozenset(
         # x86 pushes callee-saved registers by it; here only a fact.
         "cold",
         "noundef",
+        # llvm2mir has made the second return explicit in the CFG.
+        "returns_twice",
         # No implicit FP arithmetic. ABI saves still preserve unnamed FP args.
         "noimplicitfloat",
     }

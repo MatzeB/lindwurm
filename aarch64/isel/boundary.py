@@ -23,7 +23,8 @@ A call keeps its LLVM function type, from which its locations follow.
 A result in more than X0 through X7 returns in memory (`returns_in_memory()`),
 through a pointer in X8 that comes first: the entry takes it as its first
 argument and the exit stores the result there, a call passes a frame slot
-and loads the result from it.
+and loads the result from it. For a call with an abnormal successor, the
+normal continuation holds the result load or the join of register parts.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ from isel.generic_ops import (
     I_Call,
     I_ExtractValue,
     I_InsertValue,
+    I_Invoke,
     I_Load,
     I_LShr,
     I_Store,
@@ -63,6 +65,7 @@ from isel.generic_ops import (
     StoreProperties,
 )
 from isel.generic_print import type_text
+from isel.returns_twice import returns_twice
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
     ArrayType,
@@ -75,6 +78,7 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction, inherit_value_name
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
+from mir.returns_twice import is_dispatch
 from passes.refusal import RefusedInputError
 
 _I64 = IntegerType(64)
@@ -252,6 +256,19 @@ def _split_exit(function: MIFunction, layout: DataLayout) -> None:
         remove_block_argument(argument)
 
 
+def _result_block(function: MIFunction, call: Operation) -> Block:
+    """An invoke result exists only on the normal path. The abnormal
+    edge pass gives each such call a private continuation."""
+    if call.name is not I_Invoke:
+        return call.block
+    normal = call.block.outs[0]
+    if len(normal.dest.ins) != 1 or len(normal.operands) != 1:
+        raise RefusedInputError(
+            f"@{function.name}: multipart invoke result needs a private continuation"
+        )
+    return normal.dest
+
+
 def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> None:
     props = g.call_properties(call)
     arguments = g.call_arguments(call)
@@ -289,7 +306,9 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
         parts = [
             new.add_result(LLVMValueType(p)) for p in abi_parts(function.name, typ)
         ]
-        replace_uses_with(result, _put_together(block, typ, parts, layout))
+        replace_uses_with(
+            result, _put_together(_result_block(function, call), typ, parts, layout)
+        )
     invalidate_operation(call)
 
 
@@ -353,18 +372,25 @@ def _demote_call(function: MIFunction, call: Operation, layout: DataLayout) -> N
     )
     state = new.add_result(type_state)
     (data,) = [r for r in call.results if r.type is not type_state]
+    dest = _result_block(function, call)
+    # The call state feeds both edges. Thread the result load only
+    # through the normal continuation, never through the dispatch.
+    incoming = state if dest is block else dest.arguments[0]
+    readers = list(incoming.uses)
     value, after = build_values(
-        block,
+        dest,
         I_Load,
         (LLVMValueType(result), type_state),
-        (slot, state),
+        (slot, incoming),
         LoadProperties(align=align),
     )
     inherit_value_name(data, value)
     replace_uses_with(data, value)
+    for use in readers:
+        use.set(after)
     for old in call.results:
         if old.type is type_state:
-            replace_uses_with(old, after)
+            replace_uses_with(old, after if dest is block else state)
     invalidate_operation(call)
 
 
@@ -386,9 +412,20 @@ def split_aarch64_boundaries(function: MIFunction) -> None:
     _split_exit(function, layout)
     for block in function.blocks:
         for operation in list(block.operations):
-            if operation.name is I_Call:
+            if operation.name is I_Invoke:
+                if len(block.outs) != 2 or not is_dispatch(block.outs[1].dest):
+                    raise RefusedInputError(
+                        f"@{function.name}: unsupported AArch64 invoke with landing pad"
+                    )
+                typ = g.call_properties(operation).function_type.return_type
+                if returns_twice(operation) and _splits(typ):
+                    raise RefusedInputError(
+                        f"@{function.name}: unsupported returns_twice result "
+                        f"{type_text(typ)}"
+                    )
+            if operation.name in (I_Call, I_Invoke):
                 _demote_call(function, operation, layout)
     for block in function.blocks:
         for operation in list(block.operations):
-            if operation.name is I_Call:
+            if operation.name in (I_Call, I_Invoke):
                 _split_call(function, operation, layout)

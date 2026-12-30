@@ -16,6 +16,7 @@ from isel.generic_ops import (
     I_Call,
     I_Freeze,
     I_ICmp,
+    I_Invoke,
     I_Load,
     I_LShr,
     I_Mul,
@@ -151,6 +152,7 @@ def _writes_w(source: Value) -> bool:
         I_PtrToInt,
         I_Freeze,
         I_Call,
+        I_Invoke,
     )
 
 

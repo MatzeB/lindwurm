@@ -195,3 +195,27 @@ def test_va_start(tmp_path: Path, ours: str) -> None:
     aarch64_run.link(TOOLS, inputs, program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+@pytest.mark.parametrize("level", ["-O0", "-O2"])
+def test_setjmp(tmp_path: Path, level: str) -> None:
+    """A second return through two jump buffers with an llc caller."""
+    assert TOOLS.llc is not None
+    caller = tmp_path / "caller.o"
+    subprocess.run(
+        [
+            TOOLS.llc,
+            *aarch64_run.LLC_OPTIONS,
+            level,
+            str(INPUTS / "setjmp_check.ll"),
+            "-o",
+            str(caller),
+        ],
+        check=True,
+    )
+    source = INPUTS / "setjmp.ll"
+    program = tmp_path / "setjmp"
+    aarch64_run.link(TOOLS, [caller, _ours(source, tmp_path / "setjmp.s")], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

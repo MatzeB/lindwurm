@@ -37,6 +37,7 @@ from mir.mioperation import (
 )
 from mir.mistate import STATE_JOIN, StateType, type_state
 from mir.registers import assigned_register
+from mir.returns_twice import dispatch_block
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 
@@ -475,6 +476,9 @@ def place_aarch64_updates(
     function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
 ) -> None:
     """Keep an in-place update with its access for later post-indexing."""
+    # An update must not cross a possible second return.
+    if dispatch_block(function) is not None:
+        return
     am = am or AnalysisManager(function)
     analyses.preserve_flow(am)
     loops = am.get_analysis(analyses.loops)

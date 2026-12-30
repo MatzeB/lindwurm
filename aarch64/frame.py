@@ -37,6 +37,7 @@ from mir.mioperation import (
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import input_state, join_states, state_result, type_state
 from mir.registers import Register, assigned_register
+from mir.returns_twice import dispatch_block
 from mir.stack_model import StackModel
 from passes.analysis import AnalysisManager
 from passes.refusal import RefusedInputError
@@ -159,7 +160,8 @@ def _placement(
     even a speculatable one, needs the real save. Count writes including
     W definitions and registers saved only for unwind on noreturn paths.
     """
-    if policy.darwin and policy.async_unwind:
+    # A second return must find the same frame as the first.
+    if dispatch_block(function) is not None or (policy.darwin and policy.async_unwind):
         return None
     link = slots.get(r.R_LR)
     # Include allocator spills even when replaced by a pair. A register

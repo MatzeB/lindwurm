@@ -1,4 +1,5 @@
-"""Register arguments, clobbers and symbol references of BL and BLR."""
+"""Register arguments, clobbers and symbol references of BL and BLR,
+including their terminating forms with an abnormal successor."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
     ControlFlowShape,
+    MIOperationName,
     MIOperationProperties,
     ReadRegister,
     ReadState,
@@ -61,27 +63,27 @@ class CallProperties(MIOperationProperties):
 
 
 # Fixed arguments and a possible X0 result follow the opcode operands.
-BL = mioperation_name(
-    "BL",
-    "bl",
-    CallProperties,
-    (IS_CALL, MI_CLOBBERS),
-    namespace="aarch64",
-    OP_state=ReadState(None, 0),
-    RES_state=WriteState(None, 0),
-    RES_LR=WriteRegister(None, 1, r.R_LR),
-)
-BLR = mioperation_name(
-    "BLR",
-    "blr",
-    CallProperties,
-    (IS_CALL, MI_CLOBBERS),
-    namespace="aarch64",
-    OP_state=ReadState(None, 0),
-    OP_Rn=ReadRegister("Rn", 1, r.CLS_GPR64),
-    RES_state=WriteState(None, 0),
-    RES_LR=WriteRegister(None, 1, r.R_LR),
-)
+def _call_opcode(indirect: bool, invoke: bool) -> MIOperationName:
+    name = "BLR" if indirect else "BL"
+    target = {"OP_Rn": ReadRegister("Rn", 1, r.CLS_GPR64)} if indirect else {}
+    return mioperation_name(
+        name + "_INVOKE" if invoke else name,
+        name.lower(),
+        CallProperties,
+        (IS_CALL, MI_CLOBBERS, TERMINATOR) if invoke else (IS_CALL, MI_CLOBBERS),
+        control_flow=ControlFlowShape.INVOKE if invoke else ControlFlowShape.NONE,
+        namespace="aarch64",
+        OP_state=ReadState(None, 0),
+        **target,
+        RES_state=WriteState(None, 0),
+        RES_LR=WriteRegister(None, 1, r.R_LR),
+    )
+
+
+BL = _call_opcode(indirect=False, invoke=False)
+BLR = _call_opcode(indirect=True, invoke=False)
+BL_INVOKE = _call_opcode(indirect=False, invoke=True)
+BLR_INVOKE = _call_opcode(indirect=True, invoke=True)
 
 
 UNREACHABLE = mioperation_name(

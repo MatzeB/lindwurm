@@ -6,7 +6,7 @@ from typing import TextIO
 
 from ir.ir import Block, Operation, OperationName, Type
 from isel import generic_parse
-from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
 from mir.mimodule import MIModule
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -20,11 +20,12 @@ from mir.mioperation import (
 from mir.mistack import FRAME_SETUP
 from mir.mistate import STATE_JOIN, type_state
 from mir.registers import Register, RegisterClass
+from mir.returns_twice import ABNORMAL_DISPATCH
 from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
 from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 
-from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
+from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
 from .isel.jump_tables import JUMP_TABLE_DESTS
@@ -119,10 +120,16 @@ def _resolve_slot(
 
 
 def parse_properties(parse: Parser, name: OperationName, block: Block) -> object:
+    if name is ARBITRARY and parse.maybe(LBRACKET):
+        cls = parse_constraint(parse, False)
+        if not isinstance(cls, RegisterClassOperand):
+            raise parse.fail("expected a register class for g.arbitrary")
+        parse.expect(RBRACKET)
+        return ArbitraryProperties(cls.register_class)
     if name.namespace != AARCH64_DIALECT.name:
         return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
-    if name is BL:
+    if name in (BL, BL_INVOKE):
         parse.expect(LBRACKET)
         private = parse.maybe_name("private")
         parse.expect(AT)
@@ -229,6 +236,7 @@ def parse_context() -> ParseContext:
             "generic": {
                 **generic_parse.OPERATIONS,
                 STATE_JOIN.name: STATE_JOIN,
+                ABNORMAL_DISPATCH.name: ABNORMAL_DISPATCH,
                 FRAME_SETUP.name: FRAME_SETUP,
                 ARBITRARY.name: ARBITRARY,
                 ARBITRARY_STATE.name: ARBITRARY_STATE,
@@ -236,6 +244,8 @@ def parse_context() -> ParseContext:
             "aarch64": {
                 **_OPERATIONS,
                 BL.name: BL,
+                BL_INVOKE.name: BL_INVOKE,
+                BLR_INVOKE.name: BLR_INVOKE,
                 UNREACHABLE.name: UNREACHABLE,
                 TRAP.name: TRAP,
                 BLR.name: BLR,

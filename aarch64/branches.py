@@ -2,6 +2,7 @@
 
 No padding or literal pools inside a function yet. Each non-pseudo operation
 emits one instruction except direct branches, whose expansions are counted here.
+An invoke continues on its normal edge. The abnormal dispatch emits no code.
 """
 
 from __future__ import annotations
@@ -10,10 +11,12 @@ from dataclasses import dataclass
 
 from ir.ir import Block, Operation
 from mir.arbitrary import ARBITRARY_STATE
+from mir.emitted_blocks import emitted_blocks
 from mir.mifunction import MIFunction
 from mir.traits import NO_CODE
 from passes.refusal import RefusedInputError
 
+from .calls import BL_INVOKE, BLR_INVOKE
 from .gen import instructions as i
 from .instruction_lists import BIT_TESTS, REGISTER_CONDITIONS
 from .isel.jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
@@ -74,7 +77,7 @@ def _branches(block: Block, following: Block) -> list[Branch]:
                 cond ^= 1
             result.append(Branch(target, cond))
             target = other
-    elif term.name is not i.I_B:
+    elif term.name not in (i.I_B, BL_INVOKE, BLR_INVOKE):
         raise RefusedInputError(f"unsupported AArch64 terminator {term.name.name}")
     if target is not following:
         result.append(Branch(target))
@@ -98,10 +101,9 @@ def plan_branches(
 ) -> dict[Block, list[Branch]]:
     """Invert an out-of-range conditional branch over a B. Growth can push another
     branch out of range, so recompute positions until none grow."""
-    blocks = function.blocks[:-1]
-    branches = {
-        b: _branches(b, n) for b, n in zip(blocks, function.blocks[1:], strict=True)
-    }
+    layout = emitted_blocks(function.blocks)
+    blocks = layout[:-1]
+    branches = {b: _branches(b, n) for b, n in zip(blocks, layout[1:], strict=True)}
     sizes = {b: _body_size(b) for b in blocks}
     limit = 1 << (conditional_bits - 1)
     reach = 1 << (jump_bits - 1)

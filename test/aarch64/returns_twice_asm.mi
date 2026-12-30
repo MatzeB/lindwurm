@@ -1,0 +1,148 @@
+// RUN: --start-after=llvm2mir --verify-each --check-regalloc --asm=body
+// Both returns enter the same block. Keep the frame even on the early exit.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @_setjmp(ptr) returns_twice
+declare void @jump(ptr, i32) noreturn
+declare i32 @dirty()
+declare i64 @small(ptr, i1) "frame-pointer"="none" uwtable
+}
+g = import generic
+func @small {
+  attributes "frame-pointer"="none" uwtable
+  ^entry(%0:state, %p:llvm<ptr>, %skip:llvm<i1>):
+    %1:llvm<i64> = g.iconst [-1]
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %2:llvm<i32> = g.iconst [0]
+    %jump:llvm<ptr> = g.global [@jump]
+    %3:llvm<i32> = g.iconst [5]
+    %dirty:llvm<ptr> = g.global [@dirty]
+    g.br [probabilities=(0x40000000, 0x40000000)] %skip
+    > ^early %0
+    > ^save %0
+  ^early(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^save(%5:state):
+    %j:llvm<i32>, %6:state = g.invoke [function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %_setjmp, %p, %5
+    > ^save.arrival %6, %j
+    > ^dispatch %6
+  ^save.arrival(%7:state, %8:llvm<i32>) abnormal_entry:
+    %again:llvm<i1> = g.icmp [pred=$g.eq] %8, %2
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %again
+    > ^send %7
+    > ^done %7
+  ^send(%9:state):
+    %10:state = g.invoke [function_type=llvm<"void (ptr, i32)">, probabilities=(0x7fffffff, 0x00000001)] %jump, %p, %3, %9
+    > ^send.resume %10
+    > ^dispatch %10
+  ^send.resume(%11:state):
+    g.unreachable %11
+  ^done(%12:state):
+    %r:llvm<i64> = g.zext %8
+    %input:llvm<i32>, %13:state = g.invoke [function_type=llvm<"i32 ()">, probabilities=(0x7fffffff, 0x00000001)] %dirty, %12
+    > ^done.resume %13
+    > ^dispatch %13
+  ^done.resume(%14:state):
+    %val:llvm<i64> = g.zext %input
+    %result:llvm<i64> = g.add %val, %r
+    g.return
+    > ^exit %14, %result
+  ^dispatch(%15:state) abnormal_entry:
+    %16:llvm<i32> = g.arbitrary
+    g.abnormal_dispatch
+    > ^save.arrival %15, %16
+  ^exit(%17:state, %18:llvm<i64>):
+}
+// ```output
+// small:
+// 	.cfi_startproc
+// 	str	x30, [sp, #-112]!
+// 	.cfi_def_cfa_offset 112
+// 	.cfi_offset w30, -112
+// 	stp	x19, x20, [sp, #8]
+// 	.cfi_offset w19, -104
+// 	.cfi_offset w20, -96
+// 	stp	x21, x22, [sp, #24]
+// 	.cfi_offset w21, -88
+// 	.cfi_offset w22, -80
+// 	stp	x23, x24, [sp, #40]
+// 	.cfi_offset w23, -72
+// 	.cfi_offset w24, -64
+// 	stp	x25, x26, [sp, #56]
+// 	.cfi_offset w25, -56
+// 	.cfi_offset w26, -48
+// 	stp	x27, x28, [sp, #72]
+// 	.cfi_offset w27, -40
+// 	.cfi_offset w28, -32
+// 	tbnz	w1, #0, .LBB0_6
+// 	str	x0, [sp, #96]
+// 	bl	_setjmp
+// 	cbz	w0, .LBB0_4
+// 	mov	w19, w0
+// 	bl	dirty
+// 	b	.LBB0_5
+// .LBB0_4:
+// 	movz	w1, #5
+// 	ldr	x0, [sp, #96]
+// 	bl	jump
+// 	b	.LBB0_7
+// .LBB0_5:
+// 	mov	w0, w0
+// 	add	x0, x0, w19, uxtw
+// 	ldp	x27, x28, [sp, #72]
+// 	ldp	x25, x26, [sp, #56]
+// 	ldp	x23, x24, [sp, #40]
+// 	ldp	x21, x22, [sp, #24]
+// 	ldp	x19, x20, [sp, #8]
+// 	.cfi_restore w19
+// 	.cfi_restore w20
+// 	.cfi_restore w21
+// 	.cfi_restore w22
+// 	.cfi_restore w23
+// 	.cfi_restore w24
+// 	.cfi_restore w25
+// 	.cfi_restore w26
+// 	.cfi_restore w27
+// 	.cfi_restore w28
+// 	ldr	x30, [sp], #112
+// 	.cfi_def_cfa_offset 0
+// 	.cfi_restore w30
+// 	ret
+// .LBB0_6:
+// 	.cfi_def_cfa_offset 112
+// 	.cfi_offset w28, -32
+// 	.cfi_offset w27, -40
+// 	.cfi_offset w26, -48
+// 	.cfi_offset w25, -56
+// 	.cfi_offset w24, -64
+// 	.cfi_offset w23, -72
+// 	.cfi_offset w22, -80
+// 	.cfi_offset w21, -88
+// 	.cfi_offset w20, -96
+// 	.cfi_offset w19, -104
+// 	.cfi_offset w30, -112
+// 	movn	x0, #0
+// 	ldp	x27, x28, [sp, #72]
+// 	ldp	x25, x26, [sp, #56]
+// 	ldp	x23, x24, [sp, #40]
+// 	ldp	x21, x22, [sp, #24]
+// 	ldp	x19, x20, [sp, #8]
+// 	.cfi_restore w19
+// 	.cfi_restore w20
+// 	.cfi_restore w21
+// 	.cfi_restore w22
+// 	.cfi_restore w23
+// 	.cfi_restore w24
+// 	.cfi_restore w25
+// 	.cfi_restore w26
+// 	.cfi_restore w27
+// 	.cfi_restore w28
+// 	.cfi_restore w30
+// 	ldr	x30, [sp], #112
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// .LBB0_7:
+// 	.cfi_endproc
+// ```
