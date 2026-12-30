@@ -472,7 +472,8 @@ def _entry_state(
             )
         )
     )
-    for argument in ordered:
+    ordered = list(ordered)
+    for position, argument in enumerate(ordered):
         pending_locations.pop(argument, None)
         reserved_units = 0
         for units in pending_locations.values():
@@ -621,6 +622,7 @@ def _entry_state(
             assigned_units,
             allocated,
             reserved_units,
+            ordered[position + 1 :],
         )
         avoid_units = 0
         if loop_entry:
@@ -2061,13 +2063,16 @@ def _argument_register(
     assigned_units: RegisterUnits,
     allocated: list[Block],
     reserved_units: RegisterUnits = 0,
+    unassigned: list[Value] | None = None,
 ) -> Register | None:
     """The register a block argument gets, or None to put it in memory.
 
     Ordinary joins choose among existing incoming locations, weighted by edge
-    frequency and known loop-header destinations. With an unknown backedge,
-    body preferences decide first; already allocated predecessors only
-    break otherwise unpreferred choices.
+    frequency and known loop-header destinations. Of equally weighted ones
+    they leave a register to `unassigned`, the join's arguments still to
+    come, that arrive in it. With an unknown backedge, body preferences
+    decide first; already allocated predecessors only break otherwise
+    unpreferred choices.
     """
     assert ctx.flow is not None
     incoming = _arrivals(ctx, block, argument)
@@ -2126,9 +2131,22 @@ def _argument_register(
         # weighs its two ASCII arms, which agree on the character's
         # register, exactly as much as the multibyte arm, which cannot.
         home = ctx.join_preferences.get(argument)
+        # An argument still to come that arrives in a register loses it
+        # to a tie and needs a copy on all its edges; this one keeps the
+        # copy it needs anyway on the other edges.
+        awaited = {
+            register
+            for other in unassigned or ()
+            if other.owner is block
+            for register in _arrivals(ctx, block, other)
+        }
         return max(
             candidates,
-            key=lambda register: (incoming[register], register is home),
+            key=lambda register: (
+                incoming[register],
+                register not in awaited,
+                register is home,
+            ),
         )
     # Two distinct destination identities may share one incoming value, or
     # different predecessors may use the same register for different values.

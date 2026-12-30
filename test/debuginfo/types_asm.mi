@@ -300,7 +300,8 @@ func @sum {
 // .LBB0_3:
 // 	leaq	8(%rdx), %r9
 // 	movq	%r9, -24(%rbp)
-// 	addl	(%rdx), %r8d
+// 	movq	%rdx, %r10
+// 	addl	(%r10), %r8d
 // 	cmpl	$41, %eax
 // 	jae	.LBB0_6
 // .LBB0_5:
@@ -309,8 +310,7 @@ func @sum {
 // 	addl	$8, %eax
 // 	movl	%eax, -32(%rbp)
 // 	movq	%r9, %rdx
-// 	movq	%r10, %r9
-// 	addl	(%r9), %r8d
+// 	addl	(%r10), %r8d
 // 	addl	$4294967294, %esi
 // 	jne	.LBB0_8
 // 	jmp	.LBB0_10
@@ -318,7 +318,8 @@ func @sum {
 // .LBB0_6:
 // 	leaq	8(%r9), %rdx
 // 	movq	%rdx, -24(%rbp)
-// 	addl	(%r9), %r8d
+// 	movq	%r9, %r10
+// 	addl	(%r10), %r8d
 // 	addl	$4294967294, %esi
 // 	je	.LBB0_10
 // .LBB0_8:
@@ -329,8 +330,7 @@ func @sum {
 // 	addl	$8, %eax
 // 	movl	%eax, -32(%rbp)
 // 	movq	%rdx, %r9
-// 	movq	%r10, %rdx
-// 	addl	(%rdx), %r8d
+// 	addl	(%r10), %r8d
 // 	cmpl	$41, %eax
 // 	jb	.LBB0_5
 // 	jmp	.LBB0_6

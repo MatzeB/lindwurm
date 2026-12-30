@@ -221,7 +221,14 @@ instruction reads the value in its own register, the value dies only once
 every operand is in place, as for any last use.
 
 At ordinary joins, block arguments choose existing incoming registers by
-incoming-edge frequency. A value held only in memory on every predecessor
+incoming-edge frequency. They are placed one by one, the first read
+first; of equally weighted registers an argument leaves one to the
+join's arguments still to come that arrive in it. Otherwise an argument
+fed the same value on one edge as another, arriving in different
+registers elsewhere, could take that value's register by register
+order: the later argument, which brought it on every edge, then needs a
+fresh register and a copy on each of them, and the loop around it a copy
+on its back edge as well. A value held only in memory on every predecessor
 stays in memory until an instruction needs it. An argument fed only
 rematerializable values, such as the constants of a phi that placement
 hoisted out of its loop and the loop entry dropped, has no incoming register
