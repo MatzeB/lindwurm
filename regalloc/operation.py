@@ -779,7 +779,7 @@ def _call_input_order(
             if not isinstance(constraint, FixedRegisterOperand):
                 break
             source = _register_occupant(state, constraint.expected_register)
-            if source is None or source not in readers:
+            if source is None or source not in readers or _is_rematerializable(source):
                 break
             i = readers[source]
         order.extend(reversed(chain))
