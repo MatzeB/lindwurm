@@ -46,6 +46,8 @@ class IntegerCarriers(ScalarLegalizationPolicy):
         return None
 
     def memory_bits(self, source_bits: int) -> int | None:
+        if source_bits == 1:
+            return 8
         return source_bits if source_bits in (8, 16, 32, 64) else None
 
     def pointer_carrier_bits(

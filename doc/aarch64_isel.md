@@ -222,7 +222,9 @@ example for division by a nonzero constant. Carry parallel loads, joins
 and volatile ordering through scheduling. Ordered divisions pass state
 through. An unordered division has no state result to select.
 Accept byte, halfword, word and doubleword transfers, including pointers
-in the default address space. Refuse atomics and unaligned transfers
+in the default address space. Legalize i1 to a byte transfer. Mask the
+stored byte and consume only the low bit of the loaded value.
+Refuse atomics and unaligned transfers
 under strict alignment. No addressing mode writes back the base yet.
 
 The generic scalar legalizer can form a shared extending load. Fold a

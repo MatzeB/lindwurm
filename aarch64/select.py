@@ -64,7 +64,7 @@ from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
-from .leaf import boundary, call_locations, check_leaf_types, leaf_convention
+from .leaf import CARRIERS, boundary, call_locations, check_leaf_types, leaf_convention
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
 from .stack import (
@@ -662,7 +662,8 @@ def _check_operation(
         access = op.props(ops.MemoryAccessProperties)
         data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
         bits = access.memory_bits or _bits(data)
-        if access.ordering is not None or bits not in memory.LOADS:
+        width = CARRIERS.memory_bits(bits) if before_legalization else bits
+        if access.ordering is not None or width is None or width not in memory.LOADS:
             reason = "atomic" if access.ordering is not None else f"i{bits}"
             raise RefusedInputError(
                 f"@{function.name}: unsupported AArch64 {op.name.name} {reason}"

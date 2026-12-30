@@ -1,0 +1,38 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @read_bit(ptr) nounwind
+declare void @write_bit(ptr, i32) nounwind
+}
+g = import generic
+func @read_bit {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i1>, %1:state = g.load [volatile=true] %p, %0
+    %r:llvm<i64> = g.sext %x
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// read_bit:
+// 	ldrb	w0, [x0]
+// 	sbfm	x0, x0, #0, #0
+// 	ret
+// ```
+func @write_bit {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %x:llvm<i1> = g.trunc %v
+    %1:state = g.store [volatile=true] %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// write_bit:
+// 	and	w1, w1, #0x1
+// 	strb	w1, [x0]
+// 	ret
+// ```
