@@ -64,7 +64,7 @@ fn invalid_alias_definitions_are_rejected_including_nested_declarations() {
         "@g = external global i8\n@a = alias i8, ptr inttoptr (i64 add (i64 ptrtoint (ptr @g to i64), i64 7) to ptr)\n",
         "@a = alias i8, ptr @b\n@b = alias i8, ptr @a\n",
         "@g = global i8 0\n@a = weak alias i8, ptr @g\n@b = alias i8, ptr @a\n",
-        "@g = global i8 0\n@a = weak alias i8, ptr @g\n@b = alias i8, ptr getelementptr (i8, ptr @a, i64 1)\n",
+        "@a = alias i8, ptr getelementptr (i8, ptr @b, i64 1)\n@b = alias i8, ptr getelementptr (i8, ptr @a, i64 1)\n",
         "@g = global i8 0\n@a = alias i8, ptr @g\n@b = alias i8, ptr @a\n!llvm.module.flags = !{!0}\n!0 = !{i32 1, !\"SemanticInterposition\", i32 1}\n",
     ] {
         assert!(llvm_parse::parse_module(source).is_err(), "{source}");
@@ -172,7 +172,7 @@ fn subtraction_with_an_object_on_the_right_does_not_inspect_the_left() {
 
 #[test]
 fn edits_preserve_alias_definition_and_interposability_constraints_atomically() {
-    let mut module = llvm_parse::parse_module("@g = global i8 0\n@h = global i8 1\n@a = alias i8, ptr @g\n@b = alias i8, ptr getelementptr (i8, ptr @a, i64 1)\ndefine void @f() {\n ret void\n}\n@fa = alias void (), ptr @f\n").unwrap();
+    let mut module = llvm_parse::parse_module("@g = global i8 0\n@h = global i8 1\n@a = alias i8, ptr @g\n@b = alias i8, ptr @a\ndefine void @f() {\n ret void\n}\n@fa = alias void (), ptr @f\n").unwrap();
     let g = module.globals().next().unwrap().0;
     let a = alias(&module, "a");
     let b = alias(&module, "b");
@@ -193,7 +193,7 @@ fn edits_preserve_alias_definition_and_interposability_constraints_atomically() 
     properties.linkage = Linkage::Weak;
     assert_eq!(
         module.set_indirect_symbol_properties(a, properties),
-        Err(IrError::InvalidIndirectSymbol)
+        Err(IrError::InterposableAlias)
     );
     assert_eq!(format!("{module:?}"), before);
     let a_value = module.indirect_symbol(a).unwrap().value;
@@ -301,4 +301,46 @@ fn alias_chains_in_mir_data_resolve_flags_with_function_declarations() {
         format!("{error:?}").contains("Alias cannot point to an interposable alias: @c"),
         "{error:?}"
     );
+}
+
+#[test]
+fn direct_alias_targets_follow_linkage_and_semantic_interposition() {
+    for (flag, linkage, rejected) in [
+        ("SemanticInterposition", "", true),
+        ("SemanticInterposition", "dso_local", false),
+        ("SemanticInterposition", "hidden", false),
+        ("PIC Level", "", false),
+        ("PIC Level", "weak", true),
+        ("PIC Level", "linkonce", true),
+        ("PIC Level", "weak_odr", false),
+    ] {
+        let source = format!(
+            r#"@a = global i32 5
+@c = alias i32, ptr @b
+@b = {linkage} alias i32, ptr @a
+!llvm.module.flags = !{{!0}}
+!0 = !{{i32 1, !"{flag}", i32 1}}
+"#
+        );
+        let result = llvm_parse::parse_module(source);
+        if rejected {
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "Alias cannot point to an interposable alias: @c"
+            );
+        } else {
+            result.unwrap();
+        }
+    }
+}
+
+#[test]
+fn an_offset_from_an_interposable_alias_keeps_its_base() {
+    let mut module=llvm_parse::parse_module("@x = global [2 x i32] zeroinitializer\n@a = weak alias i32, ptr @x\n@b = alias i32, getelementptr (i8, ptr @a, i64 4)\n").unwrap();
+    stable(&module);
+    let a = alias(&module, "a");
+    let mut props = module.indirect_symbol(a).unwrap().properties.clone();
+    props.linkage = Linkage::LinkOnce;
+    module.set_indirect_symbol_properties(a, props).unwrap();
+    stable(&module);
 }

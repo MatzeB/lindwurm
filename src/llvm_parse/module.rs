@@ -2334,9 +2334,19 @@ fn resolve_operands(
         text_order::set_visible_types(types);
         text_order::set_line(line);
         let value = resolve_constant(graph, global_names, ty, &spelling, line)?;
-        graph
-            .set_operand(slot, value)
-            .map_err(|err| error(line, format!("{err:?}")))?;
+        graph.set_operand(slot, value).map_err(|err| {
+            if err == crate::llvm_ir::IrError::InterposableAlias
+                && let crate::llvm_ir::OperandOwner::IndirectSymbol(id) =
+                    graph.operand(slot).unwrap().owner
+                && let Ok(Some(name)) = graph.value_name(graph.indirect_symbol(id).unwrap().value)
+            {
+                return error(
+                    0,
+                    format!("Alias cannot point to an interposable alias: @{name}"),
+                );
+            }
+            error(line, format!("{err:?}"))
+        })?;
     }
     for PendingFunction {
         named,

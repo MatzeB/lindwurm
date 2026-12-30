@@ -260,12 +260,14 @@ impl Module {
                 if symbol.kind != IndirectSymbolKind::Alias {
                     continue;
                 }
-                if symbol.properties.linkage.is_interposable() {
-                    return Err(IrError::InvalidIndirectSymbol);
+                // Only the direct target must be non-interposable. Keep walking
+                // through expressions to reject cycles and declarations.
+                if value == target && symbol.properties.linkage.is_interposable() {
+                    return Err(IrError::InterposableAlias);
                 }
                 // While resolving aliases the module flag slots may still be empty.
                 // Only defer that lookup. check_aliases repeats it on the final graph.
-                if !self.global_value_is_dso_local(value)? {
+                if value == target && !self.global_value_is_dso_local(value)? {
                     match self.semantic_interposition() {
                         Ok(true) => return Err(IrError::InterposableAlias),
                         Ok(false) => {}
