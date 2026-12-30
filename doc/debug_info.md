@@ -147,9 +147,11 @@ target and its object format:
   RSI 4, RDI 5, RBP 6, RSP 7, R8–R15 8–15, XMM0–15 17–32, ...),
   `frame_base(function)` for `DW_AT_frame_base`, and stack slot offsets.
 
-x86 implements it as `X86DebugTarget` in `x86/debug_info.py`, for ELF;
-the driver writes no debug information for Mach-O yet. Nothing in
-`debuginfo/` imports `x86/`.
+Both ELF targets use `debuginfo.elf.ELFDebugTarget`, including the
+section flags of split DWARF. AArch64 uses `//` for comments. On AArch64
+ELF a thread-local global keeps its DIE without a location, as in llc.
+The entry row and the labels delimiting a subprogram surround the emitted
+body and never enter branch range planning.
 
 ### DWARF choices
 
@@ -350,7 +352,14 @@ DIEs with the same attribute values, up to order, forms and offsets.
    `epilogue_begin`, `is_stmt 0` where llc writes it (key instructions:
    `atomGroup`/`atomRank`), and `discriminator`. Scheduling and placement
    move operations freely, so rows go back and forth as llc's do.
-3. **Variable locations.** Records come back as debug operations whose
+   For AArch64 give a multi-instruction pseudo or an inline assembly
+   template one row at its first instruction.
+3. **Variable locations.** In AArch64 DWARF Wn and Xn share number n
+   (0–30), SP is 31. With a fixed frame pointer use X29 as the base.
+   A pre-indexed access uses the updated base, a post-indexed one the
+   old base. Changes to the location take effect after the instruction.
+
+   Records come back as debug operations whose
    operands are not uses: no pass may see them in use counts, liveness or
    cost (the invariance check below enforces it). Selection maps them to
    x86 MIR `DBG_VALUE`-like operations naming SSA values; after register

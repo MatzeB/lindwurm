@@ -27,6 +27,7 @@ from passes.stages import AnyStageContext
 from regalloc.check import observe_value_flow
 from scheduler.edge_moves import hoist_edge_moves
 
+from .debug_info import debug_target
 from .dialect import AARCH64_DIALECT
 from .emit import aarch64_emit_function, eh_symbol
 from .gen import registers as r
@@ -108,6 +109,7 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
         state.function_number,
         unwind_table=state.policy.unwind_table,
         footer=state.footer,
+        debug=ctx.debug,
         module=ctx.options.module_exceptions,
         symbols=ctx.symbol_names,
         sections=ctx.elf_sections,
@@ -143,6 +145,8 @@ def _emit_module(
     )
     if ctx.addrsig is not None:
         emit_addrsig(ctx.asm_out, ctx.addrsig, ctx.symbol_names)
+    if ctx.debug is not None:
+        ctx.debug.finish(ctx.asm_out)
 
 
 def _observe(ctx: CGContext) -> None:
@@ -182,7 +186,7 @@ AARCH64_DRIVER = TargetDriver(
     symbol_names=lambda globals_, fmt: global_symbol_names(
         globals_, MACHO if fmt is ObjectFormat.MACHO else ELF
     ),
-    debug_target=None,
+    debug_target=debug_target,
     pipeline=pipeline_stages,  # ty: ignore[invalid-argument-type]
     print_context=print_context,
     parse_mir=parse_mir,

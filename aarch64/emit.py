@@ -30,6 +30,8 @@ from asm_emit.lsda import (
     write_lsda,
     write_module_exception_data,
 )
+from debuginfo.builder import DebugFunction
+from debuginfo.module import ModuleDebug
 from ir.ir import Block, Operation
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
@@ -441,6 +443,7 @@ def aarch64_emit_function(
     sections: ELFSections | None,
     symbols: Mapping[str, str],
     footer: bool = True,
+    debug: ModuleDebug | None = None,
 ) -> None:
     """Write one allocated function with the module's symbol and section syntax."""
     if function.stack_objects and not function.has_property(FRAME_LOWERED):
@@ -504,6 +507,22 @@ def aarch64_emit_function(
         decl.visibility if decl else Visibility.DEFAULT,
         text_section,
     )
+    func_end = format.private_label(f"func_end{function_number}")
+    info = function.debug
+    record = None
+    if debug is not None and info is not None and info.subprogram is not None:
+        record = DebugFunction(
+            info.subprogram,
+            variables=info.variables,
+            inlined=info.inlined,
+            called=info.called,
+            begin=format.private_label(f"func_begin{function_number}"),
+            end=func_end,
+            section=text_section,
+            number=function_number,
+        )
+        out.write(f"{record.begin}:\n")
+        debug.begin_function(out, info.subprogram)
     cfi = unwind_table or function.personality is not None or plan is not None
     branches = plan_branches(function)
     rows = cfi_rows(function, list(branches)) if cfi else None
@@ -591,10 +610,12 @@ def aarch64_emit_function(
     for address in function.block_addresses:
         if address not in landed:
             out.write(f"{_block_address_label(function, format, address)}:\n")
+    if format.function_size or record is not None:
+        out.write(f"{func_end}:\n")
     if format.function_size:
-        label = format.private_label(f"func_end{function_number}")
-        out.write(f"{label}:\n")
-        out.write(format.function_size.format(name=name, end_label=label))
+        out.write(format.function_size.format(name=name, end_label=func_end))
+    if debug is not None and record is not None:
+        debug.add_function(record)
     if cfi:
         out.write("\t.cfi_endproc\n")
     if plan is not None:

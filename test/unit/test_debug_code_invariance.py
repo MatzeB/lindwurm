@@ -75,3 +75,19 @@ def test_dropped_records_leave_no_uses() -> None:
                     not isinstance(use.user, MetadataAsValue)
                     for use in instruction.uses
                 )
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_aarch64_elf_debug(split: bool) -> None:
+    path = DEBUG_INPUTS / "aarch64.ll"
+    asm = _assembly(path, *(["--split-dwarf-file=out.dwo"] if split else []))
+    assert code_lines(asm) == code_lines(_assembly(path, "--strip-debug-info"))
+    assert "\t.loc\t0 3 0" in asm
+    assert "DW_TAG_subprogram" in asm
+    assert (".debug_info.dwo" in asm) == split
+    # The TLS DIE has no location. Only the ordinary global has one.
+    info = asm.split(
+        ".section\t.debug_info.dwo" if split else ".section\t.debug_info", 1
+    )[1]
+    assert info.count("DW_TAG_variable") == 2
+    assert info.count("DW_AT_location") == 1
