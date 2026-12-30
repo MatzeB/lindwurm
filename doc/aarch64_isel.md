@@ -458,6 +458,11 @@ ones and the disjoint remainder. Both masks must be encodable.
 
 ### Integer memory operations
 
+Record lower bounds on object offsets before strength reduction drops
+inbounds GEPs, or before transfer in functions without loops. This lets
+load raising distinguish accesses to later fields from accesses at the
+start of a global or stack object (doc/memory_disambiguation.md).
+
 Expand pointer constant expressions with the same casts as instructions.
 A pointer to integer cast keeps the low bits of the address. Converting
 an integer back to a pointer zero extends to 64 bits, including after

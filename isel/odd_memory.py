@@ -75,7 +75,8 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
     ):
         raise ValueError(f"Volatile or atomic i{original.bits} access is not split")
     typ = IntegerType((original.bits + 7) // 8 * 8)
-    align = operation.props(MemoryAccessProperties).align or 1
+    access = operation.props(MemoryAccessProperties)
+    align = access.align or 1
     state = input_state(operation)
     address = operation.operands[0 if loading else 1].value
     value: Value | None = None
@@ -109,7 +110,9 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                 ops.I_Load,
                 (piece_type, type_state),
                 (piece_address, state),
-                LoadProperties(align=piece_align),
+                LoadProperties(
+                    align=piece_align, min_object_offset=access.piece_offset(offset)
+                ),
             )
             part: Value = build_value(
                 block, ops.I_ZExt, typ, (piece,), CastProperties()
@@ -155,7 +158,9 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                 ops.I_Store,
                 (type_state,),
                 (stored, piece_address, state),
-                StoreProperties(align=piece_align),
+                StoreProperties(
+                    align=piece_align, min_object_offset=access.piece_offset(offset)
+                ),
             )
     if value is not None and typ != original:
         value = build_value(block, ops.I_Trunc, original, (value,), CastProperties())

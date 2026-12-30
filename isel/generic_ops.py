@@ -230,6 +230,7 @@ class MemoryAccessProperties(MIOperationProperties):
     Passes may form an extending load or truncating store only for a form
     supported by the target or handled by its core instruction selector.
 
+    `min_object_offset` is a lower bound on the byte offset in the object.
     `tbaa`, `alias_scopes` and `noalias_scopes` are LLVM's alias metadata
     (llvm_ir/alias_metadata.py), shared within their module. A copy through
     piece_properties() leaves
@@ -241,9 +242,14 @@ class MemoryAccessProperties(MIOperationProperties):
     ordering: AtomicOrdering | None = None
     sync_scope: bytes | None = None
     memory_bits: int | None = None
+    min_object_offset: int = 0
     tbaa: TBAATag | None = None
     alias_scopes: Scopes | None = None
     noalias_scopes: Scopes | None = None
+
+    def piece_offset(self, offset: int) -> int:
+        """A piece at a known displacement from this access."""
+        return max(0, self.min_object_offset + offset) if self.min_object_offset else 0
 
 
 @dataclass(slots=True)
@@ -670,6 +676,7 @@ DEFAULT_ATTRIBUTES = {
     "attribute_groups": (),
     # Unknown, as in LLVM.
     "align": 0,
+    "min_object_offset": 0,
     "volatile": False,
     "ordering": None,
     "argument_attributes": (),
@@ -754,6 +761,7 @@ def piece_properties(
     properties = source.props(MIOperationProperties)
     if isinstance(properties, MemoryAccessProperties):
         changes = {
+            "min_object_offset": 0,
             "tbaa": None,
             "alias_scopes": None,
             "noalias_scopes": None,

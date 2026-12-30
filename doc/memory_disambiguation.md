@@ -47,6 +47,19 @@ proofs, cheapest first, as far as the policy allows.
   modular wraparound accounted for (`disjoint_ranges()`).
 - **Alias metadata.** The two accesses' TBAA tags or scope lists, where
   the caller passes their properties (below).
+- **Distance from the object start.** A target can collect
+  `min_object_offset` on ordinary loads and stores before GEP lowering
+  or directly before transfer. For an inbounds GEP every intermediate
+  pointer stays within its object or one past it. A variable index
+  resets the lower bound to zero. A following field offset still counts.
+  Thus the fact survives a change of addressing mode, including strength
+  reduction to a pointer recurrence. A split access adds the part offset
+  to a known bound. New or combined accesses default to zero.
+  An access at least K bytes into its object cannot overlap bytes
+  [0, K) of an alloca or global variable. This requires a known access
+  size and offset there, independent of the object's full size or
+  linkage. A global alias or a noalias pointer can point into the
+  middle of an allocation and cannot establish its start.
 - **Different objects.** `underlying_object()` names the object an address
   base points into, where LLVM's BasicAA calls it identified:
   - an alloca;

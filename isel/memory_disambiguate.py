@@ -44,7 +44,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
-from llvm_ir.globals import GlobalAlias, GlobalValue
+from llvm_ir.globals import GlobalAlias, GlobalValue, GlobalVariable
 from llvm_ir.intrinsics import function_attributes, intrinsic_attributes
 from llvm_ir.memory_effects import (
     LOCATIONS,
@@ -437,7 +437,26 @@ def accesses_disjoint(
         return False
     a = memory_address(first, layout, policy)
     b = memory_address(second, layout, policy)
-    return a is not None and b is not None and distinct_objects(a.base, b.base)
+    if a is None or b is None:
+        return False
+    # BasicAA's isBaseOfObject: a noalias pointer can be an interior
+    # address. Only a variable or an alloca starts at byte zero.
+    for address, size, other in (
+        (a, first_size, second_access),
+        (b, second_size, first_access),
+    ):
+        if (
+            other is not None
+            and 0 < size <= other.min_object_offset - address.offset
+            and not address.terms
+            and address.address_space == 0
+            and (
+                address.base.owner.name is ops.I_Alloca
+                or isinstance(g.payload(address.base), GlobalVariable)
+            )
+        ):
+            return True
+    return distinct_objects(a.base, b.base)
 
 
 def _metadata_disjoint(

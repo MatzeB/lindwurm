@@ -1241,7 +1241,8 @@ def _split_memory(
     load = operation.name is ops.I_Load
     typ = g.value_type(operation.results[0] if load else inputs[0])
     assert isinstance(typ, IntegerType)
-    if operation.props(MemoryAccessProperties).ordering is not None:
+    access = operation.props(MemoryAccessProperties)
+    if access.ordering is not None:
         raise ValueError(
             f"Atomic i{typ.bits} accesses require atomic wide-integer lowering"
         )
@@ -1250,14 +1251,10 @@ def _split_memory(
     pointer = inputs[0] if load else inputs[1]
     words = None if load else _parts(block, inputs[0])
     state = incoming = input_state(operation)
-    parallel = (
-        parallel_loads and load and not operation.props(MemoryAccessProperties).volatile
-    )
+    parallel = parallel_loads and load and not access.volatile
     reads: list[Value] = []
     results: list[Value | None] = [None] * -(-typ.bits // 64)
-    alignment = operation.props(MemoryAccessProperties).align or layout.abi_alignment(
-        typ
-    )
+    alignment = access.align or layout.abi_alignment(typ)
     size = layout.store_size(typ)
     offset = 0
     while offset < size:
@@ -1304,12 +1301,14 @@ def _split_memory(
             operands,
             LoadProperties(
                 align=gcd(alignment, offset),
-                volatile=operation.props(MemoryAccessProperties).volatile,
+                volatile=access.volatile,
+                min_object_offset=access.piece_offset(offset),
             )
             if load
             else StoreProperties(
                 align=gcd(alignment, offset),
-                volatile=operation.props(MemoryAccessProperties).volatile,
+                volatile=access.volatile,
+                min_object_offset=access.piece_offset(offset),
             ),
         )
         state = piece_results[-1]

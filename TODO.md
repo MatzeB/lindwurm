@@ -90,6 +90,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 
 ## Backend coverage and next steps
 
+- Try object offset bounds on x86 over the full corpus. The quick sample
+  gave identical assembly in 172 compiles (doc/memory_disambiguation.md).
+
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.
 

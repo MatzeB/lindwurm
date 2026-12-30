@@ -309,6 +309,7 @@ class _Splitter:
             operation.name,
             operation,
             align=gcd(align, offset),
+            min_object_offset=properties.piece_offset(offset),
             alias_scopes=properties.alias_scopes,
             noalias_scopes=properties.noalias_scopes,
         )

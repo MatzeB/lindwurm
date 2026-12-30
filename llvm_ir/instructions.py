@@ -278,6 +278,8 @@ class ComparisonOp(Instruction):
 
 @dataclass(slots=True)
 class Load(Instruction):
+    # Lower bound on the byte offset within the object, from preparation.
+    min_object_offset: int
     align: int
     # An atomic access of a vector that is atomic per element only.
     elementwise: bool
@@ -296,6 +298,7 @@ class Load(Instruction):
         self.elementwise = False
         self.volatile = False
         self.ordering = None
+        self.min_object_offset = 0
         self.sync_scope = None
 
     OP_ptr: ClassVar[int] = 0
@@ -306,6 +309,8 @@ class Load(Instruction):
 
 @dataclass(slots=True)
 class Store(Instruction):
+    # Lower bound on the byte offset within the object, from preparation.
+    min_object_offset: int
     align: int
     # The access has effects beyond memory and may not be removed or reordered.
     volatile: bool
@@ -321,6 +326,7 @@ class Store(Instruction):
         self.align = align
         self.volatile = False
         self.ordering = None
+        self.min_object_offset = 0
         self.sync_scope = None
 
     OP_value: ClassVar[int] = 0

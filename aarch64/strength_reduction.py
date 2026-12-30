@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from isel.metadata import MetadataValueIndex
-from isel.preparation import lower_geps
+from isel.preparation import lower_geps, record_object_offsets
 from llvm_analysis.loops import function_loops
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
@@ -113,13 +113,17 @@ def aarch64_strength_reduce(
     after transfer refuses pointers in nonzero address spaces.
     """
     layout = function.parent.data_layout
-    if (
-        layout.index_size_bits() != 64
-        or not function.basic_blocks
-        or not function_loops(function)
-    ):
+    if layout.index_size_bits() != 64 or not function.basic_blocks:
         return False
-    lowered = lower_geps(function, scalar_only=True, metadata_index=metadata_index)
+    if not function_loops(function):
+        record_object_offsets(function)
+        return False
+    lowered = lower_geps(
+        function,
+        scalar_only=True,
+        keep_object_offsets=True,
+        metadata_index=metadata_index,
+    )
     reduced = strength_reduce(function, AArch64StrengthReductionPolicy(layout))
     if lowered or reduced:
         verify_function(function)

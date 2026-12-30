@@ -18,6 +18,7 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     PtrAddConstantExpr,
 )
+from llvm_ir.data_layout import LayoutError
 from llvm_ir.function import Function
 from llvm_ir.gep import GEPOffset, decompose_gep
 from llvm_ir.globals import GlobalValue
@@ -25,9 +26,11 @@ from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
     GetElementPtr,
+    Load,
     Mul,
     PtrAdd,
     SExt,
+    Store,
     Trunc,
 )
 from llvm_ir.metadata_kinds import MD_DBG
@@ -37,7 +40,7 @@ from llvm_ir.transform import (
     replace_all_uses_with,
     set_operand,
 )
-from llvm_ir.types import IntegerType, VectorType
+from llvm_ir.types import IntegerType, PointerType, VectorType
 from llvm_ir.values import Value
 from llvm_transform.induction import count_down_to_exits, rotate_induction_updates
 from llvm_transform.lsr_formula import StrengthReductionPolicy
@@ -69,10 +72,47 @@ def isel_preparation(
     return lowered or reduced
 
 
+def record_object_offsets(
+    function: Function,
+    plans: dict[GetElementPtr | GetElementPtrConstantExpr, GEPOffset] | None = None,
+) -> None:
+    """Keep the inbounds proof on the access before its pointer is rewritten.
+
+    Use the existing decomposition when lowering GEPs. Functions without
+    loop preparation need only decompose addresses of ordinary accesses.
+    """
+    layout = function.parent.data_layout
+    for block in function:
+        for inst in block:
+            if (
+                not isinstance(inst, (Load, Store))
+                or inst.volatile
+                or inst.ordering is not None
+            ):
+                continue
+            ptr = inst.operands[inst.OP_ptr]
+            if (
+                not isinstance(ptr, (GetElementPtr, GetElementPtrConstantExpr))
+                or not ptr.inbounds
+            ):
+                continue
+            if not isinstance(ptr.type, PointerType) or ptr.type.address_space_id:
+                continue
+            try:
+                plan = (
+                    plans.get(ptr) if plans is not None else decompose_gep(ptr, layout)
+                )
+            except LayoutError:
+                continue
+            if plan is not None:
+                inst.min_object_offset = plan.min_object_offset
+
+
 def lower_geps(
     function: Function,
     *,
     scalar_only: bool = False,
+    keep_object_offsets: bool = False,
     metadata_index: MetadataValueIndex | None = None,
 ) -> bool:
     """Normalize GEPs in place to byte PtrAdds; return whether IR changed.
@@ -116,6 +156,8 @@ def lower_geps(
             validate(operand)
     if not plans:
         return False
+    if keep_object_offsets:
+        record_object_offsets(function, plans)
 
     if metadata_index is None:
         metadata_index = MetadataValueIndex()

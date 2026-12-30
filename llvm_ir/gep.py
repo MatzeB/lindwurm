@@ -22,6 +22,10 @@ class GEPOffset:
     index_type: IntegerType
     terms: list[tuple[Value, int]]
     constant: int
+    # For an inbounds GEP each intermediate address is in the object.
+    # A variable index can return to its start, but a field offset after
+    # that index still counts, even when the index itself is negative.
+    min_object_offset: int
 
 
 def decompose_gep(
@@ -43,6 +47,7 @@ def decompose_gep(
         raise LayoutError("GEP requires a source element type")
     layout.alloc_size(current)  # Reject unsized/scalable types even with no indices.
     terms: list[tuple[Value, int]] = []
+    minimum = 0
     constant = 0
     for position, index in enumerate(gep.operands[1:]):
         if not isinstance(index.type, IntegerType):
@@ -55,7 +60,9 @@ def decompose_gep(
             field = index.value
             if not 0 <= field < len(current.element_types):
                 raise LayoutError("GEP struct index out of range")
-            constant += layout.struct_layout(current).field_offsets[field]
+            delta = layout.struct_layout(current).field_offsets[field]
+            constant += delta
+            minimum += delta
             current = current.element_types[field]
             continue
         elif isinstance(current, (ArrayType, VectorType)):
@@ -76,7 +83,15 @@ def decompose_gep(
             raise LayoutError("GEP index descends into a non-aggregate type")
         stride = signed_index(stride, bits)
         if isinstance(index, ConstantInt):
-            constant += signed_index(index.value, index.type.bits) * stride
+            delta = signed_index(index.value, index.type.bits) * stride
+            constant += delta
+            minimum = max(0, minimum + delta)
         elif stride:
+            minimum = 0
             terms.append((index, stride))
-    return GEPOffset(IntegerType(bits), terms, signed_index(constant, bits))
+    return GEPOffset(
+        IntegerType(bits),
+        terms,
+        signed_index(constant, bits),
+        minimum if gep.inbounds else 0,
+    )
