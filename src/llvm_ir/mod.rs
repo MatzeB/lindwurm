@@ -146,3 +146,4 @@ pub use summary::{
 };
 pub use type_table::{IntoTypeRef, LayoutType, OwnedType, TypeIndex, TypeLike, TypeRef, TypeTable};
 pub use types::{TargetExtensionInfo, Type, TypeValidationError};
+pub mod fact_attributes;
