@@ -20,6 +20,10 @@ table and personality use the same indirect encoding. Its displacement
 width can be smaller than the pointer in the referenced stub. The module
 writer emits these stubs once, after all functions.
 
+For an ELF function in a comdat, `comdat_sections()` puts the function,
+its jump tables and its exception table in the same group. The linker
+can then discard duplicate definitions together with their tables.
+
 ## Object formats
 
 `AssemblyFormat` (asm_emit/format.py) holds the spelling of one object

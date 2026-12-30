@@ -262,6 +262,18 @@ def function_comdat_group(function: Function) -> str | None:
     return comdat.name
 
 
+def comdat_sections(name: str, group: str) -> tuple[str, str, str]:
+    """ELF code, jump tables and LSDA for a function in the same section
+    group. The group includes the quoted key and the comdat marker."""
+    stem = name.removeprefix("\x01")
+    text_section = f'.section\t{quoted(".text." + stem)},"axG",@progbits,{group}'
+    table_section = f'.section\t{quoted(".rodata." + stem)},"aG",@progbits,{group}'
+    lsda_section = (
+        f'.section\t{quoted(".gcc_except_table." + stem)},"aG",@progbits,{group}'
+    )
+    return text_section, table_section, lsda_section
+
+
 def symbol_directives(
     format: AssemblyFormat,
     name: str,

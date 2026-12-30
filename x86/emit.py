@@ -19,6 +19,7 @@ from asm_emit.format import (
     AssemblyFormat,
     begin_function,
     block_address_assembly_label,
+    comdat_sections,
     emit_module_footer,
     quoted,
 )
@@ -1556,12 +1557,7 @@ def x86_emit_function(
         else None
     )
     if group is not None:
-        stem = name.removeprefix("\x01")
-        text_section = f'.section\t{quoted(".text." + stem)},"axG",@progbits,{group}'
-        table_section = f'.section\t{quoted(".rodata." + stem)},"aG",@progbits,{group}'
-        lsda_section = (
-            f'.section\t{quoted(".gcc_except_table." + stem)},"aG",@progbits,{group}'
-        )
+        text_section, table_section, lsda_section = comdat_sections(name, group)
     if sections is not None and (declaration := function.declaration) is not None:
         if declaration.comdat is not None:
             group = quoted(declaration.comdat.name)
