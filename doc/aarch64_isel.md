@@ -276,6 +276,15 @@ introduced by GEP. This lets arithmetic, bit-field operations and indexed
 loads and stores absorb the same scales. A standalone negative power of
 two uses subtraction of a shifted register from zero.
 
+For other constant products follow LLVM's AArch64 multiply combine.
+Split an odd factor one away from a power of two into an addition
+or subtraction with a shift. For a scaled difference put the larger
+shift in a separate instruction when it is the minuend. Prefer MADD
+or MSUB for an even factor with a single accumulating use. The V2
+fast shifted-register forms also cover two successive additions or
+subtractions with shifts of at most four. Keep multiplication when
+none of these decompositions applies.
+
 ADD, SUB and CMP can absorb extension of a byte, halfword or word in
 their second operand, optionally followed by a left shift of up to four.
 Recognize explicit extensions and low masks.

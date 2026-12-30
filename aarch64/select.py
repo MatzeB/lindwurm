@@ -470,8 +470,19 @@ def _accumulate(
     if not g.matches(product, ops.I_Mul) or len(product.uses) != 1:
         return None
     lhs, rhs = g.data_inputs(g.operation(product))
-    if g.int_constant(lhs) is not None or g.int_constant(rhs) is not None:
-        return None
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    number = g.int_constant(rhs)
+    if number is not None:
+        # Preserve shifted operands. Like LLVM, reserve even non-power
+        # factors for MADD/MSUB when the product can be accumulated.
+        if number == 0 or number.bit_count() == 1:
+            return None
+        if number & 1:
+            if (number - 1).bit_count() == 1 or (number + 1).bit_count() == 1:
+                return None
+            if _fast_product(number) is not None:
+                return None
     if subtract:
         name = i.I_MSUBWrrr if _width(product) == 32 else i.I_MSUBXrrr
     else:
@@ -670,6 +681,65 @@ def _unary(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, shift, result, immr=width - bits, imms=width - 1)
 
 
+def _fast_product(number: int) -> tuple[OperationName, int, int, bool] | None:
+    """Two shifted ALU operations. V2 has ALULSLFast up to four places.
+
+    The final flag says to use the intermediate as both inputs of the
+    second operation. Otherwise the first input is the original value.
+    """
+    if number <= 1 or not number & 1:
+        return None
+    # (1 + 2^m) * (1 + 2^n).
+    for m in range(1, 5):
+        factor, rest = divmod(number, (1 << m) + 1)
+        if rest == 0 and 3 <= factor <= 17 and (factor - 1).bit_count() == 1:
+            return ops.I_Add, m, factor.bit_length() - 1, True
+    # 1 + (1 + 2^m) * 2^n or 1 - (1 - 2^m) * 2^n.
+    delta = number - 1
+    n = (delta & -delta).bit_length() - 1
+    if n <= 4:
+        factor = delta >> n
+        for kind, power in ((ops.I_Add, factor - 1), (ops.I_Sub, factor + 1)):
+            if power <= 16 and power.bit_count() == 1:
+                return kind, power.bit_length() - 1, n, False
+    return None
+
+
+def _constant_product(ctx: Context, value: Value, number: int) -> Value | None:
+    """Decompose a scalar multiply as in AArch64 performMulCombine."""
+    width = _width(value)
+    add = _REG[ops.I_Add][int(width == 64)]
+    sub = _REG[ops.I_Sub][int(width == 64)]
+    if number == 0:
+        return _materialize(ctx, 0, width)
+    magnitude = abs(number)
+    low = (magnitude & -magnitude).bit_length() - 1
+    odd = magnitude >> low
+    # (2^n + 1) << low. For negative factors prefer a difference
+    # where possible, e.g. -3*x is x - (x << 2).
+    if number > 0 and (odd - 1).bit_count() == 1:
+        total = _instruction(ctx, add, value, value, shift=odd.bit_length() - 1)
+        return _lsl(ctx, total, width, low) if low else total
+    # (2^n - 1) << low. SUB can shift only the subtrahend.
+    if (odd + 1).bit_count() == 1:
+        high = odd.bit_length() + low
+        if number > 0:
+            return _instruction(
+                ctx, sub, _lsl(ctx, value, width, high), value, shift=low
+            )
+        lhs = _lsl(ctx, value, width, low) if low else value
+        return _instruction(ctx, sub, lhs, value, shift=high)
+    if number < 0 and (magnitude - 1).bit_count() == 1:
+        total = _instruction(ctx, add, value, value, shift=magnitude.bit_length() - 1)
+        return _instruction(ctx, sub, None, total, shift=0)
+    if plan := _fast_product(number):
+        kind, m, n, reuse = plan
+        name = _REG[kind][int(width == 64)]
+        part = _instruction(ctx, name, value, value, shift=m)
+        return _instruction(ctx, name, part if reuse else value, part, shift=n)
+    return None
+
+
 def _multiply(ctx: Context, op: Operation) -> Value:
     width = _width(op.results[0])
     if shifted := left_shift(op.results[0]):
@@ -682,6 +752,8 @@ def _multiply(ctx: Context, op: Operation) -> Value:
     if number is not None and number < 0 and number.bit_count() == 1:
         sub = i.I_SUBWrs if width == 32 else i.I_SUBXrs
         return _instruction(ctx, sub, None, lhs, shift=number.bit_length() - 1)
+    if number is not None and (product := _constant_product(ctx, lhs, number)):
+        return product
     return _instruction(
         ctx, i.I_MADDWrrr if _width(lhs) == 32 else i.I_MADDXrrr, lhs, rhs, None
     )
