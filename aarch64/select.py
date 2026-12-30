@@ -356,8 +356,9 @@ _SHIFT: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
 _SHIFT_CODE: dict[OperationName, int] = {ops.I_LShr: 64, ops.I_AShr: 128}
 
 
-def constant_funnel(op: Operation) -> tuple[Value, Value, int] | None:
-    """EXTR reads the concatenation high:low at a right shift modulo width.
+def native_funnel(op: Operation) -> tuple[Value, Value, int | Value] | None:
+    """Keep register counts unchanged, normalize constants for EXTR as
+    a right shift of the concatenation high:low modulo the word width.
     Leave zero to generic expansion: fshl by zero returns high, not low.
     """
     props = g.call_properties(op)
@@ -373,7 +374,9 @@ def constant_funnel(op: Operation) -> tuple[Value, Value, int] | None:
         return None
     high, low, amount = args
     n = g.int_constant(amount)
-    if n is None or n % typ.bits == 0:
+    if n is None:
+        return high, low, amount
+    if n % typ.bits == 0:
         return None
     return high, low, (-n if left else n) % typ.bits
 
@@ -397,10 +400,12 @@ def _rotated(ctx: Context, kind: OperationName, lhs: Value, rhs: Value) -> Value
             forms = _INVERTED
     if not g.matches(rhs, ops.I_BuiltinCall) or len(rhs.uses) != 1:
         return None
-    funnel = constant_funnel(g.operation(rhs))
+    funnel = native_funnel(g.operation(rhs))
     if funnel is None or funnel[0] is not funnel[1]:
         return None
     source, _, n = funnel
+    if not isinstance(n, int):
+        return None
     name = forms[kind][int(_width(rhs) == 64)]
     return _instruction(ctx, name, lhs, source, shift=192 + n)
 
@@ -738,9 +743,39 @@ def _shift(ctx: Context, op: Operation) -> Value:
 _UNARY = ("bitreverse", "bswap", "ctlz", "cttz", "abs")
 
 
+def _variable_funnel(
+    ctx: Context, high: Value, low: Value, count: Value, left: bool
+) -> Value:
+    """Register shifts use count modulo width. The other half needs
+    width - count, including a full-width shift for zero. Shift once by
+    one, then by ~count, whose low bits give width - 1 - count.
+    """
+    width = _width(high)
+    x = int(width == 64)
+    if high is low:
+        if left:
+            count = _instruction(ctx, _REG[ops.I_Sub][x], None, count, shift=0)
+        return _instruction(ctx, i.I_RORVXr if x else i.I_RORVWr, high, count)
+    inverse = _instruction(ctx, i.I_ORNWrs, None, count, shift=0)
+    if left:
+        low = _instruction(
+            ctx, i.I_UBFMXri if x else i.I_UBFMWri, low, immr=1, imms=width - 1
+        )
+    else:
+        high = _lsl(ctx, high, width, 1)
+    upper = _instruction(ctx, _SHIFT[ops.I_Shl][x], high, count if left else inverse)
+    lower = _instruction(ctx, _SHIFT[ops.I_LShr][x], low, inverse if left else count)
+    return _instruction(ctx, _REG[ops.I_Or][x], upper, lower, shift=0)
+
+
 def _builtin(ctx: Context, op: Operation) -> Value:
-    if funnel := constant_funnel(op):
+    if funnel := native_funnel(op):
         high, low, n = funnel
+        if isinstance(n, Value):
+            left = op.props(ops.BuiltinCallProperties).callee_name.startswith(
+                "llvm.fshl."
+            )
+            return _variable_funnel(ctx, high, low, n, left)
         name = i.I_EXTRWrri if _width(high) == 32 else i.I_EXTRXrri
         return _instruction(ctx, name, high, low, imm=n)
     kind = op.props(ops.BuiltinCallProperties).callee_name.split(".")[1]
@@ -1410,7 +1445,7 @@ def _check_operation(
     if op.name is ops.I_BuiltinCall:
         name = op.props(ops.BuiltinCallProperties).callee_name
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
-        if constant_funnel(op) is not None:
+        if native_funnel(op) is not None:
             return
         if kind in _UNARY:
             props = g.call_properties(op)

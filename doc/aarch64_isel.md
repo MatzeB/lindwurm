@@ -265,7 +265,11 @@ nonzero constant on i32 or i64, use EXTR of the concatenated inputs,
 subtracting a left count from the width. Equal inputs rotate. Fold a
 single-use rotate into the ROR operand of AND, ORR or EOR, using BIC,
 ORN or EON for an inverted input. Arithmetic operands cannot encode ROR.
-Expand other funnel shifts into ordinary shifts and a zero-count test.
+For a variable i32 or i64 rotate, use RORV, negating the count for a
+left rotate. For unequal inputs, shift one by the register count. Shift
+the other by one and then by the complemented register count. The latter
+uses only the low five or six bits, so the combined shift is the full
+width at zero. Narrower funnels use the generic expansion.
 
 Compute signed saturation from operand and result signs, and unsigned
 saturation from a comparison. Later selection can use flag-setting

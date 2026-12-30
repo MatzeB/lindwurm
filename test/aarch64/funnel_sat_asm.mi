@@ -20,6 +20,9 @@ declare i32 @rotate_orn(i32, i32) nounwind
 declare i32 @rotate_eon(i32, i32) nounwind
 declare i32 @rotate_add(i32, i32) nounwind
 declare i64 @shared(i64, i64) nounwind
+declare i32 @rotl_reg(i32, i32, i32) nounwind
+declare i64 @rotr_reg(i64, i64, i64) nounwind
+declare i64 @right_reg(i64, i64, i64) nounwind
 }
 g = import generic
 func @left {
@@ -33,13 +36,11 @@ func @left {
 }
 // ```output
 // left:
-// 	ands	w2, w2, #0x1f
-// 	movz	w3, #32
-// 	sub	w3, w3, w2
-// 	lsr	w1, w1, w3
-// 	lsl	w2, w0, w2
-// 	orr	w2, w2, w1
-// 	csel	w0, w2, w0, ne
+// 	lsl	w0, w0, w2
+// 	orn	w2, wzr, w2
+// 	ubfm	w1, w1, #1, #31
+// 	lsr	w1, w1, w2
+// 	orr	w0, w0, w1
 // 	ret
 // ```
 func @right {
@@ -275,5 +276,52 @@ func @shared {
 // 	extr	x0, x0, x0, #3
 // 	add	x1, x1, x0
 // 	eor	x0, x0, x1
+// 	ret
+// ```
+func @rotl_reg {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %n:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %x, %x, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// rotl_reg:
+// 	sub	w2, wzr, w2
+// 	ror	w0, w0, w2
+// 	ret
+// ```
+func @rotr_reg {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %n:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %x, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// rotr_reg:
+// 	ror	x0, x0, x2
+// 	ret
+// ```
+func @right_reg {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %n:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %x, %y, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// right_reg:
+// 	orn	w3, wzr, w2
+// 	ubfm	x0, x0, #63, #62
+// 	lsl	x0, x0, x3
+// 	lsr	x1, x1, x2
+// 	orr	x0, x0, x1
 // 	ret
 // ```
