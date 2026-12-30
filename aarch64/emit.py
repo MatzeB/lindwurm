@@ -148,7 +148,7 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))
     assert rd is not None
     inputs = [_input(op, n) for n in range(len(op.operands))]
-    if name in (i.I_CSELWr, i.I_CSELXr, i.I_CSINCWr):
+    if inputs and inputs[-1] is r.R_NZCV:
         inputs.pop()  # implicit NZCV
     if name in (i.I_MOVKWi, i.I_MOVKXi):
         inputs.clear()

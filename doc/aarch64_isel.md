@@ -179,6 +179,14 @@ and vector registers are available for CNT. A freeze forwards its input
 at selection, when all its uses read the same machine value. It does
 not write W, so an i32 freeze cannot by itself remove a zero extension.
 
+Select bit reversal with RBIT on a W or X register. For a narrower
+integer, shift the high bits down to discard any input padding. Byte
+swaps use REV or REV16. Count leading zeros with CLZ and trailing zeros
+with RBIT then CLZ. For a narrow input align the field to the counted
+end and set the next bit, so that a zero field yields its own width.
+For absolute value sign extend narrow inputs and conditionally negate
+negative values with CSNEG.
+
 Use ordinary shifts with a count reduced modulo the width for funnel
 shifts. At count zero select the unshifted input. Compute signed
 saturation from operand and result signs, and unsigned saturation from

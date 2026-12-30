@@ -27,7 +27,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
-from llvm_ir.types import FunctionType
+from llvm_ir.types import FunctionType, IntegerType
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.definition_order import definition_order
 from mir.mifunction import (
@@ -456,6 +456,55 @@ def _shift(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, name, lhs, immr=n, imms=bits - 1)
 
 
+_UNARY = ("bitreverse", "bswap", "ctlz", "cttz", "abs")
+
+
+def _unary(ctx: Context, op: Operation) -> Value:
+    kind = op.props(ops.BuiltinCallProperties).callee_name.split(".")[1]
+    arg = g.call_arguments(op)[0]
+    width = _width(arg)
+    bits = _bits(arg)
+    word = width == 32
+    if kind == "abs":
+        if bits < width:
+            arg = _extend(ctx, arg, bits, width, True)
+        flags = _compare_imm(ctx, arg, 0, width)
+        assert flags is not None
+        return _instruction(
+            ctx,
+            i.I_CSNEGWr if word else i.I_CSNEGXr,
+            arg,
+            arg,
+            flags,
+            cond=_CONDITIONS[Predicate.SGE],
+        )
+    if kind in ("ctlz", "cttz"):
+        if bits < width:
+            # A sentinel just past the field caps the count even for zero.
+            if kind == "ctlz":
+                shift = i.I_UBFMWri if word else i.I_UBFMXri
+                arg = _instruction(ctx, shift, arg, immr=bits, imms=bits - 1)
+            sentinel = bits if kind == "cttz" else width - bits - 1
+            imm = encode_logical(1 << sentinel, width)
+            assert imm is not None
+            arg = _instruction(ctx, i.I_ORRWri if word else i.I_ORRXri, arg, imm=imm)
+        if kind == "cttz":
+            arg = _instruction(ctx, i.I_RBITWr if word else i.I_RBITXr, arg)
+        return _instruction(ctx, i.I_CLZWr if word else i.I_CLZXr, arg)
+    if kind == "bswap":
+        if bits == 16:
+            return _instruction(ctx, i.I_REV16Wr, arg)
+        name = i.I_REVWr if word else i.I_REVXr
+    else:
+        name = i.I_RBITWr if word else i.I_RBITXr
+    result = _instruction(ctx, name, arg)
+    if bits == width:
+        return result
+    # Only the high bits came from the declared low bits of the source.
+    shift = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+    return _instruction(ctx, shift, result, immr=width - bits, imms=width - 1)
+
+
 def _multiply(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
     return _instruction(
@@ -615,6 +664,7 @@ def _alloca(ctx: Context, op: Operation) -> Value:
 
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
+    ops.I_BuiltinCall: _unary,
     ops.I_Alloca: _alloca,
     ops.I_ICmp: _boolean,
     ops.I_Select: _select,
@@ -671,6 +721,20 @@ def _check_operation(
         return
     if op.name is ops.I_BuiltinCall:
         name = op.props(ops.BuiltinCallProperties).callee_name
+        kind = name.split(".")[1] if name.startswith("llvm.") else ""
+        if kind in _UNARY:
+            props = g.call_properties(op)
+            typ = props.function_type.return_type
+            args = g.call_arguments(op)
+            if (
+                isinstance(typ, IntegerType)
+                and name == f"llvm.{kind}.i{typ.bits}"
+                and (kind != "bswap" or typ.bits % 16 == 0)
+                and not props.bundles
+                and len(args) == (1 if kind in ("bitreverse", "bswap") else 2)
+                and g.value_type(args[0]) == typ
+            ):
+                return
         if name.split(".")[:2] == ["llvm", "va_end"]:
             return
         if (
@@ -884,6 +948,8 @@ def _effects(
     initial = previous_call = states[entry.arguments[0]]
     for op in order:
         if op.name is ops.I_BuiltinCall:
+            if not any(v.type is type_state for v in op.results):
+                continue
             state = states[input_state(op)]
             if op.props(ops.BuiltinCallProperties).callee_name.split(".")[:2] == [
                 "llvm",
