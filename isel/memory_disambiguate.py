@@ -10,7 +10,9 @@ accesses_disjoint() is the one alias query: two byte ranges are disjoint
 when the same base gives them a known distance that keeps them apart, or
 when their bases are different objects in LLVM's sense (BasicAA's
 isIdentifiedObject): allocas, globals other than aliases, results of
-`noalias` calls and `noalias` or `byval` arguments of the function. Each
+`noalias` calls and `noalias` or `byval` arguments of the function, also
+through block arguments and selects whose every input is based on the
+same one (doc/memory_disambiguation.md). Each
 of these cannot be reached from another, and none of the function's own
 objects can be reached from a plain argument. No object bounds or capture
 facts are used. LLVM's alias metadata on the two accesses, `!tbaa` and
@@ -60,7 +62,7 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, is_landing_pad
 from mir.mistate import STATE_JOIN, input_state, optional_input_state
 
 
@@ -303,7 +305,73 @@ def _noalias_call(operation: Operation) -> bool:
 
 def underlying_object(base: Value) -> tuple[int, object] | None:
     """The kind and identity of the object an address base points into, if
-    LLVM's alias rules name one; None for a pointer from anywhere."""
+    LLVM's alias rules name one; None for a pointer from anywhere.
+
+    A block argument or select names the object its every input is based
+    on (_joined_object()). The identity says which object, never which
+    address: an allocation in a loop names one object for every round, so
+    two of its pointers may point into different blocks or the same one,
+    and only different identities prove anything."""
+    found = _direct_object(base)
+    if found is None and _joins(base):
+        return _joined_object(base)
+    return found
+
+
+# Values one walk through block arguments and selects may visit.
+_OBJECT_WORK = 32
+
+
+def _joins(value: Value) -> bool:
+    """A block argument fed by edges, or a select."""
+    owner = value.owner
+    if isinstance(owner, Block):
+        return bool(owner.ins)
+    return isinstance(owner, Operation) and owner.name is ops.I_Select
+
+
+def _joined_object(value: Value) -> tuple[int, object] | None:
+    """The object every input of a block argument or select is based on,
+    following byte offsets, further arguments and selects, LLVM's "based
+    on" through phis: inputs that lead back to a visited argument add
+    nothing, and at least one must name an object. A landing pad's
+    arguments name none, since what their edges pass is never transferred
+    (mir/mifunction.py, is_landing_pad())."""
+    found: tuple[int, object] | None = None
+    pending = [value]
+    seen = {value}
+    work = _OBJECT_WORK
+    while pending:
+        work -= 1
+        if work < 0:
+            return None
+        value = pending.pop()
+        while g.matches(value, I_PtrAdd, ops.I_GetElementPtr):
+            value = g.operation(value).operands[0].value
+        owner = value.owner
+        if isinstance(owner, Block) and owner.ins:
+            if is_landing_pad(owner):
+                return None
+            inputs = [edge.operands[value.number].value for edge in owner.ins]
+        elif isinstance(owner, Operation) and owner.name is ops.I_Select:
+            inputs = [owner.operands[1].value, owner.operands[2].value]
+        else:
+            seed = _direct_object(value)
+            if seed is None or (
+                found is not None and (seed[0] != found[0] or seed[1] is not found[1])
+            ):
+                return None
+            found = seed
+            continue
+        for input in inputs:
+            if input not in seen:
+                seen.add(input)
+                pending.append(input)
+    return found
+
+
+def _direct_object(base: Value) -> tuple[int, object] | None:
+    """The object `base` itself names: no walk through joins."""
     owner = base.owner
     if isinstance(owner, Block):
         names = _argument_attribute_names(base)
@@ -516,9 +584,17 @@ def call_may_modify(
         elif location == "errnomem":
             if _may_be_errno(base, size, policy):
                 return True
-        elif not (_local_object(base) and never_escapes(base)):
+        elif not _unescaped_local(base):
             return True
     return False
+
+
+def _unescaped_local(base: Value) -> bool:
+    """Whether `base` is an object of the function's own whose address
+    goes nowhere else. Only the object's own value qualifies: a block
+    argument that carries it shows none of the object's other uses."""
+    found = _direct_object(base)
+    return found is not None and found[0] == _LOCAL and never_escapes(base)
 
 
 def _local_object(base: Value) -> bool:

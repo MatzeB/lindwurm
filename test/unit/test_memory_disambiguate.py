@@ -8,14 +8,17 @@ import pytest
 
 from ir.ir import Operation
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION as POLICY
 from isel.memory_disambiguate import (
     DISAMBIGUATION_CHOICES,
+    accesses_disjoint,
     load_unchanged_at,
     stored_load_value,
 )
 from isel.mir_state import contract_load_state, sink_load_state
+from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
@@ -236,5 +239,49 @@ def test_policy_chooses_the_proofs(name: str, choice: str, expected: bool) -> No
     policy = DISAMBIGUATION_CHOICES[choice]
     assert (
         load_unchanged_at(load, input_state(store), function.data_layout, policy)
+        is expected
+    )
+
+
+BLOCK_OBJECTS = Path(__file__).parents[1] / "x86/memory/block_objects.ll"
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("two_allocations", True),
+        ("earlier_round", False),
+        ("same_allocation", False),
+        ("noalias_plain", True),
+        ("noalias_based", False),
+        ("two_seeds", False),
+        ("loaded_seed", False),
+        ("alloca_lifetimes", True),
+        ("select_one_object", True),
+        ("select_two_objects", False),
+        ("after_landing_pads", True),
+    ],
+)
+def test_objects_through_block_arguments(name: str, expected: bool) -> None:
+    with BLOCK_OBJECTS.open() as stream:
+        module = parse(stream)
+    assert module is not None
+    function = transfer_to_mir(next(f for f in module.functions if f.name == name))
+    operations = [op for block in function.blocks for op in block.operations]
+    load = next(
+        op
+        for op in operations
+        if op.name is ops.I_Load and g.value_type(op.results[0]) == IntegerType(32)
+    )
+    store = next(op for op in operations if op.name is ops.I_Store)
+    assert (
+        accesses_disjoint(
+            load.operands[0].value,
+            4,
+            store.operands[1].value,
+            4,
+            function.data_layout,
+            POLICY,
+        )
         is expected
     )

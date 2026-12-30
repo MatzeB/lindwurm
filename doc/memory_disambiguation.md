@@ -72,9 +72,40 @@ function's declaration, so it needs the entry block's arguments to stand
 for the LLVM arguments one to one. When they do not, any argument is an
 unknown pointer.
 
-Unknown always answers "may alias". There are no object sizes, no
-"based on" walk through selects and block arguments, and no metadata yet
-(see the plan below).
+### Objects through block arguments and selects
+
+A block argument or a select names an object when every input, followed
+through byte offsets (constant or not), selects and further block
+arguments, reaches that same object or comes back to an argument already
+visited, and at least one input reaches it (`_joined_object()`). That is
+LLVM's "based on" through phis: a pointer stepping through an array in a
+loop is an argument fed by the array and by itself plus a stride. A
+loaded pointer, an integer turned into a pointer or two different objects
+among the inputs name none. The walk visits at most `_OBJECT_WORK` values.
+
+- **One identity, many addresses.** An allocation inside a loop is one
+  object for every round. An argument may hold an earlier round's block
+  while the call has already returned another, or after a free the same
+  address again. So the identity only ever proves two pointers disjoint
+  when it differs. Two pointers with the same identity are not assumed
+  to have the same base: a distance is only known from the same value.
+- **Based on `noalias`.** A pointer based on a `noalias` argument through
+  arguments names that argument and is not disjoint from it. Mixed with
+  a plain argument it names nothing.
+- **Allocas in loops** with lifetime markers stay distinct objects, as
+  for LLVM: an access outside an object's lifetime is undefined.
+- **Landing pads.** What the edges into a landing pad pass for its
+  arguments is never transferred, so a landing pad's argument names no
+  object. LLVM's phis do not live there: each invoke has a pad of its
+  own that receives only the unwinder's values, and the phi becomes an
+  argument of the ordinary join after the pads.
+- **Escapes.** The rule that a call cannot reach a local object whose
+  address never escapes looks at the object's own value. An argument
+  that carries the object shows none of its other uses, so it does not
+  qualify.
+
+Unknown always answers "may alias". There are no object sizes and no
+metadata yet (see the plan below).
 
 ### Allocation attributes
 
