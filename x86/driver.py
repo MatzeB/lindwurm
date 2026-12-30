@@ -54,8 +54,7 @@ from passes.stages import AnyStageContext
 from regalloc.analyses import liveness_notes, loops_notes, state_notes
 from regalloc.check import (
     ValueFlowSnapshot,
-    check_value_flow,
-    snapshot_value_flow,
+    observe_value_flow,
 )
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
@@ -280,8 +279,9 @@ def _observe(ctx: CGContext) -> None:
     options = options_of(ctx)
     run = ctx.pass_context
     if options.check_regalloc:
-        run.hooks_before.append(partial(before_value_flow, ctx))
-        run.hooks_after.insert(1, partial(after_value_flow, ctx))
+        observe_value_flow(
+            run, options, VALUE_FLOW_HOOKS, x86_allocate_registers, hoist_edge_moves
+        )
     if options.regalloc_cost_out is not None:
         run.measurements[x86_allocate_registers] = partial(
             measure_allocation, options.regalloc_cost_out, X86CostModel()
@@ -313,39 +313,6 @@ def after_schedule_pressure(
             )
             # The pass adds to it; the next function starts from zero.
             options.schedule_statistics = PressureScheduleStatistics()
-
-
-# The passes whose results preserve the value flow from before allocation.
-_VALUE_FLOW_PASSES = (pass_name(x86_allocate_registers), pass_name(hoist_edge_moves))
-
-
-def before_value_flow(
-    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    if name != pass_name(x86_allocate_registers):
-        return
-    assert isinstance(value, MIFunction)
-    options_of(ctx).value_flow = snapshot_value_flow(value, VALUE_FLOW_HOOKS)
-
-
-def after_value_flow(
-    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    """Check value flow after each pass that keeps it, once verified."""
-    if name not in _VALUE_FLOW_PASSES:
-        return
-    assert isinstance(value, MIFunction)
-    options = options_of(ctx)
-    snapshot = options.value_flow
-    assert snapshot is not None
-    errors = check_value_flow(value, snapshot, VALUE_FLOW_HOOKS)
-    if name == _VALUE_FLOW_PASSES[-1]:
-        options.value_flow = None
-    if errors:
-        print(f"Value flow check failed after {name} in {value.name}:", file=sys.stderr)
-        for error in errors:
-            print(f"  {error}", file=sys.stderr)
-        sys.exit(1)
 
 
 def measure_allocation(

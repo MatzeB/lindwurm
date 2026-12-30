@@ -1,11 +1,17 @@
 # Checking register allocation's value flow
 
 `regalloc/check.py` is a debugging aid: `cg_test.py --check-regalloc`
-snapshots each function before `x86_allocate_registers` and checks the result
-after it and again after `hoist_edge_moves`. It proves that every operand
-still receives the value it referred to before allocation, however that value
-travelled: through copies, swaps, spill slots, rematerializations and block
-arguments the allocator added or removed.
+uses `observe_value_flow` to snapshot each function before allocation
+and checks the result after it and again after `hoist_edge_moves`.
+Each operand must still receive the same value through any copies,
+swaps, spill slots, rematerializations and block arguments the allocator
+added or removed.
+
+The first check runs before any MIR reparse. When reparsing constructs
+a different function object, the edge pass takes a fresh snapshot of
+the allocated input. A standalone edge pass does the same. For the same
+function object the original snapshot remains authoritative even when
+individual operations, values or blocks have been replaced.
 
 ## What the MIR verifier leaves open
 

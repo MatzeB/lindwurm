@@ -31,9 +31,11 @@ doc/regalloc_check.md.
 
 from __future__ import annotations
 
+import sys
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields
+from typing import Protocol
 
 from ir.ir import (
     INVALID_BLOCK,
@@ -54,6 +56,7 @@ from mir.mistack import is_frame_ready
 from mir.stack_model import StackContentsType
 from mir.traits import DISTINCT
 from mir.verify_registers import clobber_overlaps
+from passes.run import PassRunContext, pass_name
 
 
 @dataclass(slots=True, frozen=True)
@@ -198,6 +201,8 @@ class _Recipe:
 class ValueFlowSnapshot:
     """Register value flow of a function before allocation."""
 
+    function: MIFunction = field(repr=False)
+
     # Per operation, the value each operand refers to; None where the operand
     # is not a register (state) or ARBITRARY.
     operands: dict[Operation, tuple[Value | None, ...]] = field(default_factory=dict)
@@ -272,7 +277,7 @@ def snapshot_value_flow(
     function: MIFunction, hooks: ValueFlowHooks
 ) -> ValueFlowSnapshot:
     prepare_value_names(function)
-    snapshot = ValueFlowSnapshot()
+    snapshot = ValueFlowSnapshot(function)
     names = snapshot.names
     # Name blocks and values in the order the MIR printer mentions them, so
     # that messages use the names of a printout made before allocation.
@@ -1192,3 +1197,63 @@ def check_value_flow(
                 for message in clobber_overlaps(operation)
             )
     return checker.errors
+
+
+class ValueFlowOptions(Protocol):
+    value_flow: ValueFlowSnapshot | None
+
+
+@dataclass(slots=True)
+class _ValueFlowObserver:
+    options: ValueFlowOptions
+    hooks: ValueFlowHooks
+    first: str
+    last: str
+
+    def before(self, _ctx: PassRunContext, name: str, value: object) -> None:
+        if name not in (self.first, self.last):
+            return
+        assert isinstance(value, MIFunction)
+        # Reparse replaces the whole function after the first check. A
+        # standalone edge pass also has no snapshot of this function.
+        # Always retain the original snapshot for edits within it.
+        prior = self.options.value_flow
+        if name == self.first or prior is None or prior.function is not value:
+            self.options.value_flow = snapshot_value_flow(value, self.hooks)
+
+    def after(self, _ctx: PassRunContext, name: str, value: object) -> None:
+        if name not in (self.first, self.last):
+            return
+        assert isinstance(value, MIFunction)
+        snapshot = self.options.value_flow
+        assert snapshot is not None
+        errors = check_value_flow(value, snapshot, self.hooks)
+        if name == self.last:
+            self.options.value_flow = None
+        if errors:
+            print(
+                f"Value flow check failed after {name} in {value.name}:",
+                file=sys.stderr,
+            )
+            for error in errors:
+                print(f"  {error}", file=sys.stderr)
+            sys.exit(1)
+
+
+def observe_value_flow(
+    run: PassRunContext,
+    options: ValueFlowOptions,
+    hooks: ValueFlowHooks,
+    allocate: Callable[..., object],
+    edge_moves: Callable[..., object],
+) -> None:
+    """Check both passes against the same pre-allocation value flow.
+
+    Keep the snapshot in the driver's options when stopping after allocation.
+    The verifier runs before the check, so the checker sees well-formed MIR.
+    """
+    observer = _ValueFlowObserver(
+        options, hooks, pass_name(allocate), pass_name(edge_moves)
+    )
+    run.hooks_before.append(observer.before)
+    run.hooks_after.insert(1, observer.after)
