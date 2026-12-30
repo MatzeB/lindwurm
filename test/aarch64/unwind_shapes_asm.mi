@@ -1,0 +1,423 @@
+// RUN: --run-pass=aarch64.emit.aarch64_emit_function --asm=body
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @g(i64)
+declare i64 @save_async(i64) uwtable
+declare i64 @save_sync(i64) uwtable(sync)
+declare i64 @split_async(i64) uwtable
+declare i64 @split_sync(i64) uwtable(sync)
+declare i64 @twice_async(i64) uwtable
+declare i64 @twice_sync(i64) uwtable(sync)
+}
+a = import aarch64
+// The frame is set up in ^work, not in the entry block, and torn down
+// there; ^entry_done returns without it.
+func @save_async scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    a.CBZX %1:a.gpr64
+    > ^entry_done
+    > ^work %0
+  ^entry_done:
+    %16:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %15:a.xzr
+    a.B
+    > ^done %0, %16, %12, %13, %14
+  ^work(%17:state):
+    %18:a.sp = a.SUBXri [32, 0] %14:a.sp
+    %19:state = a.STPXi [16, align 8] %12:a.fp, %13:a.lr, %18:a.sp, %17:state
+    %20:a.fp = a.ADDXri [16, 0] %18:a.sp
+    %21:state = a.STRXui [0, align 8] %1:a.x0, %18:a.sp, %19:state
+    %22:state, %23:a.lr, %24:a.x0 = a.BL [@g] %17:state, %1:a.x0
+    %25:a.x1, %26:state = a.LDRXui [0, align 8] %18:a.sp, %19:state
+    %27:a.gpr64[a.x0] = a.ADDXrs [0] %24:a.gpr64, %25:a.gpr64
+    %28:a.fp, %29:a.lr, %30:state = a.LDPXi [16, align 8] %18:a.sp, %22:state
+    %31:a.sp = a.ADDXri [32, 0] %18:a.sp
+    a.B
+    > ^done %30, %27, %28, %29, %31
+  ^done(%32:state, %33:a.gpr64[a.x0], %34:a.fp, %35:a.lr, %36:a.sp):
+    a.RET %35:a.lr
+    > ^exit %32, %33, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %34, %35, %36
+  ^exit(%37:state, %38:a.x0, %39:a.x19, %40:a.x20, %41:a.x21, %42:a.x22, %43:a.x23, %44:a.x24, %45:a.x25, %46:a.x26, %47:a.x27, %48:a.x28, %49:a.fp, %50:a.lr, %51:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=0
+    stack.1: size=8, align=8, does_not_escape=true, offset=16, pushed=$a.fp
+    size=32
+  }
+}
+// ```output
+// save_async:
+// 	.cfi_startproc
+// 	cbnz	x0, .LBB0_2
+// 	mov	x0, xzr
+// 	b	.LBB0_3
+// .LBB0_2:
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	stp	x29, x30, [sp, #16]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	str	x0, [sp]
+// 	bl	g
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	.cfi_def_cfa wsp, 32
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #32
+// 	.cfi_def_cfa_offset 0
+// .LBB0_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+
+// The frame is set up in ^work, not in the entry block, and torn down
+// there; ^entry_done returns without it.
+func @save_sync scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable(sync)
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    a.CBZX %1:a.gpr64
+    > ^entry_done
+    > ^work %0
+  ^entry_done:
+    %16:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %15:a.xzr
+    a.B
+    > ^done %0, %16, %12, %13, %14
+  ^work(%17:state):
+    %18:a.sp = a.SUBXri [32, 0] %14:a.sp
+    %19:state = a.STPXi [16, align 8] %12:a.fp, %13:a.lr, %18:a.sp, %17:state
+    %20:a.fp = a.ADDXri [16, 0] %18:a.sp
+    %21:state = a.STRXui [0, align 8] %1:a.x0, %18:a.sp, %19:state
+    %22:state, %23:a.lr, %24:a.x0 = a.BL [@g] %17:state, %1:a.x0
+    %25:a.x1, %26:state = a.LDRXui [0, align 8] %18:a.sp, %19:state
+    %27:a.gpr64[a.x0] = a.ADDXrs [0] %24:a.gpr64, %25:a.gpr64
+    %28:a.fp, %29:a.lr, %30:state = a.LDPXi [16, align 8] %18:a.sp, %22:state
+    %31:a.sp = a.ADDXri [32, 0] %18:a.sp
+    a.B
+    > ^done %30, %27, %28, %29, %31
+  ^done(%32:state, %33:a.gpr64[a.x0], %34:a.fp, %35:a.lr, %36:a.sp):
+    a.RET %35:a.lr
+    > ^exit %32, %33, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %34, %35, %36
+  ^exit(%37:state, %38:a.x0, %39:a.x19, %40:a.x20, %41:a.x21, %42:a.x22, %43:a.x23, %44:a.x24, %45:a.x25, %46:a.x26, %47:a.x27, %48:a.x28, %49:a.fp, %50:a.lr, %51:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=0
+    stack.1: size=8, align=8, does_not_escape=true, offset=16, pushed=$a.fp
+    size=32
+  }
+}
+// ```output
+// save_sync:
+// 	.cfi_startproc
+// 	cbnz	x0, .LBB1_2
+// 	mov	x0, xzr
+// 	b	.LBB1_3
+// .LBB1_2:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	x0, [sp]
+// 	bl	g
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// .LBB1_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+
+// The teardown is split: FP and LR come back in ^work, SP in ^tear,
+// which is laid out behind the return and starts from its own row.
+func @split_async scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    a.CBZX %1:a.gpr64
+    > ^entry_done
+    > ^work %0
+  ^entry_done:
+    %16:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %15:a.xzr
+    a.B
+    > ^done %0, %16, %12, %13, %14
+  ^work(%17:state):
+    %18:a.sp = a.SUBXri [32, 0] %14:a.sp
+    %19:state = a.STPXi [16, align 8] %12:a.fp, %13:a.lr, %18:a.sp, %17:state
+    %20:a.fp = a.ADDXri [16, 0] %18:a.sp
+    %21:state = a.STRXui [0, align 8] %1:a.x0, %18:a.sp, %19:state
+    %22:state, %23:a.lr, %24:a.x0 = a.BL [@g] %17:state, %1:a.x0
+    %25:a.x1, %26:state = a.LDRXui [0, align 8] %18:a.sp, %19:state
+    %27:a.gpr64[a.x0] = a.ADDXrs [0] %24:a.gpr64, %25:a.gpr64
+    %28:a.fp, %29:a.lr, %30:state = a.LDPXi [16, align 8] %18:a.sp, %22:state
+    a.B
+    > ^tear %30, %27, %28, %29, %18
+  ^done(%32:state, %33:a.gpr64[a.x0], %34:a.fp, %35:a.lr, %36:a.sp):
+    a.RET %35:a.lr
+    > ^exit %32, %33, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %34, %35, %36
+  ^tear(%60:state, %61:a.gpr64[a.x0], %62:a.fp, %63:a.lr, %64:a.sp):
+    %65:a.sp = a.ADDXri [32, 0] %64:a.sp
+    a.B
+    > ^done %60, %61, %62, %63, %65
+  ^exit(%37:state, %38:a.x0, %39:a.x19, %40:a.x20, %41:a.x21, %42:a.x22, %43:a.x23, %44:a.x24, %45:a.x25, %46:a.x26, %47:a.x27, %48:a.x28, %49:a.fp, %50:a.lr, %51:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=0
+    stack.1: size=8, align=8, does_not_escape=true, offset=16, pushed=$a.fp
+    size=32
+  }
+}
+// ```output
+// split_async:
+// 	.cfi_startproc
+// 	cbnz	x0, .LBB2_2
+// 	mov	x0, xzr
+// 	b	.LBB2_3
+// .LBB2_2:
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	stp	x29, x30, [sp, #16]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	str	x0, [sp]
+// 	bl	g
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	.cfi_def_cfa wsp, 32
+// 	b	.LBB2_4
+// .LBB2_3:
+// 	.cfi_def_cfa_offset 0
+// 	.cfi_restore w30
+// 	.cfi_restore w29
+// 	ret
+// .LBB2_4:
+// 	.cfi_def_cfa_offset 32
+// 	add	sp, sp, #32
+// 	.cfi_def_cfa_offset 0
+// 	b	.LBB2_3
+// 	.cfi_endproc
+// ```
+
+// The teardown is split: FP and LR come back in ^work, SP in ^tear,
+// which is laid out behind the return and starts from its own row.
+func @split_sync scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable(sync)
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    a.CBZX %1:a.gpr64
+    > ^entry_done
+    > ^work %0
+  ^entry_done:
+    %16:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %15:a.xzr
+    a.B
+    > ^done %0, %16, %12, %13, %14
+  ^work(%17:state):
+    %18:a.sp = a.SUBXri [32, 0] %14:a.sp
+    %19:state = a.STPXi [16, align 8] %12:a.fp, %13:a.lr, %18:a.sp, %17:state
+    %20:a.fp = a.ADDXri [16, 0] %18:a.sp
+    %21:state = a.STRXui [0, align 8] %1:a.x0, %18:a.sp, %19:state
+    %22:state, %23:a.lr, %24:a.x0 = a.BL [@g] %17:state, %1:a.x0
+    %25:a.x1, %26:state = a.LDRXui [0, align 8] %18:a.sp, %19:state
+    %27:a.gpr64[a.x0] = a.ADDXrs [0] %24:a.gpr64, %25:a.gpr64
+    %28:a.fp, %29:a.lr, %30:state = a.LDPXi [16, align 8] %18:a.sp, %22:state
+    a.B
+    > ^tear %30, %27, %28, %29, %18
+  ^done(%32:state, %33:a.gpr64[a.x0], %34:a.fp, %35:a.lr, %36:a.sp):
+    a.RET %35:a.lr
+    > ^exit %32, %33, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %34, %35, %36
+  ^tear(%60:state, %61:a.gpr64[a.x0], %62:a.fp, %63:a.lr, %64:a.sp):
+    %65:a.sp = a.ADDXri [32, 0] %64:a.sp
+    a.B
+    > ^done %60, %61, %62, %63, %65
+  ^exit(%37:state, %38:a.x0, %39:a.x19, %40:a.x20, %41:a.x21, %42:a.x22, %43:a.x23, %44:a.x24, %45:a.x25, %46:a.x26, %47:a.x27, %48:a.x28, %49:a.fp, %50:a.lr, %51:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=0
+    stack.1: size=8, align=8, does_not_escape=true, offset=16, pushed=$a.fp
+    size=32
+  }
+}
+// ```output
+// split_sync:
+// 	.cfi_startproc
+// 	cbnz	x0, .LBB3_2
+// 	mov	x0, xzr
+// 	b	.LBB3_3
+// .LBB3_2:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	x0, [sp]
+// 	bl	g
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	b	.LBB3_4
+// .LBB3_3:
+// 	ret
+// .LBB3_4:
+// 	add	sp, sp, #32
+// 	b	.LBB3_3
+// 	.cfi_endproc
+// ```
+
+// Two frames one after the other in ^work, each with a call and a
+// teardown; the second has no frame pointer.
+func @twice_async scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    a.CBZX %1:a.gpr64
+    > ^entry_done
+    > ^work %0
+  ^entry_done:
+    %16:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %15:a.xzr
+    a.B
+    > ^done %0, %16, %12, %13, %14
+  ^work(%17:state):
+    %18:a.sp = a.SUBXri [32, 0] %14:a.sp
+    %19:state = a.STPXi [16, align 8] %12:a.fp, %13:a.lr, %18:a.sp, %17:state
+    %20:a.fp = a.ADDXri [16, 0] %18:a.sp
+    %21:state = a.STRXui [0, align 8] %1:a.x0, %18:a.sp, %19:state
+    %22:state, %23:a.lr, %24:a.x0 = a.BL [@g] %17:state, %1:a.x0
+    %25:a.x1, %26:state = a.LDRXui [0, align 8] %18:a.sp, %19:state
+    %27:a.gpr64[a.x0] = a.ADDXrs [0] %24:a.gpr64, %25:a.gpr64
+    %28:a.fp, %29:a.lr, %30:state = a.LDPXi [16, align 8] %18:a.sp, %22:state
+    %31:a.sp = a.ADDXri [32, 0] %18:a.sp
+    %60:a.sp = a.SUBXri [16, 0] %31:a.sp
+    %61:state = a.STPXi [0, align 8] %28:a.fp, %29:a.lr, %60:a.sp, %30:state
+    %62:state, %63:a.lr, %64:a.x0 = a.BL [@g] %61:state, %27:a.x0
+    %65:a.fp, %66:a.lr, %67:state = a.LDPXi [0, align 8] %60:a.sp, %62:state
+    %68:a.sp = a.ADDXri [16, 0] %60:a.sp
+    a.B
+    > ^done %67, %64, %65, %66, %68
+  ^done(%32:state, %33:a.gpr64[a.x0], %34:a.fp, %35:a.lr, %36:a.sp):
+    a.RET %35:a.lr
+    > ^exit %32, %33, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %34, %35, %36
+  ^exit(%37:state, %38:a.x0, %39:a.x19, %40:a.x20, %41:a.x21, %42:a.x22, %43:a.x23, %44:a.x24, %45:a.x25, %46:a.x26, %47:a.x27, %48:a.x28, %49:a.fp, %50:a.lr, %51:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=0
+    stack.1: size=8, align=8, does_not_escape=true, offset=16, pushed=$a.fp
+    size=32
+  }
+}
+// ```output
+// twice_async:
+// 	.cfi_startproc
+// 	cbnz	x0, .LBB4_2
+// 	mov	x0, xzr
+// 	b	.LBB4_3
+// .LBB4_2:
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	stp	x29, x30, [sp, #16]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	str	x0, [sp]
+// 	bl	g
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	.cfi_def_cfa wsp, 32
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #32
+// 	.cfi_def_cfa_offset 0
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa_offset 16
+// 	stp	x29, x30, [sp]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	bl	g
+// 	ldp	x29, x30, [sp]
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #16
+// 	.cfi_def_cfa_offset 0
+// .LBB4_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+
+// Two frames one after the other in ^work, each with a call and a
+// teardown; the second has no frame pointer.
+func @twice_sync scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes uwtable(sync)
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    a.CBZX %1:a.gpr64
+    > ^entry_done
+    > ^work %0
+  ^entry_done:
+    %16:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %15:a.xzr
+    a.B
+    > ^done %0, %16, %12, %13, %14
+  ^work(%17:state):
+    %18:a.sp = a.SUBXri [32, 0] %14:a.sp
+    %19:state = a.STPXi [16, align 8] %12:a.fp, %13:a.lr, %18:a.sp, %17:state
+    %20:a.fp = a.ADDXri [16, 0] %18:a.sp
+    %21:state = a.STRXui [0, align 8] %1:a.x0, %18:a.sp, %19:state
+    %22:state, %23:a.lr, %24:a.x0 = a.BL [@g] %17:state, %1:a.x0
+    %25:a.x1, %26:state = a.LDRXui [0, align 8] %18:a.sp, %19:state
+    %27:a.gpr64[a.x0] = a.ADDXrs [0] %24:a.gpr64, %25:a.gpr64
+    %28:a.fp, %29:a.lr, %30:state = a.LDPXi [16, align 8] %18:a.sp, %22:state
+    %31:a.sp = a.ADDXri [32, 0] %18:a.sp
+    %60:a.sp = a.SUBXri [16, 0] %31:a.sp
+    %61:state = a.STPXi [0, align 8] %28:a.fp, %29:a.lr, %60:a.sp, %30:state
+    %62:state, %63:a.lr, %64:a.x0 = a.BL [@g] %61:state, %27:a.x0
+    %65:a.fp, %66:a.lr, %67:state = a.LDPXi [0, align 8] %60:a.sp, %62:state
+    %68:a.sp = a.ADDXri [16, 0] %60:a.sp
+    a.B
+    > ^done %67, %64, %65, %66, %68
+  ^done(%32:state, %33:a.gpr64[a.x0], %34:a.fp, %35:a.lr, %36:a.sp):
+    a.RET %35:a.lr
+    > ^exit %32, %33, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %34, %35, %36
+  ^exit(%37:state, %38:a.x0, %39:a.x19, %40:a.x20, %41:a.x21, %42:a.x22, %43:a.x23, %44:a.x24, %45:a.x25, %46:a.x26, %47:a.x27, %48:a.x28, %49:a.fp, %50:a.lr, %51:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=0
+    stack.1: size=8, align=8, does_not_escape=true, offset=16, pushed=$a.fp
+    size=32
+  }
+}
+// ```output
+// twice_sync:
+// 	.cfi_startproc
+// 	cbnz	x0, .LBB5_2
+// 	mov	x0, xzr
+// 	b	.LBB5_3
+// .LBB5_2:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	x0, [sp]
+// 	bl	g
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	.cfi_def_cfa wsp, 16
+// 	bl	g
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// .LBB5_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+
