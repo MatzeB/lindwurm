@@ -17,7 +17,7 @@ A block B qualifies when
 - every other instruction of B reads and writes registers only: no state,
   which memory accesses and side effects have, and no clobbers;
 - nothing they write is live at the end of P towards another successor, is
-  read by P's branch (its flags), or is fed on another of P's edges;
+  read by P's branch (flags or data), or is fed on another of P's edges;
 - B runs at least a third as often as P's other successors together, going
   by block frequencies: the moves cost those paths less than the jump
   costs B's. The weights are scaled ones (`scaled_weight()`), not clamped:
@@ -686,13 +686,11 @@ def _merge_duplicates(moves: list[Operation], blocks: list[Block]) -> list[Block
 def _insertion_point(
     block: Block, branch: Operation, read: list[Value], written: RegisterUnits
 ) -> Operation:
-    """In front of what sets the branch's flags, so that the two stay
-    adjacent for macro-fusion, where the moves neither read its other
-    results nor write what it reads or writes; in front of the branch
-    otherwise. A producer may write a register nothing reads, as ANDN of a
-    subset test does: in front of it, a move into that register would be
-    overwritten."""
-    flags = next(
+    """Keep the branch next to its producer where possible, which
+    permits fusion for a compare. The producer can also be a call if
+    the branch tests its result directly. Check implicit clobbers as
+    well as explicit writes, even results that nothing reads."""
+    tested = next(
         (
             operand.value
             for operand in branch.operands
@@ -701,12 +699,12 @@ def _insertion_point(
         None,
     )
     if (
-        flags is None
-        or not isinstance(flags.owner, Operation)
-        or flags.owner.block is not block
+        tested is None
+        or not isinstance(tested.owner, Operation)
+        or tested.owner.block is not block
     ):
         return branch
-    producer = flags.owner
+    producer = tested.owner
     operations = block.operations
     between = operations[operations.index(producer) + 1 : operations.index(branch)]
     if any(not op.has_trait(NO_CODE) for op in between):
@@ -714,6 +712,8 @@ def _insertion_point(
     if any(value.owner in between for value in read):
         return branch
     if any(value in producer.results for value in read):
+        return branch
+    if clobbered_register_units(producer) & written:
         return branch
     for operand in producer.operands:
         if _units(operand.value) & written:

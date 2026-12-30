@@ -226,3 +226,13 @@ def test_hoist_and_argument_removal_refresh_transfers(
     check_function(verification, function)
     assert not verification.errors
     assert argument_counts == [8, 7]
+
+
+def test_insertion_around_clobbers() -> None:
+    _, (block,) = _function("test")
+    call = _op(block, writes=(R_RAX,), clobbers=R_RCX.register_units)
+    branch = _op(block, reads=(call.results[0],))
+    assert (
+        edge_moves._insertion_point(block, branch, [], R_RCX.register_units) is branch
+    )
+    assert edge_moves._insertion_point(block, branch, [], R_RBX.register_units) is call
