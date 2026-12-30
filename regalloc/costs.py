@@ -132,19 +132,31 @@ def _prepare_loop_costs(
 def _reads_in_place(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:
     """Whether `loop` reads `value` where it could use its register as it is.
 
-    A read in a fixed register, a tied one that the instruction overwrites,
+    For single-instruction recipes a read in a fixed register, a tied
+    one that the instruction overwrites,
     and an edge operand feeding a block argument need a copy anyway, which
     recreating the constant in their place costs no more instructions than.
     Those do not make keeping it in a register through the loop worthwhile,
     but for a tied read of a value whose copy is cheaper (`copy_cheaper`)
     where the loop's peak demand leaves its bank a register for it: the
-    saving is in bytes, too little to spill another value for.
+    saving is in bytes, too little to spill another value for. With
+    keep_long_recreations, count frequent fixed or tied uses of long
+    recipes too.
     """
     cheaper = ctx.copy_cheaper(value) and _has_room(ctx, value, loop)
+    long = ctx.keep_long_recreations and ctx.long_recreation(value)
     members = ctx.loop_members[loop]
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block not in members:
             continue
+        if long:
+            # Even a fixed argument can take a copy instead of several
+            # instructions. Charge a full iteration only for a read on
+            # at least half the rounds, not for every cold arm of a switch.
+            header = loop.members[0]
+            assert isinstance(header, Block)
+            if 2 * _weight(ctx, use.owner.block) >= _weight(ctx, header):
+                return True
         constraint = operand_constraints(use.owner)[use.number]
         if isinstance(constraint, RegisterClassOperand) and (
             constraint.tied_to is None or cheaper

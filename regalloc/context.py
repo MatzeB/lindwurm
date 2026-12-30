@@ -444,6 +444,9 @@ class RegAllocContext:
     # or a load, as a symbol's address does: one read several times is then
     # better kept in a register that the calls between its reads leave.
     long_recreation: Callable[[Value], bool] = field(default=lambda _: False)
+    # Opt into keeping long recipes across calls when a register is
+    # available. The keep-addresses experiment permits eviction too.
+    keep_long_recreations: bool = False
     # The weight of the recreations of each such value that is read several
     # times, were every call to drop it (_prepare_address_recreations()).
     address_recreations: dict[Value, float] = field(default_factory=dict)

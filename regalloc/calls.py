@@ -3,12 +3,12 @@ avoid (`_avoid_units()`), preservation in a free register rather than a
 spill (`_try_preserve()`), turning out a caller's value waiting for the
 return to make room at a call (`_exchange_entry_value()`), and the reloads
 after the calls of a block that price that exchange (`_call_reloads()`).
-Also the parked experiment keep-addresses, which keeps a symbol's address
-across calls (`_prepare_address_recreations()`).
+The optional preference for keeping expensive recipes across calls uses
+`_prepare_address_recreations()` before the walk too.
 
 allocate_registers() runs `_call_reloads()` once before the walk over the
-blocks, with the dominator tree and the block frequencies; the rest runs
-during the walk, on the block's `RegAllocState`."""
+blocks, with the dominator tree and the block frequencies. Each block
+uses the results during the walk, on its `RegAllocState`."""
 
 from __future__ import annotations
 
@@ -85,7 +85,29 @@ def _keeps_address(state: RegAllocState, original: Value) -> bool:
         return False
     function = state.block.parent
     assert isinstance(function, MIFunction)
-    return saved >= 2.0 * _weight(ctx, function.entry())
+    if saved < 2.0 * _weight(ctx, function.entry()):
+        return False
+    if not ctx.keep_long_recreations:
+        # The original keep-addresses experiment permits eviction.
+        return True
+    # Saving a caller's untouched value is included in the price above.
+    # Moving a live value out of its register would cost extra.
+    typ = original.type
+    assert isinstance(typ, RegisterClassResult)
+    blocked = (
+        ctx.unallocatable_units
+        | state.held_units
+        | state.next_uses.lookahead(original).may_clobber
+    )
+    for register in typ.register_class:
+        if _clobbered(blocked, register):
+            continue
+        if _available(state.assigned_units, register):
+            return True
+        occupant = _register_occupant(state, register)
+        if occupant is not None and _waits_for_return(occupant):
+            return True
+    return False
 
 
 def _prepare_address_recreations(ctx: RegAllocContext, function: MIFunction) -> None:

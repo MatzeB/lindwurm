@@ -634,9 +634,12 @@ this is not a complete instruction-cost optimizer.
 Rematerializable invariants also have a register obligation at loop headers:
 losing their original register can require recreation on each backedge even
 when the next instruction use is conditional. Only a loop that reads the
-constant where it could use its register as it is creates that obligation.
+constant where it can save the recreation creates that obligation.
+For long recipes even a copy can save instructions (see [Keeping
+expensive recipes across calls](#keeping-expensive-recipes-across-calls)).
+For single-instruction recipes the following rule applies.
 A read in a fixed register, a tied read the instruction overwrites, and an
-edge operand feeding a block argument need a copy anyway; recreating the
+edge operand feeding a block argument need a copy anyway. Recreating the
 constant there costs no more instructions. In bytes it can: x86's 64-bit
 immediates take a ten-byte `movabs` where a copy takes three, so a tied
 read of one counts as a read in place (the target's `copy_cheaper`) where
@@ -2099,27 +2102,33 @@ registers, but it moves zstd's and zlib's decoders the other way; ranking
 those values first at each eviction instead of turning them out kept less of
 the gain and lost elsewhere (doc/benchmark_log.md, 2026-11-18).
 
-`keep-addresses` gives the address of a symbol (a RIP-relative `lea`, or
-its load from the GOT: the target's `long_recreation` hook) a register that
-calls leave. Such an address has a recipe, so by default every call drops
-it and the next read recreates it, seven bytes each time; LLVM computes it
-once and keeps it in a callee-saved register, which is a large part of why
-functions that pass one global to many calls are smaller there. A forward
-walk over the function before allocation (`_prepare_address_recreations()`)
-counts, for every such address read three times or more, the reads that a
-call lies in front of on a path from the read before, each with its block's
-weight: the recreations a surviving register saves. The address gets one
-when they weigh at least two entries of the function, what saving and
-restoring the register costs at worst (`_keeps_address()`). Counting reads
-instead is wrong: reads between two calls share one recreation, and a
-function that checks two arguments against one type object would pay a
-push and a pop on its only hot path to save one `lea`. The count knows
-nothing of the other values that want the register, and in large functions
-whose callee-saved registers are all taken the kept address displaces one
-of them; that is why it is not the default (doc/benchmark_log.md,
-2026-11-29). A version that asks for the address only where a callee-saved
-register stays free, or that keeps it in cold regions alone, is the open
-part.
+`keep-addresses` tries to keep a symbol address across calls even when
+that displaces a live value. In a large function the spill can cost more
+than the recreations saved (doc/benchmark_log.md, 2026-11-29). The
+experiment remains available with its original eviction policy.
+
+## Keeping expensive recipes across calls
+
+A target can opt in with `keep_long_recreations` and identify values
+with `long_recreation`. For a value with at least three uses,
+`_prepare_address_recreations()` walks forward and counts the reads
+separated by calls, weighted by block frequency. Several reads between
+calls share one recreation. A surviving register is worth asking for
+once the saved recreations weigh at least twice the entry frequency,
+enough to cover saving and restoring the register. A long recipe counts
+as one saving because copying the value into an argument register still
+costs a move. Pricing each instruction beyond that copy separately gave
+the same decisions at calls.
+
+`_keeps_address()` asks for a surviving register only if one is free or
+still holds the untouched value of the caller. This is a preference at
+the definition. Later users can still evict the value.
+
+A fixed argument read in a loop can also save instructions by copying
+a long recipe from a register. Charge the cost of keeping the value at
+the loop header in `_reads_in_place()` when the read runs at least half
+as often as the header. Otherwise every cold arm of a switch could
+claim a register for the entire loop.
 
 ## Measurements
 

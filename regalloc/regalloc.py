@@ -602,7 +602,7 @@ def allocate_registers(
     ctx.outermost_loops = outermost_loops(loop_info.root)
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx, pressure)
-    if "keep-addresses" in ctx.experiments:
+    if ctx.keep_long_recreations or "keep-addresses" in ctx.experiments:
         _prepare_address_recreations(ctx, function)
     _call_reloads(am.get_analysis(analyses.dominators), ctx, function)
     _coalesce_spill_slots(ctx, function)
