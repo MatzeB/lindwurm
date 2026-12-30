@@ -23,7 +23,7 @@ by its region position without importing MIR naming.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 
 from graph.dominance import DominatorTree
 from ir.ir import (
@@ -67,6 +67,7 @@ from isel.legalize import ScalarLegalizationPolicy, required_carrier
 from isel.phases import GenericPhase
 from isel.vector_legalize import VectorLegalizationPolicy, illegal_vector_result
 from isel.wide_integers import wide_bitcast_integer, wide_computation
+from llvm_ir.identity import IdentityKey, identity_key
 from mir.protocols import implements
 from mir.registers import (
     Register,
@@ -1534,6 +1535,7 @@ def check_function(
         ctx.error("Function lists a block more than once")
     if full:
         _check_function_records(ctx, function)
+        _check_property_owners(ctx, function)
     # Only asked for once registers are assigned.
     definitions: set[Value] = set()
     if full and ctx.registers_assigned:
@@ -1583,6 +1585,29 @@ def check_function(
         _check_unspillable_lifetimes(ctx, function)
     if ctx.registers_assigned and len(ctx.errors) == initial_errors:
         check_register_lifetimes(ctx, function)
+
+
+def _check_property_owners(ctx: MIVerifyContext, function: MIFunction) -> None:
+    """Each operation owns its properties object: a pass that changes the
+    properties of one in place must not change another's. Frozen records
+    cannot change and may be shared."""
+    owners: dict[IdentityKey[object], Operation] = {}
+    for block in function.blocks:
+        for operation in block.operations:
+            properties = operation.properties
+            if properties is None or (
+                is_dataclass(properties)
+                and type(properties).__dataclass_params__.frozen  # ty: ignore[unresolved-attribute]
+            ):
+                continue
+            owner = owners.setdefault(identity_key(properties), operation)
+            if owner is not operation:
+                with context_block(ctx, block):
+                    ctx.error(
+                        f"{describe_operation(operation)} shares its properties "
+                        f"object with {describe_operation(owner)} in "
+                        f"{ctx.block_name(owner.block)}"
+                    )
 
 
 def _check_function_records(ctx: MIVerifyContext, function: MIFunction) -> None:

@@ -234,7 +234,7 @@ def _split_into_halves(
         )
         if state is None:
             value = build_value(
-                block, I_BuiltinCall, half, (*pieces, *selector), properties
+                block, I_BuiltinCall, half, (*pieces, *selector), replace(properties)
             )
         else:
             value, state = build_values(
@@ -242,7 +242,7 @@ def _split_into_halves(
                 I_BuiltinCall,
                 (half, type_state),
                 (*pieces, *selector, state),
-                properties,
+                replace(properties),
             )
         calls.append(value)
     low, high = calls

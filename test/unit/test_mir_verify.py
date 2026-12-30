@@ -241,3 +241,23 @@ def test_operand_mismatches_are_reported(old: str, new: str, expected: str) -> N
     assert old in _OPERANDS
     errors = _parsed_errors(_OPERANDS.replace(old, new, 1))
     assert any(expected in error for error in errors), errors
+
+
+def test_operations_own_their_properties() -> None:
+    source = _OPERANDS.replace(
+        "    %c:x.eflags = x.CMP64ri32 [7] %a:x.gr64\n",
+        "    %c:x.eflags = x.CMP64ri32 [7] %a:x.gr64\n"
+        "    %e:x.eflags = x.CMP64ri32 [7] %b:x.gr64\n",
+    )
+    (function,) = parse_mir_fragment(StringIO(source))
+    first, second = (
+        op for op in function.entry().operations if op.name.name == "CMP64ri32"
+    )
+    assert _errors(function) == []
+    # One object for both: a change to the immediate of one in place
+    # would change the other too.
+    second.properties = first.properties
+    assert _errors(function) == [
+        "Block ^entry: x.CMP64ri32 shares its properties object with "
+        "x.CMP64ri32 in ^entry"
+    ]

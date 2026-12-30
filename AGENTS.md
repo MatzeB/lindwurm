@@ -242,7 +242,9 @@ it names, next to the code that enforces it.
   types and edges say everything), with no dynamic dictionaries or origin
   chains. For a field contract shared across generated property classes,
   cast to the narrow protocol in `x86/operands.py` or `mir/mioperation.py`,
-  never to `Any`.
+  never to `Any`. An operation owns its properties object: give a new
+  operation a copy (`piece_properties()`, `replace()`), never another's
+  object; the full verifier reports two operations sharing one.
 - **Operands carry constraints**: every MIR operand has an entry in
   `operand_constraints()`. Add and remove operands with `add_mi_operand()`
   and `remove_mi_operands()`, never the raw `ir/` equivalents; a generic

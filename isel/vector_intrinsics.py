@@ -47,6 +47,7 @@ rule, `R_FLOAT_REDUCTIONS`, stands alone: it runs with the promotion of
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 
 from ir.ir import Block, Operation, OpOperand, Value, ValueProducer
@@ -155,7 +156,8 @@ def _arithmetic_step(
     low: Value,
     high: Value,
 ) -> Value:
-    return build_value(block, name, g.value_type(low), (low, high), properties)
+    # Each step owns its properties.
+    return build_value(block, name, g.value_type(low), (low, high), replace(properties))
 
 
 def _halving_reduction(

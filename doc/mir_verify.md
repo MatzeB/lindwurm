@@ -106,6 +106,13 @@ and successor probabilities. The verifier checks explicit probability tuples
 against the outgoing edge count and their normalized sum; replacing a
 terminator's operation properties does not replace the block's metadata.
 
+Every operation owns its properties object: no two operations of a
+function hold the same one, unless it is a frozen dataclass. Passes change
+properties in place (a flag set, a function type rewritten, poison flags
+dropped), and a shared object would carry such a change to an operation it
+does not describe. A new operation takes a copy, `piece_properties()` or
+`replace()`.
+
 Each operand is checked once to be in its value's use list: the generic
 `check_op_operand()` does it, and MIR's own operand check adds only the
 register constraint and tie. Scanning a use list for every one of its n uses
