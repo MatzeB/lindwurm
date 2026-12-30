@@ -2,7 +2,8 @@
 
 A target interprets the constraint codes, assigns register units and prices
 each legal column. The chosen column applies to the entire instruction.
-The target also spells operands and wraps the expanded template.
+The target also spells operands and wraps the expanded template. After
+selection pass_results connects the outputs of an asm goto to its users.
 """
 
 from __future__ import annotations
@@ -11,7 +12,15 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ir.ir import Block, BlockEdgeOperand, OpOperand, Value
+from ir.ssa_construction import (
+    SSAConstruct,
+    ssa_read,
+    ssa_values,
+    ssa_write,
+)
 from llvm_ir.keywords import decode_keyword
+from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.registers import Register, RegisterUnits
 
 
@@ -195,3 +204,57 @@ def expand_template(
     if variant is None or variant == variant_index:
         pieces.append(template[position:])
     return "".join(pieces)
+
+
+def _argument_type(
+    typ: FixedRegisterResult | RegisterClassResult,
+) -> FixedRegisterResult | RegisterClassResult:
+    """The type of an argument that takes a result of type `typ`, without
+    its tie or early clobber."""
+    if isinstance(typ, FixedRegisterResult):
+        return FixedRegisterResult(typ.register, typ.subregister_index)
+    argument = RegisterClassResult(typ.register_class)
+    argument.subregister_index = typ.subregister_index
+    return argument
+
+
+def pass_results(block: Block, results: list[Value]) -> None:
+    """Pass an asm goto's data results through its successor arguments.
+
+    Only the terminator's own edges may read the results directly. Build
+    arguments where paths from several destinations meet.
+    """
+    construct = SSAConstruct(sealed=True)
+    source = ssa_values(construct, block)
+    types: list[FixedRegisterResult | RegisterClassResult] = []
+    for index, result in enumerate(results):
+        typ = result.type
+        assert isinstance(typ, (FixedRegisterResult, RegisterClassResult))
+        types.append(typ)
+        ssa_write(source, index, result)
+    for edge in block.outs:
+        dest = edge.dest
+        if len(dest.ins) != 1:
+            continue
+        values = ssa_values(construct, dest)
+        for index, result in enumerate(results):
+            argument = dest.add_argument(_argument_type(types[index]))
+            edge.add_operand().set(result)
+            ssa_write(values, index, argument)
+    for index, result in enumerate(results):
+        for use in list(result.uses):
+            if isinstance(use, BlockEdgeOperand):
+                user_block = use.owner.source
+                if user_block is block:
+                    continue
+            else:
+                assert isinstance(use, OpOperand)
+                user_block = use.owner.block
+                assert user_block is not block
+            use.set(
+                ssa_read(
+                    ssa_values(construct, user_block),
+                    index,
+                    _argument_type(types[index]),
+                )
+            )

@@ -30,16 +30,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import partial
 
-from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
-from ir.ssa_construction import (
-    SSAConstruct,
-    ssa_read,
-    ssa_values,
-    ssa_write,
-)
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import I_Load, I_PtrToInt, InlineAsmCallProperties, LoadProperties
+from isel.inline_asm import pass_results
 from isel.isel import isel_map_state, isel_map_value, isel_parent
 from isel.memory_disambiguate import accesses_disjoint
 from isel.mir_state import contract_load_inputs, load_fold_crosses_barrier
@@ -963,53 +958,4 @@ def pass_asm_goto_results(ctx: X86ISel) -> None:
             if isinstance(result.type, (FixedRegisterResult, RegisterClassResult))
         ]
         if results:
-            _pass_results(operation.block, results)
-
-
-def _argument_type(
-    typ: FixedRegisterResult | RegisterClassResult,
-) -> FixedRegisterResult | RegisterClassResult:
-    """The type of an argument that takes a result of type `typ`, without
-    its tie or early clobber."""
-    if isinstance(typ, FixedRegisterResult):
-        return FixedRegisterResult(typ.register, typ.subregister_index)
-    argument = RegisterClassResult(typ.register_class)
-    argument.subregister_index = typ.subregister_index
-    return argument
-
-
-def _pass_results(block: Block, results: list[Value]) -> None:
-    construct = SSAConstruct(sealed=True)
-    source = ssa_values(construct, block)
-    types: list[FixedRegisterResult | RegisterClassResult] = []
-    for index, result in enumerate(results):
-        typ = result.type
-        assert isinstance(typ, (FixedRegisterResult, RegisterClassResult))
-        types.append(typ)
-        ssa_write(source, index, result)
-    for edge in block.outs:
-        dest = edge.dest
-        if len(dest.ins) != 1:
-            continue
-        values = ssa_values(construct, dest)
-        for index, result in enumerate(results):
-            argument = dest.add_argument(_argument_type(types[index]))
-            edge.add_operand().set(result)
-            ssa_write(values, index, argument)
-    for index, result in enumerate(results):
-        for use in list(result.uses):
-            if isinstance(use, BlockEdgeOperand):
-                user_block = use.owner.source
-                if user_block is block:
-                    continue
-            else:
-                assert isinstance(use, OpOperand)
-                user_block = use.owner.block
-                assert user_block is not block
-            use.set(
-                ssa_read(
-                    ssa_values(construct, user_block),
-                    index,
-                    _argument_type(types[index]),
-                )
-            )
+            pass_results(operation.block, results)
