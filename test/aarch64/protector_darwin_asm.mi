@@ -1,0 +1,67 @@
+// RUN: --start-after=llvm2mir --asm=full --check-regalloc --verify-each --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @escape(ptr)
+declare void @outer() ssp
+@__stack_chk_guard = external global ptr
+declare void @llvm.stackprotector(ptr, ptr) nounwind nocallback nosync nofree willreturn
+declare void @__stack_chk_fail() noreturn nounwind
+}
+g = import generic
+func @outer {
+  ^entry(%0:state):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %escape:llvm<ptr> = g.global [@escape]
+    %a:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[4 x i32]>] %2
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %escape, %a, %3
+    %Guard:llvm<ptr>, %5:state = g.load [align=8, volatile=true] %__stack_chk_guard, %4
+    %StackGuardSlotValue:llvm<ptr>, %6:state = g.load [align=8, volatile=true] %StackGuardSlot, %5
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %6
+    > ^CallStackCheckFailBlk %6
+  ^SP_return(%7:state):
+    g.return
+    > ^exit %7
+  ^CallStackCheckFailBlk(%8:state):
+    %9:state = g.call [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">] %__stack_chk_fail, %8
+    g.unreachable %9
+  ^exit(%10:state):
+}
+// ```output
+// .text
+// .globl	_outer
+// .p2align	2
+// _outer:
+// 	.cfi_startproc
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	add	x0, sp, #0
+// 	adrp	x1, ___stack_chk_guard@GOTPAGE
+// 	ldr	x1, [x1, ___stack_chk_guard@GOTPAGEOFF]
+// 	ldr	x1, [x1]
+// 	str	x1, [sp, #16]
+// 	bl	_escape
+// 	adrp	x0, ___stack_chk_guard@GOTPAGE
+// 	ldr	x0, [x0, ___stack_chk_guard@GOTPAGEOFF]
+// 	ldr	x0, [x0]
+// 	ldr	x1, [sp, #16]
+// 	cmp	x0, x1
+// 	b.ne	LBB0_2
+// 	ldp	x29, x30, [sp, #32]
+// 	add	sp, sp, #48
+// 	ret
+// LBB0_2:
+// 	bl	___stack_chk_fail
+// 	.cfi_endproc
+// ```

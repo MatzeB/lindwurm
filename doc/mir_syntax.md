@@ -424,6 +424,8 @@ Frame slots can carry `does_not_escape=true`, `lifetime_scoped=true`, and
 pointer uses. It is independent of address escape and contents SSA.
 See [stack coloring](stack_coloring.md) for the required proof and preservation
 rules. These flags describe compiler guarantees, not optimization requests.
+`protected_array=1` and `protected_array=2` identify small and large arrays
+for ordering in a protected frame.
 `protector=true` marks the stack protector's copy of the guard, which frame
 layout puts above the other locals. Frame layout's decisions follow them: `offset=N`, `pushed=REG` for the slot
 of a callee-saved register the prologue pushes, and `pushed_store=true` for a

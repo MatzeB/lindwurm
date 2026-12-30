@@ -58,6 +58,8 @@ class StackObject:
     lifetime_scoped: bool = False
     # A guarantee about access coverage, independent of address escape.
     model: StackModel = StackModel.OPAQUE
+    # Protected frames put small arrays (1) below large ones (2).
+    protected_array: int = 0
 
 
 @runtime_checkable

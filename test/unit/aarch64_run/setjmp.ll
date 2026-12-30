@@ -10,7 +10,7 @@ declare { i64, i64 } @two(i128)
 ; argument, a value computed between the two calls and a volatile local
 ; that longjmp does not roll back. The indirect call has a stack argument.
 define i64 @nested(ptr %outer, ptr %inner, ptr %invoke,
-                   i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f) uwtable {
+                   i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f) uwtable sspreq {
 entry:
   %cell = alloca i64, align 64
   store volatile i64 0, ptr %cell

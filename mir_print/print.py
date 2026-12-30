@@ -370,6 +370,8 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
             out.write(f", pushed={format_register(out, stack_object.pushed)}")
         if stack_object.pushed_store:
             out.write(", pushed_store=true")
+        if stack_object.protected_array:
+            out.write(f", protected_array={stack_object.protected_array}")
         if stack_object.protector:
             out.write(", protector=true")
         out.write("\n")

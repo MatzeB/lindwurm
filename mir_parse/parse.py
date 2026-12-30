@@ -881,6 +881,12 @@ class Parser:
                             raise self.fail(f"expected 'true' or 'false' for {kind}")
                         setattr(stack_object, kind, escape == "true")
                         continue
+                    if kind == "protected_array":
+                        rank = self.expect_number("the array protection class")
+                        if rank not in (1, 2):
+                            raise self.fail("expected array protection class 1 or 2")
+                        stack_object.protected_array = rank
+                        continue
                     if kind == "model":
                         model = self.expect_name("a stack model")
                         try:

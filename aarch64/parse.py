@@ -56,7 +56,7 @@ from .inline_asm import (
     parse_binding,
     restore_ties,
 )
-from .instruction_lists import INLINE_ASM, TLS_LENGTHS
+from .instruction_lists import GUARD_LENGTHS, INLINE_ASM, TLS_LENGTHS
 from .isel.jump_tables import JUMP_TABLE_DESTS, JumpTableDestProperties
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import (
@@ -329,6 +329,7 @@ def parse_context() -> ParseContext:
             },
             "aarch64": {
                 **_OPERATIONS,
+                **{name.name: name for name in GUARD_LENGTHS},
                 **{name.name: name for name in TLS_LENGTHS},
                 INLINEASM.name: INLINEASM,
                 INLINEASM_BR.name: INLINEASM_BR,

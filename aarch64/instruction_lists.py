@@ -243,6 +243,7 @@ from .gen.instructions import (
 )
 from .inline_asm import INLINEASM, INLINEASM_BR
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
+from .stack import GUARD_DIRECT, GUARD_GOT
 from .thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
 
 INLINE_ASM = frozenset((INLINEASM, INLINEASM_BR))
@@ -411,6 +412,7 @@ WHOLE_LOADS = (LOADS[64].scaled, LOADS[64].unscaled, I_LDPXi, *FRAME_POPS)
 WHOLE_PAIRS = (I_STPXi, I_STPXpre, I_LDPXi, I_LDPXpost)
 
 DIVISIONS = (I_SDIVWr, I_SDIVXr, I_UDIVWr, I_UDIVXr)
+GUARD_LENGTHS: Mapping[OperationName, int] = frozendict({GUARD_DIRECT: 2, GUARD_GOT: 3})
 TLS_LENGTHS: Mapping[OperationName, int] = frozendict(
     {THREAD_POINTER: 1, TLS_IE: 2, TLS_LE: 2, TLSDESC_CALLSEQ: 4, TLV_CALL: 4}
 )

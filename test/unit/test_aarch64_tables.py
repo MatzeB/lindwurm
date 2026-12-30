@@ -110,7 +110,7 @@ def test_target_attributes() -> None:
 
 @pytest.mark.parametrize(
     "attribute",
-    ['"zero-call-used-regs"="used-gpr"', '"probe-stack"="inline-asm"', "sspreq"],
+    ['"zero-call-used-regs"="used-gpr"', '"probe-stack"="inline-asm"'],
 )
 def test_unsupported_protection(attribute: str) -> None:
     module = parse(StringIO(f"define void @f() {attribute} {{ ret void }}"))

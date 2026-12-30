@@ -309,3 +309,18 @@ def test_function_linkage(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, objects, program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_stack_guard(tmp_path: Path) -> None:
+    """Use a writable guard and a test failure handler instead of libc's."""
+    source = _ours(INPUTS / "guard.ll", tmp_path / "guard.s")
+    source.write_text(
+        source.read_text()
+        .replace("__stack_chk_guard", "guard_word")
+        .replace("__stack_chk_fail", "failure")
+    )
+    program = tmp_path / "guard"
+    aarch64_run.link(TOOLS, [INPUTS / "guard_check.ll", source], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

@@ -89,7 +89,7 @@ from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .pairs import neighbour_key, pair_aarch64_accesses, place_aarch64_updates
 from .placement import aarch64_place_operations
-from .policy import AArch64Policy
+from .policy import AArch64Policy, aarch64_protect_stack
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
 from .strength_reduction import aarch64_strength_reduce
 
@@ -352,6 +352,7 @@ def pipeline_stages() -> tuple[Stage[State], ...]:
 _PIPELINE: tuple[Stage[State], ...] = number_stages(
     (
         detach_stage(),
+        Stage(aarch64_protect_stack, StageContext.llvm),
         Stage(
             aarch64_strength_reduce,
             StageContext.llvm,
@@ -360,6 +361,9 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         transfer_stage(
             lambda state: {
                 "simplify": True,
+                # Consumed while LLVM alloca types and uses were available.
+                "kept_attribute": lambda name: name
+                not in ("ssp", "sspstrong", "sspreq"),
                 "section_prefix": function_section_prefix
                 if state.options.section_layout
                 else None,

@@ -98,7 +98,14 @@ from .operands import (
     ShiftOperand,
     decode_logical,
 )
-from .stack import READ_SP, SAVE_VARARG_Q, VARARG_Q_PAIRS, WRITE_SP
+from .stack import (
+    GUARD_DIRECT,
+    GUARD_GOT,
+    READ_SP,
+    SAVE_VARARG_Q,
+    VARARG_Q_PAIRS,
+    WRITE_SP,
+)
 from .thread_local import (
     THREAD_POINTER,
     TLS_IE,
@@ -338,6 +345,18 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return f"brk\t#{op.props(BreakProperties).imm:#x}"
     if name is READ_SP or name is WRITE_SP:
         return f"mov\t{_destination(op)}, {_input(op, 0).asmname}"
+    if name in (GUARD_DIRECT, GUARD_GOT):
+        dst = _destination(op)
+        symbol = format.symbol_name("__stack_chk_guard", Linkage.EXTERNAL)
+        if name is GUARD_DIRECT:
+            return f"adrp\t{dst}, {symbol}\n\tldr\t{dst}, [{dst}, :lo12:{symbol}]"
+        if format.object_format is ObjectFormat.MACHO:
+            page, low = f"{symbol}@GOTPAGE", f"{symbol}@GOTPAGEOFF"
+        else:
+            page, low = f":got:{symbol}", f":got_lo12:{symbol}"
+        return (
+            f"adrp\t{dst}, {page}\n\tldr\t{dst}, [{dst}, {low}]\n\tldr\t{dst}, [{dst}]"
+        )
     if name is SAVE_VARARG_Q:
         base = _input(op, 0).asmname
         return "\n\t".join(

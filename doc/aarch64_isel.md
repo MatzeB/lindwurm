@@ -37,13 +37,9 @@ of the calling convention and anything that asks for code stay refused,
 as `sanitize_memtag`, which AArch64 code generation would act on.
 
 Integer functions accept `optnone`, `optsize` and `minsize`
-without acting on them yet. Clang requests `ssp` even on macOS functions
-without a stack frame. Before transfer check whether `ssp` or `sspstrong`
-requires a guard and refuse such a function. On MIR input with one of
-these attributes and an alloca, refuse when the LLVM uses are no longer
-available to prove that the function needs no guard. The unconditional
-request `sspreq`, stack probing (`probe-stack`) and register clearing
-(`zero-call-used-regs`) are refused by name.
+without acting on all their preferences yet. Stack probing
+(`probe-stack`) and register clearing (`zero-call-used-regs`) are
+refused by name. For `ssp`, `sspstrong` and `sspreq` see Stack protection.
 
 Intrinsics that make no code, `llvm.assume` and the others of
 `isel/discarded_intrinsics.py`, are dropped as on x86: selection passes
@@ -921,9 +917,8 @@ or one with outgoing arguments that must lie at SP, keeps llc's form.
 The frame record then sits at SP, so FP equals SP in the body, and the
 unwind rows follow from the write-back offsets as before. Darwin keeps
 llc's form: compact unwind expects the frame record at the top of the
-frame with the other pairs directly below it. There is no stack
-protector on AArch64 yet, so no guard needs to separate locals from
-the saved LR; one would have to sit above the locals. Expand large
+frame with the other pairs directly below it. Protected frames also keep saves above
+the locals, with the guard in between. Expand large
 adjustments in shifted and unshifted parts.
 For a fixed stack reserve X16 if the frame could reach 4096 times the
 narrowest direct stack access. Count both argument areas, padded
@@ -990,6 +985,33 @@ its own section, so ordinary code resumes in `__TEXT,__text` afterwards.
 Constructor pointers go into `__DATA,__mod_init_func`. Clang emits calls
 to register destructors on Darwin. Raw `llvm.global_dtors` is refused
 until the backend can synthesize those registrations.
+
+## Stack protection
+
+Before strength reduction `aarch64_protect_stack` uses the same LLVM IR
+transform as x86. A top-level non-character array of sufficient size
+also qualifies for ordinary `ssp` on Darwin. Strong protection includes
+small arrays and escaping addresses, and `sspreq` always adds a guard.
+MIR retains the setup or the
+marked frame slot and drops the consumed attributes. The shared transform inserts the comparison before
+a return, a returning tail call or a potentially throwing noreturn call.
+A mismatch calls `__stack_chk_fail`. The success path restores the frame
+only after the check.
+
+On Linux and Darwin, load `__stack_chk_guard` anew on each path.
+Like llc, use ADRP and a low-page load for static ELF, and an extra GOT
+load for PIC and Mach-O. Both state-ordered reads include the address
+in one pseudo. Thus an overflow cannot replace a spilled address to
+redirect the check. Each load uses its own result register throughout.
+The x86 glibc sequence reloads directly from `%fs:40`. Neither backend
+scrubs the comparison registers afterwards, as in llc.
+
+The guard store pins the frame to entry. Exclude its slot and protected
+arrays from coloring. Assign offsets from low to high to ordinary
+locals (including address-taken scalars), small arrays, large arrays,
+the guard, then the saves. The local copy uses the usual symbolic stack
+access from SP or, with dynamic allocation, FP. Out-of-range offsets
+use reserved X16.
 
 ## ELF section layout
 

@@ -77,8 +77,13 @@ def _mir_policy(ctx: CGContext, function: MIFunction) -> AArch64Policy:
     assert function.module is not None
     check_module_flags(function.module.data)
     # A capture lacks the LLVM uses needed by requires_stack_protector().
-    if any(a.name in ("ssp", "sspstrong") for a in function.attributes) and any(
-        op.name is ops.I_Alloca for block in function.blocks for op in block.operations
+    if any(a.name == "sspreq" for a in function.attributes) or (
+        any(a.name in ("ssp", "sspstrong") for a in function.attributes)
+        and any(
+            op.name is ops.I_Alloca
+            for block in function.blocks
+            for op in block.operations
+        )
     ):
         raise RefusedInputError(
             f"@{function.name}: cannot prove stack protector unnecessary on MIR input"
@@ -87,6 +92,7 @@ def _mir_policy(ctx: CGContext, function: MIFunction) -> AArch64Policy:
         function.attributes,
         name=function.name,
         shared_library=shared_library(function.module.data, _static(ctx)),
+        static_guard=_static(ctx),
         triple=function.module.target.triple.encode(),
     )
 

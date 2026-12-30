@@ -142,7 +142,9 @@ def buffer_size(function: Function) -> int:
     return DEFAULT_BUFFER_SIZE
 
 
-def requires_stack_protector(function: Function, layout: DataLayout) -> bool:
+def requires_stack_protector(
+    function: Function, layout: DataLayout, *, darwin: bool = False
+) -> bool:
     """As LLVM's `StackProtector::requiresStackProtector()`: `sspreq`
     always; `ssp` for an alloca of a size known only at run time, an array
     of `stack-protector-buffer-size` bytes or more counted out by the
@@ -168,7 +170,9 @@ def requires_stack_protector(function: Function, layout: DataLayout) -> bool:
                 elements = count.value & ((1 << count.type.bits) - 1)  # ty: ignore[unresolved-attribute]
                 if elements >= size or strong:
                     return True
-            if _protectable_array(instruction.allocated_type, layout, size, strong):
+            if _protectable_array(
+                instruction.allocated_type, layout, size, strong, darwin
+            ):
                 return True
             if strong and _address_taken(
                 instruction, layout.alloc_size(instruction.allocated_type), set()
@@ -182,12 +186,13 @@ def _protectable_array(
     layout: DataLayout,
     size: int,
     strong: bool,
+    darwin: bool = False,
 ) -> bool:
-    """LLVM's `ContainsProtectableArray()` for x86 outside Darwin, where
-    `ssp` counts only character arrays, in a struct or not."""
+    """LLVM's `ContainsProtectableArray()` for `ssp`. Darwin also counts
+    non-character arrays outside structs when large enough."""
     if isinstance(typ, ArrayType):
         element = typ.element_type
-        if not (isinstance(element, IntegerType) and element.bits == 8):
+        if not darwin and not (isinstance(element, IntegerType) and element.bits == 8):
             return strong
         return strong or layout.alloc_size(typ) >= size
     if isinstance(typ, StructType):
@@ -266,14 +271,16 @@ def _constant_offset(gep: GetElementPtr) -> int | None:
     return None if offset.terms else offset.constant
 
 
-def protect_stack(function: Function, guard: StackGuard) -> bool:
+def protect_stack(
+    function: Function, guard: StackGuard, *, darwin: bool = False
+) -> bool:
     """Insert the stack protector where `requires_stack_protector()` says
     so; whether it did."""
     module = function._parent
     if module is None or not function.basic_blocks:
         return False
     layout = module.data_layout
-    if not requires_stack_protector(function, layout):
+    if not requires_stack_protector(function, layout, darwin=darwin):
         return False
     namer = Namer(function)
     pointer = PointerType(0)

@@ -13,10 +13,11 @@ from typing import NoReturn
 from llvm_ir.attributes import Attribute
 from llvm_ir.fact_attributes import FACT_FUNCTION_ATTRIBUTES
 from llvm_ir.function import Function
+from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.module import Module
 from llvm_ir.target import is_darwin
 from llvm_ir.target_features import apply_target_features
-from llvm_transform.stack_protector import requires_stack_protector
+from llvm_transform.stack_protector import StackGuard, protect_stack
 from passes.refusal import RefusedInputError
 
 from .gen import registers as r
@@ -44,6 +45,7 @@ class AArch64Policy:
     # isIntDivCheap() says (aarch64/isel/arithmetic.py).
     minimum_size: bool = False
     shared_library: bool = True
+    static_guard: bool = False
 
 
 # Facts on AArch64 beyond those on every target: code that ignores them is
@@ -62,14 +64,9 @@ _NO_EFFECT = FACT_FUNCTION_ATTRIBUTES | frozenset(
     }
 )
 
-# Accepted but not yet honored for frameless leaves. Clang emits ssp
-# even on macOS leaves without a frame. Refuse functions needing a guard
-# before transfer, while all uses of their allocations are still available.
+# Accepted optimization preferences.
 _KNOWN_GAPS = frozenset(
     {
-        "ssp",
-        "sspstrong",
-        "stack-protector-buffer-size",
         "optnone",
         "optsize",
         "minsize",
@@ -105,6 +102,25 @@ def _unknown_feature(flag: str) -> NoReturn:
 def check_module_flags(module: Module | None) -> None:
     if module is None:
         return
+    for named in module.named_metadata:
+        if named.name != "llvm.module.flags":
+            continue
+        for node in named.operands:
+            if (
+                isinstance(node, MDTuple)
+                and len(node.operands) == 3
+                and isinstance(key := node.operands[1], MDString)
+                and key.value.startswith(b"stack-protector-guard")
+            ):
+                value = node.operands[2]
+                if (
+                    key.value == b"stack-protector-guard"
+                    and isinstance(value, MDString)
+                    and value.value == b"global"
+                ):
+                    continue
+                flag_name = key.value.decode(errors="replace")
+                raise RefusedInputError(f"unsupported AArch64 module flag {flag_name}")
     for flag in (
         "branch-target-enforcement",
         "sign-return-address",
@@ -125,6 +141,7 @@ def policy_from_attributes(
     name: str,
     triple: bytes,
     shared_library: bool = True,
+    static_guard: bool = False,
 ) -> AArch64Policy:
     darwin = is_darwin(triple)
     cpu = "apple-a14" if darwin else "neoverse-v2"
@@ -136,6 +153,14 @@ def policy_from_attributes(
         key, value = attr.name, attr.argument
         if key == "minsize" and not attr.is_string:
             minimum_size = True
+        if key in (
+            "ssp",
+            "sspstrong",
+            "sspreq",
+            "nossp",
+            "stack-protector-buffer-size",
+        ):
+            continue
         if key in _NO_EFFECT or key in _KNOWN_GAPS:
             continue
         if key == "nounwind" and not attr.is_string:
@@ -180,6 +205,7 @@ def policy_from_attributes(
         async_unwind,
         minimum_size,
         shared_library,
+        static_guard,
     )
 
 
@@ -191,17 +217,26 @@ def aarch64_policy(function: Function, *, static: bool = False) -> AArch64Policy
     """Read group attributes before those on the definition itself."""
     module = function._parent
     check_module_flags(module)
-    policy = policy_from_attributes(
+    return policy_from_attributes(
         (
             *(a for group in function.attribute_groups for a in group.attributes),
             *function.attributes,
         ),
         name=function.name,
         shared_library=shared_library(module, static),
+        static_guard=static,
         triple=module.target_triple if module else b"",
     )
-    if module and requires_stack_protector(function, module.data_layout):
-        raise RefusedInputError(
-            f"@{function.name}: unsupported AArch64 stack protector"
+
+
+def aarch64_protect_stack(function: Function) -> bool:
+    """The default on both systems is an external guard word."""
+    module = function._parent
+    if module is None:
+        return False
+    try:
+        return protect_stack(
+            function, StackGuard(), darwin=is_darwin(module.target_triple)
         )
-    return policy
+    except ValueError as error:
+        raise RefusedInputError(f"@{function.name}: {error}") from error

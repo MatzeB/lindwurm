@@ -21,13 +21,18 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     FenceProperties,
     I_Alloca,
+    I_Global,
     I_Load,
     I_SExt,
     I_ZExt,
+    LLVMSourceProperties,
     LoadProperties,
     MemoryAccessProperties,
 )
+from llvm_ir.globals import GlobalVariable
 from llvm_ir.instructions import AtomicOrdering
+from llvm_ir.types import ArrayType, StructType, Type
+from llvm_transform.stack_protector import DEFAULT_BUFFER_SIZE
 from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
@@ -61,10 +66,14 @@ from ..gen.instructions import (
 from ..instruction_lists import LOADS, SIGNED_LOADS, STORES
 from ..policy import AArch64Policy
 from ..stack import (
+    GUARD_DIRECT,
+    GUARD_GOT,
     LIFETIME_END,
     LIFETIME_MARKERS,
     LIFETIME_START,
     STACK_ADDRESS,
+    STACK_LOAD,
+    STACK_STORE,
     StackProperties,
 )
 from .atomics import (
@@ -334,6 +343,81 @@ def _jump_table(ctx: Context, source: Block, term: Operation, state: Value) -> V
     return after
 
 
+def _array_class(ctx: Context, typ: Type, threshold: int) -> int:
+    if isinstance(typ, ArrayType):
+        return 2 if ctx.source.data_layout.alloc_size(typ) >= threshold else 1
+    if isinstance(typ, StructType):
+        return max(
+            (_array_class(ctx, t, threshold) for t in typ.contained_types), default=0
+        )
+    return 0
+
+
+def _protect_arrays(ctx: Context) -> None:
+    """Carry the allocation type's layout class past instruction selection."""
+    if not any(slot.protector for slot in ctx.alloca_slots.values()):
+        return
+    threshold = DEFAULT_BUFFER_SIZE
+    for attr in ctx.source.attributes:
+        if (
+            attr.name == "stack-protector-buffer-size"
+            and isinstance(attr.argument, str)
+            and attr.argument.isdecimal()
+        ):
+            threshold = int(attr.argument)
+    for op, slot in ctx.alloca_slots.items():
+        if g.int_constant(op.operands[0].value) != 1:
+            slot.protected_array = 2 if slot.size_bytes >= threshold else 1
+        else:
+            slot.protected_array = _array_class(
+                ctx, op.props(AllocaProperties).allocated_type, threshold
+            )
+
+
+def _protect_stack(ctx: Context, op: Operation, state: Value) -> Value:
+    guard, pointer = g.call_arguments(op)
+    if not g.matches(pointer, I_Alloca) or is_dynamic_alloca(
+        g.operation(pointer), ctx.source
+    ):
+        raise RefusedInputError(
+            f"@{ctx.source.name}: llvm.stackprotector needs a static slot"
+        )
+    slot = _alloca_slot(ctx, g.operation(pointer))
+    if slot.size_bytes != 8 or _bits(guard) != 64:
+        raise RefusedInputError(f"@{ctx.source.name}: invalid llvm.stackprotector slot")
+    slot.protector = True
+    get_stack_object_name(ctx.function, slot)
+    props = StackProperties()
+    props.slot = slot
+    selected = new_mi_operation(STACK_STORE, ctx.block, props)
+    _inputs(ctx, selected, (guard,))
+    add_mi_operand(selected, type_state, state)
+    return selected.add_result(type_state)
+
+
+def _guard_read(
+    ctx: Context, policy: AArch64Policy, pointer: Value, data: Value, state: Value
+) -> Value | None:
+    if g.matches(pointer, I_Global):
+        symbol = g.operation(pointer).props(LLVMSourceProperties).value
+        if not isinstance(symbol, GlobalVariable) or symbol.name != "__stack_chk_guard":
+            return None
+        name = GUARD_DIRECT if policy.static_guard and not policy.darwin else GUARD_GOT
+        selected = new_mi_operation(name, ctx.block)
+    elif g.matches(pointer, I_Alloca):
+        slot = ctx.alloca_slots.get(g.operation(pointer))
+        if slot is None or not slot.protector:
+            return None
+        props = StackProperties()
+        props.slot = slot
+        selected = new_mi_operation(STACK_LOAD, ctx.block, props)
+    else:
+        return None
+    add_mi_operand(selected, type_state, state)
+    ctx.value_map[data] = selected.add_result(RegisterClassResult(r.CLS_GPR64))
+    return selected.add_result(type_state)
+
+
 def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     load = op.name is I_Load
     data = op.results[0] if load else op.operands[0].value
@@ -368,6 +452,10 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     else:
         forms = (LOADS if load else STORES)[bits]
     pointer = op.operands[0 if load else 1].value
+    if load and access.volatile and bits == 64 and ordering is None:
+        result = _guard_read(ctx, policy, pointer, data, state)
+        if result is not None:
+            return result
     if pages := direct_page(ctx, pointer, bits // 8, op.block):
         page, ref = pages
         name = forms.scaled

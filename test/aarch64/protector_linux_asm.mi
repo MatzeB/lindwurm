@@ -1,0 +1,481 @@
+// RUN: --start-after=llvm2mir --asm=full --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @visit(ptr, ptr, ptr)
+declare void @escape(ptr)
+declare void @thrower() noreturn
+declare i32 @setjmp(ptr) returns_twice
+declare i32 @callee(i32)
+declare void @arrays() sspstrong
+declare void @vla(i64) ssp
+declare void @far() ssp
+declare i32 @jump(ptr) sspreq
+declare void @early(i1) sspstrong
+declare i32 @tail(i32) sspreq
+declare void @throws() sspreq
+@__stack_chk_guard = external global ptr
+declare void @llvm.stackprotector(ptr, ptr) nounwind nocallback nosync nofree willreturn
+declare void @__stack_chk_fail() noreturn nounwind
+}
+g = import generic
+func @arrays {
+  ^entry(%0:state):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %visit:llvm<ptr> = g.global [@visit]
+    %big:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[32 x i8]>] %2
+    %small:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<[4 x i8]>] %2
+    %word:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %2
+    %4:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %visit, %big, %small, %word, %3
+    %Guard:llvm<ptr>, %5:state = g.load [align=8, volatile=true] %__stack_chk_guard, %4
+    %StackGuardSlotValue:llvm<ptr>, %6:state = g.load [align=8, volatile=true] %StackGuardSlot, %5
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %6
+    > ^CallStackCheckFailBlk %6
+  ^SP_return(%7:state):
+    g.return
+    > ^exit %7
+  ^CallStackCheckFailBlk(%8:state):
+    %9:state = g.call [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">] %__stack_chk_fail, %8
+    g.unreachable %9
+  ^exit(%10:state):
+}
+// ```output
+// .text
+// .globl	arrays
+// .p2align	2
+// .type	arrays,@function
+// arrays:
+// 	.cfi_startproc
+// 	sub	sp, sp, #80
+// 	stp	x29, x30, [sp, #64]
+// 	add	x29, sp, #64
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	add	x0, sp, #16
+// 	add	x1, sp, #8
+// 	add	x2, sp, #0
+// 	adrp	x3, :got:__stack_chk_guard
+// 	ldr	x3, [x3, :got_lo12:__stack_chk_guard]
+// 	ldr	x3, [x3]
+// 	str	x3, [sp, #48]
+// 	bl	visit
+// 	adrp	x0, :got:__stack_chk_guard
+// 	ldr	x0, [x0, :got_lo12:__stack_chk_guard]
+// 	ldr	x0, [x0]
+// 	ldr	x1, [sp, #48]
+// 	cmp	x0, x1
+// 	b.ne	.LBB0_2
+// 	ldp	x29, x30, [sp, #64]
+// 	add	sp, sp, #80
+// 	ret
+// .LBB0_2:
+// 	bl	__stack_chk_fail
+// .Lfunc_end0:
+// .size	arrays, .Lfunc_end0-arrays
+// 	.cfi_endproc
+// ```
+func @vla {
+  ^entry(%0:state, %count:llvm<i64>):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %v:llvm<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>] %count, %3
+    %escape:llvm<ptr> = g.global [@escape]
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %escape, %v, %4
+    %Guard:llvm<ptr>, %6:state = g.load [align=8, volatile=true] %__stack_chk_guard, %5
+    %StackGuardSlotValue:llvm<ptr>, %7:state = g.load [align=8, volatile=true] %StackGuardSlot, %6
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %7
+    > ^CallStackCheckFailBlk %7
+  ^SP_return(%8:state):
+    g.return
+    > ^exit %8
+  ^CallStackCheckFailBlk(%9:state):
+    %10:state = g.call [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">] %__stack_chk_fail, %9
+    g.unreachable %10
+  ^exit(%11:state):
+}
+// ```output
+// .text
+// .globl	vla
+// .p2align	2
+// .type	vla,@function
+// vla:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x1, :got:__stack_chk_guard
+// 	ldr	x1, [x1, :got_lo12:__stack_chk_guard]
+// 	ldr	x1, [x1]
+// 	stur	x1, [x29, #-16]
+// 	mov	x1, sp
+// 	add	x0, x0, #15
+// 	and	x0, x0, #0xfffffffffffffff0
+// 	sub	x1, x1, x0
+// 	mov	sp, x1
+// 	mov	x0, sp
+// 	bl	escape
+// 	adrp	x0, :got:__stack_chk_guard
+// 	ldr	x0, [x0, :got_lo12:__stack_chk_guard]
+// 	ldr	x0, [x0]
+// 	ldur	x1, [x29, #-16]
+// 	cmp	x0, x1
+// 	b.ne	.LBB1_2
+// 	sub	sp, x29, #16
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// .LBB1_2:
+// 	bl	__stack_chk_fail
+// .Lfunc_end1:
+// .size	vla, .Lfunc_end1-vla
+// 	.cfi_endproc
+// ```
+func @far {
+  ^entry(%0:state):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %escape:llvm<ptr> = g.global [@escape]
+    %big:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[40000 x i8]>] %2
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %escape, %big, %3
+    %Guard:llvm<ptr>, %5:state = g.load [align=8, volatile=true] %__stack_chk_guard, %4
+    %StackGuardSlotValue:llvm<ptr>, %6:state = g.load [align=8, volatile=true] %StackGuardSlot, %5
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %6
+    > ^CallStackCheckFailBlk %6
+  ^SP_return(%7:state):
+    g.return
+    > ^exit %7
+  ^CallStackCheckFailBlk(%8:state):
+    %9:state = g.call [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">] %__stack_chk_fail, %8
+    g.unreachable %9
+  ^exit(%10:state):
+}
+// ```output
+// .text
+// .globl	far
+// .p2align	2
+// .type	far,@function
+// far:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	sub	sp, sp, #9, lsl #12
+// 	sub	sp, sp, #3152
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	add	x0, sp, #0
+// 	adrp	x1, :got:__stack_chk_guard
+// 	ldr	x1, [x1, :got_lo12:__stack_chk_guard]
+// 	ldr	x1, [x1]
+// 	add	x16, sp, #9, lsl #12
+// 	add	x16, x16, #3136
+// 	str	x1, [x16]
+// 	bl	escape
+// 	adrp	x0, :got:__stack_chk_guard
+// 	ldr	x0, [x0, :got_lo12:__stack_chk_guard]
+// 	ldr	x0, [x0]
+// 	add	x16, sp, #9, lsl #12
+// 	add	x16, x16, #3136
+// 	ldr	x1, [x16]
+// 	cmp	x0, x1
+// 	b.ne	.LBB2_2
+// 	add	sp, sp, #9, lsl #12
+// 	add	sp, sp, #3152
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .LBB2_2:
+// 	bl	__stack_chk_fail
+// .Lfunc_end2:
+// .size	far, .Lfunc_end2-far
+// 	.cfi_endproc
+// ```
+func @jump {
+  ^entry(%0:state, %b:llvm<ptr>):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %setjmp:llvm<ptr> = g.global [@setjmp]
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    %r:llvm<i32>, %4:state = g.invoke [function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %setjmp, %b, %3
+    > ^entry.arrival %4, %r
+    > ^dispatch %4
+  ^entry.arrival(%5:state, %6:llvm<i32>) abnormal_entry:
+    %Guard:llvm<ptr>, %7:state = g.load [align=8, volatile=true] %__stack_chk_guard, %5
+    %StackGuardSlotValue:llvm<ptr>, %8:state = g.load [align=8, volatile=true] %StackGuardSlot, %7
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %8
+    > ^CallStackCheckFailBlk %8
+  ^SP_return(%9:state):
+    g.return
+    > ^exit %9, %6
+  ^CallStackCheckFailBlk(%10:state):
+    %11:state = g.invoke [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">, probabilities=(0x7fffffff, 0x00000001)] %__stack_chk_fail, %10
+    > ^CallStackCheckFailBlk.resume %11
+    > ^dispatch %11
+  ^CallStackCheckFailBlk.resume(%12:state):
+    g.unreachable %12
+  ^dispatch(%13:state) abnormal_entry:
+    %14:llvm<i32> = g.arbitrary
+    g.abnormal_dispatch
+    > ^entry.arrival %13, %14
+  ^exit(%15:state, %16:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	jump
+// .p2align	2
+// .type	jump,@function
+// jump:
+// 	.cfi_startproc
+// 	sub	sp, sp, #112
+// 	stp	x29, x30, [sp, #16]
+// 	stp	x19, x20, [sp, #32]
+// 	stp	x21, x22, [sp, #48]
+// 	stp	x23, x24, [sp, #64]
+// 	stp	x25, x26, [sp, #80]
+// 	stp	x27, x28, [sp, #96]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 96
+// 	.cfi_offset w28, -8
+// 	.cfi_offset w27, -16
+// 	.cfi_offset w26, -24
+// 	.cfi_offset w25, -32
+// 	.cfi_offset w24, -40
+// 	.cfi_offset w23, -48
+// 	.cfi_offset w22, -56
+// 	.cfi_offset w21, -64
+// 	.cfi_offset w20, -72
+// 	.cfi_offset w19, -80
+// 	.cfi_offset w30, -88
+// 	.cfi_offset w29, -96
+// 	adrp	x1, :got:__stack_chk_guard
+// 	ldr	x1, [x1, :got_lo12:__stack_chk_guard]
+// 	ldr	x1, [x1]
+// 	str	x1, [sp]
+// 	bl	setjmp
+// 	adrp	x1, :got:__stack_chk_guard
+// 	ldr	x1, [x1, :got_lo12:__stack_chk_guard]
+// 	ldr	x1, [x1]
+// 	ldr	x2, [sp]
+// 	cmp	x1, x2
+// 	b.eq	.LBB3_3
+// 	bl	__stack_chk_fail
+// 	b	.LBB3_4
+// .LBB3_3:
+// 	ldp	x27, x28, [sp, #96]
+// 	ldp	x25, x26, [sp, #80]
+// 	ldp	x23, x24, [sp, #64]
+// 	ldp	x21, x22, [sp, #48]
+// 	ldp	x19, x20, [sp, #32]
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #112
+// 	ret
+// .LBB3_4:
+// .Lfunc_end3:
+// .size	jump, .Lfunc_end3-jump
+// 	.cfi_endproc
+// ```
+func @early {
+  ^entry(%0:state, %c:llvm<i1>):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %escape:llvm<ptr> = g.global [@escape]
+    %big:llvm<ptr> = g.alloca [allocated_type=llvm<[20 x i8]>] %2
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^doit %3
+    > ^end %3
+  ^doit(%4:state):
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %escape, %big, %4
+    g.br
+    > ^end %5
+  ^end(%6:state):
+    %Guard:llvm<ptr>, %7:state = g.load [align=8, volatile=true] %__stack_chk_guard, %6
+    %StackGuardSlotValue:llvm<ptr>, %8:state = g.load [align=8, volatile=true] %StackGuardSlot, %7
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %8
+    > ^CallStackCheckFailBlk %8
+  ^SP_return(%9:state):
+    g.return
+    > ^exit %9
+  ^CallStackCheckFailBlk(%10:state):
+    %11:state = g.call [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">] %__stack_chk_fail, %10
+    g.unreachable %11
+  ^exit(%12:state):
+}
+// ```output
+// .text
+// .globl	early
+// .p2align	2
+// .type	early,@function
+// early:
+// 	.cfi_startproc
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x1, :got:__stack_chk_guard
+// 	ldr	x1, [x1, :got_lo12:__stack_chk_guard]
+// 	ldr	x1, [x1]
+// 	str	x1, [sp, #24]
+// 	tbz	w0, #0, .LBB4_2
+// 	add	x0, sp, #0
+// 	bl	escape
+// .LBB4_2:
+// 	adrp	x0, :got:__stack_chk_guard
+// 	ldr	x0, [x0, :got_lo12:__stack_chk_guard]
+// 	ldr	x0, [x0]
+// 	ldr	x1, [sp, #24]
+// 	cmp	x0, x1
+// 	b.ne	.LBB4_4
+// 	ldp	x29, x30, [sp, #32]
+// 	add	sp, sp, #48
+// 	ret
+// .LBB4_4:
+// 	bl	__stack_chk_fail
+// .Lfunc_end4:
+// .size	early, .Lfunc_end4-early
+// 	.cfi_endproc
+// ```
+func @tail {
+  ^entry(%0:state, %n:llvm<i32>):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %Guard:llvm<ptr>, %4:state = g.load [align=8, volatile=true] %__stack_chk_guard, %3
+    %StackGuardSlotValue:llvm<ptr>, %5:state = g.load [align=8, volatile=true] %StackGuardSlot, %4
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    %callee:llvm<ptr> = g.global [@callee]
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %5
+    > ^CallStackCheckFailBlk %5
+  ^SP_return(%6:state):
+    %r:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %callee, %n, %6
+    g.return
+    > ^exit %7, %r
+  ^CallStackCheckFailBlk(%8:state):
+    %9:state = g.call [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">] %__stack_chk_fail, %8
+    g.unreachable %9
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	tail
+// .p2align	2
+// .type	tail,@function
+// tail:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x1, :got:__stack_chk_guard
+// 	ldr	x1, [x1, :got_lo12:__stack_chk_guard]
+// 	ldr	x1, [x1]
+// 	str	x1, [sp]
+// 	adrp	x1, :got:__stack_chk_guard
+// 	ldr	x1, [x1, :got_lo12:__stack_chk_guard]
+// 	ldr	x1, [x1]
+// 	ldr	x2, [sp]
+// 	cmp	x1, x2
+// 	b.ne	.LBB5_2
+// 	bl	callee
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// .LBB5_2:
+// 	bl	__stack_chk_fail
+// .Lfunc_end5:
+// .size	tail, .Lfunc_end5-tail
+// 	.cfi_endproc
+// ```
+func @throws {
+  ^entry(%0:state):
+    %__stack_chk_guard:llvm<ptr> = g.global [@__stack_chk_guard]
+    %StackGuard:llvm<ptr>, %1:state = g.load [align=8, volatile=true] %__stack_chk_guard, %0
+    %2:llvm<i32> = g.iconst [1]
+    %StackGuardSlot:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<ptr>] %2
+    %3:state = g.builtin_call [callee_name="llvm.stackprotector", function_type=llvm<"void (ptr, ptr)">] %StackGuard, %StackGuardSlot, %1
+    %Guard:llvm<ptr>, %4:state = g.load [align=8, volatile=true] %__stack_chk_guard, %3
+    %StackGuardSlotValue:llvm<ptr>, %5:state = g.load [align=8, volatile=true] %StackGuardSlot, %4
+    %SSPCheck:llvm<i1> = g.icmp [pred=$g.eq] %Guard, %StackGuardSlotValue
+    %thrower:llvm<ptr> = g.global [@thrower]
+    %__stack_chk_fail:llvm<ptr> = g.global [@__stack_chk_fail]
+    g.br [probabilities=(0x7ffff800, 0x00000800), profiled=true] %SSPCheck
+    > ^SP_return %5
+    > ^CallStackCheckFailBlk %5
+  ^SP_return(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %thrower, %6
+    g.unreachable %7
+  ^CallStackCheckFailBlk(%8:state):
+    %9:state = g.call [attributes=(Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void ()">] %__stack_chk_fail, %8
+    g.unreachable %9
+  ^exit(%10:state):
+}
+// ```output
+// .text
+// .globl	throws
+// .p2align	2
+// .type	throws,@function
+// throws:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x0, :got:__stack_chk_guard
+// 	ldr	x0, [x0, :got_lo12:__stack_chk_guard]
+// 	ldr	x0, [x0]
+// 	str	x0, [sp]
+// 	adrp	x0, :got:__stack_chk_guard
+// 	ldr	x0, [x0, :got_lo12:__stack_chk_guard]
+// 	ldr	x0, [x0]
+// 	ldr	x1, [sp]
+// 	cmp	x0, x1
+// 	b.ne	.LBB6_2
+// 	bl	thrower
+// .LBB6_2:
+// 	bl	__stack_chk_fail
+// .Lfunc_end6:
+// .size	throws, .Lfunc_end6-throws
+// 	.cfi_endproc
+// ```

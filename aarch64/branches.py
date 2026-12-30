@@ -19,7 +19,13 @@ from passes.refusal import RefusedInputError
 from .calls import BL_INVOKE, BLR_INVOKE
 from .gen import instructions as i
 from .inline_asm import INLINEASM_BR, AsmProperties
-from .instruction_lists import BIT_TESTS, INLINE_ASM, REGISTER_CONDITIONS, TLS_LENGTHS
+from .instruction_lists import (
+    BIT_TESTS,
+    GUARD_LENGTHS,
+    INLINE_ASM,
+    REGISTER_CONDITIONS,
+    TLS_LENGTHS,
+)
 from .isel.jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
 from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
 
@@ -81,6 +87,8 @@ def _body_size(block: Block) -> int:
         if is_jump_table_dest(op)
         else VARARG_Q_PAIRS
         if op.name is SAVE_VARARG_Q
+        else GUARD_LENGTHS[op.name]
+        if op.name in GUARD_LENGTHS
         else TLS_LENGTHS.get(op.name, emits_instruction(op))
         for op in block
     )

@@ -264,8 +264,6 @@ def test_protection_flag(flag: str) -> None:
 @pytest.mark.parametrize(
     ("allocation", "attrs", "reason"),
     [
-        ("[16 x i8]", "ssp", "stack protector"),
-        ("[4 x i32]", "sspstrong", "stack protector"),
         ("i64, i64 268435456, align 32", "", "2 GiB"),
         ("i64, i64 268435456", "", "alloca size"),
     ],
@@ -578,3 +576,30 @@ def test_trap_function_name_is_refused() -> None:
 }
 declare void @llvm.trap() cold noreturn nounwind
 attributes #0 = { "trap-func-name"="handler" }""")
+
+
+@pytest.mark.parametrize(
+    ("typ", "attribute", "linux", "darwin"),
+    [
+        ("[16 x i8]", "ssp", True, True),
+        ("[4 x i32]", "ssp", False, True),
+        ("[4 x i32]", "sspstrong", True, True),
+        ("[4 x i8]", "ssp", False, False),
+        ("i32", "sspreq", True, True),
+    ],
+)
+def test_guard_threshold(typ: str, attribute: str, linux: bool, darwin: bool) -> None:
+    body = f"""define void @slot() {attribute} {{
+      %p = alloca {typ}
+      call void @escape(ptr %p)
+      ret void
+    }}
+    declare void @escape(ptr)
+    """
+    for triple, enabled in [
+        ("aarch64-linux-gnu", linux),
+        ("arm64-apple-macosx14", darwin),
+    ]:
+        text = compile_leaf(body, triple)
+        assert ("__stack_chk_fail" in text) == enabled
+        assert text.count("__stack_chk_guard") == (4 if enabled else 0)

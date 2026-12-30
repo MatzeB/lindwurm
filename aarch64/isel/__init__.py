@@ -175,6 +175,8 @@ from .memory import (
     _fixed_slot,
     _jump_table,
     _lifetime,
+    _protect_arrays,
+    _protect_stack,
     _transfer,
 )
 from .overflow import OVERFLOW_BIT
@@ -309,6 +311,8 @@ def _check_operation(
             return
         if trap_immediate(op) is not None:
             return
+        if name == "llvm.stackprotector" and len(g.call_arguments(op)) == 2:
+            return
         if kind in ("va_start", "va_copy", "va_end", "stacksave", "stackrestore"):
             props = g.call_properties(op)
             args = g.call_arguments(op)
@@ -431,6 +435,8 @@ def _effects(
                 state = _va_start(ctx, op, state)
             elif callee.split(".")[:2] == ["llvm", "va_copy"]:
                 state = _va_copy(ctx, op, state)
+            elif callee == "llvm.stackprotector":
+                state = _protect_stack(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
             elif trap_immediate(op) is not None:
@@ -651,5 +657,6 @@ def aarch64_select_instructions(
             pass_results(asm.block, asm.results[1:])
     check_tls_calls(ctx.function)
     _discard_unused_lifetimes(ctx.function)
+    _protect_arrays(ctx)
     source.module.replace(source, ctx.function)
     return ctx.function

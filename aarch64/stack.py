@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from ir.ir import Operation, Value
 from mir.mifunction import MIFunction, get_stack_object_name
 from mir.mioperation import (
+    MIOperationName,
     MIOperationProperties,
     ReadRegister,
     ReadState,
@@ -40,6 +41,25 @@ class StackProperties(MIOperationProperties):
 
     def frame_objects(self) -> tuple[StackObject]:
         return (self.slot,)
+
+
+# A volatile guard read, including its address. Never expose a GOT
+# pointer to CSE or to spilling across an overflowing store.
+def _guard_load(name: str) -> MIOperationName:
+    return mioperation_name(
+        name,
+        None,
+        MIOperationProperties,
+        (),
+        namespace="aarch64",
+        OP_state=ReadState(None, 0),
+        RES_Rt=WriteRegister("Rt", 0, r.CLS_GPR64),
+        RES_state=WriteState(None, 1),
+    )
+
+
+GUARD_DIRECT = _guard_load("guard_direct")
+GUARD_GOT = _guard_load("guard_got")
 
 
 # The incoming Q registers are opaque until vector allocation is supported.

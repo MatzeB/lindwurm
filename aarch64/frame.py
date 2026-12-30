@@ -75,6 +75,7 @@ from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import INLINEASM_BR, AsmProperties
 from .instruction_lists import INLINE_ASM, LOADS, STORES
+from .operands import MemoryProperties
 from .policy import AArch64Policy
 from .stack import (
     LIFETIME_END,
@@ -169,6 +170,7 @@ def _placement(
     # A second return must find the same frame as the first.
     if (
         function.has_property(DYNAMIC_STACK)
+        or any(slot.protector for slot in function.stack_objects)
         or dispatch_block(function) is not None
         # An epilogue before the terminator would precede the asm itself.
         or any(b.outs and b.terminator().name is INLINEASM_BR for b in function.blocks)
@@ -268,12 +270,19 @@ def _place_locals(
     local = [
         slot
         for slot in function.stack_objects
-        if slot.pushed is None
+        if not slot.protector
+        and not slot.protected_array
+        and slot.pushed is None
         and slot.incoming_offset is None
         and slot.outgoing_offset is None
     ]
     references = _references(function)
-    colors = stack_colors(function, function.stack_objects, saved, references)
+    # Do not color protected arrays into the ordinary locals or fill
+    # alignment holes below them with a larger protection class.
+    protected = [s for s in function.stack_objects if s.protected_array or s.protector]
+    colors = stack_colors(
+        function, function.stack_objects, saved.union(protected), references
+    )
     units: list[StackColor | StackObject] = list(
         dict.fromkeys(colors.get(slot, slot) for slot in local)
     )
@@ -283,6 +292,9 @@ def _place_locals(
     offsets, end = place_units(units, offset)
     for slot in local:
         slot.offset = offsets[colors.get(slot, slot)]
+    for slot in sorted(protected, key=lambda s: (s.protector, s.protected_array)):
+        slot.offset = (end + slot.alignment - 1) & -slot.alignment
+        end = slot.offset + slot.size_bytes
     return end
 
 
@@ -368,6 +380,7 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     bottom = bool(
         groups
         and not policy.darwin
+        and not any(slot.protector for slot in function.stack_objects)
         and not function.has_property(DYNAMIC_STACK)
         and not outgoing
         and offset
@@ -724,6 +737,8 @@ def _lower(op: Operation, sp: Value, scratch: Register | None, origin: int) -> N
             op.props(StackProperties).slot.size_bytes,
             scratch,
         )
+        if op.props(StackProperties).slot.protector:
+            access.props(MemoryProperties).volatile = True
         for old, new in zip(op.results, access.results, strict=True):
             replace_uses_with(old, new)
     pos = block.operations.index(op)
