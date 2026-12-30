@@ -46,6 +46,8 @@ from .calls import (
     TRAP,
     UNREACHABLE,
     CallProperties,
+    TCRETURNdi,
+    TCRETURNri,
 )
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
@@ -181,7 +183,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
                 raise parse.fail(str(e)) from e
         parse.expect(RBRACKET)
         return AsmProperties(template, Bindings(tuple(entries)), units)
-    if name in (BL, BL_INVOKE):
+    if name in (BL, BL_INVOKE, TCRETURNdi):
         parse.expect(LBRACKET)
         private = parse.maybe_name("private")
         parse.expect(AT)
@@ -344,6 +346,8 @@ def parse_context() -> ParseContext:
                 TRAP.name: TRAP,
                 BRK.name: BRK,
                 BLR.name: BLR,
+                TCRETURNdi.name: TCRETURNdi,
+                TCRETURNri.name: TCRETURNri,
                 STACK_LOAD.name: STACK_LOAD,
                 MOVaddr.name: MOVaddr,
                 MOVi32imm.name: MOVi32imm,

@@ -23,12 +23,8 @@ func @set {
 }
 // ```output
 // set:
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
 // 	and	w1, w1, #0xff
-// 	bl	memset
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	memset
 // ```
 func @copy {
   attributes nounwind
@@ -66,13 +62,9 @@ func @narrow {
 }
 // ```output
 // narrow:
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
 // 	mov	w2, w1
 // 	mov	w1, wzr
-// 	bl	memset
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	memset
 // ```
 func @volatile {
   attributes nounwind
@@ -93,7 +85,6 @@ func @volatile {
 // 	bl	memcpy
 // 	movz	w1, #1
 // 	ldp	x0, x2, [sp, #16]
-// 	bl	memset
 // 	ldp	x29, x30, [sp], #32
-// 	ret
+// 	b	memset
 // ```

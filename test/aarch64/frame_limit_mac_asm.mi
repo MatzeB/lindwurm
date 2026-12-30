@@ -80,16 +80,7 @@ func @nolocals {
 // ```output
 // _nolocals:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-16]!
-// 	.cfi_def_cfa_offset 16
-// 	.cfi_offset w29, -16
-// 	.cfi_offset w30, -8
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
 // 	mov	x0, xzr
-// 	bl	_h
-// 	ldp	x29, x30, [sp], #16
-// 	.cfi_def_cfa wsp, 0
-// 	ret
+// 	b	_h
 // 	.cfi_endproc
 // ```

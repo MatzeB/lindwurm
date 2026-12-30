@@ -31,7 +31,6 @@ from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, CXX_FAST_TLS, F
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.fact_attributes import FACT_PARAMETER_ATTRIBUTES
 from llvm_ir.function import Function
-from llvm_ir.instructions import TailCallKind
 from llvm_ir.target import is_darwin
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.types import Type as LLVMType
@@ -274,8 +273,6 @@ def call_locations(
     function: MIFunction, call: Operation
 ) -> list[Register | StackBlock]:
     props = g.call_properties(call)
-    if props.tail_kind is TailCallKind.MUSTTAIL:
-        raise RefusedInputError(f"@{function.name}: unsupported AArch64 musttail")
     if props.bundles:
         raise RefusedInputError(f"@{function.name}: unsupported call operand bundles")
     target = g.payload(call.operands[0].value)

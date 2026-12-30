@@ -43,6 +43,7 @@ from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
 from isel.runtime_calls import I128_DIVISION, lower_i128_division
 from isel.switch import SwitchLoweringPolicy
+from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import (
     WideIntegerPolicy,
@@ -437,6 +438,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda: PHASE_STAGES,
             lambda state: state.options.strip_definitions,
         ),
+        Stage(duplicate_returns_for_tail_calls, StageContext.mir),
         Stage(split_aarch64_boundaries, StageContext.mir),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
         Stage(lower_aarch64_addresses, StageContext.mir),

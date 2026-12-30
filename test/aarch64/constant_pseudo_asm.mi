@@ -38,14 +38,11 @@ func @at_calls {
 // ```output
 // at_calls:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-32]!
-// 	str	x19, [sp, #16]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 32
-// 	.cfi_offset w19, -16
-// 	.cfi_offset w30, -24
-// 	.cfi_offset w29, -32
-// 	orr	x19, xzr, #0x100000001
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
 // 	mov	w0, wzr
 // 	bl	fill
 // 	movz	x0, #57072
@@ -67,11 +64,9 @@ func @at_calls {
 // 	bl	f32
 // 	movz	w0, #3
 // 	bl	fill
-// 	mov	x0, x19
-// 	bl	f64
-// 	ldr	x19, [sp, #16]
-// 	ldp	x29, x30, [sp], #32
-// 	ret
+// 	orr	x0, xzr, #0x100000001
+// 	ldp	x29, x30, [sp], #16
+// 	b	f64
 // 	.cfi_endproc
 // ```
 func @twice {
@@ -109,10 +104,9 @@ func @twice {
 // 	movk	x0, #39612, lsl #16
 // 	movk	x0, #22136, lsl #32
 // 	movk	x0, #4660, lsl #48
-// 	bl	f64
 // 	ldr	x19, [sp, #16]
 // 	ldp	x29, x30, [sp], #32
-// 	ret
+// 	b	f64
 // 	.cfi_endproc
 // ```
 func @single {

@@ -1,5 +1,6 @@
 """Register arguments, clobbers and symbol references of BL and BLR,
-including their terminating forms with an abnormal successor."""
+including their terminating forms with an abnormal successor, and of the
+tail jumps TCRETURNdi and TCRETURNri."""
 
 from __future__ import annotations
 
@@ -85,6 +86,30 @@ BL = _call_opcode(indirect=False, invoke=False)
 BLR = _call_opcode(indirect=True, invoke=False)
 BL_INVOKE = _call_opcode(indirect=False, invoke=True)
 BLR_INVOKE = _call_opcode(indirect=True, invoke=True)
+
+
+# A sibling call: B or BR after the epilogue, which returns where RET
+# would. Like RET it reads LR, which the callee returns to, and the exit
+# edge carries the state and the callee-saved registers; the arguments
+# follow as fixed registers. Nothing of the function runs after it, so it
+# neither clobbers nor counts as a call (aarch64/isel/tail_calls.py).
+def _tail_opcode(indirect: bool) -> MIOperationName:
+    target = {"OP_Rn": ReadRegister("Rn", 1, r.CLS_tcGPR64)} if indirect else {}
+    return mioperation_name(
+        "TCRETURNri" if indirect else "TCRETURNdi",
+        "br" if indirect else "b",
+        CallProperties,
+        (TERMINATOR,),
+        control_flow=ControlFlowShape.EXIT,
+        namespace="aarch64",
+        OP_LR=ReadRegister("LR", 0, r.CLS_GPR64),
+        **target,
+    )
+
+
+TCRETURNdi = _tail_opcode(indirect=False)
+TCRETURNri = _tail_opcode(indirect=True)
+TAIL_JUMPS = (TCRETURNdi, TCRETURNri)
 
 
 UNREACHABLE = mioperation_name(

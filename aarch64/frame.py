@@ -72,6 +72,7 @@ from regalloc.stack_ssa import (
     remove_stack_contents,
 )
 
+from .calls import TAIL_JUMPS
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import INLINEASM_BR, AsmProperties
@@ -602,12 +603,17 @@ def _prologue(function: MIFunction, frame: Frame) -> tuple[Value, Value]:
     return sp, state
 
 
+def _returns(op: Operation) -> bool:
+    """RET or a tail jump, which both read LR as their first operand."""
+    return op.name is i.I_RET or op.name in TAIL_JUMPS
+
+
 def _epilogue(op: Operation, sp: Value, frame: Frame) -> dict[Register, Value]:
     block = op.block
     edge = block.outs[0]
     memory = next(o for o in edge.operands if o.value.type is type_state)
     state = memory.value
-    if op.name is not i.I_RET:
+    if not _returns(op):
         # Return selection already joined the last call. A jump leaving
         # the frame must also restore LR after any speculatable call.
         for call in reversed(block.operations):
@@ -643,7 +649,7 @@ def _epilogue(op: Operation, sp: Value, frame: Frame) -> dict[Register, Value]:
     for operand, arg in zip(edge.operands, edge.dest.arguments, strict=True):
         if (reg := assigned_register(arg)) and reg in restored:
             operand.set(restored[reg])
-    if op.name is i.I_RET and r.R_LR in restored:
+    if _returns(op) and r.R_LR in restored:
         op.operands[0].set(restored[r.R_LR])
     block.operations[-1:-1] = ops
     return restored
@@ -676,7 +682,7 @@ def _teardowns(function: MIFunction, sp: Value, frame: Frame) -> None:
             if isinstance(use, OpOperand) and use.owner.block is frame.save:
                 use.set(values.at_entry_of(frame.save))
     for block in function.blocks[:-1]:
-        if block in frame.region or block.terminator().name is not i.I_RET:
+        if block in frame.region or not _returns(block.terminator()):
             continue
         edge = block.outs[0]
         for operand, arg in zip(edge.operands, edge.dest.arguments, strict=True):

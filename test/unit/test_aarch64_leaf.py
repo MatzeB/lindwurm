@@ -137,10 +137,33 @@ def test_no_split_atomic_store() -> None:
 }""")
 
 
-def test_musttail_refused() -> None:
-    with pytest.raises(RefusedInputError, match=r"@f: .*musttail"):
-        compile_leaf("""define i32 @f(i32 %v) {
+def test_musttail_jumps() -> None:
+    assert "\tb\tf\n" in compile_leaf("""define i32 @f(i32 %v) {
   %r = musttail call i32 @f(i32 %v)
+  ret i32 %r
+}""")
+
+
+def test_fast_tls_wrapper_call_stays_refused() -> None:
+    # Not a tail jump either: cxx_fast_tlscc keeps more registers than C.
+    with pytest.raises(RefusedInputError, match=r"@w: unsupported call"):
+        compile_leaf(
+            """define cxx_fast_tlscc ptr @w() {
+  %r = tail call ptr @init()
+  ret ptr %r
+}
+declare ptr @init()""",
+            "arm64-apple-macosx14.0.0",
+        )
+
+
+def test_musttail_on_the_stack_refused() -> None:
+    # Stack arguments would have to go to the incoming area.
+    with pytest.raises(RefusedInputError, match=r"@f: .*musttail.*stack"):
+        compile_leaf("""define i32 @f(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e,
+                       i32 %f, i32 %g, i32 %h, i32 %i) {
+  %r = musttail call i32 @f(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e,
+                            i32 %f, i32 %g, i32 %h, i32 %i)
   ret i32 %r
 }""")
 

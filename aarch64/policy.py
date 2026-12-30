@@ -48,6 +48,9 @@ class AArch64Policy:
     minimum_size: bool = False
     shared_library: bool = True
     static_guard: bool = False
+    # `"disable-tail-calls"="true"` leaves only musttail calls tail jumps
+    # (isel/tail_calls.py).
+    tail_calls: bool = True
 
 
 # Facts on AArch64 beyond those on every target: code that ignores them is
@@ -151,6 +154,7 @@ def policy_from_attributes(
     flags = ""
     frame = "non-leaf-no-reserve"
     nounwind = uwtable = async_unwind = minimum_size = False
+    tail_calls = True
     for attr in attributes:
         key, value = attr.name, attr.argument
         if key == "minsize" and not attr.is_string:
@@ -165,7 +169,9 @@ def policy_from_attributes(
             continue
         if key in _NO_EFFECT or key in _KNOWN_GAPS:
             continue
-        if key == "nounwind" and not attr.is_string:
+        if key == "disable-tail-calls" and attr.is_string:
+            tail_calls = value != "true"
+        elif key == "nounwind" and not attr.is_string:
             nounwind = True
         elif key == "uwtable" and not attr.is_string:
             uwtable = True
@@ -208,6 +214,7 @@ def policy_from_attributes(
         minimum_size,
         shared_library,
         static_guard,
+        tail_calls,
     )
 
 

@@ -28,7 +28,7 @@ from scheduler.block_layout import layout_blocks
 SOURCE = """target triple = "aarch64-unknown-linux-gnu"
 declare void @g()
 define void @f() uwtable "frame-pointer"="none" {
-  call void @g()
+  notail call void @g()
   ret void
 }
 """

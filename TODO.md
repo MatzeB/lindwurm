@@ -120,6 +120,15 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   llc's machine LICM moves them, and keep LDRSW, ADR and ADD at the BR
   in the state chain (doc/aarch64_isel.md, "Jump tables").
 
+- AArch64 sibling calls with stack arguments that fit the caller's
+  incoming area, written in place as llc's sibcalls do, and `musttail`
+  with stack arguments or forwarded unnamed registers; a branch to a
+  block holding only a tail jump emitted as that jump, as for RET
+  (doc/aarch64_isel.md, "Sibling calls").
+- The AArch64 allocator spills an indirect callee from X0 when the first
+  argument takes X0, at BLR and BR alike, where llc moves it to a free
+  register (`mov x8, x0`).
+
 - The divisibility test against a nonzero constant `k` adds a bias
   constant, where llc subtracts `k` from the dividend first (one SUB);
   and `ule limit` where llc compares `ult` with the bias itself, which

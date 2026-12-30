@@ -166,6 +166,13 @@ def test_jump_table_loop(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_sibling_calls(tmp_path: Path) -> None:
+    """Direct, indirect, duplicated-return and protected sibling calls,
+    eight register arguments and a forwarded i1 give llc's values."""
+    _against_llc(tmp_path, "sibling_calls")
+
+
+@needs_tools
 def test_jump_table_range(tmp_path: Path) -> None:
     """The entry of a jump table in a loop is loaded only below the range
     check: a value far beyond the table takes the default, not a fault."""

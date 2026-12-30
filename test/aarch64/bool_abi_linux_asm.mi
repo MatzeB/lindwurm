@@ -121,15 +121,7 @@ func @forward {
 // ```output
 // forward:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
-// 	bl	get
-// 	and	w0, w0, #0x1
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	get
 // 	.cfi_endproc
 // ```
 func @pass {
@@ -179,16 +171,9 @@ func @indirect {
 // ```output
 // indirect:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	mov	x2, x0
 // 	and	w0, w1, #0x1
-// 	blr	x2
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	br	x2
 // 	.cfi_endproc
 // ```
 func @variable {
@@ -203,15 +188,8 @@ func @variable {
 // ```output
 // variable:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	and	w0, w0, #0x1
-// 	bl	var
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	var
 // 	.cfi_endproc
 // ```
 func @inv {

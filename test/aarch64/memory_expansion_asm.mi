@@ -100,9 +100,8 @@ func @limits {
 // 	stp	xzr, xzr, [x0, #240]
 // 	mov	w1, wzr
 // 	movz	w2, #257
-// 	bl	memset
 // 	ldp	x29, x30, [sp], #32
-// 	ret
+// 	b	memset
 // ```
 func @volatile {
   attributes nounwind
@@ -117,13 +116,9 @@ func @volatile {
 }
 // ```output
 // volatile:
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
 // 	mov	w1, wzr
 // 	movz	w2, #8
-// 	bl	memset
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	memset
 // ```
 func @strict {
   attributes nounwind "target-features"="+strict-align"
@@ -138,11 +133,7 @@ func @strict {
 }
 // ```output
 // strict:
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
 // 	mov	w1, wzr
 // 	movz	w2, #8
-// 	bl	memset
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	memset
 // ```

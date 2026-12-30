@@ -57,11 +57,7 @@ func @pureblock {
 // 	tbnz	w1, #0, .LBB1_2
 // 	ret
 // .LBB1_2:
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	bl	pure
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	pure
 // ```
 func @pureentry {
   attributes nounwind
@@ -75,11 +71,7 @@ func @pureentry {
 }
 // ```output
 // pureentry:
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	bl	pure
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	pure
 // ```
 func @diventry {
   attributes nounwind

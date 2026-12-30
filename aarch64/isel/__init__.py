@@ -150,6 +150,7 @@ from .calls import (
     _return,
     _save_link,
     _save_varargs,
+    _tail_call,
     _thread_local,
     _tls_call,
     _trap,
@@ -186,6 +187,7 @@ from .memory import (
     _transfer,
 )
 from .overflow import OVERFLOW_BIT
+from .tail_calls import find_tail_calls
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_BuiltinCall: _builtin,
@@ -529,6 +531,11 @@ def _effects(
                 if source is None
                 else join_states(ctx.block, (states[source], previous_call))
             )
+            if ctx.tail_calls.get(entry) is op:
+                # Jumped to at the return (_tail_call()), where its state
+                # ends the block.
+                states[state_result(op)] = dependency
+                continue
             previous_call = state = _call(ctx, op, dependency)
             if not any(v.type is type_state for v in op.results):
                 continue
@@ -591,7 +598,12 @@ def _control_flow(ctx: Context) -> None:
             # Even a call outside the memory chain overwrites LR.
             if last_call is not None:
                 state = join_states(ctx.block, (state, last_call))
-            _return(ctx, source, state)
+            if (call := ctx.tail_calls.get(source)) is not None:
+                # The call's own state, if the block does not end in it.
+                state = join_states(ctx.block, (state, states[state_result(call)]))
+                _tail_call(ctx, source, call, state)
+            else:
+                _return(ctx, source, state)
             continue
         if term.name is I_Unreachable:
             dependency = input_state(term)
@@ -682,8 +694,10 @@ def aarch64_select_instructions(
         if op.name is I_ThreadLocal and _tls_call(op, policy)
     ]
     sink_definitions(source, resolvers)
+    ctx.tail_calls = find_tail_calls(source, policy)
+    jumps = set(ctx.tail_calls.values())
     if resolvers or any(
-        op.name in (I_Call, I_Invoke)
+        (op.name in (I_Call, I_Invoke) and op not in jumps)
         or (
             op.name in (I_InlineAsmCall, I_InlineAsmCallBr)
             and constraints(op).clobbers & r.R_LR.register_units

@@ -99,11 +99,6 @@ func @ten_cases {
 // 	.cfi_startproc
 // 	cmp	w0, #9
 // 	b.hi	LBB0_12
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	mov	w0, w0
 // 	adrp	x1, LJTI0_0@PAGE
 // 	add	x1, x1, LJTI0_0@PAGEOFF
@@ -113,45 +108,25 @@ func @ten_cases {
 // 	add	x1, x1, x2
 // 	br	x1
 // LBB0_2:
-// 	bl	_f0
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f0
 // LBB0_3:
-// 	bl	_f1
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f1
 // LBB0_4:
-// 	bl	_f2
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f2
 // LBB0_5:
-// 	bl	_f3
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f3
 // LBB0_6:
-// 	bl	_f4
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f4
 // LBB0_7:
-// 	bl	_f5
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f5
 // LBB0_8:
-// 	bl	_f6
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f6
 // LBB0_9:
-// 	bl	_f7
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f7
 // LBB0_10:
-// 	bl	_f8
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f8
 // LBB0_11:
-// 	bl	_f9
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	_f9
 // LBB0_12:
 // 	ret
 // 	.cfi_endproc

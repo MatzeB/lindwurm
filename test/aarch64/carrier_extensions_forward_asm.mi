@@ -80,18 +80,11 @@ func @call_held {
 // ```output
 // call_held:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	ldrsb	w0, [x0]
 // 	ldrsb	w1, [x1]
 // 	tst	w2, #0x1
 // 	csel	w0, w0, w1, ne
-// 	bl	take
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	take
 // 	.cfi_endproc
 // ```
 func @return_held {

@@ -1007,8 +1007,39 @@ The incoming LR is reserved. In a function containing calls, selection
 saves it in a dedicated symbolic slot before the calls and restores it
 at each return. This splits the live range across the clobbers. Once
 the frame record takes over, remove both transfers, including the old
-reload's state dependency. A tail hint still emits a call and a return.
-Refuse `musttail` and unsupported conventions.
+reload's state dependency. Refuse unsupported conventions.
+
+## Sibling calls
+
+A call before a return becomes B or BR after the epilogue where llc
+makes a sibling call (aarch64/isel/tail_calls.py). The reasons every
+target shares are in isel/tail_calls.py: `notail`, `"disable-tail-calls"`,
+a variadic caller, a result not returned unchanged, an alloca other than
+the stack protector's slot, byval arguments and `sret` pointers other than
+the function's own. On AArch64 a caller's `zeroext` or `signext` result
+needs the same promise from its callee at every width, since llc's callers
+trust it; a plain result, an i1 among them, goes on as the callee leaves
+it, as llc's jump does where its BL would mask. AArch64 adds: C or `fastcc`
+on both sides (Darwin's `cxx_fast_tlscc` keeps its call), every argument
+in a register, a result in registers part for part, no dynamic stack.
+
+Matching runs once before selection, so that a function whose only call
+jumps saves no LR and needs no frame: `b g` alone. The matched call is
+skipped where calls are selected; TCRETURNdi or TCRETURNri takes its
+place at the return, with the arguments lowered as for BL, LR read as
+RET reads it, the callee's results as its outputs on the exit edge, and
+the callee-saved registers on that edge as at RET. It has no IS_CALL and
+no clobbers: nothing of the function runs after it. Frame lowering puts
+the epilogue before it as before RET; an indirect target is in llc's
+tcGPR64, X0 to X18, which no epilogue restores. Generic MIR copies a
+shared return into predecessors that end in a `tail` call
+(`duplicate_returns_for_tail_calls()`), so that `return c ? f(x) : g(x)`
+jumps from both arms.
+
+A `musttail` call jumps or is refused with the reason, also outside tail
+position. A call that the second return of a returns-twice call can reach
+ends its block as an invoke and never jumps; others do, as llc's. The
+stack protector checks its guard before the jump.
 
 ## Function symbols
 
@@ -1183,7 +1214,7 @@ state through. On Darwin `va_arg` reads the current pointer, advances
 the cursor by eight bytes, then loads the old slot as W or X. Smaller
 integers use a word, as in LLVM's `LowerVAARG`. Linux requires Clang's
 expanded IR for argument retrieval. Forwarding unnamed registers by
-`musttail` is still unsupported.
+`musttail` is still unsupported (see "Sibling calls").
 
 On both systems LLVM transfers i1 and i8 as bytes and i16 as a halfword.
 Other integers up to 32 bits use a word and wider ones a doubleword.

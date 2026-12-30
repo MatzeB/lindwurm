@@ -3,7 +3,7 @@ and incoming stack arguments, the link register, return values."""
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, BlockEdge, Operation, Value
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
@@ -35,11 +35,21 @@ from mir.mistack import StackObject, frame_setup
 from mir.mistate import (
     type_state,
 )
-from mir.registers import assigned_register
+from mir.registers import Register, assigned_register
 from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
-from ..calls import BL, BL_INVOKE, BLR, BLR_INVOKE, BRK, BreakProperties, CallProperties
+from ..calls import (
+    BL,
+    BL_INVOKE,
+    BLR,
+    BLR_INVOKE,
+    BRK,
+    BreakProperties,
+    CallProperties,
+    TCRETURNdi,
+    TCRETURNri,
+)
 from ..gen import registers as r
 from ..gen.instructions import (
     I_RET,
@@ -117,32 +127,17 @@ def _outgoing(ctx: Context, arg: Value, loc: StackBlock, state: Value) -> Value:
     return store.add_result(type_state)
 
 
-def _call(ctx: Context, op: Operation, state: Value) -> Value:
-    invoke = op.name is I_Invoke
-    regs = call_locations(ctx.source, op)
-    size = argument_bytes(regs) if ctx.function.has_property(DYNAMIC_STACK) else 0
-    base = None
-    if size:
-        if invoke and not saves_stack_before(op):
-            raise RefusedInputError(
-                f"@{ctx.source.name}: dynamic invoke lacks llvm.stacksave"
-            )
-        base, state = adjust_call(ctx, op, state, -size)
-    target = op.operands[0].value
-    symbol = g.payload(target)
-    if isinstance(symbol, Function):
-        call = new_mi_operation(
-            BL_INVOKE if invoke else BL,
-            ctx.block,
-            CallProperties(SymbolName(symbol.name), symbol.linkage is Linkage.PRIVATE),
-        )
-    else:
-        call = new_mi_operation(BLR_INVOKE if invoke else BLR, ctx.block)
-    dependency = add_mi_operand(call, type_state, state)
-    if call.name in (BLR, BLR_INVOKE):
-        isel_set_or_enqueue(
-            ctx, add_mi_operand(call, RegisterClassOperand(r.CLS_GPR64)), target
-        )
+def _arguments(
+    ctx: Context,
+    call: Operation,
+    op: Operation,
+    regs: list[Register | StackBlock],
+    state: Value,
+    base: Value | None,
+) -> Value:
+    """The arguments of the source call `op` as fixed register operands of
+    `call`, or stored to their stack slots, extended where `signext`,
+    `zeroext` or an i1 requires it; the state after the stores."""
     for index, arg, reg in zip(
         call_part_arguments(ctx.source, op), g.call_arguments(op), regs, strict=True
     ):
@@ -185,6 +180,36 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
             operand.set(_extend(ctx, arg, bits, width, ext == "signext"))
         else:
             isel_set_or_enqueue(ctx, operand, arg)
+    return state
+
+
+def _call(ctx: Context, op: Operation, state: Value) -> Value:
+    invoke = op.name is I_Invoke
+    regs = call_locations(ctx.source, op)
+    size = argument_bytes(regs) if ctx.function.has_property(DYNAMIC_STACK) else 0
+    base = None
+    if size:
+        if invoke and not saves_stack_before(op):
+            raise RefusedInputError(
+                f"@{ctx.source.name}: dynamic invoke lacks llvm.stacksave"
+            )
+        base, state = adjust_call(ctx, op, state, -size)
+    target = op.operands[0].value
+    symbol = g.payload(target)
+    if isinstance(symbol, Function):
+        call = new_mi_operation(
+            BL_INVOKE if invoke else BL,
+            ctx.block,
+            CallProperties(SymbolName(symbol.name), symbol.linkage is Linkage.PRIVATE),
+        )
+    else:
+        call = new_mi_operation(BLR_INVOKE if invoke else BLR, ctx.block)
+    dependency = add_mi_operand(call, type_state, state)
+    if call.name in (BLR, BLR_INVOKE):
+        isel_set_or_enqueue(
+            ctx, add_mi_operand(call, RegisterClassOperand(r.CLS_GPR64)), target
+        )
+    state = _arguments(ctx, call, op, regs, state, base)
     dependency.set(state)
     after = call.add_result(type_state)
     call.add_result(FixedRegisterResult(r.R_LR))
@@ -458,8 +483,9 @@ def _va_copy(ctx: Context, op: Operation, state: Value) -> Value:
     return state
 
 
-def _return(ctx: Context, source_block: Block, state: Value) -> None:
-    """Read the incoming LR at RET and keep it through the callee-save edge."""
+def _link(ctx: Context, state: Value) -> tuple[Value, Value]:
+    """The incoming LR at a return, reloaded from its slot in a function
+    with calls, and the state after."""
     lr = next(
         saved.entry
         for saved in ctx.callee_saves
@@ -472,6 +498,51 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
         add_mi_operand(load, type_state, state)
         lr = load.add_result(FixedRegisterResult(r.R_LR))
         state = load.add_result(type_state)
+    return lr, state
+
+
+def _keep_saves(ctx: Context, edge: BlockEdge, lr: Value) -> None:
+    for saved in ctx.callee_saves:
+        edge.add_operand(
+            lr if assigned_register(saved.entry) is r.R_LR else saved.entry
+        )
+
+
+def _tail_call(ctx: Context, source_block: Block, op: Operation, state: Value) -> None:
+    """B or BR to the callee of `op` in place of the call and its return
+    (aarch64/isel/tail_calls.py): its arguments as for BL, LR as for RET,
+    and the callee's results, which it writes after the jump, on the exit
+    edge."""
+    lr, state = _link(ctx, state)
+    target = op.operands[0].value
+    symbol = g.payload(target)
+    if isinstance(symbol, Function):
+        jump = new_mi_operation(
+            TCRETURNdi,
+            ctx.block,
+            CallProperties(SymbolName(symbol.name), symbol.linkage is Linkage.PRIVATE),
+        )
+        add_mi_operand(jump, FixedRegisterOperand(r.R_LR), lr)
+    else:
+        jump = new_mi_operation(TCRETURNri, ctx.block, CallProperties())
+        add_mi_operand(jump, FixedRegisterOperand(r.R_LR), lr)
+        isel_set_or_enqueue(
+            ctx, add_mi_operand(jump, RegisterClassOperand(r.CLS_tcGPR64)), target
+        )
+    state = _arguments(ctx, jump, op, call_locations(ctx.source, op), state, None)
+    edge = ctx.block.add_successor(ctx.exit, [state])
+    # The results the function returns, outputs of the jump on its own
+    # edge: the callee writes them. A void function drops the others.
+    returned = len(source_block.outs[0].operands) - 1
+    data = [result for result in op.results if result.type is not type_state]
+    for result, reg in zip(data[:returned], ARGUMENT_REGISTERS, strict=False):
+        edge.add_operand(jump.add_result(boundary(ctx.source, result, reg)))
+    _keep_saves(ctx, edge, lr)
+
+
+def _return(ctx: Context, source_block: Block, state: Value) -> None:
+    """Read the incoming LR at RET and keep it through the callee-save edge."""
+    lr, state = _link(ctx, state)
     ret = new_mi_operation(I_RET, ctx.block)
     add_mi_operand(ret, FixedRegisterOperand(r.R_LR), lr)
     edge = ctx.block.add_successor(ctx.exit, [state])
@@ -495,7 +566,4 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
                 edge.add_operand(_extend(ctx, source, bits, _width(source), signed))
                 continue
         isel_set_or_enqueue(ctx, edge.add_operand(), source)
-    for saved in ctx.callee_saves:
-        edge.add_operand(
-            lr if assigned_register(saved.entry) is r.R_LR else saved.entry
-        )
+    _keep_saves(ctx, edge, lr)

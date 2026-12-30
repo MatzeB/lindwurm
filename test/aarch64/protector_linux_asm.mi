@@ -416,10 +416,9 @@ func @tail {
 // 	ldr	x2, [sp]
 // 	cmp	x1, x2
 // 	b.ne	.LBB5_2
-// 	bl	callee
 // 	ldp	x29, x30, [sp, #16]
 // 	add	sp, sp, #32
-// 	ret
+// 	b	callee
 // .LBB5_2:
 // 	bl	__stack_chk_fail
 // .Lfunc_end5:

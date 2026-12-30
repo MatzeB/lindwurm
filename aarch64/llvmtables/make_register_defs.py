@@ -7,7 +7,16 @@ import sys
 
 from llvmtables.registers import RegisterClasses, register_units
 
-CLASSES = ("GPR32", "GPR64", "GPR32sp", "GPR64sp", "GPR32common", "GPR64common", "CCR")
+CLASSES = (
+    "GPR32",
+    "GPR64",
+    "GPR32sp",
+    "GPR64sp",
+    "GPR32common",
+    "GPR64common",
+    "tcGPR64",
+    "CCR",
+)
 
 
 def main() -> None:

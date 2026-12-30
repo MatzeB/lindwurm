@@ -44,10 +44,9 @@ func @repeat {
 // 	mov	x0, x19
 // 	bl	send
 // 	mov	x0, x19
-// 	bl	send
 // 	ldr	x19, [sp, #16]
 // 	ldp	x29, x30, [sp], #32
-// 	ret
+// 	b	send
 // 	.cfi_endproc
 // ```
 func @twice {
@@ -73,9 +72,8 @@ func @twice {
 // 	bl	send
 // 	adrp	x0, msg
 // 	add	x0, x0, :lo12:msg
-// 	bl	send
 // 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	send
 // 	.cfi_endproc
 // ```
 func @many {

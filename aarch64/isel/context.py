@@ -103,6 +103,8 @@ class Context(ISelContext):
     link: StackObject | None = field(default=None, repr=False)
     saved_lr: Value | None = field(default=None, repr=False)
     after_saves: Value | None = field(default=None, repr=False)
+    # The call each returning source block jumps to (tail_calls.py).
+    tail_calls: dict[Block, Operation] = field(default_factory=dict, repr=False)
     # The Linux va_list tops, each paired with its negative initial offset.
     varargs: tuple[tuple[Value | None, int], ...] = field(default=(), repr=False)
     # The slot of each alloca, made once for its address and its markers.

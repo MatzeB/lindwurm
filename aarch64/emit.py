@@ -70,6 +70,8 @@ from .calls import (
     TRAP,
     BreakProperties,
     CallProperties,
+    TCRETURNdi,
+    TCRETURNri,
 )
 from .gen import instructions as i
 from .gen import registers as r
@@ -390,6 +392,15 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             props.symbol, Linkage.PRIVATE if props.private else Linkage.EXTERNAL
         )
         return f"bl\t{target}"
+    if name is TCRETURNri:
+        return f"br\t{_input(op, 1).asmname}"
+    if name is TCRETURNdi:
+        props = op.props(CallProperties)
+        assert props.symbol is not None
+        target = format.symbol_name(
+            props.symbol, Linkage.PRIVATE if props.private else Linkage.EXTERNAL
+        )
+        return f"b\t{target}"
     if name is i.I_BR:
         return f"br\t{_input(op, 0).asmname}"
     if name is i.I_RET:

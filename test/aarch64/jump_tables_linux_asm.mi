@@ -94,11 +94,6 @@ func @nine_cases {
 // ```output
 // nine_cases:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	cmp	w0, #4
 // 	b.lt	.LBB0_5
 // 	cmp	w0, #6
@@ -107,54 +102,35 @@ func @nine_cases {
 // 	b.ge	.LBB0_13
 // 	cmp	w0, #7
 // 	b.lt	.LBB0_16
-// 	bl	f7
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f7
 // .LBB0_5:
 // 	cmp	w0, #2
 // 	b.ge	.LBB0_9
 // 	cmp	w0, #1
 // 	b.ge	.LBB0_17
 // 	cbnz	w0, .LBB0_19
-// 	bl	f0
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f0
 // .LBB0_9:
 // 	cmp	w0, #3
 // 	b.lt	.LBB0_15
-// 	bl	f3
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f3
 // .LBB0_11:
 // 	cmp	w0, #5
 // 	b.lt	.LBB0_18
-// 	bl	f5
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f5
 // .LBB0_13:
 // 	cmp	w0, #8
 // 	b.ne	.LBB0_19
-// 	bl	f8
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f8
 // .LBB0_15:
-// 	bl	f2
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f2
 // .LBB0_16:
-// 	bl	f6
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f6
 // .LBB0_17:
-// 	bl	f1
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f1
 // .LBB0_18:
-// 	bl	f4
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f4
 // .LBB0_19:
-// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -242,11 +218,6 @@ func @ten_cases {
 // 	.cfi_startproc
 // 	cmp	w0, #9
 // 	b.hi	.LBB1_12
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	mov	w0, w0
 // 	adrp	x1, .LJTI1_0
 // 	add	x1, x1, :lo12:.LJTI1_0
@@ -256,45 +227,25 @@ func @ten_cases {
 // 	add	x1, x1, x2
 // 	br	x1
 // .LBB1_2:
-// 	bl	f0
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f0
 // .LBB1_3:
-// 	bl	f1
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f1
 // .LBB1_4:
-// 	bl	f2
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f2
 // .LBB1_5:
-// 	bl	f3
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f3
 // .LBB1_6:
-// 	bl	f4
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f4
 // .LBB1_7:
-// 	bl	f5
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f5
 // .LBB1_8:
-// 	bl	f6
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f6
 // .LBB1_9:
-// 	bl	f7
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f7
 // .LBB1_10:
-// 	bl	f8
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f8
 // .LBB1_11:
-// 	bl	f9
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f9
 // .LBB1_12:
 // 	ret
 // 	.cfi_endproc
@@ -397,12 +348,7 @@ func @holes_shared {
 // holes_shared:
 // 	.cfi_startproc
 // 	cmp	w0, #15
-// 	b.hi	.LBB2_13
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
+// 	b.hi	.LBB2_3
 // 	mov	w0, w0
 // 	adrp	x1, .LJTI2_0
 // 	add	x1, x1, :lo12:.LJTI2_0
@@ -412,68 +358,46 @@ func @holes_shared {
 // 	add	x1, x1, x2
 // 	br	x1
 // .LBB2_2:
-// 	bl	f0
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f0
 // .LBB2_3:
-// 	bl	f1
-// 	ldp	x29, x30, [sp], #16
 // 	ret
 // .LBB2_4:
-// 	bl	f2
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f1
 // .LBB2_5:
-// 	bl	f3
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f2
 // .LBB2_6:
-// 	bl	f4
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f3
 // .LBB2_7:
-// 	bl	f5
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f4
 // .LBB2_8:
-// 	bl	f6
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f5
 // .LBB2_9:
-// 	bl	f7
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f6
 // .LBB2_10:
-// 	bl	f8
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f7
 // .LBB2_11:
-// 	bl	f9
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f8
 // .LBB2_12:
-// 	ldp	x29, x30, [sp], #16
-// .LBB2_13:
-// 	ret
+// 	b	f9
 // 	.cfi_endproc
 // .section	.rodata
 // 	.p2align	2, 0x0
 // .LJTI2_0:
 // 	.word	.LBB2_2-.LJTI2_0_anchor
-// 	.word	.LBB2_12-.LJTI2_0_anchor
 // 	.word	.LBB2_3-.LJTI2_0_anchor
 // 	.word	.LBB2_4-.LJTI2_0_anchor
-// 	.word	.LBB2_12-.LJTI2_0_anchor
 // 	.word	.LBB2_5-.LJTI2_0_anchor
+// 	.word	.LBB2_3-.LJTI2_0_anchor
 // 	.word	.LBB2_6-.LJTI2_0_anchor
-// 	.word	.LBB2_12-.LJTI2_0_anchor
 // 	.word	.LBB2_7-.LJTI2_0_anchor
+// 	.word	.LBB2_3-.LJTI2_0_anchor
 // 	.word	.LBB2_8-.LJTI2_0_anchor
-// 	.word	.LBB2_12-.LJTI2_0_anchor
 // 	.word	.LBB2_9-.LJTI2_0_anchor
+// 	.word	.LBB2_3-.LJTI2_0_anchor
 // 	.word	.LBB2_10-.LJTI2_0_anchor
 // 	.word	.LBB2_11-.LJTI2_0_anchor
 // 	.word	.LBB2_12-.LJTI2_0_anchor
+// 	.word	.LBB2_3-.LJTI2_0_anchor
 // 	.word	.LBB2_2-.LJTI2_0_anchor
 // ```
 func @offset_i64 {
@@ -565,11 +489,6 @@ func @offset_i64 {
 // 	sub	x0, x0, #1000
 // 	cmp	x0, #11
 // 	b.hi	.LBB3_4
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	adrp	x1, .LJTI3_0
 // 	add	x1, x1, :lo12:.LJTI3_0
 // 	ldrsw	x2, [x1, x0, lsl #2]
@@ -578,47 +497,27 @@ func @offset_i64 {
 // 	add	x1, x1, x2
 // 	br	x1
 // .LBB3_2:
-// 	bl	f0
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f0
 // .LBB3_3:
-// 	bl	f1
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f1
 // .LBB3_4:
 // 	ret
 // .LBB3_5:
-// 	bl	f2
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f2
 // .LBB3_6:
-// 	bl	f3
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f3
 // .LBB3_7:
-// 	bl	f4
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f4
 // .LBB3_8:
-// 	bl	f5
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f5
 // .LBB3_9:
-// 	bl	f6
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f6
 // .LBB3_10:
-// 	bl	f7
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f7
 // .LBB3_11:
-// 	bl	f8
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f8
 // .LBB3_12:
-// 	bl	f9
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f9
 // 	.cfi_endproc
 // .section	.rodata
 // 	.p2align	2, 0x0
@@ -726,11 +625,6 @@ func @narrow_i8 {
 // 	add	w0, w0, #5
 // 	cmp	w0, #11
 // 	b.hi	.LBB4_4
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 16
-// 	.cfi_offset w30, -8
-// 	.cfi_offset w29, -16
 // 	adrp	x1, .LJTI4_0
 // 	add	x1, x1, :lo12:.LJTI4_0
 // 	ldrsw	x2, [x1, x0, lsl #2]
@@ -739,47 +633,27 @@ func @narrow_i8 {
 // 	add	x1, x1, x2
 // 	br	x1
 // .LBB4_2:
-// 	bl	f0
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f0
 // .LBB4_3:
-// 	bl	f1
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f1
 // .LBB4_4:
 // 	ret
 // .LBB4_5:
-// 	bl	f2
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f2
 // .LBB4_6:
-// 	bl	f3
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f3
 // .LBB4_7:
-// 	bl	f4
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f4
 // .LBB4_8:
-// 	bl	f5
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f5
 // .LBB4_9:
-// 	bl	f6
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f6
 // .LBB4_10:
-// 	bl	f7
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f7
 // .LBB4_11:
-// 	bl	f8
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f8
 // .LBB4_12:
-// 	bl	f9
-// 	ldp	x29, x30, [sp], #16
-// 	ret
+// 	b	f9
 // 	.cfi_endproc
 // .section	.rodata
 // 	.p2align	2, 0x0

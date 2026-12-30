@@ -1,0 +1,43 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each --reparse-after=all
+// Sibling calls on Darwin: B to the underscored symbol, BR to a register.
+target triple = "arm64-apple-macosx14.0.0"
+target datalayout = "e-m:o-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @g(i32)
+declare i32 @only(i32)
+declare i32 @indirect(ptr, i32)
+}
+g = import generic
+func @only {
+  ^entry(%0:state, %x:llvm<i32>):
+    %g:llvm<ptr> = g.global [@g]
+    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// _only:
+// 	.cfi_startproc
+// 	b	_g
+// 	.cfi_endproc
+// ```
+func @indirect {
+  ^entry(%0:state, %f:llvm<ptr>, %x:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %f, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// _indirect:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa_offset 16
+// 	str	x0, [sp]
+// 	mov	w0, w1
+// 	ldr	x1, [sp]
+// 	add	sp, sp, #16
+// 	br	x1
+// 	.cfi_endproc
+// ```
