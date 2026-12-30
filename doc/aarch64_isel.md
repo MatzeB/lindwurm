@@ -1123,8 +1123,14 @@ On both systems LLVM transfers i1 and i8 as bytes and i16 as a halfword.
 Other integers up to 32 bits use a word and wider ones a doubleword.
 This width also determines the size and alignment of Darwin named slots.
 Extend a `signext` or `zeroext` argument through the last bit stored.
-Store an unannotated i1 as zero or one. On entry use only the declared
-bits of the integer, even when the load reads a wider slot.
+A plain i1 argument or result must have a byte value of zero or one,
+including in a register. Honor explicit sign extension instead where
+requested. A Darwin unnamed i1 fills its eight-byte slot. Skip masking
+where the carrier is already clean, including CSET, an i1 byte load and
+a truncation from a word known to contain only bit zero. On entry and
+after a call use only the declared bits, even when the load reads a
+wider slot. A forwarded call result still goes through normal return
+lowering until sibling calls are selected.
 
 Represent incoming arguments relative to the entry SP. Frame lowering
 in a fixed frame adds the frame size to reach them from the body's SP

@@ -14,6 +14,7 @@ from isel.carrier_extensions import carrier_extensions
 from isel.carry_chain import CARRY_OPERATIONS
 from isel.dynamic_stack import StackAccess
 from isel.extensions import Extension, ExtensionKind
+from isel.generic_analysis.known_bits import known_bits
 from isel.generic_ext_ops import (
     I_WideCompare,
 )
@@ -26,6 +27,7 @@ from isel.generic_ops import (
     I_LShr,
     I_SExt,
     I_Shl,
+    I_Trunc,
     LLVMSourceProperties,
     LoadProperties,
 )
@@ -147,13 +149,13 @@ def _load_extension(op: Operation) -> Extension | None:
     """What a narrow load leaves above its source bits, as `_transfer`
     selects it: LDRB or LDRH clear the register, unless the load is ordered,
     rounded (i7 in a byte), declared signed, or its only reader is a sext
-    that LDRSB or LDRSH takes in."""
+    that LDRSB or LDRSH takes in. An i1 occupies a zero or one byte."""
     access = op.props(LoadProperties)
     data = op.results[0]
     bits = g.integer_bits(data)
     if (
-        bits not in (8, 16)
-        or (access.memory_bits or bits) != bits
+        bits not in (1, 8, 16)
+        or (access.memory_bits or bits) != max(8, bits)
         or access.extension is ExtensionKind.SIGN
         or access.ordering
         not in (None, AtomicOrdering.UNORDERED, AtomicOrdering.MONOTONIC)
@@ -343,6 +345,12 @@ def _clears_high_bits(ctx: Context, value: Value) -> bool:
 def _selection_clears(value: Value) -> bool:
     """Whether the instruction selected for `value` itself clears the bits
     above its logical width."""
+    if value.owner.name is I_Trunc and _bits(value) == 1:
+        source = g.operation(value).operands[0].value
+        # A narrower source can itself have dirty carrier bits.
+        if _bits(source) >= 32:
+            known = known_bits(source)
+            return known is not None and known.maximum <= 1
     if value.owner.name in (I_ICmp, I_LShr):
         # A constant shift extracts up to the logical high bit. A variable
         # shift clears padding on its input before shifting.

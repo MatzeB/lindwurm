@@ -1,0 +1,102 @@
+// RUN: --start-after=llvm2mir --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare signext i1 @signed_bit(i32)
+declare i1 @bit(i32)
+declare void @take(i1, i64, i64, i64, i64, i64, i64, i64, i1)
+declare void @pass(i32, i32)
+declare void @var(...)
+declare void @variable(i32)
+}
+g = import generic
+func @signed_bit {
+  ^entry(%0:state, %x:llvm<i32>):
+    %a:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %a
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// _signed_bit:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @bit {
+  ^entry(%0:state, %x:llvm<i32>):
+    %a:llvm<i1> = g.trunc %x
+    g.return
+    > ^exit %0, %a
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// _bit:
+// 	.cfi_startproc
+// 	and	w0, w0, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @pass {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %take:llvm<ptr> = g.global [@take]
+    %a:llvm<i1> = g.trunc %x
+    %1:llvm<i64> = g.iconst [0]
+    %b:llvm<i1> = g.trunc %y
+    %2:state = g.call [function_type=llvm<"void (i1, i64, i64, i64, i64, i64, i64, i64, i1)">] %take, %a, %1, %1, %1, %1, %1, %1, %1, %b, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _pass:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	and	w0, w0, #0x1
+// 	mov	x2, xzr
+// 	and	w1, w1, #0x1
+// 	strb	w1, [sp]
+// 	mov	x1, x2
+// 	mov	x3, x2
+// 	mov	x4, x2
+// 	mov	x5, x2
+// 	mov	x6, x2
+// 	mov	x7, x2
+// 	bl	_take
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @variable {
+  ^entry(%0:state, %x:llvm<i32>):
+    %var:llvm<ptr> = g.global [@var]
+    %a:llvm<i1> = g.trunc %x
+    %1:state = g.call [function_type=llvm<"void (...)">] %var, %a, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// _variable:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	and	w0, w0, #0x1
+// 	str	x0, [sp]
+// 	bl	_var
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```

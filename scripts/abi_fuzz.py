@@ -824,6 +824,41 @@ def result_type(case: Case, *, attributes: bool) -> str:
     return (prefix if attributes else "") + case.result.typ.text
 
 
+def boolean_probe(case: Case) -> str:
+    """Read both argument bytes, then produce a boolean from a dirty word."""
+    if case.cpu not in AARCH64_CPUS:
+        return ""
+    n = case.number
+    return rf"""
+define i1 @bool{n}(i8 %reg, i32 %word, i64, i64, i64, i64, i64, i64, i8 %stack) #0 {{
+  %a = zext i8 %reg to i64
+  %b = zext i8 %stack to i64
+  call void @abi_check(ptr @boolname{n}, i32 0, i64 %a, i64 {case.salt & 1})
+  call void @abi_check(ptr @boolname{n}, i32 1, i64 %b, i64 {1 - (case.salt & 1)})
+  %bit = trunc i32 %word to i1
+  ret i1 %bit
+}}
+@boolname{n} = private constant [10 x i8] c"bool args\00"
+"""
+
+
+def check_boolean(w: Writer, case: Case, where: str) -> None:
+    """Compile the two sides separately so that each observes a whole byte."""
+    name = f"@bool{case.number}"
+    w.globals.append(f"declare i8 {name}(i1, i32, i64, i64, i64, i64, i64, i64, i1)")
+    address = w.constant_global(integer(32), str((case.salt & 0x7FFFFFFF) | 6))
+    word = w.value(f"load volatile i32, ptr {address}")
+    other = w.value(f"xor i32 {word}, 1")
+    reg = w.value(f"trunc i32 {word} to i1")
+    stack = w.value(f"trunc i32 {other} to i1")
+    result = w.value(
+        f"call i8 {name}(i1 {reg}, i32 {word}, i64 0, i64 0, i64 0, i64 0, "
+        f"i64 0, i64 0, i1 {stack})"
+    )
+    label = w.text_global(where + " bool result")
+    check_words(w, label, 0, 8, result, case.salt & 1, signed=False)
+
+
 def callee_module(case: Case) -> str:
     """The module that defines the function."""
     w = Writer(f"g{case.number}", random.Random(f"callee/{case.salt}"))  # noqa: S311
@@ -864,7 +899,8 @@ def callee_module(case: Case) -> str:
         + "\n".join(w.globals)
         + f"\n\ndefine {case.convention} {result_type(case, attributes=True)} "
         f"@f{number}({definition_parameters(case)}) #0 {{\n{body}\n}}\n\n"
-        f"attributes #0 = {{ {case.function_attributes} }}\n"
+        + boolean_probe(case)
+        + f"attributes #0 = {{ {case.function_attributes} }}\n"
     )
 
 
@@ -955,7 +991,9 @@ def caller_module(case: Case) -> str:
         check_value(w, argument, operand, where)
     for argument, slot in memory:
         check_value(w, argument, slot, where)
-    if case.cpu not in AARCH64_CPUS:
+    if case.cpu in AARCH64_CPUS:
+        check_boolean(w, case, where)
+    else:
         w.emit(f"call void @abi_x87(ptr {w.text_global(where + ' x87 stack')})")
     w.emit("ret void")
     body = "\n".join(w.lines)

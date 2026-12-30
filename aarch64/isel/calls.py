@@ -153,10 +153,17 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
         )
         bits = _bits(arg)
         width = _width(arg)
+        # AAPCS64 represents a boolean in a whole byte, even for a
+        # plain i1. Explicit signext still takes precedence.
+        if bits == 1 and ext is None:
+            ext = "zeroext"
         if isinstance(reg, StackBlock):
             # Extend over the actual bytes the callee can load, irrespective
             # of the distance between neighboring argument slots.
-            if bits < reg.size * 8 and (ext or bits == 1):
+            if bits < reg.size * 8 and ext:
+                # A W definition already clears the upper half of X.
+                if ext == "signext":
+                    width = max(width, reg.size * 8)
                 arg = _extend(ctx, arg, bits, width, ext == "signext")
             if base is None:
                 state = _outgoing(ctx, arg, reg, state)
@@ -399,17 +406,17 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
         source = operand.value
         decl = ctx.source.declaration
         bits = _bits(source)
-        if bits < _width(source) and decl is not None:
+        if bits < _width(source):
             extension = next(
                 (
                     a.name
-                    for a in decl.return_attributes
+                    for a in (decl.return_attributes if decl is not None else ())
                     if a.name in ("signext", "zeroext")
                 ),
                 None,
             )
             signed = extension == "signext"
-            if extension is not None and not _holds_extension(
+            if (bits == 1 or extension is not None) and not _holds_extension(
                 ctx, source, bits, _width(source), signed
             ):
                 edge.add_operand(_extend(ctx, source, bits, _width(source), signed))

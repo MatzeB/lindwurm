@@ -86,6 +86,13 @@ ones among them, i128, pointers, and structs and arrays of these, and an
 calls. There are no variadic cases in this generator, no
 x87 check and no registers to clobber.
 
+Each AArch64 case also checks plain boolean transfers between separately
+compiled modules. The producer truncates a word with nonzero upper bits to
+`i1`. The consumer declares the same argument or result as `i8` to check
+the whole ABI byte, as a C caller can. An `i1` comparison on both sides
+would discard the bits under test. The probe covers a register argument,
+a stack argument and a return value.
+
 `test/unit/test_abi_fuzz.py` runs a few fixed cases; longer runs are made by
 hand after a change to a calling convention, to call lowering or to
 argument legalization. preserve_none is not stable between versions of LLVM

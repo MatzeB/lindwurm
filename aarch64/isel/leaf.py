@@ -182,6 +182,9 @@ def _stack_slot(
     # LLVM preserves i1, i8 and i16 specifically. Other short integers
     # first legalize to a word, even on the packed ABI.
     size = 1 if bits in (1, 8) else 2 if bits == 16 else 4 if bits <= 32 else 8
+    if darwin and unnamed and bits == 1:
+        # Darwin passes a variadic boolean extended over the whole slot.
+        size = 8
     align = size if darwin and not unnamed else 8
     offset = (offset + align - 1) & -align
     return StackBlock(offset, size, align), offset + align
