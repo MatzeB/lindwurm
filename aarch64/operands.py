@@ -46,11 +46,12 @@ class ImmediateOperand(MIOperandSpec):
     bits: int
     step: int = 1
     signed: bool = False
+    minimum: int = 0
 
     def accepts(self, value: int) -> bool:
         limit = self.step << (self.bits - self.signed)
         return (
-            -limit if self.signed else 0
+            -limit if self.signed else self.minimum
         ) <= value < limit and value % self.step == 0
 
 

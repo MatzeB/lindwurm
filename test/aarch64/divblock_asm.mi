@@ -28,8 +28,7 @@ func @divblock {
 }
 // ```output
 // divblock:
-// 	tst	w1, #0x1
-// 	b.ne	.LBB0_2
+// 	tbnz	w1, #0, .LBB0_2
 // 	ret
 // .LBB0_2:
 // 	movz	w1, #2
@@ -55,8 +54,7 @@ func @pureblock {
 }
 // ```output
 // pureblock:
-// 	tst	w1, #0x1
-// 	b.ne	.LBB1_2
+// 	tbnz	w1, #0, .LBB1_2
 // 	ret
 // .LBB1_2:
 // 	sub	sp, sp, #16

@@ -6,6 +6,7 @@ import subprocess
 import sys
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -202,3 +203,27 @@ def test_unsupported_frame(allocation: str, attrs: str, reason: str) -> None:
           %p = alloca {allocation}
           ret ptr %p
         }}""")
+
+
+@pytest.mark.parametrize(
+    ("triple", "prefix"),
+    [("aarch64-linux-gnu", ".L"), ("arm64-apple-macosx14.0.0", "L")],
+)
+@pytest.mark.parametrize(
+    ("cond", "inverted"),
+    [("icmp eq i64 %x, 0", "cbnz\tx0, "), ("icmp slt i64 %x, 0", "tbz\tx0, #63, ")],
+)
+def test_far_branch(triple: str, prefix: str, cond: str, inverted: str) -> None:
+    body = """define i64 @far(i64 %x, i64 %yes, i64 %no) {
+  %c = COND
+  br i1 %c, label %a, label %b
+a:
+  ret i64 %yes
+b:
+  ret i64 %no
+}"""
+    with patch("aarch64.branches._body_size", side_effect=[0, 1 << 18, 2]):
+        text = compile_leaf(body.replace("COND", cond), triple)
+    assert (
+        f"{inverted}{prefix}BB0_0_skip\n\tb\t{prefix}BB0_2\n{prefix}BB0_0_skip:" in text
+    )

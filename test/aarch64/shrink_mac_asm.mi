@@ -40,8 +40,7 @@ func @pair {
 // ```output
 // _pair:
 // 	.cfi_startproc
-// 	cmp	x0, #0
-// 	b.eq	LBB0_6
+// 	cbz	x0, LBB0_6
 // 	sub	sp, sp, #48
 // 	stp	x28, x27, [sp]
 // 	stp	x20, x19, [sp, #16]
@@ -105,8 +104,7 @@ func @async {
 // 	.cfi_offset w30, -8
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
-// 	cmp	x0, #0
-// 	b.ne	LBB1_2
+// 	cbnz	x0, LBB1_2
 // 	mov	x0, xzr
 // 	b	LBB1_3
 // LBB1_2:

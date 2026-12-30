@@ -1,0 +1,166 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @sign7(i32, i32) nounwind
+declare i32 @sign32(i32, i32) nounwind
+declare i64 @sign64(i64, i64) nounwind
+declare i64 @bit5(i64, i64) nounwind
+declare i64 @bit40(i64, i64) nounwind
+declare i32 @independent(i32, i32, i32) nounwind
+}
+g = import generic
+func @sign7 {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i32>, %y:llvm<i32>):
+    %x:llvm<i7> = g.trunc %a
+    %1:llvm<i7> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %1
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    g.return
+    > ^exit %2, %a
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// sign7:
+// 	tbnz	w0, #6, .LBB0_2
+// 	mov	w0, w1
+// 	ret
+// .LBB0_2:
+// 	ret
+// ```
+func @sign32 {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %a, %1
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    g.return
+    > ^exit %2, %a
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// sign32:
+// 	tbnz	w0, #31, .LBB1_2
+// 	ret
+// .LBB1_2:
+// 	mov	w0, w1
+// 	ret
+// ```
+func @sign64 {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sge] %a, %1
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    g.return
+    > ^exit %2, %a
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// sign64:
+// 	tbz	x0, #63, .LBB2_2
+// 	mov	x0, x1
+// 	ret
+// .LBB2_2:
+// 	ret
+// ```
+func @bit5 {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [32]
+    %x:llvm<i64> = g.and %a, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %a
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %y
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// bit5:
+// 	tbz	w0, #5, .LBB3_2
+// 	mov	x0, x1
+// 	ret
+// .LBB3_2:
+// 	ret
+// ```
+func @bit40 {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [40]
+    %s:llvm<i64> = g.lshr %a, %1
+    %x:llvm<i1> = g.trunc %s
+    g.br [probabilities=(0x40000000, 0x40000000)] %x
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    g.return
+    > ^exit %2, %a
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %y
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// bit40:
+// 	tbnz	x0, #40, .LBB4_2
+// 	mov	x0, x1
+// 	ret
+// .LBB4_2:
+// 	ret
+// ```
+func @independent {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %lt:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %k:llvm<i32> = g.select %lt, %a, %b
+    %2:llvm<i32> = g.iconst [12]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %k
+  ^no(%4:state):
+    %v:llvm<i32> = g.add %k, %2
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// independent:
+// 	cmp	w0, w1
+// 	csel	w0, w0, w1, lo
+// 	cbz	w2, .LBB5_2
+// 	add	w0, w0, #12
+// 	ret
+// .LBB5_2:
+// 	ret
+// ```

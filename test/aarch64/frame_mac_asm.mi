@@ -103,8 +103,7 @@ func @multi {
 // 	.cfi_def_cfa_offset 16
 // 	add	x2, sp, #0
 // 	str	x0, [x2]
-// 	cmp	x1, #0
-// 	b.eq	LBB2_2
+// 	cbz	x1, LBB2_2
 // 	ldr	x0, [x2]
 // 	add	sp, sp, #16
 // 	.cfi_def_cfa_offset 0

@@ -635,6 +635,82 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     return _flags(_instruction(ctx, name, lhs, rhs, shift=0)), _CONDITIONS[pred]
 
 
+def _test_bit(ctx: Context, value: Value, bit: int, nonzero: bool) -> None:
+    if g.matches(value, ops.I_Trunc):
+        (value,) = g.data_inputs(g.operation(value))
+    if g.matches(value, ops.I_LShr) or g.matches(value, ops.I_AShr):
+        source, shift = g.data_inputs(g.operation(value))
+        amount = g.int_constant(shift)
+        if amount is not None and 0 <= amount < _bits(source) - bit:
+            value = source
+            bit += amount
+    if bit < 32:
+        name = i.I_TBNZW if nonzero else i.I_TBZW
+    else:
+        name = i.I_TBNZX if nonzero else i.I_TBZX
+    branch = new_mi_operation(name, ctx.block, name.properties_type(bit_off=bit))
+    _inputs(ctx, branch, (value,))
+
+
+def _compare_branch(ctx: Context, op: Operation) -> bool:
+    pred = op.props(ops.CompareProperties).pred
+    lhs, rhs = g.data_inputs(op)
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+        pred = swapped(pred)
+    number = g.int_constant(rhs)
+    if number is None:
+        return False
+    bits = _bits(lhs)
+    number = signed_index(number, bits)
+    if (number == 0 and pred in (Predicate.SLT, Predicate.SGE)) or (
+        number == -1 and pred in (Predicate.SLE, Predicate.SGT)
+    ):
+        _test_bit(ctx, lhs, bits - 1, pred in (Predicate.SLT, Predicate.SLE))
+        return True
+    if pred not in (Predicate.EQ, Predicate.NE):
+        return False
+    nonzero = pred is Predicate.NE
+    if bits == 1:
+        _test_bit(ctx, lhs, 0, nonzero != (number != 0))
+        return True
+    if g.matches(lhs, ops.I_And):
+        source, mask = g.data_inputs(g.operation(lhs))
+        if g.int_constant(source) is not None:
+            mask, source = source, mask
+        n = g.int_constant(mask)
+        if n is not None and number in (0, signed_index(n, bits)):
+            n &= (1 << bits) - 1
+            if n.bit_count() == 1:
+                _test_bit(ctx, source, n.bit_length() - 1, nonzero != (number != 0))
+                return True
+    if number != 0:
+        return False
+    width = _width(lhs)
+    if bits < width:
+        lhs = _extend(ctx, lhs, bits, width, False)
+    if width == 32:
+        name = i.I_CBNZW if nonzero else i.I_CBZW
+    else:
+        name = i.I_CBNZX if nonzero else i.I_CBZX
+    _inputs(ctx, new_mi_operation(name, ctx.block), (lhs,))
+    return True
+
+
+def _branch(ctx: Context, value: Value, source: Block) -> None:
+    # A materialized i1 can have arbitrary bits above bit zero.
+    if (
+        not g.matches(value, ops.I_ICmp)
+        or len(value.uses) != 1
+        or g.operation(value).block is not source
+    ):
+        _test_bit(ctx, value, 0, True)
+    elif not _compare_branch(ctx, g.operation(value)):
+        flags, cond = _icmp(ctx, g.operation(value))
+        branch = new_mi_operation(i.I_Bcc, ctx.block, i.BccProperties(cond))
+        add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
+
+
 def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
     # Keep NZCV local and give it exactly one reader. Other uses take
     # the integer boolean. Even a passed i1 can have dirty high bits.
@@ -1117,9 +1193,7 @@ def _control_flow(ctx: Context) -> None:
         elif len(source.outs) == 1:
             new_mi_operation(i.I_B, ctx.block)
         else:
-            flags, cond = _condition(ctx, term.operands[0].value, source)
-            branch = new_mi_operation(i.I_Bcc, ctx.block, i.BccProperties(cond))
-            add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
+            _branch(ctx, term.operands[0].value, source)
         for old in source.outs:
             dest = isel_block(ctx, old.dest)
             edge = ctx.block.add_successor(dest, [states[old.operands[0].value]])

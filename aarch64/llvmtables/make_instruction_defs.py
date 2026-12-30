@@ -124,6 +124,14 @@ OPCODES = (
     "CSINCWr",
     "B",
     "Bcc",
+    "CBZW",
+    "CBZX",
+    "CBNZW",
+    "CBNZX",
+    "TBZW",
+    "TBZX",
+    "TBNZW",
+    "TBNZX",
     "BR",
     "RET",
 )
@@ -136,6 +144,7 @@ _SHIFTED = {
     "logical_shifted_reg64": "ShiftOperand('shift', 64, True)",
 }
 _IMMEDIATES = {
+    "tbz_imm0_31_diag": (5, 1),
     "ccode": (4, 1),
     "imm0_31": (5, 1),
     "imm0_63": (6, 1),
@@ -158,6 +167,8 @@ def write_instruction(
     flow = {"RET": "EXIT", "B": "JUMP", "Bcc": "CONDITIONAL", "BR": "INDIRECT"}.get(
         name
     )
+    if name.startswith(("CBZ", "CBNZ", "TBZ", "TBNZ")):
+        flow = "CONDITIONAL"
     memory = name in _MEMORY_OPCODES
     if (
         bool(record["mayLoad"]) != (memory and name.startswith("LD"))
@@ -176,7 +187,11 @@ def write_instruction(
         kind = operand_def(arg)
         if key is None or (kind not in _SHIFTED and arg["kind"] != "def"):
             raise ValueError(f"{name}: unsupported input {arg}")
-        if (name, kind) in (("B", "am_b_target"), ("Bcc", "am_brcond")):
+        if flow and kind in ("am_b_target", "am_brcond", "am_tbrcond"):
+            continue
+        if kind == "tbz_imm32_63":
+            specs.append(f"OP_{key}=ImmediateOperand({key!r}, 6, minimum=32)")
+            fields.append(key)
             continue
         if kind == "adrplabel":
             specs.append(f"OP_{key}=PageOperand({key!r})")

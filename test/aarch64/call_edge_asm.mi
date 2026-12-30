@@ -1,0 +1,94 @@
+// RUN: --start-before=scheduler.edge_moves.hoist_edge_moves --asm=body --verify-each --check-regalloc
+// BL clobbers X2 and preserves X19. Only the latter can move above it.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @test()
+declare void @sink(i64)
+declare void @caller_saved()
+declare void @callee_saved()
+}
+g = import generic
+a = import aarch64
+func @caller_saved scheduled registers_assigned {
+  ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+    %15:state = g.frame_setup %0:state
+    %16:state = a.stack_store [stack] %12:a.lr, %15:state
+    %17:state, %18:a.lr, %19:a.x0 = a.BL [@test] %16:state
+    a.CBZX %19:a.gpr64
+    > ^edge
+    > ^stop %17
+  ^edge:
+    %copy:a.gpr64[a.x2] = a.MOVZXi [27, 0]
+    a.B
+    > ^go %17, %copy
+  ^go(%20:state, %arg:a.gpr64[a.x2]):
+    %21:a.gpr64[a.x0] = a.ORRXrs [0] %14:a.xzr, %arg:a.gpr64
+    %22:state, %23:a.lr = a.BL [@sink] %20:state, %21:a.x0
+    %24:state = a.UNREACHABLE %22:state
+  ^stop(%25:state):
+    %26:state = a.UNREACHABLE %25:state
+  ^exit(%27:state, %28:a.x19, %29:a.x20, %30:a.x21, %31:a.x22, %32:a.x23, %33:a.x24, %34:a.x25, %35:a.x26, %36:a.x27, %37:a.x28, %38:a.fp, %39:a.lr, %40:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// caller_saved:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	test
+// 	movz	x2, #27
+// 	cbnz	x0, .LBB0_2
+// 	mov	x0, x2
+// 	bl	sink
+// .LBB0_2:
+// 	.cfi_endproc
+// ```
+func @callee_saved scheduled registers_assigned {
+  ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+    %15:state = g.frame_setup %0:state
+    %16:state = a.stack_store [stack] %12:a.lr, %15:state
+    %17:state, %18:a.lr, %19:a.x0 = a.BL [@test] %16:state
+    a.CBZX %19:a.gpr64
+    > ^edge
+    > ^stop %17
+  ^edge:
+    %copy:a.gpr64[a.x19] = a.MOVZXi [27, 0]
+    a.B
+    > ^go %17, %copy
+  ^go(%20:state, %arg:a.gpr64[a.x19]):
+    %21:a.gpr64[a.x0] = a.ORRXrs [0] %14:a.xzr, %arg:a.gpr64
+    %22:state, %23:a.lr = a.BL [@sink] %20:state, %21:a.x0
+    %24:state = a.UNREACHABLE %22:state
+  ^stop(%25:state):
+    %26:state = a.UNREACHABLE %25:state
+  ^exit(%27:state, %28:a.x19, %29:a.x20, %30:a.x21, %31:a.x22, %32:a.x23, %33:a.x24, %34:a.x25, %35:a.x26, %36:a.x27, %37:a.x28, %38:a.fp, %39:a.lr, %40:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// callee_saved:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp]
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	movz	x19, #27
+// 	bl	test
+// 	cbnz	x0, .LBB1_2
+// 	mov	x0, x19
+// 	bl	sink
+// .LBB1_2:
+// 	.cfi_endproc
+// ```

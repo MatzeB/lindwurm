@@ -182,8 +182,7 @@ func @trunc_cond {
 }
 // ```output
 // trunc_cond:
-// 	tst	w0, #0x1
-// 	b.ne	.LBB8_2
+// 	tbnz	w0, #0, .LBB8_2
 // 	mov	w0, w2
 // 	ret
 // .LBB8_2:
@@ -214,8 +213,7 @@ func @shared_flag {
 // shared_flag:
 // 	cmp	w0, w1
 // 	cset	w1, lt
-// 	cmp	w1, #0
-// 	b.ne	.LBB9_2
+// 	tbnz	w1, #0, .LBB9_2
 // 	mov	w0, w1
 // 	ret
 // .LBB9_2:

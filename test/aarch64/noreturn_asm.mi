@@ -50,8 +50,7 @@ func @mixed {
 // ```output
 // mixed:
 // 	.cfi_startproc
-// 	cmp	w0, #0
-// 	b.eq	.LBB1_2
+// 	cbz	w0, .LBB1_2
 // 	ret
 // .LBB1_2:
 // 	sub	sp, sp, #16

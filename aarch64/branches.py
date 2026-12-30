@@ -1,14 +1,14 @@
 """Plan fallthroughs and relax conditional branches in instruction units.
 
 No padding or literal pools inside a function yet. Each non-pseudo operation
-emits one instruction except B and Bcc, whose expansions are counted here.
+emits one instruction except direct branches, whose expansions are counted here.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Block, Operation
+from ir.ir import Block, Operation, OperationName
 from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import MIFunction
 from mir.traits import NO_CODE
@@ -36,9 +36,26 @@ CONDITIONS = (
 )
 
 
+# Use EQ and NE for the zero and nonzero forms. Inversion then toggles
+# the same bit as it does for Bcc.
+BIT_TESTS = (i.I_TBZW, i.I_TBZX, i.I_TBNZW, i.I_TBNZX)
+_REGISTER_COND: dict[OperationName, int] = {
+    i.I_CBZW: 0,
+    i.I_CBZX: 0,
+    i.I_CBNZW: 1,
+    i.I_CBNZX: 1,
+    i.I_TBZW: 0,
+    i.I_TBZX: 0,
+    i.I_TBNZW: 1,
+    i.I_TBNZX: 1,
+}
+
+
 def emits_instruction(op: Operation) -> bool:
-    return op.name not in (ARBITRARY_STATE, i.I_B, i.I_Bcc) and not op.has_trait(
-        NO_CODE
+    return (
+        op.name not in (ARBITRARY_STATE, i.I_B, i.I_Bcc)
+        and op.name not in _REGISTER_COND
+        and not op.has_trait(NO_CODE)
     )
 
 
@@ -55,9 +72,13 @@ def _branches(block: Block, following: Block) -> list[Branch]:
         return []
     target = block.outs[0].dest
     result = []
-    if term.name is i.I_Bcc:
+    if term.name is i.I_Bcc or term.name in _REGISTER_COND:
         other = block.outs[1].dest
-        cond = term.props(i.BccProperties).cond
+        cond = (
+            term.props(i.BccProperties).cond
+            if term.name is i.I_Bcc
+            else _REGISTER_COND[term.name]
+        )
         # AL and NV both branch unconditionally.
         if target is not other and cond < 14:
             if target is following:
@@ -72,16 +93,21 @@ def _branches(block: Block, following: Block) -> list[Branch]:
     return result
 
 
+def _body_size(block: Block) -> int:
+    """Emitted instructions before the planned branches."""
+    return sum(emits_instruction(op) for op in block)
+
+
 def plan_branches(
     function: MIFunction, *, conditional_bits: int = 19, jump_bits: int = 26
 ) -> dict[Block, list[Branch]]:
-    """Invert an out-of-range Bcc over a B. Growth can push another
+    """Invert an out-of-range conditional branch over a B. Growth can push another
     branch out of range, so recompute positions until none grow."""
     blocks = function.blocks[:-1]
     branches = {
         b: _branches(b, n) for b, n in zip(blocks, function.blocks[1:], strict=True)
     }
-    sizes = {b: sum(emits_instruction(op) for op in b) for b in blocks}
+    sizes = {b: _body_size(b) for b in blocks}
     limit = 1 << (conditional_bits - 1)
     reach = 1 << (jump_bits - 1)
     while True:
@@ -96,7 +122,8 @@ def plan_branches(
             for branch in branches[block]:
                 delta = positions[branch.target] - cursor
                 if branch.cond is not None and not branch.expanded:
-                    if not -limit <= delta < limit:
+                    bound = 1 << 13 if block.terminator().name in BIT_TESTS else limit
+                    if not -bound <= delta < bound:
                         branch.expanded = True
                         changed = True
                 elif not -reach <= delta - branch.expanded < reach:

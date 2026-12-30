@@ -51,8 +51,7 @@ func @shared {
 // .LBB0_2:
 // 	cmp	x0, #4
 // 	b.gt	.LBB0_1
-// 	cmp	x0, #0
-// 	b.eq	.LBB0_5
+// 	cbz	x0, .LBB0_5
 // 	sub	sp, sp, #16
 // 	.cfi_def_cfa_offset 16
 // 	stp	x29, x30, [sp]
@@ -95,8 +94,7 @@ func @maybe {
 // ```output
 // maybe:
 // 	.cfi_startproc
-// 	cmp	x0, #0
-// 	b.eq	.LBB1_2
+// 	cbz	x0, .LBB1_2
 // 	sub	sp, sp, #32
 // 	.cfi_def_cfa_offset 32
 // 	str	x30, [sp, #16]
@@ -136,8 +134,7 @@ func @stop {
 // ```output
 // stop:
 // 	.cfi_startproc
-// 	cmp	w0, #0
-// 	b.ne	.LBB2_2
+// 	cbnz	w0, .LBB2_2
 // 	movz	w0, #17
 // 	ret
 // .LBB2_2:

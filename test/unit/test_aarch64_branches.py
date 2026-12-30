@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 
 from aarch64.branches import plan_branches
@@ -68,3 +70,31 @@ def test_growth_requires_second_pass() -> None:
     assert plan[first][0].expanded and plan[second][0].expanded
     with pytest.raises(RefusedInputError, match="B target out of range"):
         plan_branches(f, conditional_bits=3, jump_bits=3)
+
+
+@pytest.mark.parametrize("bits", [14, 19])
+@pytest.mark.parametrize("backward", [False, True])
+@pytest.mark.parametrize("overflow", [False, True])
+def test_register_branch_limit(bits: int, backward: bool, overflow: bool) -> None:
+    f = _blocks(0, 0, 0)
+    first, middle, last, _ = f.blocks
+    test, jump = (middle, first) if backward else (first, middle)
+    if bits == 14:
+        new_mi_operation(i.I_TBNZX, test, i.TBNZXProperties(63))
+    else:
+        new_mi_operation(i.I_CBNZW, test)
+    test.add_successor(first if backward else middle)
+    test.add_successor(last)
+    new_mi_operation(i.I_B, jump)
+    jump.add_successor(middle if backward else last)
+    new_mi_operation(i.I_RET, last)
+    # The branch itself counts in the forward displacement only.
+    limit = 1 << (bits - 1)
+    pad = limit + overflow if backward else limit - 2 + overflow
+    with patch(
+        "aarch64.branches._body_size",
+        side_effect=[pad, 0, 1] if backward else [0, pad, 1],
+    ):
+        (branch,) = plan_branches(f)[test]
+    assert branch.expanded is overflow
+    assert branch.cond == int(backward)

@@ -80,12 +80,10 @@ func @arms {
 // ```output
 // arms:
 // 	.cfi_startproc
-// 	tst	w1, #0x1
-// 	b.ne	.LBB2_2
+// 	tbnz	w1, #0, .LBB2_2
 // 	ret
 // .LBB2_2:
 // 	add	x0, x0, #77
-// 	tst	w2, #0x1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -151,8 +149,7 @@ func @separate {
 // ```output
 // separate:
 // 	.cfi_startproc
-// 	tst	w2, #0x1
-// 	b.ne	.LBB4_2
+// 	tbnz	w2, #0, .LBB4_2
 // 	add	x0, x0, x1
 // 	ret
 // .LBB4_2:

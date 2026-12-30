@@ -352,21 +352,30 @@ is stored as 1 but sign-extends to -1 for signed comparisons. Try a twelve-bit
 immediate with shift zero or twelve. A negative constant can use CMN with
 its magnitude. Zero must stay CMP to get the carry right. A single local
 branch or select can consume NZCV directly. A shared or cross-block
-comparison produces a boolean with CSINC (CSET), and the consumer compares
-it with zero. Test other conditions with TST on bit zero. An arbitrary i1
-argument can have any value in the upper bits. No NZCV lifetime needs to
-cross a block boundary. The scheduler and verifier treat the register as
-unspillable.
+comparison produces a boolean with CSINC (CSET). A select compares that
+with zero and uses TST on bit zero for other i1 inputs. No NZCV lifetime
+needs to cross a block boundary. The scheduler and verifier treat the
+register as unspillable.
+
+Branches on zero use CBZ or CBNZ after clearing any undefined high bits.
+Use TBZ or TBNZ for an i1, a test of one masked bit or a sign test. Read
+the original sign bit even for narrow types. A truncation needs no code
+and a constant right shift can move into the bit number. Bits below 32
+use the W view even on a 64-bit input. These branches read only the data
+register. The scheduler can place an unrelated flag definition between
+the producer and the branch. If the producer is a call, an edge copy
+into a clobbered register must stay below the call.
 
 The final MIR pass is generic block layout. It forwards empty edge
 blocks once no more copies can appear in them. Require the resulting
 layout order at emission before planning branches.
 
-Bcc uses outgoing edge zero when the condition holds. At emission invert
+Conditional branches take edge zero when true. At emission invert
 the condition if that edge can fall through. An unconditional edge to the
 next block costs no instruction. Count all remaining instructions after
 allocation, with no internal padding or pools. Measure displacements from
-the branch itself in four-byte units. If a signed 19-bit offset overflows,
+the branch itself in four-byte units. If a signed offset overflows
+(14 bits for TBZ and TBNZ, 19 for the other conditional branches),
 invert the condition over a B. Recompute positions until no branch grows.
 Refuse a B outside signed 26-bit reach until there is a long jump sequence.
 

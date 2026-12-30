@@ -34,7 +34,7 @@ from mir.registers import Register, assigned_register
 from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
-from .branches import CONDITIONS, emits_instruction, plan_branches
+from .branches import BIT_TESTS, CONDITIONS, emits_instruction, plan_branches
 from .calls import BL, BLR, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
@@ -207,6 +207,22 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     return f"{mnemonic}\t{', '.join(args)}"
 
 
+def _conditional(term: Operation, cond: int, target: str) -> str:
+    if term.name is i.I_Bcc:
+        return f"b.{CONDITIONS[cond]}\t{target}"
+    register = _input(term, 0).asmname
+    if term.name in BIT_TESTS:
+        props = term.properties
+        assert isinstance(
+            props,
+            (i.TBZWProperties, i.TBZXProperties, i.TBNZWProperties, i.TBNZXProperties),
+        )
+        mnemonic = "tbnz" if cond else "tbz"
+        return f"{mnemonic}\t{register}, #{props.bit_off}, {target}"
+    mnemonic = "cbnz" if cond else "cbz"
+    return f"{mnemonic}\t{register}, {target}"
+
+
 def aarch64_emit_function(
     out: TextIO,
     function: MIFunction,
@@ -275,11 +291,13 @@ def aarch64_emit_function(
             elif branch.expanded:
                 skip = labels[block] + "_skip"
                 out.write(
-                    f"\tb.{CONDITIONS[branch.cond ^ 1]}\t{skip}\n"
+                    f"\t{_conditional(block.terminator(), branch.cond ^ 1, skip)}\n"
                     f"\tb\t{target}\n{skip}:\n"
                 )
             else:
-                out.write(f"\tb.{CONDITIONS[branch.cond]}\t{target}\n")
+                out.write(
+                    f"\t{_conditional(block.terminator(), branch.cond, target)}\n"
+                )
     # Labels whose block went away still need a definition for what refers
     # to them, as llc gives them.
     landed = {block_address(block) for block in branches}
