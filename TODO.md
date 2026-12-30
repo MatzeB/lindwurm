@@ -223,6 +223,8 @@ See doc/vector_legalization.md and doc/x86_vectors.md.
 Try each change separately, off by default. See doc/regalloc_ideas.md
 for the earlier trials and doc/regalloc_check.md for value flow.
 
+- Revisit call and return swap temporaries only with a hot case. Free
+  registers barely helped on Arm and added moves on x86 with alignment.
 - Estimate the probability of a read before return or another iteration.
   Try it first in place of the dispatch successor heuristic, then in
   `_lost_before_use()`, restore costs and join prices.
