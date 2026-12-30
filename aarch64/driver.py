@@ -104,6 +104,10 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
     assert isinstance(state.policy, AArch64Policy)
     mark_output(ctx, state.mir().name)
     assert isinstance(ctx.options, AArch64Options)
+    sections = ctx.elf_sections
+    decl = state.mir().declaration
+    if not state.policy.darwin and decl is not None and decl.section is not None:
+        sections = sections or ctx.options.named_sections
     aarch64_emit_function(
         ctx.asm_out,
         state.mir(),
@@ -114,7 +118,7 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
         debug=ctx.debug,
         module=ctx.options.module_exceptions,
         symbols=ctx.symbol_names,
-        sections=ctx.elf_sections,
+        sections=sections,
     )
     state.emitted = ctx.emitted = True
 

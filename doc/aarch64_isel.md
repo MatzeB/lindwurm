@@ -982,6 +982,11 @@ until the backend can synthesize those registrations.
 
 ## ELF section layout
 
+An explicit function section takes precedence over the text prefix and
+symbol suffix. Quote the whole name, including any commas or quotes.
+The shared ELF writer supplies executable flags and COMDAT membership
+and distinguishes an ungrouped use of a name already used by a group.
+
 With `-function-sections`, use the shared text prefix from attributes
 and profile data. Jump tables and LSDAs use the function suffix without
 that prefix. All three sections belong to the same group for COMDAT

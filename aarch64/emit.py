@@ -477,10 +477,7 @@ def aarch64_emit_function(
         raise RefusedInputError(
             f"@{function.name}: AArch64 emission needs allocation and layout"
         )
-    if decl is not None and (
-        (decl.section and format.object_format is not ObjectFormat.MACHO)
-        or (decl.comdat and not format.comdat_groups)
-    ):
+    if decl is not None and decl.comdat and not format.comdat_groups:
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 section or comdat"
         )
@@ -493,9 +490,7 @@ def aarch64_emit_function(
         block: (format.private_label(f"JTI{function_number}_{n}"), table)
         for n, (block, table) in enumerate(jump_tables(function))
     }
-    text_section = (
-        macho_section(decl.section) if decl is not None and decl.section else ".text"
-    )
+    text_section = ".text"
     table_section = format.constant_section
     lsda_section = lsda.section
     if sections is not None and decl is not None:
@@ -505,6 +500,7 @@ def aarch64_emit_function(
             decl,
             separate=separate,
             comdat=decl.comdat,
+            explicit=decl.section,
             prefix=function.section_prefix,
         )
         if tables:
@@ -520,6 +516,8 @@ def aarch64_emit_function(
             lsda_section = sections.directive(
                 SectionKind(".gcc_except_table" + suffix, "a"), comdat=decl.comdat
             )
+    elif decl is not None and decl.section:
+        text_section = macho_section(decl.section)
     elif decl is not None and (group := function_comdat_group(decl)) is not None:
         text_section, table_section, lsda_section = comdat_sections(
             function.name, f"{quoted(group)},comdat"

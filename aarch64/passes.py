@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 
-from asm_emit.elf_sections import function_section_prefix
+from asm_emit.elf_sections import ELFSections, SectionOptions, function_section_prefix
 from asm_emit.lsda import ModuleExceptions
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
@@ -100,6 +100,11 @@ class AArch64Options:
     check_regalloc: bool = False
     strip_definitions: bool = False
     section_layout: bool = False
+    # Even without -function-sections, explicit names can need unique IDs
+    # when grouped and ungrouped functions use the same name.
+    named_sections: ELFSections = field(
+        default_factory=lambda: ELFSections(SectionOptions(), frozenset())
+    )
     module_exceptions: ModuleExceptions = field(default_factory=ModuleExceptions)
     value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
 

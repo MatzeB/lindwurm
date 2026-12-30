@@ -1,0 +1,83 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+$f = comdat any
+declare linkonce_odr void @f() section ".text.startup" comdat
+declare void @h() section ".text.startup"
+declare void @q() section ".text.hot,\22ax\22,@progbits"
+declare void @plain()
+}
+g = import generic
+func @f {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .section	.text.startup,"axG",@progbits,f,comdat
+// .weak	f
+// .p2align	2
+// .type	f,@function
+// f:
+// 	.cfi_startproc
+// 	ret
+// .Lfunc_end0:
+// .size	f, .Lfunc_end0-f
+// 	.cfi_endproc
+// ```
+func @h {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .section	.text.startup,"ax",@progbits,unique,1
+// .globl	h
+// .p2align	2
+// .type	h,@function
+// h:
+// 	.cfi_startproc
+// 	ret
+// .Lfunc_end1:
+// .size	h, .Lfunc_end1-h
+// 	.cfi_endproc
+// ```
+func @q {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .section	".text.hot,\"ax\",@progbits","ax",@progbits
+// .globl	q
+// .p2align	2
+// .type	q,@function
+// q:
+// 	.cfi_startproc
+// 	ret
+// .Lfunc_end2:
+// .size	q, .Lfunc_end2-q
+// 	.cfi_endproc
+// ```
+func @plain {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	plain
+// .p2align	2
+// .type	plain,@function
+// plain:
+// 	.cfi_startproc
+// 	ret
+// .Lfunc_end3:
+// .size	plain, .Lfunc_end3-plain
+// 	.cfi_endproc
+// ```
