@@ -651,6 +651,83 @@ pub fn expand_minmax<X>(cx: &mut RewriteContext<'_, X>, value: OperationId) -> R
     )))
 }
 
+/// Shift back to test for lost bits. A count outside the width stays
+/// poison. Freeze both repeated inputs so the two shifts agree on undef.
+pub fn expand_shift_saturating<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
+    use crate::mir::generic::{BinOp, Compare, Plain, Select};
+    let Some(info) = call_info(cx, value) else {
+        return Ok(None);
+    };
+    let Some(bits) = int_bits(&info.result) else {
+        return Ok(None);
+    };
+    let signed = info.name.starts_with("llvm.sshl.sat.");
+    let stem = if signed { "sshl" } else { "ushl" };
+    if info.name != format!("llvm.{stem}.sat.i{bits}") || info.arguments.len() != 2 {
+        return Ok(None);
+    }
+    let block = cx.block_of(value);
+    let ty = &info.result;
+    let [first, count] = [info.arguments[0], info.arguments[1]].map(|arg| {
+        if matchers::int_constant(cx.context, arg).is_some() {
+            arg
+        } else {
+            cx.build_value(block, GenericOp::Freeze, ty, &[arg], Plain)
+        }
+    });
+    let shifted = cx.build_value(block, GenericOp::Shl, ty, &[first, count], BinOp::new());
+    let back = cx.build_value(
+        block,
+        if signed {
+            GenericOp::Ashr
+        } else {
+            GenericOp::Lshr
+        },
+        ty,
+        &[shifted, count],
+        BinOp::new(),
+    );
+    let kept = cx.build_value(
+        block,
+        GenericOp::Icmp,
+        i1(),
+        &[back, first],
+        Compare::new(Predicate::Eq),
+    );
+    let bound = if signed {
+        let zero = build_iconst(cx.context, cx.function, ty, 0);
+        let negative = cx.build_value(
+            block,
+            GenericOp::Icmp,
+            i1(),
+            &[first, zero],
+            Compare::new(Predicate::Slt),
+        );
+        let sign = BigInt::from(1) << (bits - 1);
+        let min = build_iconst(cx.context, cx.function, ty, -&sign);
+        let max = build_iconst(cx.context, cx.function, ty, sign - 1);
+        cx.build_value(
+            block,
+            GenericOp::Select,
+            ty,
+            &[negative, min, max],
+            Select::new(),
+        )
+    } else {
+        build_iconst(cx.context, cx.function, ty, -1)
+    };
+    Ok(Some(cx.build_value(
+        block,
+        GenericOp::Select,
+        ty,
+        &[kept, shifted, bound],
+        Select::new(),
+    )))
+}
+
 /// Expand scalar `llvm.scmp`/`llvm.ucmp` to `zext(a > b) - zext(a < b)`: 1, 0 or -1 in the result
 /// type, as LLVM's expandCMP() does. Both comparisons must see the same choice for undef, so
 /// non-constant operands are frozen. Width legalization follows this expansion.

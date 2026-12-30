@@ -15,7 +15,7 @@ use crate::isel::constant_expr::{operand_const, parse_constant_expr};
 use crate::isel::expand::{
     expand_abs_difference, expand_byte_funnel_shift, expand_deposit_extract, expand_fmuladd,
     expand_integer_intrinsic, expand_is_fpclass, expand_minmax, expand_odd_bitreverse,
-    expand_saturating_conversion, expand_three_way_compare,
+    expand_saturating_conversion, expand_shift_saturating, expand_three_way_compare,
 };
 use crate::isel::generic_build::{ResultType, build, build_values};
 use crate::isel::generic_build::{build_constant, build_iconst, build_poison, build_undef};
@@ -2729,6 +2729,11 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             expansion_rule(expand_three_way_compare),
         )
         .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
+        RewriteRule::new(
+            "R_EXPAND_SHIFT_SATURATING",
+            expansion_rule(expand_shift_saturating),
+        )
+        .on_callee_prefixes(&["llvm.ushl.sat.", "llvm.sshl.sat."]),
         RewriteRule::new("R_EXPAND_FUNNEL_SHIFT", expansion_rule(expand_funnel_shift))
             .on_callee_prefixes(&["llvm.fshl.", "llvm.fshr."]),
         RewriteRule::new("R_EXPAND_PTRMASK", expansion_rule(expand_ptrmask))
