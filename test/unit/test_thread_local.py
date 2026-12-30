@@ -6,12 +6,12 @@ import pytest
 
 from isel import generic_ops as ops
 from isel.llvm2mir import llvm2mir
+from isel.thread_local import tls_model
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.parser import parse
-from x86.isel.thread_local import tls_model
 from x86.policy import x86_policy
 
 GD = ThreadLocalMode.GENERAL_DYNAMIC

@@ -1514,7 +1514,7 @@ not move while a function runs; `cse_constants` shares it like a global.
 
 ### Models
 
-`x86/isel/thread_local.py:tls_model()` decides as LLVM's
+`isel/thread_local.py:tls_model()` decides as LLVM's
 `TargetMachine::getTLSModel()`. Code for a shared library cannot know where
 its variables are relative to the thread pointer: a variable of its own
 (`dso_local`) is at a known offset in the module's TLS block (local dynamic),
