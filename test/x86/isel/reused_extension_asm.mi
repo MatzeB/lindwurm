@@ -1,0 +1,63 @@
+// RUN: --start-after=llvm2mir
+// An index is the extension of an i16 truncated from an extended value.
+// The i64 stands for that extension only if its source fits the i16: the
+// i32 keeps its own movswq, the i8 is indexed with as it is.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@sink = global i64 0
+declare i32 @wide_source(i32, ptr)
+declare i32 @narrow_source(i8, ptr)
+}
+g = import generic
+func @wide_source {
+  ^entry(%0:state, %z:llvm<i32>, %p:llvm<ptr>):
+    %w:llvm<i64> = g.sext %z
+    %sink:llvm<ptr> = g.global [@sink]
+    %1:state = g.store [volatile=true] %w, %sink, %0
+    %t:llvm<i16> = g.trunc %w
+    %2:llvm<i16> = g.iconst [3]
+    %a:llvm<i16> = g.add [flags=("nsw")] %t, %2
+    %x:llvm<i64> = g.sext %a
+    %g:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %x
+    %v:llvm<i32>, %3:state = g.load %g, %1
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// wide_source:
+// 	.cfi_startproc
+// 	movslq	%edi, %rdi
+// 	movq	sink@GOTPCREL(%rip), %rax
+// 	movq	%rdi, (%rax)
+// 	movswq	%di, %rdi
+// 	movl	12(%rsi,%rdi,4), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @narrow_source {
+  ^entry(%0:state, %z:llvm<i8>, %p:llvm<ptr>):
+    %w:llvm<i64> = g.sext %z
+    %sink:llvm<ptr> = g.global [@sink]
+    %1:state = g.store [volatile=true] %w, %sink, %0
+    %t:llvm<i16> = g.trunc %w
+    %2:llvm<i16> = g.iconst [3]
+    %a:llvm<i16> = g.add [flags=("nsw")] %t, %2
+    %x:llvm<i64> = g.sext %a
+    %g:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %x
+    %v:llvm<i32>, %3:state = g.load %g, %1
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// narrow_source:
+// 	.cfi_startproc
+// 	movsbq	%dil, %rdi
+// 	movq	sink@GOTPCREL(%rip), %rax
+// 	movq	%rdi, (%rax)
+// 	movl	12(%rsi,%rdi,4), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
