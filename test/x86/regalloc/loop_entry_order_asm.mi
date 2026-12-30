@@ -1,0 +1,164 @@
+// With the lazy loop entry order (regalloc/entry.py, _loop_entry_order()),
+// each argument sees the registers taken before it: the count reaching the
+// call stays in the register it is passed from, without a copy or an extra
+// block on the early exit. An order fixed up front adds both.
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@.str = external constant [11 x i8]
+declare noundef i32 @main(i64, ptr, i64, i64, i64, i64) #0
+declare noundef i32 @printf(ptr noundef readonly captures(none), ...) #1
+declare void @llvm.memset.p0.i64(ptr writeonly captures(none), i8, i64, i1 immarg) #2
+declare i64 @llvm.umax.i64(i64, i64) #3
+attributes #0 = { nofree nounwind uwtable "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="haswell" "target-features"="+avx,+avx2,+bmi,+bmi2,+cmov,+crc32,+cx16,+cx8,+f16c,+fma,+fsgsbase,+fxsr,+invpcid,+lzcnt,+mmx,+movbe,+pclmul,+popcnt,+rdrnd,+sahf,+sse,+sse2,+sse3,+sse4.1,+sse4.2,+ssse3,+x87,+xsave,+xsaveopt" "tune-cpu"="znver4" }
+attributes #1 = { nofree nounwind "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="haswell" "target-features"="+avx,+avx2,+bmi,+bmi2,+cmov,+crc32,+cx16,+cx8,+f16c,+fma,+fsgsbase,+fxsr,+invpcid,+lzcnt,+mmx,+movbe,+pclmul,+popcnt,+rdrnd,+sahf,+sse,+sse2,+sse3,+sse4.1,+sse4.2,+ssse3,+x87,+xsave,+xsaveopt" "tune-cpu"="znver4" }
+attributes #2 = { nocallback nofree nosync nounwind willreturn memory(argmem: write) }
+attributes #3 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+}
+g = import generic
+func @main {
+  attributes nounwind uwtable "min-legal-vector-width"="0" "target-cpu"="haswell" "target-features"="+avx,+avx2,+bmi,+bmi2,+cmov,+crc32,+cx16,+cx8,+f16c,+fma,+fsgsbase,+fxsr,+invpcid,+lzcnt,+mmx,+movbe,+pclmul,+popcnt,+rdrnd,+sahf,+sse,+sse2,+sse3,+sse4.1,+sse4.2,+ssse3,+x87,+xsave,+xsaveopt" "tune-cpu"="znver4"
+  ^entry(%0:state, %1:llvm<i64>, %main.flags:llvm<ptr>, %2:llvm<i64>, %3:llvm<i64>, %4:llvm<i64>, %5:llvm<i64>):
+    %6:llvm<i1> = g.iconst [0]
+    %7:llvm<i32> = g.iconst [0]
+    %8:llvm<ptr> = g.constant [constant="ptr null"]
+    %9:llvm<i8> = g.iconst [0]
+    %10:llvm<i64> = g.iconst [8191]
+    %11:llvm<i64> = g.iconst [0]
+    %12:llvm<ptr> = g.constant [constant="ptr null"]
+    %13:llvm<ptr> = g.constant [constant="ptr null"]
+    %14:llvm<ptr> = g.constant [constant="ptr null"]
+    %15:llvm<ptr> = g.constant [constant="ptr null"]
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i64> = g.iconst [1]
+    %printf:llvm<ptr> = g.global [@printf]
+    %.str:llvm<ptr> = g.global [@.str]
+    %18:state = g.arbitrary_state
+    g.br [probabilities=(0x40000000, 0x40000000)] %6
+    > ^bb1 %0
+    > ^.preheader %0
+  ^bb1(%19:state):
+    g.br
+    > ^.loopexit4 %19, %7
+  ^bb2(%20:state):
+    g.br
+    > ^.loopexit4 %20, %41
+  ^.preheader(%21:state):
+    %22:state = g.builtin_call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="align", argument=2, is_string=false), Attribute(name="dereferenceable", argument=8191, is_string=false)), (), (), ()), callee_argument_attributes=((Attribute(name="writeonly", argument=null, is_string=false), Attribute(name="captures", argument="none", is_string=false)), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">, tail_kind=$g.tail_call.tail] %8, %9, %10, %6, %21
+    g.br
+    > ^bb4 %22, %1, %7
+  ^bb4(%23:state, %lsr.iv:llvm<i64>, %24:llvm<i32>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %6
+    > ^bb12 %23, %24
+    > ^bb5 %23
+  ^bb5(%25:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %6
+    > ^bb6 %25
+    > ^.loopexit %25
+  ^bb6(%26:state):
+    %27:llvm<i64>, %28:state = g.udiv %11, %1, %26
+    g.br [probabilities=(0x40000000, 0x40000000)] %6
+    > ^.prol.loopexit %28
+    > ^.prol.preheader %28
+  ^.prol.preheader(%29:state):
+    g.br
+    > ^.prol.loopexit %29
+  ^.prol.loopexit(%30:state):
+    g.br
+    > ^.new %30, %main.flags
+  ^.new(%31:state, %lsr.iv1:llvm<ptr>):
+    %32:state = g.store [align=1] %9, %lsr.iv1, %31
+    %33:state = g.store [align=1] %9, %12, %32
+    %34:state = g.store [align=1] %9, %13, %33
+    %35:state = g.store [align=1] %9, %14, %34
+    %36:state = g.store [align=1] %9, %15, %35
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %lsr.iv
+    g.br [probabilities=(0x7c000000, 0x04000000)] %6
+    > ^.new %36, %scevgep
+    > ^.new.loopexit %36
+  ^.new.loopexit(%37:state):
+    g.br
+    > ^.loopexit %37
+  ^.loopexit(%38:state):
+    %39:llvm<i32> = g.add [flags=("nsw")] %24, %16
+    g.br
+    > ^bb12 %38, %39
+  ^bb12(%40:state, %41:llvm<i32>):
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %17
+    g.br [probabilities=(0x04000000, 0x7c000000)] %6
+    > ^bb2 %40
+    > ^bb4 %40, %lsr.iv.next, %16
+  ^.loopexit4(%42:state, %43:llvm<i32>):
+    %44:llvm<i32>, %45:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false), Attribute(name="nonnull", argument=null, is_string=false), Attribute(name="dereferenceable", argument=1, is_string=false)), (Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (ptr, ...)">, tail_kind=$g.tail_call.tail] %printf, %.str, %43, %42
+    g.return
+    > ^exit %45, %7
+  ^exit(%46:state, %47:llvm<i32>):
+}
+// ```output
+// main:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	xorl	%eax, %eax
+// 	xorl	%r8d, %r8d
+// 	testb	%al, %al
+// 	jne	.LBB0_11
+// 	movl	$8191, %edx
+// 	movq	%rdi, (%rsp)
+// 	xorl	%edi, %edi
+// 	movq	%rsi, 8(%rsp)
+// 	xorl	%esi, %esi
+// 	callq	memset@PLT
+// 	xorl	%ecx, %ecx
+// 	movq	(%rsp), %rdi
+// 	xorl	%r8d, %r8d
+// 	movq	(%rsp), %rsi
+// 	movq	8(%rsp), %r9
+// 	jmp	.LBB0_6
+// 	.p2align	5
+// 	.p2align	6,,41
+// .LBB0_2:
+// 	movb	$0, (%rax)
+// 	movb	$0, 0
+// 	movb	$0, 0
+// 	movb	$0, 0
+// 	movb	$0, 0
+// 	addq	%rdi, %rax
+// 	testb	%cl, %cl
+// 	jne	.LBB0_2
+// .LBB0_3:
+// 	incl	%r8d
+// .LBB0_4:
+// 	testb	%cl, %cl
+// 	jne	.LBB0_10
+// 	incq	%rdi
+// 	movl	$1, %r8d
+// .LBB0_6:
+// 	testb	%cl, %cl
+// 	jne	.LBB0_4
+// 	je	.LBB0_3
+// 	xorl	%eax, %eax
+// 	xorl	%edx, %edx
+// 	cmpq	%rsi, %rax
+// 	jb	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	movl	%eax, %edx
+// 	xorl	%eax, %eax
+// 2:
+// 	movq	%r9, %rax
+// 	jmp	.LBB0_2
+// .LBB0_10:
+// 	xorl	%eax, %eax
+// .LBB0_11:
+// 	movq	.str@GOTPCREL(%rip), %rdi
+// 	movq	%r8, %rsi
+// 	callq	printf@PLT
+// 	xorl	%eax, %eax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

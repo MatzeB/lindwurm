@@ -14,7 +14,7 @@ filled by deferred spill placement (regalloc/deferred_spills.py)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from itertools import chain, groupby
 
@@ -456,23 +456,27 @@ def _entry_state(
             ctx, block, entries, next_uses, allocated, clobbered_too=True
         )
         homes = {value: _incoming_home(ctx, block, value) for value in resident}
-    ordered = (
-        chain(
+    # The arguments of an ordinary join after the one being placed, for its
+    # ties (_argument_register()); None at a loop entry, which does not read
+    # them.
+    joining: list[Value] | None = None
+    if loop_entry:
+        # Lazy on purpose: _loop_entry_order() reads the assigned registers
+        # again for each pick, so every value sees what the ones placed
+        # before it took. Never turn it into a list up front.
+        ordered: Iterable[Value] = chain(
             _loop_entry_order(ctx, state, next_uses, resident),
             _loop_entry_order(ctx, state, next_uses, others),
         )
-        if loop_entry
-        else iter(
-            sorted(
-                entries,
-                key=lambda value: (
-                    _next_use_distance(next_uses, value),
-                    ctx.value_order[value],
-                ),
-            )
+    else:
+        joining = sorted(
+            entries,
+            key=lambda value: (
+                _next_use_distance(next_uses, value),
+                ctx.value_order[value],
+            ),
         )
-    )
-    ordered = list(ordered)
+        ordered = joining
     for position, argument in enumerate(ordered):
         pending_locations.pop(argument, None)
         reserved_units = 0
@@ -622,7 +626,7 @@ def _entry_state(
             assigned_units,
             allocated,
             reserved_units,
-            ordered[position + 1 :],
+            None if joining is None else joining[position + 1 :],
         )
         avoid_units = 0
         if loop_entry:
