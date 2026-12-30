@@ -263,14 +263,68 @@ def test_a_target_without_driver_is_refused(tmp_path: Path) -> None:
     assert loaded == ["aarch64", "aarch64.target", "x86", "x86.options"]
 
 
-def test_x86_options_are_known_by_every_spelling() -> None:
-    from cg_test import _x86_only_option  # noqa: PLC0415
+def _as_another_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compile with x86's record under another name, which counts as a
+    target other than x86 for the driver's checks of options."""
+    import cg_test  # noqa: PLC0415
+    from x86.driver import X86_DRIVER  # noqa: PLC0415
 
-    assert _x86_only_option(["f.ll", "--no-select-diamonds"]) == (
-        "--no-select-diamonds"
+    other = replace(X86_DRIVER, name="other")
+    monkeypatch.setattr(cg_test, "driver_for_triple", lambda _triple: other)
+
+
+def test_another_target_refuses_options_only_x86_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """By spelling, also with the default spelled out, by abbreviation with
+    a value other than the default, and for the x86 flag among the
+    LLVM-style ones."""
+    import cg_test  # noqa: PLC0415
+
+    _as_another_target(monkeypatch)
+    source = str(ROOT / "test/x86/emit/assembly_bytes.ll")
+    output = str(tmp_path / "out.s")
+    for given, named in (
+        ("--no-select-diamonds", "--no-select-diamonds"),
+        ("--scheduler=current", "--scheduler"),
+        # An abbreviation, by a value other than the default.
+        ("--sched=current", "--scheduler"),
+        ("-x86-asm-syntax=intel", "-x86-asm-syntax"),
+    ):
+        with pytest.raises(SystemExit) as exit:
+            cg_test.main([source, "-o", output, given])
+        assert exit.value.code == 2
+        assert f"error: {named} is an option of x86, not of target triple" in (
+            capsys.readouterr().err
+        )
+
+
+def test_another_target_takes_the_common_options(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """What the external backend forwards for every target passes, the
+    relocation model included."""
+    import llpc_backend  # noqa: PLC0415
+
+    _as_another_target(monkeypatch)
+    output = tmp_path / "out.s"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llpc_backend.py",
+            "-mrelocation-model",
+            "pic",
+            "-function-sections",
+            "-o",
+            str(output),
+            str(ROOT / "test/x86/emit/assembly_bytes.ll"),
+        ],
     )
-    assert _x86_only_option(["--scheduler=pressure"]) == "--scheduler"
-    assert _x86_only_option(["--verify-each", "-o", "out.s"]) is None
+    llpc_backend.main()
+    assert b".text" in output.read_bytes()
 
 
 def test_a_driver_without_debug_target_refuses_debug_info(

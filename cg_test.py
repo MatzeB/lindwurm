@@ -204,13 +204,20 @@ def _resolve_pipeline_options(
         setattr(args, dest, value)
 
 
-def _x86_only_option(arguments: list[str]) -> str | None:
-    """The first of `arguments` that is an option of the x86 pipeline."""
+def _x86_only_option(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, arguments: list[str]
+) -> str | None:
+    """An option only x86 reads that `arguments` give: by its spelling, also
+    with its default value spelled out, or else by a value other than its
+    default in `args`, as an abbreviation sets it."""
     names = x86_options.option_strings()
     for argument in arguments:
         name = argument.split("=", 1)[0]
         if name in names:
             return name
+    for dest, option in x86_options.option_dests().items():
+        if getattr(args, dest) != parser.get_default(dest):
+            return option
     return None
 
 
@@ -793,7 +800,9 @@ def main(argv: list[str] | None = None) -> None:
     except UnsupportedTargetError as error:
         sys.stderr.write(f"{llvm_ir}: {error}\n")
         sys.exit(1)
-    if driver.name != "x86" and (option := _x86_only_option([*header, *argv])):
+    if driver.name != "x86" and (
+        option := _x86_only_option(parser, args, [*header, *argv])
+    ):
         parser.error(
             f"{option} is an option of x86, not of target triple "
             f"'{triple.decode(errors='backslashreplace')}'"

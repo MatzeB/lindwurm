@@ -437,12 +437,41 @@ def capture_codegen_argument(option: str) -> bool:
     )
 
 
-def option_strings() -> frozenset[str]:
-    """Every spelling of the options of the x86 pipeline (add_options() and
-    add_more_options()), which other targets refuse."""
+# Declared with the options of the x86 pipeline for --help's order, but
+# common to every target, which reads it or not.
+COMMON_OPTIONS = frozenset({"--relocation-model"})
+# The x86 options among the LLVM-style flags of add_codegen_arguments().
+_X86_CODEGEN_OPTIONS = frozenset({"-x86-asm-syntax"})
+
+
+def _x86_actions() -> list[argparse.Action]:
     parser = argparse.ArgumentParser(add_help=False)
     add_options(parser)
     add_more_options(parser)
+    pipeline = [
+        action
+        for action in parser._actions
+        if not COMMON_OPTIONS.intersection(action.option_strings)
+    ]
+    codegen = argparse.ArgumentParser(add_help=False)
+    add_codegen_arguments(codegen)
+    return pipeline + [
+        action
+        for action in codegen._actions
+        if _X86_CODEGEN_OPTIONS.intersection(action.option_strings)
+    ]
+
+
+def option_strings() -> frozenset[str]:
+    """Every spelling of the options only x86 reads, which other targets
+    refuse: those of the x86 pipeline (add_options(), add_more_options())
+    but COMMON_OPTIONS, and the x86 ones of add_codegen_arguments()."""
     return frozenset(
-        option for action in parser._actions for option in action.option_strings
+        option for action in _x86_actions() for option in action.option_strings
     )
+
+
+def option_dests() -> dict[str, str]:
+    """The destination of each option only x86 reads, with its first
+    spelling, to tell an option given in an abbreviation by its value."""
+    return {action.dest: action.option_strings[0] for action in _x86_actions()}

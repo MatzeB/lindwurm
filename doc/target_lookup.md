@@ -28,8 +28,12 @@ line parses before the input is read, with no target loaded: the options of
 the x86 pipeline come from `x86/options.py`, which loads nothing else, and
 the options that name passes or analyses (`--stop-after`, `--run-pass`,
 `--print-analysis`, ...) are checked against the target's pipeline once it
-is known, with argparse's messages. An option of the x86 pipeline given for
-another target is refused, naming the option and the triple.
+is known, with argparse's messages. An option only x86 reads, those of its
+pipeline and `-x86-asm-syntax`, given for another target is refused, naming
+the option and the triple: by its spelling, also with the default value
+spelled out, or by a value other than its default, which is how an
+abbreviation shows. `--relocation-model` is common to all targets, which
+the external backend forwards from Clang for every one.
 
 LLVM text resolves its headers through the reader's target callback
 (`resolve_target`), before any definition uses an address space, so an
