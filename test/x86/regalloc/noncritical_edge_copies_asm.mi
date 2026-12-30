@@ -121,7 +121,6 @@ func @edge_identity scheduled {
 // .type	edge_identity,@function
 // edge_identity:
 // 	.cfi_startproc
-// 	testq	%rsi, %rsi
 // 	movq	%rdi, %rax
 // 	retq
 // .Lfunc_end2:

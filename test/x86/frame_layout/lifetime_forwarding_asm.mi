@@ -67,7 +67,6 @@ func @forward {
 // 	.cfi_startproc
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	testb	$1, %dil
 // 	movq	%rsp, %rdi
 // 	callq	use@PLT
 // 	testb	$1, %al

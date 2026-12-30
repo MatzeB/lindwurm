@@ -264,7 +264,6 @@ func @conditional scheduled registers_assigned frame_layouted frame_lowered {
 // ```output
 // func @conditional scheduled registers_assigned frame_layouted frame_lowered {
 //   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
-//     %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^yes %s
 //   ^yes(%sy:state):

@@ -43,7 +43,6 @@ func @branch_and_undef {
 // ```output
 // branch_and_undef:
 // 	.cfi_startproc
-// 	testb	$1, %dil
 // 	movl	(%rsi), %esi
 // 	movl	$1, %eax
 // 	testb	%al, %al
@@ -79,7 +78,6 @@ func @select_and_undef {
 // ```output
 // select_and_undef:
 // 	.cfi_startproc
-// 	testb	$1, %dil
 // 	cmpl	$7, (%rsi)
 // 	movl	%ecx, %eax
 // 	cmovel	%edx, %eax

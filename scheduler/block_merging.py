@@ -40,8 +40,9 @@ they are, as does the never-taken exit trap of an infinite loop
 (mir/infinite_loops.py). A predecessor that reaches both blocks may use one
 edge when both transfers carry values from the same homes. A jump table
 remaps its entries to the kept edge, and an ordinary conditional can
-become an unconditional jump. Indirect jumps without tables and exception
-or abnormal dispatch edges keep their original targets.
+become an unconditional jump; what only its condition read and has no
+effect, the compare, goes with it. Indirect jumps without tables and
+exception or abnormal dispatch edges keep their original targets.
 
 With `tails` (`CommonTails`), blocks that only end the same share those
 instructions as well, if there are at least `minimum` of them:
@@ -80,6 +81,7 @@ from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequenci
 from analysis.branch_probability import probabilities_from_weights
 from graph.loops import LoopInfo, compute_loopinfo
 from ir.ir import (
+    INVALID_BLOCK,
     Block,
     BlockEdge,
     BlockEdgeOperand,
@@ -98,6 +100,7 @@ from ir.mutate import (
 )
 from mir.arbitrary import ARBITRARY, localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
+from mir.dead_code import has_effect
 from mir.infinite_loops import never_reached
 from mir.jump_table import block_jump_table, remap_jump_table_edges
 from mir.mifunction import (
@@ -489,8 +492,28 @@ def _coalesce_edges(
         remove_edge(edge)
     if table is None:
         assert make_jump is not None and len(kept) == 1
-        invalidate_operation(source.terminator())
+        terminator = source.terminator()
+        read = [operand.value for operand in terminator.operands]
+        invalidate_operation(terminator)
         make_jump(source)
+        _remove_unread(read)
+
+
+def _remove_unread(values: list[Value]) -> None:
+    """Remove the operations that defined `values` and that nothing reads
+    any more and that have no effect, such as the compare of a conditional
+    branch that became a jump, and so on for what they read."""
+    while values:
+        owner = values.pop().owner
+        if (
+            not isinstance(owner, Operation)
+            or owner.block is INVALID_BLOCK
+            or has_effect(owner)
+            or any(result.uses for result in owner.results)
+        ):
+            continue
+        values.extend(operand.value for operand in owner.operands)
+        invalidate_operation(owner)
 
 
 def _merge(

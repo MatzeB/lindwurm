@@ -56,7 +56,6 @@ func @lost_callee_saved {
 // 	.cfi_offset %r14, -24
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 32
-// 	testb	$1, %dl
 // 	movq	%rsi, %r14
 // 	movq	%rdi, %r15
 // 	.p2align	4

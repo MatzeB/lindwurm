@@ -51,8 +51,10 @@ Two cases from one jump table can share a block. When both edges
 carry the same register, stack and state homes, the table keeps its
 entries and both case indices refer to one successor slot. The surviving
 edge gets the sum of the old slot probabilities. A conditional with two
-such edges becomes an unconditional jump. This also works for compare and
-bit-test branches selected from a switch. Computed gotos, asm-goto and
+such edges becomes an unconditional jump, and the compare that only it
+read goes, and so on for what only that read, where nothing else reads the
+flags and nothing has an effect (`has_effect()` of mir/dead_code.py). This
+also works for compare and bit-test branches selected from a switch. Computed gotos, asm-goto and
 exception or abnormal edges keep their target identity and edge count.
 
 The MIR stays in SSA form. Where the two blocks read different values from

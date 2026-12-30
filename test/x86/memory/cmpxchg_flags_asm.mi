@@ -46,7 +46,6 @@ func @cas_branch_later {
 // 	.cfi_startproc
 // 	movq	%rsi, %rax
 // 	lock	cmpxchgq	%rdx, (%rdi)
-// 	cmpq	%r8, %rcx
 // 	cmpq	%rax, %rsi
 // 	je	.LBB0_3
 // 	xorl	%eax, %eax

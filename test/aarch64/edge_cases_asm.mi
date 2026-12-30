@@ -167,7 +167,6 @@ func @twins scheduled registers_assigned {
 // twins:
 // 	mov	x0, x1
 // 	mov	x4, x1
-// 	cmp	x2, #0
 // 	add	x0, x0, x4
 // 	ret
 // ```

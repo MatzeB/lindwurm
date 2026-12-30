@@ -31,7 +31,6 @@ func @compare_and_copy {
 // compare_and_copy:
 // 	.cfi_startproc
 // 	movq	8(%rsp), %rax
-// 	testb	$1, %al
 // 	movq	%rdx, %rax
 // 	movq	%rbx, %r10
 // 	.cfi_register %rbx, %r10

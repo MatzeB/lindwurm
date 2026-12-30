@@ -1,0 +1,68 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @same_arms(i32, ptr)
+declare i32 @flags_read(i32, ptr, i32)
+}
+g = import generic
+func @same_arms {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [5]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    %4:state = g.store [volatile=true] %2, %p, %3
+    g.return
+    > ^exit %4
+  ^b(%5:state):
+    %6:state = g.store [volatile=true] %2, %p, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// same_arms:
+// 	.cfi_startproc
+// 	movz	w0, #1
+// 	str	w0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @flags_read {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [5]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [7]
+    %s:llvm<i32> = g.select %c, %y, %2
+    %3:llvm<i32> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    %5:state = g.store [volatile=true] %s, %p, %4
+    g.return
+    > ^exit %5, %3
+  ^b(%6:state):
+    %7:state = g.store [volatile=true] %s, %p, %6
+    g.return
+    > ^exit %7, %3
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// flags_read:
+// 	.cfi_startproc
+// 	movz	w3, #7
+// 	cmp	w0, #5
+// 	cset	w0, eq
+// 	cmp	w0, #0
+// 	csel	w2, w2, w3, ne
+// 	mov	w3, wzr
+// 	str	w2, [x1]
+// 	mov	w0, w3
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -38,7 +38,6 @@ func @colored scheduled registers_assigned frame_layouted frame_lowered {
 // func @colored scheduled registers_assigned frame_layouted frame_lowered {
 //   ^entry(%s:state, %x:x.rdi<sub_32bit>, %in:x.rsi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
 //     %body:x.gr64[x.rsp], %unused:x.eflags, %init:state = x.SUB64ri32 [8] %sp:x.gr64, %s:state
-//     %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^yes %init
 //   ^yes(%sy:state):
