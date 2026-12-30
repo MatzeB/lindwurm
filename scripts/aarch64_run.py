@@ -2,7 +2,7 @@
 """Link AArch64 Linux code and run it under QEMU.
 
     nix develop .#aarch64 -c python scripts/aarch64_run.py FILE...
-        [--dynamic] [--one-insn-per-tb] [-- ARGUMENT...]
+        [--dynamic] [--cxx] [--one-insn-per-tb] [-- ARGUMENT...]
 
 Links the files, assembly (`.s`, for the same processor), objects (`.o`)
 or LLVM IR (`.ll`, which `llc -mtriple=aarch64-linux-gnu -mcpu=neoverse-v2`
@@ -55,7 +55,12 @@ def tools() -> Tools | None:
 
 
 def link(
-    tools: Tools, inputs: Sequence[Path], output: Path, *, dynamic: bool = False
+    tools: Tools,
+    inputs: Sequence[Path],
+    output: Path,
+    *,
+    dynamic: bool = False,
+    cxx: bool = False,
 ) -> None:
     """Link `inputs` into the program `output`; raises CalledProcessError
     with the tools' messages where one of them fails."""
@@ -72,7 +77,8 @@ def link(
     static = [] if dynamic else ["-static", f"-L{tools.static_libraries}"]
     # The assembler takes the instructions of the processor llc and our
     # backend compile for, LSE and RCPC among them.
-    _run([tools.cc, *CC_OPTIONS, *static, *objects, "-o", str(output)])
+    libraries = ["-lstdc++"] if cxx else []
+    _run([tools.cc, *CC_OPTIONS, *static, *objects, *libraries, "-o", str(output)])
 
 
 def run(
@@ -105,7 +111,11 @@ def main(argv: list[str] | None = None) -> int:
         arguments, program_arguments = arguments[:at], arguments[at + 1 :]
     dynamic = "--dynamic" in arguments
     single = "--one-insn-per-tb" in arguments
-    inputs = [Path(a) for a in arguments if a not in ("--dynamic", "--one-insn-per-tb")]
+    inputs = [
+        Path(a)
+        for a in arguments
+        if a not in ("--dynamic", "--cxx", "--one-insn-per-tb")
+    ]
     found = tools()
     if found is None or not inputs:
         print(__doc__, file=sys.stderr)
@@ -113,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as directory:
         program = Path(directory) / "program"
         try:
-            link(found, inputs, program, dynamic=dynamic)
+            link(found, inputs, program, dynamic=dynamic, cxx="--cxx" in arguments)
         except subprocess.CalledProcessError as error:
             sys.stderr.buffer.write(error.stderr or b"")
             return 2

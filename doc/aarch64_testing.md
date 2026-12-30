@@ -25,6 +25,10 @@ library prefix; a static one needs nothing at all.
 
 ## Running a program
 
+Pass `--cxx` (or `cxx=True` to `link()`) for C++ exception tests. The
+cross driver links libstdc++ after the objects. Static links use the
+DWARF unwinder from libgcc_eh.
+
 `scripts/aarch64_run.py FILE...` links assembly, objects or LLVM IR
 (compiled by `llc -mcpu=neoverse-v2` first) into a program, statically
 unless `--dynamic`, runs it under QEMU and exits with its status. The run
