@@ -10,6 +10,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
+from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import I_PtrAdd
 from isel.isel import (
@@ -64,7 +65,14 @@ from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
-from .leaf import CARRIERS, boundary, call_locations, check_leaf_types, leaf_convention
+from .leaf import (
+    CARRIERS,
+    boundary,
+    call_locations,
+    check_leaf_types,
+    leaf_convention,
+    only_without_code,
+)
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
 from .stack import (
@@ -708,6 +716,8 @@ def _check_operation(
         return
     if before_legalization and op.name in (ops.I_UndefValue, ops.I_PoisonValue):
         return
+    if op.results and all(only_without_code(v) for v in op.results):
+        return
     if op.name in (ops.I_Load, ops.I_Store):
         access = op.props(ops.MemoryAccessProperties)
         data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
@@ -735,7 +745,11 @@ def _check_operation(
                 and g.value_type(args[0]) == typ
             ):
                 return
-        if name.split(".")[:2] == ["llvm", "va_end"]:
+        if (
+            name.split(".")[:2] == ["llvm", "va_end"]
+            or is_discarded_intrinsic(name)
+            or is_lifetime_marker(name)
+        ):
             return
         if (
             name.split(".")[:2] == ["llvm", "va_start"]
@@ -948,9 +962,12 @@ def _effects(
     initial = previous_call = states[entry.arguments[0]]
     for op in order:
         if op.name is ops.I_BuiltinCall:
-            if not any(v.type is type_state for v in op.results):
+            # Intrinsics without code pass their state on; some have none
+            # (isel/call_state.py).
+            source = optional_input_state(op)
+            if source is None or not any(v.type is type_state for v in op.results):
                 continue
-            state = states[input_state(op)]
+            state = states[source]
             if op.props(ops.BuiltinCallProperties).callee_name.split(".")[:2] == [
                 "llvm",
                 "va_start",

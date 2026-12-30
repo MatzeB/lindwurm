@@ -45,6 +45,12 @@ available to prove that the function needs no guard. The unconditional
 request `sspreq`, stack probing (`probe-stack`) and register clearing
 (`zero-call-used-regs`) are refused by name.
 
+Intrinsics that make no code, `llvm.assume` and the others of
+`isel/discarded_intrinsics.py`, and the lifetime markers are dropped as on
+x86: selection passes their state on, and a value only they read (the
+metadata of a scope declaration, a condition) is neither checked nor
+selected. Stack coloring does not read the markers yet.
+
 A frameless leaf uses the assembler's initial unwind rules for SP and
 LR. Emit `.cfi_startproc` and `.cfi_endproc` on both systems unless the
 function has `nounwind`, no `uwtable` and no personality. Refuse `naked`

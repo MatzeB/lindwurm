@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes, call_argument_types
 from isel.calling_convention import CallingConvention, StackBlock
+from isel.discarded_intrinsics import is_discarded_intrinsic
 from isel.extensions import ExtensionKind
 from isel.generic_print import type_text
 from isel.legalize import (
@@ -93,8 +94,22 @@ def check_leaf_types(function: MIFunction) -> None:
                 _width(function, "block argument", arg)
         for op in block.operations:
             for value in op.results:
-                if value.type is not type_state:
+                if value.type is not type_state and not only_without_code(value):
                     _width(function, op.name.name, value)
+
+
+def only_without_code(value: Value) -> bool:
+    """Whether only intrinsics that make no code read `value`, as the
+    metadata of `llvm.experimental.noalias.scope.decl`. It is not
+    selected."""
+    return bool(value.uses) and all(
+        isinstance(use, OpOperand)
+        and use.owner.name is ops.I_BuiltinCall
+        and is_discarded_intrinsic(
+            use.owner.props(ops.BuiltinCallProperties).callee_name
+        )
+        for use in value.uses
+    )
 
 
 # ABI numbers are independent of TableGen's allocation order.

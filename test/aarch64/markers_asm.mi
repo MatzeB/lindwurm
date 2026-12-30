@@ -1,0 +1,62 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @use(ptr)
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
+declare i32 @scoped(i32) nounwind
+declare void @unused() nounwind
+}
+g = import generic
+func @scoped {
+  attributes nounwind
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
+    %2:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %a, %0
+    %3:state = g.store [align=4] %n, %a, %2
+    %use:llvm<ptr> = g.global [@use]
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %3
+    %v:llvm<i32>, %5:state = g.load [align=4] %a, %4
+    %6:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %a, %5
+    %7:llvm<metadata> = g.metadata_as_value
+    %8:state = g.builtin_call [callee_name="llvm.experimental.noalias.scope.decl", function_type=llvm<"void (metadata)">] %7, %6
+    %9:state = g.builtin_call [callee_name="llvm.sideeffect", function_type=llvm<"void ()">] %8
+    %10:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %n, %10
+    g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %c
+    g.return
+    > ^exit %9, %v
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// scoped:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	add	x1, sp, #0
+// 	str	w0, [x1]
+// 	mov	x0, x1
+// 	bl	use
+// 	add	x0, sp, #0
+// 	ldr	w0, [x0]
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// ```
+func @unused {
+  attributes nounwind
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=1, allocated_type=llvm<[16 x i8]>] %1
+    %2:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %a, %0
+    %3:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %a, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// unused:
+// 	ret
+// ```
