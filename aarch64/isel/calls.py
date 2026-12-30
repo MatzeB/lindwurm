@@ -3,7 +3,15 @@ and incoming stack arguments, the link register, return values."""
 
 from __future__ import annotations
 
-from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
+from ir.ir import (
+    Block,
+    BlockEdge,
+    BlockEdgeOperand,
+    Operation,
+    OpOperand,
+    Value,
+    value_block,
+)
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
@@ -55,12 +63,18 @@ from ..gen import registers as r
 from ..gen.instructions import (
     I_RET,
     I_XPACI,
+    ANDXriProperties,
     I_ADDXri,
     I_ADDXrs,
+    I_ANDXri,
     I_ORRWrs,
+    I_SBFMXri,
+    I_UBFMXri,
+    SBFMXriProperties,
+    UBFMXriProperties,
 )
 from ..instruction_lists import LOADS, STORES
-from ..operands import PageReference
+from ..operands import PageReference, decode_logical
 from ..policy import AArch64Policy
 from ..stack import (
     READ_FP,
@@ -579,9 +593,10 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
     _keep_saves(ctx, edge, lr)
 
 
-def _reads_upper_half(value: Value) -> bool:
-    """Whether a selected read of `value`, directly or through the block
-    arguments it reaches, takes the whole X register."""
+def _upper_half_readers(value: Value, found: dict[Value, None]) -> None:
+    """Add to `found` `value` and the W block arguments it reaches whose
+    selected readers take all of X; an X block argument counts as such a
+    reader of the value passed to it."""
     pending = [value]
     seen = {value}
     while pending:
@@ -590,8 +605,8 @@ def _reads_upper_half(value: Value) -> bool:
             if isinstance(use, BlockEdgeOperand):
                 argument = use.owner.dest.arguments[use.number]
                 if getattr(argument.type, "subregister_index", None) is None:
-                    return True
-                if argument not in seen:
+                    found[current] = None
+                elif argument not in seen:
                     seen.add(argument)
                     pending.append(argument)
                 continue
@@ -600,24 +615,39 @@ def _reads_upper_half(value: Value) -> bool:
             if (
                 isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))
                 and constraint.subregister_index is None
+                and not _reads_low_half(use.owner)
             ):
-                return True
+                found[current] = None
+
+
+def _reads_low_half(reader: Operation) -> bool:
+    """Whether an X instruction reads no bit of its source above 31: a
+    bitfield move whose field ends below bit 32, either form, or an AND
+    whose mask lies below bit 32."""
+    if reader.name is I_SBFMXri:
+        return reader.props(SBFMXriProperties).imms <= 31
+    if reader.name is I_UBFMXri:
+        return reader.props(UBFMXriProperties).imms <= 31
+    if reader.name is I_ANDXri:
+        mask = decode_logical(reader.props(ANDXriProperties).imm, 64)
+        return mask is not None and mask >> 32 == 0
     return False
 
 
 def clean_call_results(ctx: Context) -> None:
-    """Clear the upper half of each trusted narrow call result whose
-    selected reads need all of X: one W move after the call, which all its
-    readers take. Selection forwards such a result as a W value through
-    extensions, truncations and block arguments, so the question is asked
-    of the selected readers, once selection is complete."""
+    """Clear the upper half of trusted narrow call results where a selected
+    read needs all of X. Selection forwards such a result as a W value
+    through extensions, truncations and block arguments, so the question is
+    asked of the selected readers, once selection is complete: one W move
+    clears the result after the call, or the W block argument at the join it
+    reaches, for all readers there."""
+    found: dict[Value, None] = {}
     for value in ctx.trusted_results:
-        if not _reads_upper_half(value):
-            continue
+        _upper_half_readers(value, found)
+    for value in found:
         uses = list(value.uses)
-        call = value.owner
-        assert isinstance(call, Operation)
-        ctx.block = call.block
+        owner = value.owner
+        ctx.block = owner if isinstance(owner, Block) else value_block(value)
         clean = _instruction(ctx, I_ORRWrs, None, value, shift=0)
         for use in uses:
             use.set(clean)
