@@ -43,13 +43,13 @@ use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
 use crate::regalloc::support::block_pressure;
+use crate::scheduler::pressure::operand_tied_result;
+use crate::scheduler::pressure::{PressureBank, compute_liveness, x86_pressure_banks};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::operands::{AddressTarget, Relocation};
 use crate::x86::policy::X86Policy;
-use crate::x86::schedule::pressure::operand_tied_result;
-use crate::x86::schedule::pressure::{PressureBank, compute_liveness, x86_pressure_banks};
 
 /// The associative kind of an operation (name and width) with the indices of its operand pair.
 type Family = ((&'static str, u32), usize, usize);

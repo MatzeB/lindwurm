@@ -10,13 +10,13 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::regalloc::support::DEFAULT_MAX_FREQUENCY;
 use crate::regalloc::support::assigned_register;
+use crate::scheduler::adjacency::{adjacent, requested_pairs};
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::access::{owner_of, value_of_operand};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::RegisterUnits;
-use crate::x86::schedule::adjacency::{adjacent, requested_pairs};
-use crate::x86::schedule::normal::clobbered_register_units;
 
 pub type Adjacency<'a> = Option<&'a dyn Fn(&Context, OperationId, OperationId) -> bool>;
 

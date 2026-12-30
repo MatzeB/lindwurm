@@ -12,6 +12,7 @@ use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::regalloc::post_regalloc_liveness::RegisterLivenessQuery;
 use crate::regalloc::support::assigned_register;
 use crate::regalloc::support::operand_constraints;
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::access::value_of_operand;
 use crate::x86::access::{block_of, operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
@@ -19,7 +20,6 @@ use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::*;
-use crate::x86::schedule::normal::clobbered_register_units;
 
 fn constraint_of(cx: &Context, operation: OperationId, number: usize) -> Option<Type> {
     cx.properties::<OperationProperties>(operation)?
@@ -156,8 +156,7 @@ fn operand_is_tied(cx: &Context, operation: OperationId, number: usize) -> bool 
         return false;
     };
     if property(cx, operation, "asm").is_some() {
-        return crate::x86::schedule::pressure::operand_tied_result(cx, operation, number)
-            .is_some();
+        return crate::scheduler::pressure::operand_tied_result(cx, operation, number).is_some();
     }
     opcode.info().operands().iter().any(|spec| {
         matches!(spec, crate::x86::instructions::OperandSpec::WriteRegister { tied_to: Some(t), .. } if usize::from(*t) == number)

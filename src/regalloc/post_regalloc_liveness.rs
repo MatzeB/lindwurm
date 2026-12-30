@@ -11,10 +11,10 @@ use crate::hash::HashMap;
 use crate::ir::{BlockId, OperationId};
 use crate::mir::Context;
 use crate::regalloc::support::assigned_register;
+use crate::scheduler::edge_moves::step_backward;
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::access::value_of_operand;
-use crate::x86::edge_moves::step_backward;
 use crate::x86::registers::{Register, RegisterUnits};
-use crate::x86::schedule::normal::clobbered_register_units;
 
 fn and(a: RegisterUnits, b: RegisterUnits) -> RegisterUnits {
     let mut result = a;

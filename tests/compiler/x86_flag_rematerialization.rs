@@ -2,13 +2,13 @@
 
 use llparse::ir::OperandOwner;
 use llparse::mir::{Context, MIFunction};
+use llparse::scheduler::normal::{Registers, schedule_function};
 use llparse::x86::access::value_of_operand;
 use llparse::x86::extension_analysis::{opcode_of, property};
 use llparse::x86::instructions::{
     ADC32rr, ADD32ri, CMOV32rr, CMP8ri, LOCK_SUB32mr, SETCCr, TEST8rr,
 };
 use llparse::x86::operands::{CondCode, PropValue};
-use llparse::x86::schedule::normal::{Registers, schedule_function};
 use llparse::x86::schedule::unspillable_registers;
 
 const HEADER: &str = "target triple = \"x86_64-unknown-linux-gnu\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\nx = import x86\n";

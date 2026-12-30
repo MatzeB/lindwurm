@@ -32,11 +32,11 @@ use crate::graph::loops::LoopId;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, Type};
+use crate::scheduler::normal::clobbered_register_units;
+use crate::scheduler::pressure::compute_liveness;
 use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
 use crate::x86::regalloc::hooks;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits, UNIT_COUNT};
-use crate::x86::schedule::normal::clobbered_register_units;
-use crate::x86::schedule::pressure::compute_liveness;
 use std::rc::Rc;
 
 /// The type of a value in `register_class` that holds `value`, such as a block argument the
@@ -67,7 +67,7 @@ fn block_demand(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
-    bank: &crate::x86::schedule::pressure::PressureBank,
+    bank: &crate::scheduler::pressure::PressureBank,
     read: &HashSet<ValueId>,
 ) -> Option<usize> {
     let mut live: HashSet<ValueId> = HashSet::default();

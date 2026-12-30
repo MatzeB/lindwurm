@@ -3,7 +3,7 @@
 use llparse::hash::HashMap;
 use llparse::ir::BlockId;
 use llparse::mir::{Context, MIFunction};
-use llparse::x86::block_merging::{CommonTails, make_jump, merge_identical_blocks};
+use llparse::scheduler::block_merging::{CommonTails, make_jump, merge_identical_blocks};
 
 fn returns() -> (Context, MIFunction) {
     let path = concat!(

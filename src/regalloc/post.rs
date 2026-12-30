@@ -321,7 +321,7 @@ fn registers_live_after(
     let mut after = HashMap::default();
     for &operation in cx.block(block).operations().iter().rev() {
         after.insert(operation, live);
-        live = crate::x86::edge_moves::step_backward(cx, operation, live);
+        live = crate::scheduler::edge_moves::step_backward(cx, operation, live);
     }
     after
 }

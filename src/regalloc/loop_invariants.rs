@@ -27,8 +27,8 @@ use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::registers::{RegisterClass, RegisterUnits};
-use crate::x86::schedule::normal::clobbered_register_units;
 
 /// A header argument standing in for a value throughout `loop_id`: `value` is what the edge into
 /// the loop passes it, holding the same bits.
@@ -130,7 +130,7 @@ pub fn carry_loop_invariants(
     cx: &mut Context,
     function: &MIFunction,
     pressure: &RegisterPressure,
-    liveness: &crate::x86::schedule::pressure::Liveness,
+    liveness: &crate::scheduler::pressure::Liveness,
     loop_info: &LoopInfo<BlockId>,
     frequencies: &BlockFrequencyInfo<BlockId>,
     register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>,

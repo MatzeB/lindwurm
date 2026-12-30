@@ -717,7 +717,7 @@ pub fn parse_driver_options(
             }
             "--layout-ties" => {
                 let text = value(&mut iter)?;
-                let ties = crate::x86::block_layout::LayoutTies::named(&text).ok_or_else(|| {
+                let ties = crate::scheduler::block_layout::LayoutTies::named(&text).ok_or_else(|| {
                     Message(format!(
                         "{name}: '{text}' is not one of not-taken, taken, taken-diamonds, ladders"
                     ))
@@ -2180,7 +2180,7 @@ fn run_stage(
                              second: crate::ir::OperationId| {
                     fusion.should_schedule_adjacent(cx, first, second)
                 };
-                let adjacency: crate::x86::edge_moves::Adjacency =
+                let adjacency: crate::scheduler::edge_moves::Adjacency =
                     if fusion.enabled() { Some(&fused) } else { None };
                 let mir::Module {
                     contexts,
@@ -2188,7 +2188,7 @@ fn run_stage(
                     ..
                 } = module;
                 let context = &mut contexts[function];
-                crate::x86::edge_moves::hoist_edge_moves(
+                crate::scheduler::edge_moves::hoist_edge_moves(
                     context,
                     &functions[function],
                     adjacency,
@@ -2258,7 +2258,7 @@ fn run_stage(
                     ..
                 } = module;
                 let context = &mut contexts[function];
-                crate::x86::tail_duplication::duplicate_indirect_branches(
+                crate::scheduler::tail_duplication::duplicate_indirect_branches(
                     context,
                     &mut functions[function],
                     policy.indirect_tail_duplication,
@@ -2305,7 +2305,7 @@ fn run_stage(
                     ..
                 } = module;
                 let context = &mut contexts[function];
-                crate::x86::tail_duplication::duplicate_return_blocks_allocated(
+                crate::scheduler::tail_duplication::duplicate_return_blocks_allocated(
                     context,
                     &mut functions[function],
                     policy.tail_duplication,
@@ -2345,7 +2345,7 @@ fn run_stage(
                     ..
                 } = module;
                 if policy.merge_blocks {
-                    crate::x86::block_merging::x86_merge_identical_blocks(
+                    crate::scheduler::block_merging::x86_merge_identical_blocks(
                         &mut contexts[function],
                         &mut functions[function],
                         policy.common_tails,
@@ -2371,7 +2371,7 @@ fn run_stage(
                     ..
                 } = module;
                 let context = &mut contexts[function];
-                crate::x86::block_layout::layout_blocks(
+                crate::scheduler::block_layout::layout_blocks(
                     context,
                     &mut functions[function],
                     &policy,
@@ -2392,7 +2392,7 @@ fn run_stage(
                 ..
             } = module;
             let context = &mut contexts[function];
-            crate::x86::tail_duplication::duplicate_branch_tails(
+            crate::scheduler::tail_duplication::duplicate_branch_tails(
                 context,
                 &mut functions[function],
                 policy.branch_tail_duplication,
@@ -2410,7 +2410,7 @@ fn run_stage(
                 ..
             } = module;
             let context = &mut contexts[function];
-            crate::x86::tail_duplication::duplicate_jump_targets(
+            crate::scheduler::tail_duplication::duplicate_jump_targets(
                 context,
                 &mut functions[function],
                 policy.tail_duplication,
@@ -2423,7 +2423,7 @@ fn run_stage(
                 .map_err(Message)?
                 .bare_return_copies;
             if enabled {
-                crate::x86::tail_duplication::duplicate_return_targets(
+                crate::scheduler::tail_duplication::duplicate_return_targets(
                     &mut module.contexts[function],
                     f,
                 )

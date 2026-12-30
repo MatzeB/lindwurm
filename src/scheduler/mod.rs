@@ -1,1 +1,9 @@
+pub(crate) mod adjacency;
+pub mod block_layout;
 pub mod block_merging;
+pub mod edge_moves;
+pub(crate) mod flag_producers;
+pub mod normal;
+pub(crate) mod pressure;
+pub(crate) mod pressure_schedule;
+pub mod tail_duplication;

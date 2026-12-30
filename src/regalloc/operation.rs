@@ -1870,7 +1870,7 @@ fn reserved_assign(
     let mut units = if is_call {
         RegisterUnits::EMPTY
     } else {
-        crate::x86::schedule::normal::clobbered_register_units(env.cx, operation)
+        crate::scheduler::normal::clobbered_register_units(env.cx, operation)
     };
     for &result in fixed {
         let Type::Register(constraint) = &env.cx.value(result).ty else {

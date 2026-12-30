@@ -557,7 +557,7 @@ fn wrong_edge_copy_after_reparse() {
     let f = &m.functions[0];
     let cx = &mut m.contexts[0];
     let before = snapshot_value_flow(cx, f);
-    crate::x86::edge_moves::hoist_edge_moves(
+    crate::scheduler::edge_moves::hoist_edge_moves(
         cx,
         f,
         None,

@@ -1891,7 +1891,7 @@ impl<'a> Emitter<'a> {
             .any(|(index, &edge)| {
                 self.cx.edge(edge).dest == dest
                     && !self.bridges.iter().any(|(e, _)| *e == edge)
-                    && crate::x86::block_layout::can_fall_through(self.cx, source, index)
+                    && crate::scheduler::block_layout::can_fall_through(self.cx, source, index)
             })
     }
 

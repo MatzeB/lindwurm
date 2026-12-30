@@ -4,11 +4,11 @@ use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::{Context, MIFunction};
 use crate::regalloc::support::assigned_register;
 use crate::regalloc::support::operand_constraints;
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::access::value_of_operand;
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::*;
 use crate::x86::registers::R_EFLAGS;
-use crate::x86::schedule::normal::clobbered_register_units;
 
 /// `COMPARISON_OF_SUBTRACTION.values()` and the byte and word comparisons and tests.
 const REPEATABLE_COMPARISONS: [Opcode; 16] = [

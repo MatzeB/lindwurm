@@ -19,12 +19,12 @@ use super::support::{assigned_register, operand_constraints as constraints_of};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, IdMap, IdSet, OperationId, ValueId};
 use crate::mir::{Context, MIFunction, Type};
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::access::{block_of, value_block, value_of_operand};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::regalloc::hooks;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
-use crate::x86::schedule::normal::clobbered_register_units;
 
 /// Whether a rematerializable `original` is worth a register that the calls ahead leave, although
 /// it could be recreated behind each: an address that the calls would have recreated often enough

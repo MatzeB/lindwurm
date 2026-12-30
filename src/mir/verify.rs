@@ -1431,7 +1431,7 @@ impl MIFunction {
                                 .has_trait(crate::x86::instructions::traits::CLOBBERS)
                         });
                 let written = if clobbers || results.iter().any(|&r| !units(r).is_empty()) {
-                    crate::x86::schedule::normal::clobbered_register_units(c, operation)
+                    crate::scheduler::normal::clobbered_register_units(c, operation)
                 } else {
                     RegisterUnits::EMPTY
                 };

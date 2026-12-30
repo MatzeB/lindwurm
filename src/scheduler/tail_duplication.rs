@@ -12,7 +12,7 @@ use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::definition_order::sort_incoming_edges;
 use crate::mir::emitted_blocks::{emits_nothing, emitted_blocks};
 use crate::mir::{Context, FunctionProperty, MIFunction};
-use crate::x86::block_layout::forwarding_blocks;
+use crate::scheduler::block_layout::forwarding_blocks;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{ControlFlow, RET64};
 use crate::x86::passes::{

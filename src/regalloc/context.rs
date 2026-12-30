@@ -12,13 +12,13 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, OperationProperties, Type};
+use crate::scheduler::normal::clobbered_register_units;
+use crate::scheduler::pressure::{LiveValues, Liveness, PressureBank};
 use crate::x86::access::{operand_values, owner_of, value_of_operand};
 use crate::x86::placement::is_frame_ready;
 use crate::x86::regalloc::evex::EvexForms;
 use crate::x86::regalloc::hooks::SlotId;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits, UNIT_COUNT};
-use crate::x86::schedule::normal::clobbered_register_units;
-use crate::x86::schedule::pressure::{LiveValues, Liveness, PressureBank};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -137,7 +137,7 @@ pub(super) struct Transfer {
 pub(crate) struct RegAllocContext {
     /// Private to allocation. Pressure, invariant selection and flow share it.
     /// Carrying rebuilds it once after edits. Allocation adds no blocks.
-    pub(super) liveness: crate::x86::schedule::pressure::Liveness,
+    pub(super) liveness: crate::scheduler::pressure::Liveness,
     pub(super) unallocatable_units: RegisterUnits,
     pub(super) unallocatable_modeled: Vec<Register>,
     /// Target hooks that depend on the function (x86/regalloc.py `_NarrowMoves`).
@@ -245,7 +245,7 @@ type JoinClaims = (usize, Rc<Vec<(ValueId, RegisterUnits)>>);
 
 impl RegAllocContext {
     pub(crate) fn new(
-        liveness: crate::x86::schedule::pressure::Liveness,
+        liveness: crate::scheduler::pressure::Liveness,
         unallocatable_units: RegisterUnits,
         unallocatable_modeled: Vec<Register>,
         moves: Moves,
@@ -358,7 +358,7 @@ pub(super) fn operand_constraint_of(
 
 /// The result tied to operand `number` (Python `constraint.tied_to` of an operand).
 pub(super) fn tied_result_of(cx: &Context, operation: OperationId, number: usize) -> Option<usize> {
-    crate::x86::schedule::pressure::operand_tied_result(cx, operation, number)
+    crate::scheduler::pressure::operand_tied_result(cx, operation, number)
 }
 
 /// The operand a result is tied to (Python `result.type.tied_to`).

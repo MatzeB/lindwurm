@@ -1003,8 +1003,8 @@ mod tests {
     use super::super::context::{Moves, stand_in};
     use super::*;
     use crate::mir::{ClassConstraint, MIFunction, new_context};
+    use crate::scheduler::pressure::Liveness;
     use crate::x86::registers::CLS_GR64;
-    use crate::x86::schedule::pressure::Liveness;
 
     /// Matching registers still require a store for an argument with its own slot.
     #[test]

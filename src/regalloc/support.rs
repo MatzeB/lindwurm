@@ -8,14 +8,12 @@ use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::generic::{Arbitrary, GenericOp, GenericProps};
 use crate::mir::state::{arbitrary_state, is_arbitrary};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
+use crate::scheduler::pressure::{LiveValues, Liveness, PressureBank, compute_liveness, pressure};
 use crate::x86::access::value_of_operand;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{Opcode, OperandSpec};
 use crate::x86::operands::{PropValue, default_properties};
 use crate::x86::registers::{Register, RegisterClass};
-use crate::x86::schedule::pressure::{
-    LiveValues, Liveness, PressureBank, compute_liveness, pressure,
-};
 use std::hash::Hash;
 
 // ---- from support

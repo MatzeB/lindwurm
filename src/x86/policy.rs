@@ -2,7 +2,7 @@
 //! subtarget features and the size attributes, from the function's LLVM attributes.
 use super::features::{Features, subtarget_features};
 use crate::debuginfo::metadata::module_flag;
-use crate::x86::block_layout::LayoutTies;
+use crate::scheduler::block_layout::LayoutTies;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectFormat {

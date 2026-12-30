@@ -33,14 +33,14 @@ use crate::mir::generic::{GenericOp, GenericTrait};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction};
 use crate::regalloc::support::assigned_register;
+use crate::scheduler::adjacency::MacroFusion;
+use crate::scheduler::normal::{clobbered_register_units, is_state};
 use crate::x86::access::{owner_of, value_of_operand};
 use crate::x86::cmov_conversion::instruction_latency;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::RegisterUnits;
-use crate::x86::schedule::adjacency::MacroFusion;
-use crate::x86::schedule::normal::{clobbered_register_units, is_state};
 
 /// Whether the target wants two operations kept adjacent (macro fusion).
 type Adjacent<'a> = Option<&'a dyn Fn(&Context, OperationId, OperationId) -> bool>;

@@ -2683,8 +2683,8 @@ fn slot_cost_keeps_first_pending_edge_order() {
     use crate::graph::block_frequency::BlockFrequencyInfo;
     use crate::graph::loops::{compute_loopinfo, loop_regions};
     use crate::mir::{ClassConstraint, MIFunction, new_context};
+    use crate::scheduler::pressure::compute_liveness;
     use crate::x86::registers::CLS_GR64;
-    use crate::x86::schedule::pressure::compute_liveness;
     use std::rc::Rc;
 
     let mut cx = new_context();

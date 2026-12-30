@@ -21,6 +21,7 @@ use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 use crate::regalloc::support::assigned_register;
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::access::operand_value;
 use crate::x86::callee_saves::{PUSH_ORDER, register_operand, register_result};
 use crate::x86::extension_analysis::{immediate_number, memory_property, opcode_of};
@@ -29,7 +30,6 @@ use crate::x86::instructions::{
     STACK_PROBE_FIXED, SUB64ri32, XCHG64rr, traits,
 };
 use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
-use crate::x86::schedule::normal::clobbered_register_units;
 
 use crate::asm_emit::cfi::{CfiDirective, CfiKind, CfiRows};
 use crate::asm_emit::unwind_rows::{Order, solve};

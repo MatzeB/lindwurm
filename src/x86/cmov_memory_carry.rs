@@ -5,11 +5,11 @@ use crate::graph::dominance::DominatorTree;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, GenericOp, Type};
+use crate::scheduler::adjacency::{lea_step, single_address};
 use crate::x86::access::{block_of, operand_value, owner_of, value_block, value_of_operand};
 use crate::x86::extension_analysis::{immediate_number, opcode_of};
 use crate::x86::instructions::{ADD64ri32, AddressKind, OperandSpec, SUB64ri32, traits};
 use crate::x86::operands::{AddressTarget, Relocation};
-use crate::x86::schedule::adjacency::{lea_step, single_address};
 use num_bigint::BigInt;
 
 /// A frame slot's unique name identifies the object within this function.

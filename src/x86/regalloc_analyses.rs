@@ -6,9 +6,9 @@
 use crate::mir::notes::Notes;
 use crate::mir::{Context, MIFunction};
 use crate::regalloc::analyses::{flow_notes, pressure_notes};
+use crate::scheduler::pressure::x86_pressure_banks;
 use crate::x86::policy::X86Policy;
 use crate::x86::regalloc::hooks::copy_register_class;
-use crate::x86::schedule::pressure::x86_pressure_banks;
 
 /// `regalloc.pressure`: the demand of each bank at each instruction.
 pub fn x86_pressure_notes(

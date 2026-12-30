@@ -143,7 +143,7 @@ fn hoist_shift(cx: &mut Context, block: BlockId, dominators: &DominatorTree<Bloc
     let mut query = RegisterLivenessQuery::new([register]);
     let mut live = query.live_out(cx, other_dest);
     for &operation in cx.block(other_dest).operations().iter().rev() {
-        live = crate::x86::edge_moves::step_backward(cx, operation, live);
+        live = crate::scheduler::edge_moves::step_backward(cx, operation, live);
         live = live.without(&live.without(&units));
     }
     if live.intersects(&units) {

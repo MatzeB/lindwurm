@@ -245,7 +245,9 @@ pub(crate) fn jump_predecessors(
             // A jump-only block: its predecessors pass its arguments.
             let values: Vec<Option<ValueId>> = values
                 .iter()
-                .map(|v| v.map(|v| crate::x86::block_layout::forwarded_value(context, v, source)))
+                .map(|v| {
+                    v.map(|v| crate::scheduler::block_layout::forwarded_value(context, v, source))
+                })
                 .collect();
             for &e in context.block(source).incoming() {
                 let edge = context.edge(e);

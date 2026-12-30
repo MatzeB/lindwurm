@@ -8,13 +8,13 @@ use crate::graph::loops::{LoopId, LoopInfo};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::{Context, FunctionProperty, MIFunction, OperationProperties, Type};
 use crate::regalloc::support::bounded_weight;
+use crate::scheduler::pressure::compute_liveness;
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{
     AVX_SET0, AVX512_512_SET0, ControlFlow, VZEROALL, VZEROUPPER, VZEROUPPER_INTRINSIC, traits,
 };
 use crate::x86::operands::PropValue;
 use crate::x86::registers::{CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15};
-use crate::x86::schedule::pressure::compute_liveness;
 
 /// The classes of values that may have nonzero bits above the low 128: YMM registers, the 32 of
 /// EVEX instructions among them, and ZMM registers.
@@ -198,7 +198,7 @@ fn site(
     cx: &Context,
     block: BlockId,
     inside: bool,
-    liveness: &crate::x86::schedule::pressure::Liveness,
+    liveness: &crate::scheduler::pressure::Liveness,
 ) -> Option<OperationId> {
     let operations = cx.block(block).operations();
     if operations.is_empty() {
@@ -254,7 +254,7 @@ fn join_entry_sites(
     let loops = am.get_analysis((cx, function), crate::mir::analyses::loops);
     let frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
     let states = dirty_states(cx, function, blocks, sites);
-    let mut liveness: Option<crate::x86::schedule::pressure::Liveness> = None;
+    let mut liveness: Option<crate::scheduler::pressure::Liveness> = None;
     let mut selected: Vec<OperationId> = Vec::new();
     let in_inner_loop = |b: BlockId| {
         loops
@@ -403,7 +403,7 @@ fn loop_entry_sites(
         return Vec::new();
     }
     let frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
-    let mut liveness: Option<crate::x86::schedule::pressure::Liveness> = None;
+    let mut liveness: Option<crate::scheduler::pressure::Liveness> = None;
     let mut indices: HashMap<LoopId, Option<DemandPlacementIndex<BlockId>>> = HashMap::default();
     let mut budget = PlacementBudget::default();
     let mut sites: Vec<OperationId> = Vec::new();

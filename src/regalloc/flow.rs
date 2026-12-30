@@ -6,7 +6,7 @@
 //! - `compute_flow(cx, function, &liveness, loops: Rc<LoopInfo<BlockId>>,
 //!   frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
 //!   copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>) -> FlowInfo`
-//!   (`liveness`: `&crate::x86::schedule::pressure::Liveness` from `compute_liveness`).
+//!   (`liveness`: `&crate::scheduler::pressure::Liveness` from `compute_liveness`).
 //! - `FlowInfo { blocks, loops (pub, Rc<LoopInfo>), frequencies }`, `FlowInfo::weight(block)`,
 //!   `FlowInfo::cursor(self: &Rc<FlowInfo>, block) -> FlowCursor` (the cursor owns an `Rc<FlowInfo>`).
 //! - `FlowCursor::move_to(operation)` (Python `move`), `FlowCursor::lookahead(value) -> Summary`.
@@ -24,10 +24,10 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, IdMap, IdSet, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::scheduler::normal::clobbered_register_units;
+use crate::scheduler::pressure::operand_tied_result;
 use crate::x86::access::value_of_operand;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
-use crate::x86::schedule::normal::clobbered_register_units;
-use crate::x86::schedule::pressure::operand_tied_result;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -444,7 +444,7 @@ impl LiveClobbers {
 fn block_events(
     cx: &Context,
     block: BlockId,
-    liveness: &crate::x86::schedule::pressure::Liveness,
+    liveness: &crate::scheduler::pressure::Liveness,
     possible_units: &IdMap<ValueId, RegisterUnits>,
 ) -> (BlockFlow, BlockWork) {
     let nonzero = |v: ValueId| possible_units.get(&v).copied().filter(|u| !u.is_empty());
@@ -804,7 +804,7 @@ impl FlowInfo {
         values: impl Iterator<Item = ValueId>,
         work: &mut BlockWork,
         empty: &Packed,
-        live_in: &crate::x86::schedule::pressure::LiveValues,
+        live_in: &crate::scheduler::pressure::LiveValues,
         cx: &Context,
     ) -> Vec<(ValueId, Packed, bool)> {
         let weight = self.weight(id);
@@ -958,7 +958,7 @@ impl FlowCursor {
 pub fn compute_flow(
     cx: &Context,
     function: &MIFunction,
-    liveness: &crate::x86::schedule::pressure::Liveness,
+    liveness: &crate::scheduler::pressure::Liveness,
     loops: Rc<LoopInfo<BlockId>>,
     frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
     copy_register_class: Option<RegisterClassOf>,
@@ -977,7 +977,7 @@ pub fn compute_flow(
 fn compute_flow_with_entries(
     cx: &Context,
     function: &MIFunction,
-    liveness: &crate::x86::schedule::pressure::Liveness,
+    liveness: &crate::scheduler::pressure::Liveness,
     loops: Rc<LoopInfo<BlockId>>,
     frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
     copy_register_class: Option<RegisterClassOf>,
@@ -1091,7 +1091,7 @@ func @f scheduled {{
             |b| cx.predecessors_iter(b),
             |b| cx.successors_iter(b),
         );
-        let live = crate::x86::schedule::pressure::compute_liveness(cx, f);
+        let live = crate::scheduler::pressure::compute_liveness(cx, f);
         let flow = Rc::new(compute_flow(cx, f, &live, Rc::new(loops), None, None));
         let b = f.blocks(cx)[block];
         let cursor = flow.cursor(b);
@@ -1209,7 +1209,7 @@ func @f scheduled {{
         let cx = &module.contexts[0];
         let f = &module.functions[0];
         let blocks = f.blocks(cx);
-        let live = crate::x86::schedule::pressure::compute_liveness(cx, f);
+        let live = crate::scheduler::pressure::compute_liveness(cx, f);
         let loops = crate::graph::loops::compute_loopinfo(
             f.entry(cx).unwrap(),
             |b| cx.predecessors_iter(b),

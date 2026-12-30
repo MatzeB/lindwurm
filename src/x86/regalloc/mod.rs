@@ -14,10 +14,10 @@ use crate::hash::HashMap;
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::regalloc::context::{Env, Moves, RegAllocContext};
 use crate::regalloc::{class_constraints, driver};
+use crate::scheduler::pressure::{PressureBank, compute_liveness};
 use crate::x86::features::FeatureBWI;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::{CLS_VR128, CLS_VR128X, R_RBP, R_RSP, Register};
-use crate::x86::schedule::pressure::{PressureBank, compute_liveness};
 
 /// Allocate registers for `function` (Python `x86/regalloc.py:x86_allocate_registers`, with the
 /// "current" allocator).

@@ -12,6 +12,7 @@ use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type
 use crate::regalloc::post_regalloc_liveness::RegisterLivenessQuery;
 use crate::regalloc::support::assigned_register;
 use crate::regalloc::support::{new_arbitrary, operand_constraints};
+use crate::scheduler::normal::clobbered_register_units;
 use crate::x86::access::{block_of, operand_value, owner_of, value_of_operand};
 use crate::x86::builder::{Built, MachineBuilder};
 use crate::x86::extension_analysis::{ExtensionKind, KnownExtensions};
@@ -25,7 +26,6 @@ use crate::x86::operands::{AddressTarget, CondCode, PropValue, Relocation};
 use crate::x86::policy::X86Policy;
 use crate::x86::regalloc::hooks::operand_bits;
 use crate::x86::registers::*;
-use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::setcc::fixup_setcc;
 
 const SLOT_SIZE: i64 = 8;
@@ -861,7 +861,7 @@ fn match_zero(
             if touched.intersects(&register.units()) {
                 return None;
             }
-            live = crate::x86::edge_moves::step_backward(cx, previous, live);
+            live = crate::scheduler::edge_moves::step_backward(cx, previous, live);
             live = and(live, R_EFLAGS.units());
             if live.is_empty() {
                 cx.move_operation(operation, block, index);

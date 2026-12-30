@@ -17,6 +17,7 @@ use crate::regalloc::stack_coloring::{
     Coloring, LifetimeEvent, StackColor, color_lifetime_regions, color_stack_objects,
 };
 use crate::regalloc::support::{assigned_register, bounded_weight, frame_setup};
+use crate::scheduler::pressure::compute_liveness;
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::callee_saves::PUSH_ORDER;
 use crate::x86::extension_analysis::opcode_of;
@@ -25,7 +26,6 @@ use crate::x86::instructions::{
 };
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::registers::{R_EFLAGS, R_RBP, R_RSP};
-use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_ssa::{StackReference, operation_stack_addresses, stack_addresses};
 
 /// SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the return address,

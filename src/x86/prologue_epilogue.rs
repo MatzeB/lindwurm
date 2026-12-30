@@ -27,6 +27,7 @@ use crate::regalloc::callee_saves::{
 use crate::regalloc::frame_placement::{RegisterValues, dominated, fixed};
 use crate::regalloc::ordered::OrderedMap;
 use crate::regalloc::support::assigned_register;
+use crate::scheduler::pressure::compute_liveness;
 use crate::x86::access::{block_of, operand_value, value_of_operand};
 use crate::x86::builder::{Address, Built, Input, MachineBuilder};
 use crate::x86::callee_saves::{PUSH_ORDER, register_operand};
@@ -39,7 +40,6 @@ use crate::x86::instructions::{
 use crate::x86::operands::{AddressProps, ConstantAddress, PropValue};
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::registers::{CLS_GR64, R_EFLAGS, R_R11, R_RBP, R_RSP, Register};
-use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_ssa::stack_addresses;
 
 type Result<T> = std::result::Result<T, String>;

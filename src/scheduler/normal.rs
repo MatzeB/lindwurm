@@ -5,19 +5,19 @@
 //! `schedule_function` requires placed MIR and leaves every block in an order that respects its
 //! operands, with the terminator last and unscheduled operations first.
 
-use super::flags::{prepare_rematerialization, recompute_flags};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::DominatorTree;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, OperationProperties, Type, add_mi_operand};
+use crate::scheduler::pressure::PressureBank;
 use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::traits;
 use crate::x86::operands::PropValue;
 use crate::x86::placement::clone_properties;
 use crate::x86::registers::{Register, RegisterUnits};
-use crate::x86::schedule::pressure::PressureBank;
+use crate::x86::schedule::flags::{prepare_rematerialization, recompute_flags};
 
 pub type Failure = String;
 
@@ -1811,7 +1811,7 @@ pub fn schedule_function(
     )
 }
 
-pub(super) fn schedule_function_with_analyses(
+pub(crate) fn schedule_function_with_analyses(
     cx: &mut Context,
     function: &MIFunction,
     unspillable: &Registers,

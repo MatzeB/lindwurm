@@ -9,8 +9,8 @@ use crate::ir::ValueId;
 use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::mir_print::value_names;
+use crate::scheduler::pressure::{LiveValues, PressureBank, compute_liveness};
 use crate::x86::registers::RegisterClass;
-use crate::x86::schedule::pressure::{LiveValues, PressureBank, compute_liveness};
 
 fn names_of(
     names: &crate::hash::HashMap<crate::ir::ValueId, String>,
