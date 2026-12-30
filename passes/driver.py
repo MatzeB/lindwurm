@@ -16,9 +16,10 @@ See doc/passes.md.
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from io import StringIO
@@ -44,9 +45,10 @@ from passes.run import PassPipelineStopped, PassRunContext, boundary_selected
 from passes.stages import AnyStageContext, StageContext
 
 if TYPE_CHECKING:
-    from asm_emit.elf_sections import ELFSections
+    from asm_emit.elf_sections import ELFSections, SectionOptions
     from asm_emit.stack_metadata import StackSizeSections
     from debuginfo.module import ModuleDebug
+    from debuginfo.target import DebugTarget
     from ir.print import PrintContext
     from llvm_ir.function import Function as LLVMFunction
     from llvm_ir.globals import GlobalValue
@@ -65,6 +67,15 @@ class TargetDriver:
     a target without observers or analyses says so with empty ones."""
 
     name: str
+    # The target's options of a run, from the driver's command line and
+    # the section options read from it.
+    options: Callable[[argparse.Namespace, SectionOptions], object]
+    # The assembly names of a module's globals in an object format.
+    symbol_names: Callable[[Iterable[GlobalValue], ObjectFormat], dict[str, str]]
+    # What debug information needs of the target, given the assembly name
+    # of a symbol; None while the target cannot write it, which refuses
+    # input with a compile unit to emit.
+    debug_target: Callable[[Callable[[str], str]], DebugTarget] | None
     # The numbered stages of the whole pipeline.
     pipeline: Callable[[], Stages]
     print_context: Callable[[TextIO], PrintContext]
@@ -97,8 +108,6 @@ class TargetDriver:
     ]
     # The options a capture's RUN header repeats for the target.
     capture_arguments: Callable[[CGContext], list[str]]
-    # Whether a single-dash option belongs in a RUN header.
-    capture_option: Callable[[str], bool]
     # Short names of passes on the command line.
     pass_aliases: Mapping[str, str]
     # The analyses --print-analysis runs, by name.

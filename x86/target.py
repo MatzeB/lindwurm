@@ -11,6 +11,7 @@ from x86.target_info import resolve_target
 if TYPE_CHECKING:
     from mir.mimodule import MIModule
     from mir_parse.parse import ParseContext
+    from passes.driver import TargetDriver
 
 
 def _parse_context() -> ParseContext:
@@ -26,10 +27,17 @@ def _complete_parsed_module(module: MIModule) -> None:
         complete_parsed_function(function)
 
 
+def _driver() -> TargetDriver:
+    from x86.driver import X86_DRIVER  # noqa: PLC0415
+
+    return X86_DRIVER
+
+
 TARGET = Target(
     name="x86",
     dialect=X86_DIALECT,
     parse_context=_parse_context,
     complete_parsed_module=_complete_parsed_module,
     resolve_target=resolve_target,
+    driver=_driver,
 )

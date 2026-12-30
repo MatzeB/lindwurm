@@ -7,7 +7,8 @@ the bytes of `name: "x"`, `DI(node).integer("line")` the line or 0,
 flag words of `flags: DIFlagPrototyped | DIFlagArtificial`. A view reads
 the node's few fields into a dictionary when it is made.
 
-`debug_units()` gives the compile units of a module, `dwarf_version()` the
+`debug_units()` gives the compile units of a module, `emitted_units()` those
+that ask for debug information to be written, `dwarf_version()` the
 version its module flag asks for, `subprogram_of()` the subprogram attached
 to a function, and `scope_subprogram()` the one a lexical block is in.
 """
@@ -114,6 +115,15 @@ def debug_units(module: Module) -> list[MDNode]:
                 node for node in named.operands if is_kind(node, "DICompileUnit")
             )
     return units
+
+
+def emitted_units(module: Module) -> list[MDNode]:
+    """The compile units whose emission kind asks for debug information."""
+    return [
+        unit
+        for unit in debug_units(module)
+        if DI(unit).keyword("emissionKind") not in (None, "NoDebug")
+    ]
 
 
 def dwarf_version(module: Module) -> int:

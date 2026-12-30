@@ -435,3 +435,14 @@ def capture_codegen_argument(option: str) -> bool:
         or option.startswith("-align-loops=")
         or option == "-x86-asm-syntax=intel"
     )
+
+
+def option_strings() -> frozenset[str]:
+    """Every spelling of the options of the x86 pipeline (add_options() and
+    add_more_options()), which other targets refuse."""
+    parser = argparse.ArgumentParser(add_help=False)
+    add_options(parser)
+    add_more_options(parser)
+    return frozenset(
+        option for action in parser._actions for option in action.option_strings
+    )

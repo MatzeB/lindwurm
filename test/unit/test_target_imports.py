@@ -9,13 +9,19 @@ import os
 import subprocess
 import sys
 import textwrap
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
+
+from passes.refusal import RefusedInputError
 
 ROOT = Path(__file__).resolve().parents[2]
 
 # The packages that hold no target code, and their x86-only tools.
 GENERIC_PACKAGES = (
     "ir",
+    "asm_emit",
     "mir",
     "mir_parse",
     "mir_print",
@@ -35,14 +41,16 @@ GENERIC_PACKAGES = (
 )
 X86_TOOLS = frozenset({"analysis.copy_groups", "analysis.copy_inventory"})
 
-# Fails the import of any module of the packages named on the command line,
-# and reports the target modules loaded at the end.
+# Fails the import of any module of the packages named first on the command
+# line, except the modules named second, and reports the target modules
+# loaded at the end.
 _GUARD = """
 import importlib.abc, json, sys
 FORBIDDEN = tuple(sys.argv[1].split(","))
+ALLOWED = frozenset(filter(None, sys.argv[2].split(",")))
 class Guard(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path, target=None):
-        if name.split(".")[0] in FORBIDDEN:
+        if name.split(".")[0] in FORBIDDEN and name not in ALLOWED:
             raise ImportError(f"forbidden import of {name}")
         return None
 sys.meta_path.insert(0, Guard())
@@ -53,7 +61,9 @@ def report():
 """
 
 
-def _run(code: str, forbidden: str, *, path: Path | None = None) -> list[str]:
+def _run(
+    code: str, forbidden: str, *, allowed: str = "", path: Path | None = None
+) -> list[str]:
     """Runs `code` in a fresh interpreter that refuses to import the
     packages in `forbidden`, with `path` searched before the repository."""
     first = [str(path)] if path is not None else []
@@ -64,7 +74,7 @@ def _run(code: str, forbidden: str, *, path: Path | None = None) -> list[str]:
         + "\nreport()\n"
     )
     result = subprocess.run(
-        [sys.executable, "-c", script, forbidden],
+        [sys.executable, "-c", script, forbidden, allowed],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -162,6 +172,7 @@ TARGET = Target(
     parse_context=_context,
     complete_parsed_module=lambda module: None,
     resolve_target=_resolve,
+    driver=None,
 )
 '''
 
@@ -197,3 +208,93 @@ def test_reading_for_another_target_loads_nothing_of_x86(tmp_path: Path) -> None
         path=tmp_path,
     )
     assert loaded == ["aarch64", "aarch64.target"]
+
+
+def test_the_command_line_loads_only_the_x86_options() -> None:
+    """--help and the drivers' modules declare the options of x86 without
+    loading its backend."""
+    loaded = _run(
+        """
+        import contextlib, io
+        import cg_test, llpc_backend
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                cg_test.main(["--help"])
+            except SystemExit as exit:
+                assert exit.code == 0
+        """,
+        "x86,aarch64",
+        allowed="x86,x86.options",
+    )
+    assert loaded == ["x86", "x86.options"]
+
+
+def test_a_target_without_driver_is_refused(tmp_path: Path) -> None:
+    """The stand-in has no driver: its input is refused for LLVM and MIR
+    text alike, and nothing of x86 beyond its options is loaded."""
+    package = tmp_path / "aarch64"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "target.py").write_text(_STAND_IN)
+    triple = "aarch64-unknown-linux-gnu"
+    llvm = tmp_path / "f.ll"
+    llvm.write_text(
+        f'target triple = "{triple}"\ndefine void @f() {{\n  ret void\n}}\n'
+    )
+    mir = tmp_path / "f.mi"
+    mir.write_text(
+        f'target triple = "{triple}"\ntarget datalayout = "e"\n'
+        "g = import generic\nfunc @f {\n^entry(%0:state):\n  g.unreachable\n}\n"
+    )
+    loaded = _run(
+        f"""
+        import contextlib, io
+        import cg_test
+        for path in ({str(llvm)!r}, {str(mir)!r}):
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                try:
+                    cg_test.main([path])
+                except SystemExit as exit:
+                    assert exit.code == 1, exit.code
+            assert errors.getvalue() == (
+                f"{{path}}: unsupported target triple '{triple}': the aarch64 "
+                "backend cannot compile yet\\n"
+            ), errors.getvalue()
+        """,
+        "x86",
+        allowed="x86,x86.options",
+        path=tmp_path,
+    )
+    assert loaded == ["aarch64", "aarch64.target", "x86", "x86.options"]
+
+
+def test_x86_options_are_known_by_every_spelling() -> None:
+    from cg_test import _x86_only_option  # noqa: PLC0415
+
+    assert _x86_only_option(["f.ll", "--no-select-diamonds"]) == (
+        "--no-select-diamonds"
+    )
+    assert _x86_only_option(["--scheduler=pressure"]) == "--scheduler"
+    assert _x86_only_option(["--verify-each", "-o", "out.s"]) is None
+
+
+def test_a_driver_without_debug_target_refuses_debug_info(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A target that cannot write debug information compiles input without
+    a compile unit to emit and refuses input with one, never dropping it."""
+    import cg_test  # noqa: PLC0415
+    from x86.driver import X86_DRIVER  # noqa: PLC0415
+
+    plain = replace(X86_DRIVER, debug_target=None)
+    monkeypatch.setattr(cg_test, "driver_for_triple", lambda _triple: plain)
+    output = tmp_path / "out.s"
+    cg_test.main([str(ROOT / "test/x86/emit/assembly_bytes.ll"), "-o", str(output)])
+    assert b".text" in output.read_bytes()
+    source = ROOT / "test/debuginfo/mixed_md5.ll"
+    with pytest.raises(
+        RefusedInputError,
+        match="the x86 backend cannot write debug information yet",
+    ):
+        cg_test.main([str(source), "-o", str(output)])

@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from mir.mimodule import MIModule
     from mir.mitarget import MITarget
     from mir_parse.parse import ParseContext
+    from passes.driver import TargetDriver
 
 
 @dataclass(slots=True, frozen=True)
@@ -39,6 +40,9 @@ class Target:
     # The triple and data layout of LLVM input, with the target's defaults
     # for those its headers leave out.
     resolve_target: Callable[[bytes, bytes], tuple[bytes, DataLayout]]
+    # The record of the pass driver (passes/driver.py), imported on first
+    # use; None while the backend cannot compile.
+    driver: Callable[[], TargetDriver] | None
 
 
 # The architecture component of a triple, as LLVM spells it, and the package
@@ -90,6 +94,18 @@ def target_for_triple(triple: bytes | str) -> Target:
     target = module.TARGET
     assert isinstance(target, Target)
     return target
+
+
+def driver_for_triple(triple: bytes | str) -> TargetDriver:
+    """The pass driver's record of the backend for `triple`."""
+    target = target_for_triple(triple)
+    if target.driver is None:
+        raw = triple if isinstance(triple, bytes) else triple.encode()
+        raise UnsupportedTargetError(
+            f"unsupported target triple {_spell(raw)}: the {target.name} "
+            "backend cannot compile yet"
+        )
+    return target.driver()
 
 
 def resolve_target(triple: bytes, layout: bytes) -> tuple[bytes, DataLayout]:

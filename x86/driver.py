@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from io import StringIO
@@ -28,6 +28,7 @@ from analysis.function_cost import (
 from analysis.register_pressure import RegisterPressure, print_register_pressure
 from asm_emit.addrsig import emit_addrsig
 from asm_emit.data import emit_globals
+from asm_emit.elf_sections import SectionOptions
 from asm_emit.format import (
     function_alignment,
     function_comdat_group,
@@ -40,6 +41,7 @@ from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.module import Module
+from llvm_ir.target import ObjectFormat
 from mir import analyses
 from mir.cfg_analyses import dominator_notes, frequency_notes, postdominator_notes
 from mir.mifunction import MIFunction
@@ -62,6 +64,7 @@ from x86 import isel as x86_isel
 from x86.available_registers import missing_register_units
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
+from x86.debug_info import X86DebugTarget
 from x86.dialect import X86_DIALECT
 from x86.emit import (
     x86_assembly_format,
@@ -76,7 +79,6 @@ from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
 from x86.isel.vector_legalize import widest_vector_policy
 from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.naked import check_naked_body
-from x86.options import capture_codegen_argument
 from x86.parse import parse_mir
 from x86.passes import (
     X86PipelineOptions,
@@ -156,11 +158,14 @@ def context(*args: object, **keywords: object) -> CGContext:
     return ctx
 
 
-def options_from_arguments(args: argparse.Namespace) -> X86DriverOptions:
+def options_from_arguments(
+    args: argparse.Namespace, section_options: SectionOptions
+) -> X86DriverOptions:
     """The x86 options of a run from the driver's command line."""
     if args.no_flag_reuse:
         x86_isel.REUSE_FLAGS = False
     return X86DriverOptions(
+        section_options=section_options,
         intel_asm=args.x86_asm_syntax == "intel",
         align_loops=args.align_loops or 0,
         strip_definitions=True,
@@ -218,6 +223,12 @@ def options_from_arguments(args: argparse.Namespace) -> X86DriverOptions:
         check_regalloc=args.check_regalloc,
         verify_each=args.verify_each,
     )
+
+
+def _symbol_names(
+    globals_: Iterable[GlobalValue], object_format: ObjectFormat
+) -> dict[str, str]:
+    return global_symbol_names(globals_, x86_assembly_format(object_format))
 
 
 def _module_target(module: Module) -> MITarget:
@@ -517,6 +528,9 @@ PASS_ALIASES = {
 
 X86_DRIVER = TargetDriver(
     name="x86",
+    options=options_from_arguments,
+    symbol_names=_symbol_names,
+    debug_target=X86DebugTarget,
     # The record holds the stages with x86's options and policy erased.
     pipeline=pipeline_stages,  # ty: ignore[invalid-argument-type]
     print_context=print_context,
@@ -531,7 +545,6 @@ X86_DRIVER = TargetDriver(
     emit_function=_emit_function,
     emit_module=_emit_module,
     capture_arguments=_capture_arguments,
-    capture_option=capture_codegen_argument,
     pass_aliases=PASS_ALIASES,
     analyses=ANALYSES,
 )

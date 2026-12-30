@@ -31,7 +31,7 @@ from .builder import DebugFunction, UnitBuilder, expression_operations, is_const
 from .die import Address, Constant, Die, Length, SectionOffset, String
 from .dwarf import AT, FORM, LNCT, TAG
 from .emit import SplitUnit, asm_string, ranges_label, write_split_units, write_units
-from .metadata import DI, debug_units, dwarf_version, is_kind
+from .metadata import DI, dwarf_version, emitted_units, is_kind
 from .target import DebugTarget
 
 
@@ -88,11 +88,7 @@ class ModuleDebug:
         target: DebugTarget,
         split_dwarf_file: bytes | None = None,
     ) -> ModuleDebug | None:
-        units = [
-            unit
-            for unit in debug_units(module)
-            if DI(unit).keyword("emissionKind") not in (None, "NoDebug")
-        ]
+        units = emitted_units(module)
         return cls(module, target, units, split_dwarf_file) if units else None
 
     # ------------------------------------------------------------ files

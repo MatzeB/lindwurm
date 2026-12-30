@@ -22,9 +22,8 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import replace
 from functools import partial
 from io import StringIO, TextIOWrapper
 from pathlib import Path
@@ -39,8 +38,8 @@ from asm_emit.elf_sections import (
     add_section_arguments,
     retained_names,
 )
-from asm_emit.format import global_symbol_names
 from asm_emit.stack_metadata import StackSizeSections
+from debuginfo.metadata import emitted_units
 from debuginfo.module import ModuleDebug, UnsupportedDebugInfoError
 from debuginfo.verify import dump_object
 from isel.rewrite_debug import (
@@ -51,7 +50,11 @@ from isel.rewrite_debug import (
 )
 from llvm_ir.keywords import InvalidKeywordError
 from llvm_ir.module import Module
-from llvm_ir.target import ObjectFormat, recommended_object_format
+from llvm_ir.target import (
+    ObjectFormat,
+    UnsupportedTargetError,
+    recommended_object_format,
+)
 from llvm_ir.transform import strip_debug_info
 from llvm_parse.parser import parse
 from mir.mimodule import MIModule
@@ -64,10 +67,11 @@ from mir.output_blocks import (
     split_output,
     update_text,
 )
-from mir.targets import read_mir, resolve_target
+from mir.targets import driver_for_triple, read_mir, resolve_target
 from mir_parse.parse import ParseError
 from passes.driver import (
     CGContext,
+    TargetDriver,
     cg_function,
     cg_mir,
     emits,
@@ -77,11 +81,12 @@ from passes.driver import (
 from passes.pipeline import stage_specifiers
 from passes.refusal import RefusedInputError
 from passes.run import PassRunContext
-from x86.debug_info import X86DebugTarget
-from x86.driver import X86_DRIVER, options_from_arguments
-from x86.emit import x86_assembly_format
-from x86.options import add_codegen_arguments, codegen_argument_error, codegen_arguments
-from x86.passes import pipeline_stages
+from x86.options import (
+    add_codegen_arguments,
+    capture_codegen_argument,
+    codegen_argument_error,
+    codegen_arguments,
+)
 
 # The lines that frame a function's assembly, which `--asm=body` leaves out:
 # its section, symbol and alignment directives, not the indented ones that
@@ -114,13 +119,13 @@ def asm_body(
     return "".join(pieces), viewed
 
 
-def _pass_name_argument(value: str) -> str:
+def _pass_name_argument(driver: TargetDriver, value: str) -> str:
     base, separator, occurrence = value.partition("@")
-    name = _pass_specifier(base)
+    name = _pass_specifier(driver, base)
     if not isinstance(name, str) or name == "*":
         raise argparse.ArgumentTypeError("expected a pass name")
     if separator:
-        count = sum(stage.name == name for stage in pipeline_stages())
+        count = sum(stage.name == name for stage in driver.pipeline())
         if not occurrence.isdecimal() or not 1 <= int(occurrence) <= count:
             raise argparse.ArgumentTypeError(
                 f"invalid occurrence '{occurrence}' for '{name}' (expected 1..{count})"
@@ -130,40 +135,83 @@ def _pass_name_argument(value: str) -> str:
     return name
 
 
-def _analysis_list(value: str) -> tuple[str, ...]:
+def _analysis_list(driver: TargetDriver, value: str) -> tuple[str, ...]:
     names = tuple(name for name in value.split(",") if name)
     for name in names:
-        if name not in X86_DRIVER.analyses:
+        if name not in driver.analyses:
             raise argparse.ArgumentTypeError(
-                f"unknown analysis '{name}' (known: {', '.join(X86_DRIVER.analyses)})"
+                f"unknown analysis '{name}' (known: {', '.join(driver.analyses)})"
             )
     return names
 
 
-def _reparse_list(value: str) -> tuple[str, ...]:
+def _reparse_list(driver: TargetDriver, value: str) -> tuple[str, ...]:
     if value == "all":
         return ("all",)
-    return _pass_list(value)
+    return _pass_list(driver, value)
 
 
-def _pass_list(value: str) -> tuple[str, ...]:
-    return tuple(_pass_name_argument(name) for name in value.split(",") if name)
+def _pass_list(driver: TargetDriver, value: str) -> tuple[str, ...]:
+    return tuple(_pass_name_argument(driver, name) for name in value.split(",") if name)
 
 
-def _pass_specifier(value: str) -> str | int:
+def _pass_specifier(driver: TargetDriver, value: str) -> str | int:
     """Resolve qualified names, unambiguous leaf names, aliases, or indexes."""
     if value.isdecimal():
         return int(value)
     if value == "*":
         return value
-    names = {stage.name for stage in pipeline_stages()}
-    name = X86_DRIVER.pass_aliases.get(value, value)
+    names = {stage.name for stage in driver.pipeline()}
+    name = driver.pass_aliases.get(value, value)
     if name in names:
         return name
     matches = [name for name in names if name.rsplit(".", 1)[-1] == value]
     if len(matches) == 1:
         return matches[0]
     raise argparse.ArgumentTypeError(f"unknown pass '{value}' (use --list-passes)")
+
+
+# The options that name passes or analyses of the target's pipeline, read
+# once the input has named its target, with what checks and resolves a value.
+_PIPELINE_OPTIONS: tuple[tuple[str, Callable[[TargetDriver, str], object]], ...] = (
+    ("--run-pass", _pass_list),
+    ("--reparse-after", _reparse_list),
+    ("--print-analysis", _analysis_list),
+    ("--start-before", _pass_name_argument),
+    ("--start-after", _pass_name_argument),
+    ("--stop-after", _pass_specifier),
+    ("--stop-before", _pass_specifier),
+    ("--print-before", _pass_specifier),
+    ("--print-after", _pass_specifier),
+)
+
+
+def _resolve_pipeline_options(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, driver: TargetDriver
+) -> None:
+    """Check and resolve the options of _PIPELINE_OPTIONS against the
+    pipeline of `driver`, failing as argparse fails a bad value."""
+    for option, resolve in _PIPELINE_OPTIONS:
+        dest = option.removeprefix("--").replace("-", "_")
+        value = getattr(args, dest)
+        try:
+            if isinstance(value, list):
+                value = [resolve(driver, item) for item in value]
+            elif value is not None:
+                value = resolve(driver, value)
+        except argparse.ArgumentTypeError as error:
+            parser.error(f"argument {option}: {error}")
+        setattr(args, dest, value)
+
+
+def _x86_only_option(arguments: list[str]) -> str | None:
+    """The first of `arguments` that is an option of the x86 pipeline."""
+    names = x86_options.option_strings()
+    for argument in arguments:
+        name = argument.split("=", 1)[0]
+        if name in names:
+            return name
+    return None
 
 
 def _header_options(text: str) -> list[str]:
@@ -200,7 +248,7 @@ def _header_options(text: str) -> list[str]:
                 "-data-sections",
                 "-unique-section-names=false",
             )
-            and not X86_DRIVER.capture_option(option)
+            and not capture_codegen_argument(option)
         )
         or option.split("=", 1)[0] in forbidden
         for option in options
@@ -506,7 +554,6 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--run-pass",
-        type=_pass_list,
         metavar="NAME[,NAME]",
         help="run exactly these passes; NAME@N selects occurrence N (one-based)",
     )
@@ -551,19 +598,17 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--reparse-after",
-        type=_reparse_list,
         metavar="NAME[,NAME]|all",
         help="print and parse back the MIR after these passes, then go on",
     )
     parser.add_argument(
         "--print-analysis",
-        type=_analysis_list,
         metavar="NAME[,NAME]",
         help="print what these analyses say about the printed MIR, as comments",
     )
     starts = parser.add_mutually_exclusive_group()
-    starts.add_argument("--start-before", type=_pass_name_argument)
-    starts.add_argument("--start-after", type=_pass_name_argument)
+    starts.add_argument("--start-before")
+    starts.add_argument("--start-after")
     parser.add_argument("-v", "--verbose", default=False, action="store_true")
     parser.add_argument("-d", "--debug", metavar="MODULE", default=[], action="append")
     parser.add_argument("-o", "--output", default="-")
@@ -619,20 +664,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--stop-after",
         metavar="PASS_OR_INDEX",
-        type=_pass_specifier,
         help="end after this pass and write verified MIR",
     )
     parser.add_argument(
         "--stop-before",
         metavar="PASS_OR_INDEX",
-        type=_pass_specifier,
         help="end before this pass and write its input IR",
     )
     for option, when in (("--print-before", "before"), ("--print-after", "after")):
         parser.add_argument(
             option,
             metavar="PASS_OR_INDEX",
-            type=_pass_specifier,
             action="append",
             default=[],
             help=f"print IR to stderr {when} this pass (repeatable)",
@@ -651,7 +693,7 @@ def main(argv: list[str] | None = None) -> None:
     add_codegen_arguments(parser)
     args = parser.parse_args(argv)
     if args.list_passes:
-        print("\n".join(stage_specifiers(pipeline_stages())))
+        print("\n".join(stage_specifiers(driver_for_triple(b"").pipeline())))
         return
     if args.llvm_ir is None:
         parser.error("an input file is required")
@@ -741,6 +783,22 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(1)
         if args.strip_debug_info:
             strip_debug_info(llvm_module)
+    triple = (
+        mir_module.target.triple.encode()
+        if mir_module is not None
+        else llvm_module.target_triple
+    )
+    try:
+        driver = driver_for_triple(triple)
+    except UnsupportedTargetError as error:
+        sys.stderr.write(f"{llvm_ir}: {error}\n")
+        sys.exit(1)
+    if driver.name != "x86" and (option := _x86_only_option([*header, *argv])):
+        parser.error(
+            f"{option} is an option of x86, not of target triple "
+            f"'{triple.decode(errors='backslashreplace')}'"
+        )
+    _resolve_pipeline_options(parser, args, driver)
     if args.run_pass is not None and (args.start_before or args.start_after):
         parser.error("--run-pass cannot be combined with --start-before/--start-after")
     if mir_module is None and (args.start_before or args.start_after):
@@ -814,9 +872,7 @@ def main(argv: list[str] | None = None) -> None:
                         llvm_module, mir_symbol_uses(mir_module)
                     )
                     mir_module.addrsig = addrsig
-        symbol_names = global_symbol_names(
-            llvm_module.globals, x86_assembly_format(object_format)
-        )
+        symbol_names = driver.symbol_names(llvm_module.globals, object_format)
         cg_context = CGContext(
             asm_out,
             symbol_names,
@@ -869,16 +925,20 @@ def main(argv: list[str] | None = None) -> None:
                 ],
             ),
             verify_each=args.verify_each,
-            target=X86_DRIVER,
-            options=replace(
-                options_from_arguments(args), section_options=section_options
-            ),
+            target=driver,
+            options=driver.options(args, section_options),
         )
-        if object_format is ObjectFormat.ELF:
+        if driver.debug_target is None:
+            if emitted_units(llvm_module):
+                raise RefusedInputError(
+                    f"{llvm_ir}: the {driver.name} backend cannot write debug "
+                    "information yet"
+                )
+        elif object_format is ObjectFormat.ELF:
             try:
                 cg_context.debug = ModuleDebug.create(
                     llvm_module,
-                    X86DebugTarget(partial(_debug_symbol, symbol_names)),
+                    driver.debug_target(partial(_debug_symbol, symbol_names)),
                     split_dwarf_file=(
                         os.fsencode(args.split_dwarf_file)
                         if args.split_dwarf_file is not None

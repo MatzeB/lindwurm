@@ -72,8 +72,9 @@ selection, verification scheduling, reading MIR back and writing MIR where
 the pipeline stops. `CGContext` holds what all functions of a run share:
 output, capture and verification settings and output bookkeeping. What is the
 target's reaches the flow as one `TargetDriver` record that the backend makes
-and the context holds, no global and no class hierarchy: the pipeline, the
-print and parse contexts, the module target, the policies of LLVM and MIR
+and the context holds, no global and no class hierarchy: the target's
+options of a run from the command line, the assembly names of globals, the
+debug-information target, the pipeline, the print and parse contexts, the module target, the policies of LLVM and MIR
 functions, the ABI plan, the verifier's configuration, observers, emission,
 the options a capture repeats, pass aliases and the analyses of
 `--print-analysis`. Every field must be filled; a target without observers

@@ -14,6 +14,7 @@ from mir_parse.parse import ParseError
 from mir_print.print import print_file
 from passes.driver import cg_function, cg_mir, selected_stages
 from passes.run import PassRunContext
+from x86.driver import X86_DRIVER
 from x86.driver import context as x86_context
 from x86.parse import parse_mir
 from x86.passes import pipeline_stages
@@ -230,7 +231,7 @@ def test_capture_after_last_mir_stage_resumes_at_emission() -> None:
 @pytest.mark.parametrize("suffix", ["0", "3", "-1", "", "late", "2@1"])
 def test_invalid_stage_occurrence(suffix: str) -> None:
     with pytest.raises(argparse.ArgumentTypeError, match="invalid occurrence"):
-        _pass_name_argument(f"x86_duplicate_return_blocks@{suffix}")
+        _pass_name_argument(X86_DRIVER, f"x86_duplicate_return_blocks@{suffix}")
 
 
 def test_stage_occurrence_selects_exact_entry() -> None:
@@ -239,8 +240,11 @@ def test_stage_occurrence_selects_exact_entry() -> None:
     indices = [i for i, stage in enumerate(stages) if stage.name == repeated]
     assert len(indices) == 2
     first, second = (stages[i] for i in indices)
-    assert _pass_name_argument("x86_duplicate_return_blocks@1") == repeated
-    assert _pass_name_argument("x86_duplicate_return_blocks@2") == repeated + "@2"
+    assert _pass_name_argument(X86_DRIVER, "x86_duplicate_return_blocks@1") == repeated
+    assert (
+        _pass_name_argument(X86_DRIVER, "x86_duplicate_return_blocks@2")
+        == repeated + "@2"
+    )
     ctx = x86_context(StringIO(), {}, run_passes=(repeated + "@2", repeated))
     assert selected_stages(ctx, mir=True) == (second, first)
     ctx = x86_context(StringIO(), {}, start_after=repeated + "@2")
