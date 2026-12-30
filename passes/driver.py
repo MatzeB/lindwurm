@@ -80,8 +80,8 @@ class TargetDriver:
     # Whether a policy is that of a naked function, which only the transfer
     # and emission see.
     naked: Callable[[object], bool]
-    # Plans the ABI of a generic MIR function read after the stage of
-    # StageRole.PLAN_ABI.
+    # Plans the ABI of a generic MIR function read between the stages of
+    # StageRole.PLAN_ABI and StageRole.SELECT.
     plan_abi: Callable[[MIFunction], None]
     # The verifier's configuration for `function`: (function, full,
     # final_register_classes).
@@ -296,14 +296,6 @@ def _mir_module(ctx: CGContext, llvm_module: Module, target: MITarget) -> MIModu
     return ctx.mir_module
 
 
-def _has_generic_operations(function: MIFunction) -> bool:
-    return any(
-        operation.name.namespace == "generic"
-        for block in function
-        for operation in block
-    )
-
-
 def _maybe_reparse(
     ctx: CGContext, state: AnyStageContext, stage: Stage[AnyStageContext]
 ) -> None:
@@ -329,8 +321,12 @@ def _maybe_reparse(
         print_mir_file(target.print_context(reprinted), parsed)
         if reprinted.getvalue() != text.getvalue():
             raise AssertionError(f"MIR after {stage.name} reprints differently")
-    if index >= role_index(pipeline, StageRole.PLAN_ABI) and _has_generic_operations(
-        function
+    # The next stage needs the ABI plan if it runs after the plan was made
+    # and before selection, which ends generic MIR and the plan's use.
+    if (
+        role_index(pipeline, StageRole.PLAN_ABI)
+        <= index
+        < role_index(pipeline, StageRole.SELECT)
     ):
         target.plan_abi(function)
     old = state.mir()
@@ -541,11 +537,12 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
                 function.generic_phase = stage.phase
                 break
     check_mir(target, function, "after parsing")
+    # The first stage needs the ABI plan if it comes after the plan was
+    # made, up to selection (_maybe_reparse).
     if (
-        stages
-        and first_stage_index > role_index(pipeline, StageRole.PLAN_ABI)
-        and function.abi_plan is None
-        and _has_generic_operations(function)
+        role_index(pipeline, StageRole.PLAN_ABI)
+        < first_stage_index
+        <= role_index(pipeline, StageRole.SELECT)
     ):
         target.plan_abi(function)
     assert function.module is not None
