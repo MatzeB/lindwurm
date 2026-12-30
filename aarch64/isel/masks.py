@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
+from isel.generic_build import build_value
 from isel.generic_ops import (
+    CastProperties,
     CompareProperties,
     I_And,
-    I_BitCast,
-    I_BuiltinCall,
     I_Constant,
     I_ExtractElement,
     I_ICmp,
@@ -16,6 +16,7 @@ from isel.generic_ops import (
     I_SExt,
     I_Xor,
 )
+from isel.rewrite_utils import replace_pure
 from isel.simplify.predicates import swapped
 from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.instructions import Predicate
@@ -24,6 +25,7 @@ from mir.mifunction import MIFunction
 
 from ..instruction_lists import VECTOR_ALU
 from .context import Context, _instruction
+from .mask_bits import read_bits
 from .vector_legalize import native_integer_vector
 from .vectors import _bits, vector_width
 
@@ -39,6 +41,9 @@ class NeonMasks(MaskTarget):
                 return typ.element_type.bits
         return None
 
+    def read_mask_bits(self, user: Operation, lanes: Value) -> Value:
+        return read_bits(user, lanes)
+
     def movmsk(self, width: int) -> tuple[str, VectorType] | None:
         return None
 
@@ -52,16 +57,24 @@ def lower_masks(function: MIFunction) -> None:
         for block in function
         for op in block
     ):
-        # Packing the sign bits for a scalar extract, bitcast or reduction
-        # requires MOVMSK in the shared pass. Leave those groups intact.
-        excluded = {
-            operand.value
-            for block in function
-            for op in block
-            if op.name in (I_BitCast, I_ExtractElement, I_BuiltinCall)
-            for operand in op.operands
-        }
-        lower_vector_masks(function, _MASKS, excluded)
+        lower_vector_masks(function, _MASKS)
+        # The shared pass leaves a compare used only by extracts for
+        # lane-wise legalization. NEON can read its lanes directly.
+        for block in function:
+            for op in list(block):
+                if op.name is not I_ExtractElement:
+                    continue
+                value = op.operands[0].value
+                if (
+                    not g.matches(value, I_ICmp)
+                    or g.int_constant(op.operands[1].value) is None
+                ):
+                    continue
+                test = g.operation(value)
+                if _MASKS.compare_width(test) is not None:
+                    typ = g.value_type(test.operands[0].value)
+                    lanes = build_value(block, I_SExt, typ, [value], CastProperties())
+                    replace_pure(op, read_bits(op, lanes))
 
 
 def mask_compare(op: Operation) -> bool:

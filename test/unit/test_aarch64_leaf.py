@@ -819,11 +819,11 @@ def test_vector_group_refusal(
 declare {result} @{intrinsic}({args})""")
 
 
-def test_packed_compare_needs_no_movmsk() -> None:
-    with pytest.raises(RefusedInputError, match=r"icmp type <4 x i1>"):
-        compile_leaf("""define i4 @packed(ptr %p) {
-  %a = load <4 x i32>, ptr %p
-  %c = icmp slt <4 x i32> %a, zeroinitializer
-  %r = bitcast <4 x i1> %c to i4
-  ret i4 %r
+def test_odd_mask_not_packed_with_padding() -> None:
+    with pytest.raises(RefusedInputError, match=r"load type <3 x i32>"):
+        compile_leaf("""define i3 @packed(ptr %p) {
+  %a = load <3 x i32>, ptr %p
+  %c = icmp slt <3 x i32> %a, zeroinitializer
+  %r = bitcast <3 x i1> %c to i3
+  ret i3 %r
 }""")

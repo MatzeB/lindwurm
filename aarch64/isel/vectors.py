@@ -244,6 +244,8 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
         return None
     bits = typ.element_type.bits
     name = op.props(BuiltinCallProperties).callee_name
+    if name == "llvm.aarch64.neon.addp.v16i8" and size == 128 and bits == 8:
+        return VECTOR_ALU["addp", 128, 8]
     kind = name.split(".")[1] if name.startswith("llvm.") else ""
     if name != f"llvm.{kind}.v{typ.num_elements}i{bits}":
         return None

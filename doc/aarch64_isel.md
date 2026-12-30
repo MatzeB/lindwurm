@@ -1581,3 +1581,11 @@ register through its low-lane transfer. LLVM's V2 model gives ADDP
 two cycles, ADDV of 16 bytes six and UMAXV of eight bytes five.
 Without SVE, reduce logical operations by combining halves with EXT
 and the corresponding bitwise operation.
+
+The mask reader takes a single lane by UMOV and truncation. For any,
+all and equality tests of the packed bits against zero or minus one,
+reduce the all-one or zero lanes with unsigned maximum or minimum.
+An actual packed integer needs each lane's bit at its own position.
+AND with successive powers of two and add the lanes. For sixteen bytes
+the weights repeat after eight. Three pairwise adds produce the low
+and high bytes of the answer side by side.
