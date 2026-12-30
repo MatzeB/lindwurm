@@ -16,9 +16,9 @@ takes, how many registers there are. The IR we receive is what `llc` receives,
 so LSR is the one loop pass that a replacement for `llc` has to reproduce;
 `IndVarSimplify`, loop rotation and LFTR already ran in `opt`.
 
-The active compiler runs `x86_strength_reduce()` on LLVM IR before `llvm2mir`,
-in both `cg_test.py` and `x86/isel/lowering.py`. It expands scalar GEPs in functions
-with loops, then invokes `strength_reduce()` with `X86StrengthReductionPolicy`.
+Both target pipelines reduce LLVM IR before `llvm2mir`. They expand
+scalar GEPs in functions with loops, then invoke `strength_reduce()`
+with their target policy.
 Addresses are then plain `PtrAdd` chains. Vector-result GEPs stay for MIR
 vector legalization. The LLVM pass participates in printing and stop points.
 
@@ -30,8 +30,8 @@ The transformations live in `llvm_transform/`: the pass and its uses
 `llvm_analysis/recurrence.py` beside the loops of a function
 (`llvm_analysis/loops.py`): it describes values and changes nothing, like
 ScalarEvolution, which LLVM keeps in Analysis though LSR is its main user
-here. The x86 answers and the pass that runs it are target code, in
-`x86/strength_reduction.py`.
+here. Target policy and pass entry points live in
+`x86/strength_reduction.py` and `aarch64/strength_reduction.py`.
 
 Keeping this on LLVM IR preserves the existing recurrence analysis, LoopSimplify
 and LCSSA transformations, and expression expansion. A MIR port would need to

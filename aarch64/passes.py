@@ -1,4 +1,4 @@
-"""Numbered integer pipeline. No strength reduction before transfer."""
+"""Numbered integer pipeline. Reduce loop recurrences before transfer."""
 
 from __future__ import annotations
 
@@ -20,7 +20,8 @@ from isel.expand import (
     expand_shift_saturating,
     expand_three_way_compare,
 )
-from isel.generic_build import build_constant
+from isel.generic_build import build_constant, build_value
+from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_rewrite import R_ABS, R_GEP, R_RELATIVE_LOAD, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
@@ -42,11 +43,11 @@ from isel.wide_integers import (
     expand_wide_saturating,
     lower_wide_integers,
 )
-from llvm_ir.constants import Constant, GetElementPtrConstantExpr
+from llvm_ir.constants import Constant, GetElementPtrConstantExpr, PtrAddConstantExpr
 from llvm_ir.types import IntegerType
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
-from mir.mioperation import new_mi_operation
+from mir.mioperation import MIOperationProperties, new_mi_operation
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
 from passes.refusal import RefusedInputError
 from passes.stages import (
@@ -78,6 +79,7 @@ from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
 from .select import aarch64_select_instructions, check_aarch64_leaf, native_funnel
+from .strength_reduction import aarch64_strength_reduce
 
 
 @dataclass(slots=True)
@@ -97,7 +99,7 @@ def _policy(function: MIFunction) -> AArch64Policy:
 
 def _constant_expression(ctx: GenericRewriteContext, op: Operation) -> bool:
     expr = g.payload(op.results[0])
-    if not isinstance(expr, GetElementPtrConstantExpr):
+    if not isinstance(expr, (GetElementPtrConstantExpr, PtrAddConstantExpr)):
         replacement = expand_constant_expression(op)
         if replacement is None:
             return False
@@ -107,7 +109,13 @@ def _constant_expression(ctx: GenericRewriteContext, op: Operation) -> bool:
     for value in expr.operands:
         assert isinstance(value, Constant)
         operands.append(build_constant(ctx.function, value))
-    replace_pure(op, build_constant_operation(op.block, expr, operands))
+    # Scalar GEP preparation before strength reduction uses byte offsets.
+    replacement = (
+        build_value(op.block, I_PtrAdd, expr.type, operands, MIOperationProperties())
+        if isinstance(expr, PtrAddConstantExpr)
+        else build_constant_operation(op.block, expr, operands)
+    )
+    replace_pure(op, replacement)
     return True
 
 
@@ -303,6 +311,11 @@ def pipeline_stages() -> tuple[Stage[State], ...]:
 _PIPELINE: tuple[Stage[State], ...] = number_stages(
     (
         detach_stage(),
+        Stage(
+            aarch64_strength_reduce,
+            StageContext.llvm,
+            arguments=lambda state: (state.metadata_index,),
+        ),
         transfer_stage(
             lambda _: {"simplify": True},
             lambda _, p: p,

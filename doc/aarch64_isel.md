@@ -169,12 +169,26 @@ opcode descriptions, so the namespace chooses the property syntax.
 
 ## Integer functions
 
-The pipeline in `aarch64/passes.py` starts with debug and probe detachment
-and transfer. It runs no loop strength reduction. After the split of
-values in several registers, aggregate splitting and expansion of address
-calculations and integer intrinsics, the target check refuses unsupported
-types and control flow; integers wider than 64 bits pass, which wide
-integer lowering takes apart, and selection checks again. This establishes
+The pipeline in `aarch64/passes.py` starts with debug and probe detachment,
+loop strength reduction on LLVM IR and transfer. In functions with loops,
+prepare scalar GEPs as byte additions, including constant expressions.
+`aarch64/strength_reduction.py` then supplies the target policy for the
+shared solver (doc/strength_reduction.md).
+
+As in LLVM's AArch64 TTI, rank register count before instruction count,
+then base additions, recurrence updates, IV multiplies, scaling, immediate
+and setup costs. Allow a base plus a signed nine-bit byte offset or an
+unsigned twelve-bit offset scaled by the access size. An index replaces
+the offset, with scale one or the access size. Charge extra for scaling
+beyond one. Treat add and compare immediates alike, including negation
+and the optional twelve-bit shift. No writeback preference discounts
+recurrence updates. The comparison charge favours counting down to zero
+even on cores with compare fusion.
+
+After splitting values in several registers and aggregates and expanding
+address calculations and integer intrinsics, the target check refuses
+unsupported types and control flow. It allows integers wider than 64 bits
+for wide integer lowering to split. Selection checks again. This establishes
 the vector phase. Unread-load removal follows, as after vector
 legalization on x86 (doc/vector_legalization.md): the members of a split
 aggregate load that nothing reads, and loads left unread by the
