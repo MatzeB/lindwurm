@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,040 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,042 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,143 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,147 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8601, 8602 and 8603 each match on all 100 files
-(300 distinct files from the local corpus of 14,476), as do all 50 files of seed 8604
+With default debug verification, seeds 8611, 8612 and 8613 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8614
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,11 +21,10 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-At `0fd0c46b9`, assembly, diagnostics and exit status matched `a0e3e05ed`
-in all 43,428 file and mode pairs. All generated x86 tables were identical.
-The 14 driver comparisons matched on status, output and the last diagnostic
-line allowing for the program name. They include error priority on an unsupported
-triple and checking allocated MIR with `--reparse-after=all`.
+The [benchmark log](doc/benchmark_log.md) records the three-mode sweeps and
+whole-file Python checks of changed output at each step. All changed files
+also passed `--check-regalloc` with byte-identical assembly. The generated
+x86 tables stayed unchanged.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -113,10 +112,16 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `967474db4` shares callee-save discovery and spill removal in `regalloc/callee_saves.py`. Separate these from x86 push order in `src/x86/callee_saves.rs`.
 - `798fb695e` shares CFI directives in `asm_emit/cfi.py`. Rust spells registers and computes rows in `src/x86/emit/unwind.rs`.
 - `63608d381`, `78364d502`, `5340b4e26` share integer expansion, odd-width memory lowering and discarded intrinsics in `isel`. See `src/isel/expand.rs`, `src/x86/lower_generic.rs` and `src/x86/select`.
-- `1b8ae6b16` and `b7e4e7369` move fact attributes and target feature application into `llvm_ir`. Rust uses `src/x86/policy.rs`. The volatile memory expansion switch of `02db2c317` stays off in `src/isel/lower_memops.rs`.
+- `1b8ae6b16` and `b7e4e7369` move fact attributes and target feature application into `llvm_ir`. Rust uses `src/x86/policy.rs`. The `allow_volatile` memory expansion switch of `02db2c317` stays off in `src/isel/lower_memops.rs`.
 - `883e75bad` shares frame save placement and register repair, `03ba1ceba` shares frame slot placement. See `src/x86/frame.rs`, `src/x86/prologue_epilogue.rs` and `src/mir/verify_registers.rs`.
 - `84de15d6d` binds the allocation and edge-move observers in `regalloc/check.py`. Rust retains the checks in `src/driver.rs` and `src/x86/regalloc/check.rs`.
 - `b7fea3153` adds the target choice `keep_long_recreations` to the allocator. It remains off in `src/x86/regalloc/{calls,costs,context}.rs`.
+- `c61e33064` and `a55a0b26a` share the unwind row solver in `asm_emit/unwind_rows.py`. Rust keeps it with x86 frame effects in `src/x86/emit/unwind.rs`.
+- `7dd464c04` moves visit estimates for common tails to `scheduler/block_merging.py`. See `src/x86/block_merging.rs`.
+- `7e0f9b2a3` adds `release_sparse_recipes`, `ccbeb6d1c` charges for rebuilding long recipes, and `589298572` allows a caller's home for a loop address. All three depend on target settings that stay off in `src/x86/regalloc/{context,costs,flow,entry}.rs`.
+- `8e294e01c` groups neighbours by `neighbour_key`. `796e32de6` defers carried indexed loads. See `src/x86/schedule/{adjacency,pressure,normal}.rs`. The target-specific use of `pressure_banks` also waits.
+- `0e96170bb` and `3a567cdd4` share overflow expansion and carry-chain discovery in `isel/overflow.py` and `isel/carry_chain.py`. Rust keeps them in `src/x86/lower_generic.rs` and `src/x86/select/carry.rs`. The `use_signed_overflow` choice of `63608d381` remains enabled on x86.
+- `82241985d` moves runtime call construction to `isel/runtime_calls.py`. Rust uses `src/x86/lower_generic.rs` and `src/x86/half_conversions.rs`. The scalar shift expansion from `758f33ce1` is in `src/isel/expand.rs` for x86.
 
 - `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
 - `23744fb0a` shares register classes and units. Revisit the register generator there if another target uses it.

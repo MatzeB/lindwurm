@@ -5,6 +5,87 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Live ties, branch conditions and edge recipes
+
+Starting from `594a8320e`, each step compared all 14,476 files with the
+preceding step. Work means Haswell tuned for znver4. Default and static
+keep the original target attributes. The same 12 work inputs required
+features missing on Haswell. No exit status or diagnostic changed.
+Every changed file matched whole-file Python at that step and produced
+identical assembly with the Rust release compiler's `--check-regalloc`.
+
+| Python | Rust | Change |
+|---|---|---|
+| `3506ba6f4` | `92e17be44` | Preserve a live tied input only for readers in the loop |
+| `efccf4126` | `4054f8d31` | Remove dead conditions after merging branch destinations |
+| `ee2c6d410` | `850d5fe18` | Let an edge-only recipe arrive after a loop clobber |
+
+Instruction and operand counts cover the functions whose assembly changed.
+The two memory columns count changes in explicit addresses based on the
+stack or frame register, excluding LEA, NOP and prefetch. RBP can also
+hold a data pointer. Text includes padding across all executable sections
+assembled by LLVM 23.1.5, starting from the bare-return totals below.
+
+| Python | Mode | Files | Functions | Instructions before | After | Δ instructions | Δ RSP | Δ RBP | Text bytes after | Δ bytes |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `3506ba6f4` | work | 270 | 346 | 363,758 | 362,659 | -1,099 | +128 | +67 | 152,933,475 | -3,627 |
+| `3506ba6f4` | default | 270 | 346 | 349,146 | 348,039 | -1,107 | +128 | +67 | 140,845,672 | -3,648 |
+| `3506ba6f4` | static | 270 | 346 | 345,453 | 344,458 | -995 | +115 | +75 | 139,002,826 | -3,584 |
+| `efccf4126` | work | 44 | 44 | 136,030 | 134,934 | -1,096 | +0 | +0 | 152,929,651 | -3,824 |
+| `efccf4126` | default | 34 | 34 | 33,427 | 33,146 | -281 | +0 | +0 | 140,844,568 | -1,104 |
+| `efccf4126` | static | 38 | 38 | 57,747 | 57,458 | -289 | +0 | +0 | 139,001,770 | -1,056 |
+| `ee2c6d410` | work | 48 | 49 | 42,611 | 42,240 | -371 | -152 | +41 | 152,928,756 | -895 |
+| `ee2c6d410` | default | 48 | 49 | 42,537 | 42,166 | -371 | -152 | +41 | 140,843,321 | -1,247 |
+| `ee2c6d410` | static | 48 | 49 | 41,904 | 41,518 | -386 | -171 | +41 | 139,000,827 | -943 |
+
+Across these three changes, 1,070 file and mode pairs changed at a step.
+Against `594a8320e`, the final compiler changed 352 work, 345 default and
+349 static files. Text shrank by 8,346, 5,999 and 5,583 bytes respectively.
+
+The wide overflow and saturating shift pins through `7f92182ae` left all
+three sweeps unchanged, as did the code model and intrinsic refusals
+through `4baa2b075`. The integer sweep at both points compiled 1,425 of
+1,607 functions, refused 182 fixed-point cases and matched llc on
+all 19,818 calls.
+
+The Python team's cycle measurements of generated code were +0.11% [+0.03, +0.20] for iobuf-ref at `3506ba6f4` and 0.00% for
+evalloop at `ee2c6d410`.
+
+### Largest instruction increases
+
+The count includes repeated functions in different inputs. The list
+shows up to ten distinct names by largest increase per name.
+
+| Python | Mode | Increased | Functions and additional instructions |
+|---|---|---:|---|
+| `3506ba6f4` | work | 64 | `refers_to_regno_for_reload_p` +9, `BN_mod_lshift1_quick` +6, `refers_to_regno_p` +5, `hash_expr_1` +5, `df_uses_record` +4, `canon_hash` +3, `CRYPTO_ccm128_aad` +3, `push_sleb128` +2, `compute_transp` +2, `find_used_regs.llvm.11355269411663242844` +2 |
+| `3506ba6f4` | default | 64 | `refers_to_regno_for_reload_p` +9, `BN_mod_lshift1_quick` +6, `refers_to_regno_p` +5, `hash_expr_1` +5, `df_uses_record` +4, `canon_hash` +3, `CRYPTO_ccm128_aad` +3, `push_sleb128` +3, `add_action_record` +3, `collect_one_action_chain` +3 |
+| `3506ba6f4` | static | 69 | `hash_expr_1` +10, `BN_mod_lshift1_quick` +6, `refers_to_regno_p` +5, `df_uses_record` +4, `canon_hash` +3, `refers_to_regno_for_reload_p` +3, `CRYPTO_ccm128_aad` +3, `push_sleb128` +3, `add_action_record` +3, `collect_one_action_chain` +3 |
+| `efccf4126` | work | 0 | none |
+| `efccf4126` | default | 0 | none |
+| `efccf4126` | static | 0 | none |
+| `ee2c6d410` | work | 16 | `ov_raw_seek` +8, `lzmaDecode` +6, `tok_get_normal_mode` +5, `CRYPTO_ccm128_aad` +2, `mime_parse_hdr` +2, `exprAnalyze` +2 |
+| `ee2c6d410` | default | 16 | `ov_raw_seek` +8, `lzmaDecode` +6, `tok_get_normal_mode` +5, `CRYPTO_ccm128_aad` +2, `mime_parse_hdr` +2, `exprAnalyze` +2 |
+| `ee2c6d410` | static | 15 | `ov_raw_seek` +8, `tok_get_normal_mode` +5, `CRYPTO_ccm128_aad` +2, `mime_parse_hdr` +2, `exprAnalyze` +2 |
+
+### Compiler cost
+
+User instructions for the dist compiler on the nine inputs with Haswell
+tuned for znver4 and static relocation.
+
+| Input | `594a8320e` | `4baa2b075` | Change |
+|---|---:|---:|---:|
+| 1a09b112 | 5,791,531,520 | 5,802,180,244 | +0.184% |
+| 1bd95cf0 | 1,600,285,521 | 1,600,882,100 | +0.037% |
+| 29fc463b | 55,530,037,436 | 55,581,410,512 | +0.093% |
+| 9f660cf2 | 2,606,131,149 | 2,608,187,110 | +0.079% |
+| c3c4c4e3 | 52,485,336,256 | 52,516,341,852 | +0.059% |
+| ceval | 19,752,539,479 | 19,751,062,255 | -0.007% |
+| ecaaa | 56,675,971 | 56,792,595 | +0.206% |
+| reader | 94,798,736,447 | 94,834,412,676 | +0.038% |
+| sqlite3 | 39,147,617,624 | 39,164,838,011 | +0.044% |
+| Total | 271,768,891,403 | 271,916,107,355 | +0.054% |
+
 ## Copying bare returns after layout
 
 At `4c95775e3` a size or cold function can replace a jump to a lone
