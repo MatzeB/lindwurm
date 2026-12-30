@@ -67,7 +67,11 @@ in the way. `neighbour_key()` names loads that would pair, by base value,
 state and width, offset and width, and the scheduler brings them together
 where the pressure estimate allows (doc/scheduling.md, "Neighbours without
 an edge"). The GPR bank it passes for this budget is not used by the walk
-itself.
+itself. Passing it to the whole scheduling as well, as x86 does (the
+loop-carried reader rule and the pressure scheduler), was measured on the
+corpus in executed instructions and lost in all (+0.12%): loops such as a
+matrix multiply then load everything before the multiplies. AArch64 does
+without it until the scheduler's front-loading in such loops is cured.
 
 ## Left out
 
