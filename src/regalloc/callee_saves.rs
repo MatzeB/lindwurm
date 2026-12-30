@@ -452,7 +452,20 @@ fn fold_into_entry(cx: &mut Context, function: &MIFunction, save: &CalleeSave, s
         .filter(|&v| assigned_register(cx, v) == Some(save.register));
     let incoming = inputs.next().expect("callee-saved entry argument");
     assert!(inputs.next().is_none());
-    for &value in &save.values {
+    // Preserve definition order when appending uses to the entry
+    // argument. Collect first, since folding removes those definitions.
+    let mut defined = Vec::new();
+    for &block in function.blocks(cx) {
+        let block = cx.block(block);
+        let values = block.arguments().iter().chain(
+            block
+                .operations()
+                .iter()
+                .flat_map(|&op| cx.operation(op).results()),
+        );
+        defined.extend(values.filter(|v| save.values.contains(v)).copied());
+    }
+    for value in defined {
         if value == incoming || !overlaps(cx, value, save.register) {
             continue;
         }
