@@ -601,9 +601,7 @@ def simplify_with_replaced(
     if operands is None or typ is None:
         return None
     if allow_refinement:
-        result = query(
-            ctx, operation.name, operands, typ, recurse, operation.properties
-        )
+        result = query(ctx, operation.name, operands, typ, recurse, operation)
         # The query may give back the term itself: no replacement.
         return None if result is not None and same(result, term) else result
     result = _non_refining(operation, operands, replacements, typ)
