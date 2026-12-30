@@ -1,0 +1,78 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @shift_pair(i8)
+declare i64 @masked(i13)
+declare i64 @negative_mask(i8)
+declare i64 @variable(i16, i16)
+}
+g = import generic
+func @shift_pair {
+  ^entry(%0:state, %a:llvm<i8>):
+    %1:llvm<i8> = g.iconst [1]
+    %x:llvm<i8> = g.shl %a, %1
+    %r:llvm<i8> = g.lshr %x, %1
+    %z:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// shift_pair:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #0, #6
+// 	ret
+// 	.cfi_endproc
+// ```
+func @masked {
+  ^entry(%0:state, %a:llvm<i13>):
+    %1:llvm<i13> = g.iconst [2]
+    %x:llvm<i13> = g.ashr %a, %1
+    %2:llvm<i13> = g.iconst [7]
+    %r:llvm<i13> = g.and %x, %2
+    %z:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// masked:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #2, #4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @negative_mask {
+  ^entry(%0:state, %a:llvm<i8>):
+    %1:llvm<i8> = g.iconst [-4]
+    %r:llvm<i8> = g.and %a, %1
+    %z:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// negative_mask:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xfffffffc
+// 	and	x0, x0, #0xff
+// 	ret
+// 	.cfi_endproc
+// ```
+func @variable {
+  ^entry(%0:state, %a:llvm<i16>, %n:llvm<i16>):
+    %r:llvm<i16> = g.lshr %a, %n
+    %z:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// variable:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xffff
+// 	lsr	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```

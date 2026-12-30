@@ -519,10 +519,24 @@ def _writes_w(source: Value) -> bool:
     )
 
 
+def _clears_high_bits(value: Value) -> bool:
+    """Whether selection clears all bits above the logical width."""
+    if value.owner.name in (ops.I_ICmp, ops.I_LShr):
+        # A constant shift extracts up to the logical high bit. A variable
+        # shift clears padding on its input before shifting.
+        return True
+    if value.owner.name is ops.I_And:
+        for operand in g.data_inputs(g.operation(value)):
+            mask = g.int_constant(operand)
+            if mask is not None and 0 <= mask < 1 << _bits(value):
+                return True
+    return False
+
+
 def _cast(ctx: Context, op: Operation) -> Value | Forward:
     (source,) = g.data_inputs(op)
     dest = op.results[0]
-    if op.name is ops.I_ZExt and g.matches(source, ops.I_ICmp):
+    if op.name is ops.I_ZExt and _clears_high_bits(source):
         return Forward(source)
     if op.name in (ops.I_Trunc, ops.I_PtrToInt):
         return Forward(source)

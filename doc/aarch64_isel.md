@@ -282,6 +282,11 @@ rotation is R minus L modulo the register width. The highest source bit
 is the logical sign bit minus L, even for a narrow value. If L exceeds
 R, the field starts above zero low bits.
 
+Omit zero extension of a logical right shift. Its constant form extracts
+only source bits and its variable form clears input padding first.
+AND with a nonnegative mask within the logical width also clears
+padding. A negative mask may keep padding bits and needs the extension.
+
 As in LLVM's AArch64 machine peepholes, split a private constant that
 needs multiple moves into two immediate operations when possible.
 For addition and subtraction split the positive magnitude at bit twelve

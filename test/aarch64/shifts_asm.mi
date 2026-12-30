@@ -152,7 +152,6 @@ func @lshr3 {
 // 	and	w0, w0, #0x7
 // 	and	w1, w1, #0x7
 // 	lsr	w0, w0, w1
-// 	and	w0, w0, #0x7
 // 	ret
 // 	.cfi_endproc
 // ```
