@@ -246,11 +246,9 @@ def _place_locals(
     ]
     references = _references(function)
     colors = stack_colors(function, function.stack_objects, saved, references)
-    units: list[StackColor | StackObject] = []
-    for slot in local:
-        unit = colors.get(slot, slot)
-        if unit not in units:
-            units.append(unit)
+    units: list[StackColor | StackObject] = list(
+        dict.fromkeys(colors.get(slot, slot) for slot in local)
+    )
     if len(units) > 1:
         frequencies = am.get_analysis(analyses.frequencies)
         units = density_order(units, colors, references, frequencies, False)
