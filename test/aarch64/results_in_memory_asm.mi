@@ -220,14 +220,13 @@ func @sum_nine {
 // 	.cfi_def_cfa w29, 96
 // 	.cfi_offset w30, -88
 // 	.cfi_offset w29, -96
-// 	add	x8, sp, #24
-// 	str	x0, [sp, #16]
+// 	add	x8, sp, #16
+// 	mov	x2, x0
 // 	mov	x0, x1
-// 	ldr	x1, [sp, #16]
-// 	blr	x1
-// 	ldp	x1, x2, [sp, #24]
-// 	ldr	x3, [sp, #40]
-// 	ldr	x0, [sp, #88]
+// 	blr	x2
+// 	ldp	x1, x2, [sp, #16]
+// 	ldr	x3, [sp, #32]
+// 	ldr	x0, [sp, #80]
 // 	add	x1, x1, x2
 // 	add	x1, x1, x3
 // 	add	x0, x1, x0

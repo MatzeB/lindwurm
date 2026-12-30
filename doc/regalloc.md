@@ -1104,7 +1104,16 @@ breaks cycles in fixed-input permutations. The target's `copy_register_class`
 hook describes where a copy can live, including for fixed incoming arguments;
 the default disables this optimization. x86 permits GPR and XMM copies.
 
-The destination must exclude reserved register units, the
+With `order_call_inputs` (AArch64), calls and tail jumps visit a fixed
+input after the argument already
+occupying its destination. This copies a chain from its free end, before
+putting a constant or a reload into a register whose contents are still
+needed. Independent inputs keep their order. A cycle whose displaced value
+dies at this instruction may use a free caller-saved register until the
+read. It needs neither a register surviving the call nor an exchange. If
+the value already has a valid slot, keep the reload instead.
+
+A copy that must survive the instruction excludes reserved register units, the
 instruction's clobbers and results, and all its input locations. Dead operands
 and unused results still exclude registers, even if allocation has already
 removed them from its live set. A live call argument therefore keeps its

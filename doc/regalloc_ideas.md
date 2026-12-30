@@ -2011,3 +2011,28 @@ estimated displacement savings pushed frequently accessed spills out
 of short reach behind a large local in find_connection_moves. A full
 short displacement window in order_moves or komaster_trymove calls for
 reducing the frame before reordering slots.
+
+## Ordering fixed call inputs on x86
+
+AArch64 uses `order_call_inputs` to copy arguments out of the way before
+another input takes their register. The x86 trial on fd03ca7e8 changed
+833 functions across 1,100 modules (Haswell, tuned for znver4, PGO and
+ThinLTO). Each cell gives functions and the sum of the changes. Weighted
+counts use estimated block frequencies relative to function entry.
+These are compiler estimates. No timing run was made.
+
+| Count | Fewer | More | Net |
+| --- | ---: | ---: | ---: |
+| Instructions | 397 / −696 | 158 / +359 | −337 |
+| Register copies | 239 / −357 | 454 / +718 | +361 |
+| Spill accesses | 383 / −866 | 50 / +140 | −726 |
+| Weighted instructions | 383 / −425.068 | 142 / +76.101 | −348.967 |
+| Weighted copies | 221 / −251.278 | 426 / +388.918 | +137.640 |
+| Weighted spill accesses | 400 / −542.128 | 38 / +7.354 | −534.774 |
+
+Keep the existing order on x86. In CPython's `builtin_compile`, another
+argument setup already needed the spill. Moving the value early turned a
+reload into a permutation using R10 and added two instructions. In
+`indirect_tail_asm.mi`, a push for alignment saved the target too, and the
+call read it directly through RSP. Copying it to R9 lost that folded
+reload and still needed a push for alignment.

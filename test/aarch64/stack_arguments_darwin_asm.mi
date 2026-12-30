@@ -41,10 +41,10 @@ func @send {
 // 	mov	x0, x3
 // 	mov	x1, x3
 // 	mov	x2, x3
+// 	mov	x7, x3
 // 	mov	x4, x3
 // 	mov	x5, x3
 // 	mov	x6, x3
-// 	mov	x7, x3
 // 	bl	_take
 // 	ldp	x29, x30, [sp, #32]
 // 	add	sp, sp, #48

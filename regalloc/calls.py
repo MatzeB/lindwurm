@@ -200,6 +200,8 @@ def _try_preserve(
     original: Value,
     before: Operation,
     preferred: Register | None = None,
+    *,
+    until_read: bool = False,
 ) -> bool:
     """Move a live value to a surviving register at an actual conflict.
 
@@ -209,17 +211,24 @@ def _try_preserve(
     Operand locations remain intact for this instruction; future uses remap
     through `current`. Include dead inputs and unused outputs in the exclusion
     mask: they can have been freed in the allocation state already.
+    With until_read, a temporary for an input permutation dies at the
+    call. It can use a clobbered register and needs no exchange.
     """
     ctx = state.ctx
     if _is_rematerializable(original):
         return False
     current = state.current[original]
     register_class = ctx.copy_register_class(current)
-    if register_class is None or _weight(ctx, state.block) >= _spill_restore_cost(
-        state, original
-    ):
+    if register_class is None:
         return False
-    forbidden = ctx.unallocatable_units | clobbered_register_units(before)
+    forbidden = ctx.unallocatable_units
+    if until_read:
+        if original in state.in_memory:
+            return False
+    else:
+        if _weight(ctx, state.block) >= _spill_restore_cost(state, original):
+            return False
+        forbidden |= clobbered_register_units(before)
     for constraint in operand_constraints(before):
         if isinstance(constraint, FixedRegisterOperand):
             forbidden |= constraint.expected_register.register_units
@@ -240,7 +249,7 @@ def _try_preserve(
             _avoid_units(state, original),
             ctx.cheaper_registers.get(register_class),
         )
-        if register is None and before.name.has_trait(IS_CALL):
+        if register is None and not until_read and before.name.has_trait(IS_CALL):
             # _call_reloads() noted every call before the walk. An operation
             # that takes a call's place, such as a reload folded into its
             # target, has to take over its entry in ctx.call_positions.

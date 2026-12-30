@@ -149,11 +149,11 @@ func @pass {
 // 	and	w1, w1, #0x1
 // 	strb	w1, [sp]
 // 	mov	x1, x2
+// 	mov	x7, x2
 // 	mov	x3, x2
 // 	mov	x4, x2
 // 	mov	x5, x2
 // 	mov	x6, x2
-// 	mov	x7, x2
 // 	bl	take
 // 	ldp	x29, x30, [sp, #16]
 // 	add	sp, sp, #32

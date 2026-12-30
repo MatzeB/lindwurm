@@ -465,6 +465,9 @@ class RegAllocContext:
     # Price infrequent reads by their combined weight instead of keeping
     # every recipe at the loop header when the bank is over capacity.
     release_sparse_recipes: bool = False
+    # Copy fixed call inputs out of the way before occupying their
+    # registers. A cycle may use a temporary clobbered by the call.
+    order_call_inputs: bool = False
     # The weight of the recreations of each such value that is read several
     # times, were every call to drop it (_prepare_address_recreations()).
     address_recreations: dict[Value, float] = field(default_factory=dict)

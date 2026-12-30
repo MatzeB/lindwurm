@@ -301,6 +301,7 @@ def aarch64_allocate_registers(
         long_recreation=_long_recreation,
         keep_long_recreations=True,
         release_sparse_recipes=True,
+        order_call_inputs=True,
         experiments=experiments,
     )
     try:

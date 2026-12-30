@@ -34,9 +34,11 @@ from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
     ClobberProperties,
+    ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperation,
+    MIOperationName,
     OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
@@ -751,6 +753,39 @@ def _duplicate_fixed_operands(
     return duplicates
 
 
+def _call_input_order(
+    state: RegAllocState,
+    operands: list[OpOperand],
+    constraints: list[OperandConstraintType | None],
+    count: int,
+) -> list[int]:
+    """Place each chain from its free end. A reload or recipe has no
+    source register, so it follows any argument its destination holds.
+    Leave independent operands in order and break cycles in pinning."""
+    readers = {
+        _origin(state.ctx, operands[i].value): i
+        for i in range(count)
+        if isinstance(constraints[i], FixedRegisterOperand)
+        and operands[i].value is not INVALID_VALUE
+    }
+    order = []
+    seen = set()
+    for i in range(count):
+        chain = []
+        while i not in seen:
+            seen.add(i)
+            chain.append(i)
+            constraint = constraints[i]
+            if not isinstance(constraint, FixedRegisterOperand):
+                break
+            source = _register_occupant(state, constraint.expected_register)
+            if source is None or source not in readers:
+                break
+            i = readers[source]
+        order.extend(reversed(chain))
+    return order
+
+
 def _pin_fixed_and_tied(
     state: RegAllocState,
     operation: MIOperation,
@@ -772,6 +807,13 @@ def _pin_fixed_and_tied(
     fixed_units = 0
     tie_units = exclusive_units | fixed_result_units
     indices: Iterable[int] = range(num_constraints)
+    call = state.ctx.order_call_inputs and (
+        operation.name.has_trait(IS_CALL)
+        or (
+            isinstance(operation.name, MIOperationName)
+            and operation.name.control_flow is ControlFlowShape.EXIT
+        )
+    )
     if early_fixed_ties:
         # Fix the early-tied homes before choosing registers for any
         # class-constrained ties using the same value.
@@ -779,6 +821,8 @@ def _pin_fixed_and_tied(
             *early_fixed_ties,
             *(i for i in indices if i not in early_fixed_ties),
         )
+    elif call:
+        indices = _call_input_order(state, operands, constraints, num_constraints)
     for index in indices:
         operand = operands[index]
         constraint = constraints[index]
@@ -810,7 +854,16 @@ def _pin_fixed_and_tied(
                     for occupant in sorted(
                         occupants & pinned, key=state.ctx.value_order.__getitem__
                     ):
-                        if not _try_preserve(state, occupant, operation):
+                        # A cycle needs the temporary only up to the read.
+                        dying = call and any(
+                            arg in last_uses
+                            and arg.value is not INVALID_VALUE
+                            and _origin(state.ctx, arg.value) is occupant
+                            for arg in operands
+                        )
+                        if not _try_preserve(
+                            state, occupant, operation, until_read=dying
+                        ):
                             _spill_value(
                                 state, occupant, operation, " (fixed input permutation)"
                             )

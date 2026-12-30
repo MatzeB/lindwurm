@@ -85,13 +85,9 @@ func @indirect {
 // ```output
 // indirect:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	.cfi_def_cfa_offset 16
-// 	str	x0, [sp]
+// 	mov	x2, x0
 // 	mov	w0, w1
-// 	ldr	x1, [sp]
-// 	add	sp, sp, #16
-// 	br	x1
+// 	br	x2
 // 	.cfi_endproc
 // ```
 func @either {
