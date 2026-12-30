@@ -1070,7 +1070,7 @@ impl<'a> Selector<'a> {
                 }
                 let name = crate::isel::rewrite::matchers::callee_name(self.cx, operation)
                     .unwrap_or_default();
-                if rules::is_discarded_intrinsic(&name) {
+                if crate::isel::discarded_intrinsics::is_discarded_intrinsic(&name) {
                     self.select_builtin_state(operation)?;
                 }
             }

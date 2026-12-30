@@ -480,7 +480,7 @@ impl Selector<'_> {
             if super::system::is_system_intrinsic(&name) {
                 return self.select_system(call, &name);
             }
-            if super::rules::is_discarded_intrinsic(&name) {
+            if crate::isel::discarded_intrinsics::is_discarded_intrinsic(&name) {
                 return Ok((self.builtin_state(call)?, None));
             }
             self.unsupported_intrinsic(&name);
@@ -508,7 +508,7 @@ impl Selector<'_> {
                 .ok_or("a stacksave without its value")?;
             return Ok((state, Some(saved)));
         }
-        if super::rules::is_discarded_intrinsic(&name) {
+        if crate::isel::discarded_intrinsics::is_discarded_intrinsic(&name) {
             return Ok((self.builtin_state(call)?, None));
         }
         if let Some(selected) = self.counter_intrinsic(call, &name)? {

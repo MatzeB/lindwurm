@@ -209,18 +209,6 @@ impl Selector<'_> {
     }
 }
 
-/// Intrinsics LLVM's SelectionDAGBuilder discards: optimizer facts and markers without code.
-pub(super) fn is_discarded_intrinsic(name: &str) -> bool {
-    matches!(
-        name,
-        "llvm.assume"
-            | "llvm.experimental.noalias.scope.decl"
-            | "llvm.sideeffect"
-            | "llvm.var.annotation"
-    ) || name.starts_with("llvm.var.annotation.")
-        || name.starts_with("llvm.invariant.end.")
-}
-
 impl Selector<'_> {
     /// The state of an intrinsic call: the discarded ones pass the state on.
     pub(super) fn select_builtin_state(&mut self, call: OperationId) -> Result<Selected> {
