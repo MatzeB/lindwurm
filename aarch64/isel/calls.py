@@ -33,14 +33,23 @@ from mir.symbol import SymbolName
 from ..calls import BL, BLR, CallProperties
 from ..gen import instructions as i
 from ..gen import registers as r
+from ..policy import AArch64Policy
 from ..stack import (
+    SAVE_VARARG_Q,
     STACK_ADDRESS,
     STACK_LOAD,
     STACK_STORE,
     StackProperties,
     make_spill_slot,
 )
-from .context import Context, _extend, _holds_extension, _inputs
+from .context import (
+    Context,
+    _extend,
+    _holds_extension,
+    _inputs,
+    _instruction,
+    _materialize,
+)
 from .leaf import (
     ARGUMENT_REGISTERS,
     boundary,
@@ -154,21 +163,107 @@ def _save_link(ctx: Context) -> None:
     store = new_mi_operation(STACK_STORE, ctx.entry, props)
     add_mi_operand(store, FixedRegisterOperand(r.R_LR), lr)
     add_mi_operand(store, type_state, frame_setup(ctx.function))
-    ctx.saved_link = store.add_result(type_state)
+    ctx.after_saves = store.add_result(type_state)
+
+
+def _va_address(ctx: Context, props: StackProperties) -> Value:
+    address = new_mi_operation(STACK_ADDRESS, ctx.entry, props)
+    add_mi_operand(address, type_state, frame_setup(ctx.function))
+    return address.add_result(RegisterClassResult(r.CLS_GPR64))
+
+
+def _va_store(
+    ctx: Context,
+    state: Value,
+    base: Value,
+    offset: int,
+    value: Value | None,
+    *,
+    word: bool = False,
+) -> Value:
+    if word:
+        store = new_mi_operation(
+            i.I_STRWui, ctx.block, i.STRWuiProperties(offset, align=4)
+        )
+    else:
+        store = new_mi_operation(
+            i.I_STRXui, ctx.block, i.STRXuiProperties(offset, align=8)
+        )
+    _inputs(ctx, store, (value, base))
+    add_mi_operand(store, type_state, state)
+    return store.add_result(type_state)
+
+
+def _va_area(ctx: Context, size: int, align: int) -> Value:
+    # The address escapes through va_list. Keep ordinary uncolored locals.
+    props = StackProperties()
+    props.slot = StackObject(size, align)
+    get_stack_object_name(ctx.function, props.slot)
+    return _va_address(ctx, props)
+
+
+def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
+    """Save the unnamed registers once, before even a speculatable call."""
+    ctx.block = ctx.entry
+    cc = ctx.calling_convention
+    first = 0
+    for reg in cc.arguments:
+        if reg is not r.R_X8:  # The result pointer is outside the argument bank.
+            first = ARGUMENT_REGISTERS.index(reg) + 1
+    registers = () if cc.stack_end() else ARGUMENT_REGISTERS[first:]
+    state = ctx.after_saves or frame_setup(ctx.function)
+    gp_size = 8 * len(registers)
+    gp_top = fp_top = None
+    if gp_size:
+        base = _va_area(ctx, gp_size, 8)
+        for index, reg in enumerate(registers):
+            arg = ctx.entry.add_argument(FixedRegisterResult(reg))
+            state = _va_store(ctx, state, base, index * 8, arg)
+        gp_top = _instruction(ctx, i.I_ADDXri, base, imm=gp_size, shift=0)
+    fp_size = 128 if "fp-armv8" in policy.features else 0
+    if fp_size:
+        base = _va_area(ctx, fp_size, 16)
+        save = new_mi_operation(SAVE_VARARG_Q, ctx.entry)
+        _inputs(ctx, save, (base,))
+        add_mi_operand(save, type_state, state)
+        state = save.add_result(type_state)
+        fp_top = _instruction(ctx, i.I_ADDXri, base, imm=fp_size, shift=0)
+    ctx.varargs = ((gp_top, -gp_size), (fp_top, -fp_size))
+    ctx.after_saves = state
 
 
 def _va_start(ctx: Context, op: Operation, state: Value) -> Value:
-    # Darwin va_list is a pointer to the first unnamed stack argument.
+    # Darwin has just the pointer to the first unnamed stack argument.
     loc = StackBlock(ctx.calling_convention.stack_end(), 8, 8)
-    address = new_mi_operation(
-        STACK_ADDRESS, ctx.entry, _argument_slot(ctx, loc, incoming=True)
-    )
-    add_mi_operand(address, type_state, frame_setup(ctx.function))
-    first = address.add_result(RegisterClassResult(r.CLS_GPR64))
-    store = new_mi_operation(i.I_STRXui, ctx.block, i.STRXuiProperties(0, align=8))
-    _inputs(ctx, store, (first, op.operands[0].value))
-    add_mi_operand(store, type_state, state)
-    return store.add_result(type_state)
+    first = _va_address(ctx, _argument_slot(ctx, loc, incoming=True))
+    dest = op.operands[0].value
+    state = _va_store(ctx, state, dest, 0, first)
+    for index, (top, _) in enumerate(ctx.varargs):
+        if top is not None:
+            state = _va_store(ctx, state, dest, 8 + 8 * index, top)
+    for index, (_, offset) in enumerate(ctx.varargs):
+        value = _materialize(ctx, offset, 32) if offset else None
+        state = _va_store(ctx, state, dest, 24 + 4 * index, value, word=True)
+    return state
+
+
+def _va_copy(ctx: Context, op: Operation, state: Value) -> Value:
+    """Copy the cursor. Both lists refer to the same register save areas."""
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    dest, source = g.call_arguments(op)
+    words = []
+    for offset in range(0, 8 if policy.darwin else 32, 8):
+        load = new_mi_operation(
+            i.I_LDRXui, ctx.block, i.LDRXuiProperties(offset, align=8)
+        )
+        _inputs(ctx, load, (source,))
+        add_mi_operand(load, type_state, state)
+        words.append(load.add_result(RegisterClassResult(r.CLS_GPR64)))
+        state = load.add_result(type_state)
+    for index, word in enumerate(words):
+        state = _va_store(ctx, state, dest, index * 8, word)
+    return state
 
 
 def _return(ctx: Context, source_block: Block, state: Value) -> None:

@@ -62,7 +62,9 @@ class Context(ISelContext):
     block: Block = field(init=False, repr=False)
     zero: Value = field(init=False, repr=False)
     link: StackObject | None = field(default=None, repr=False)
-    saved_link: Value | None = field(default=None, repr=False)
+    after_saves: Value | None = field(default=None, repr=False)
+    # The Linux va_list tops, each paired with its negative initial offset.
+    varargs: tuple[tuple[Value | None, int], ...] = field(default=(), repr=False)
     # The slot of each alloca, made once for its address and its markers.
     alloca_slots: dict[Operation, StackObject] = field(default_factory=dict, repr=False)
     # The ADDS or SUBS of each overflow bit, made once for the bit and the

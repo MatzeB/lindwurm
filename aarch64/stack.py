@@ -1,8 +1,11 @@
-"""Symbolic integer spills after scheduling, before frame layout.
+"""Symbolic stack accesses and incoming vector argument saves.
 
 Keep the whole X register even for a W use. Scheduled order fixes a reload
 after the store that reaches it. Both depend on the frame-ready state.
 Lifetime markers of allocas travel with the stack pseudos to frame layout.
+SAVE_VARARG_Q reads the incoming Q bank at entry. The integer backend
+never defines these registers before the first call. Emit four STP pairs
+using an address register so that even a large frame stays in reach.
 """
 
 from __future__ import annotations
@@ -36,6 +39,20 @@ class StackProperties(MIOperationProperties):
 
     def frame_objects(self) -> tuple[StackObject]:
         return (self.slot,)
+
+
+# The incoming Q registers are opaque until vector allocation is supported.
+SAVE_VARARG_Q = mioperation_name(
+    "save_vararg_q",
+    None,
+    MIOperationProperties,
+    (),
+    namespace="aarch64",
+    OP_Rn=ReadRegister("Rn", 0, r.CLS_GPR64),
+    OP_state=ReadState(None, 1),
+    RES_state=WriteState(None, 0),
+)
+VARARG_Q_PAIRS = 4
 
 
 STACK_ADDRESS = mioperation_name(

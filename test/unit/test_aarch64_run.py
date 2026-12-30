@@ -178,3 +178,20 @@ def test_compare_shift(tmp_path: Path) -> None:
     """Three-way compares and saturating left shifts, up to i128, give
     llc's values."""
     _against_llc(tmp_path, "compare_shift")
+
+
+@needs_tools
+@pytest.mark.parametrize("ours", ["callee", "caller", "both"])
+def test_va_start(tmp_path: Path, ours: str) -> None:
+    """Cross the Linux variadic boundary in both directions. The mixed
+    integer and double call in the checker always comes from llc."""
+    inputs = [INPUTS / "va_start_check.ll"]
+    for role, name in (("caller", "va_start_caller"), ("callee", "va_start")):
+        source = INPUTS / f"{name}.ll"
+        if ours in (role, "both"):
+            source = _ours(source, tmp_path / f"{name}.s")
+        inputs.append(source)
+    program = tmp_path / "va_start"
+    aarch64_run.link(TOOLS, inputs, program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

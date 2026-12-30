@@ -83,7 +83,7 @@ shell, and never by default:
 Their types are those the target compiles: integers to 64 bits and odd
 ones among them, i128, pointers, and structs and arrays of these, and an
 `sret` struct; C and fastcc; direct calls, calls through a pointer and tail
-calls. There are no variadic cases until Linux `va_start` exists, no
+calls. There are no variadic cases in this generator, no
 x87 check and no registers to clobber.
 
 `test/unit/test_abi_fuzz.py` runs a few fixed cases; longer runs are made by

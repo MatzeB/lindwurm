@@ -149,13 +149,38 @@ def test_swift_refused() -> None:
         compile_leaf("define swiftcc i64 @f(i64 %x) { ret i64 %x }")
 
 
-def test_linux_va_start_refused() -> None:
+def test_variadic_musttail_refused() -> None:
+    # The unnamed registers would have to be forwarded to the callee.
+    with pytest.raises(RefusedInputError, match=r"@f: .*musttail"):
+        compile_leaf("""define void @f(i32 %v, ...) {
+  musttail call void (i32, ...) @f(i32 %v, ...)
+  ret void
+}""")
+
+
+def test_variadic_named_double_refused() -> None:
+    with pytest.raises(RefusedInputError, match=r"@var: .*double"):
+        compile_leaf("define void @var(double %d, ...) { ret void }")
+
+
+def test_non_variadic_va_start_refused() -> None:
     with pytest.raises(RefusedInputError, match=r"@var: .*va_start"):
-        compile_leaf("""define void @var(ptr %p, ...) {
+        compile_leaf("""define void @var(ptr %p) {
   call void @llvm.va_start.p0(ptr %p)
   ret void
 }
 declare void @llvm.va_start.p0(ptr)""")
+
+
+def test_va_start_after_speculatable_call() -> None:
+    asm = compile_leaf("""define i32 @spec(ptr %p, ...) {
+  %v = call i32 @work() speculatable nounwind willreturn memory(none)
+  call void @llvm.va_start.p0(ptr %p)
+  ret i32 %v
+}
+declare i32 @work() speculatable nounwind willreturn memory(none)
+declare void @llvm.va_start.p0(ptr)""")
+    assert asm.index("q6, q7") < asm.index("bl\twork")
 
 
 def test_stack_argument_without_local_frame() -> None:

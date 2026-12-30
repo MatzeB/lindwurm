@@ -959,8 +959,32 @@ Linux continues the ordinary argument sequence for unnamed arguments
 and reserves eight bytes per stack argument. Darwin packs named stack
 arguments at natural alignment. Its unnamed arguments always start on
 the stack, each in an eight-byte slot. A Darwin `va_list` points just
-beyond the named stack arguments rounded up to eight. Refuse Linux
-`llvm.va_start` until the register save area can include Q registers.
+beyond the named stack arguments rounded up to eight.
+
+On Linux a variadic definition containing `llvm.va_start` saves the
+remaining general registers through X7 and, with `fp-armv8`, Q0 to Q7.
+The first unnamed register follows the last named register, including
+alignment gaps. X8 for a result pointer is outside this bank. Named stack
+arguments exhaust the general bank. Both areas are escaping locals and
+move with the local area in either frame layout.
+
+The fixed general inputs use ordinary stores. The integer backend has no
+vector definitions before a call. One opaque `save_vararg_q` reads the
+incoming Q registers and writes four pairs through a base register.
+Branch relaxation counts four instructions. Even with `noimplicitfloat`
+or without NEON a foreign caller can supply doubles for a function such
+as `vfprintf`. Only disabling FP removes that area. Both saves feed the
+entry state and the dependency of the first call, even a speculatable
+one. An early exit pays for the saves too.
+
+Each start writes the incoming stack pointer past the named arguments,
+the ends of both areas, and their negative byte sizes as two i32 offsets.
+An empty area has offset zero and its end pointer stays untouched.
+`va_copy` reads the entire cursor before writing it (four words on Linux,
+one on Darwin). The copies share the saved arguments. `va_end` passes
+state through. Clang expands argument retrieval into ordinary IR. Direct
+`va_arg` remains unsupported, as does forwarding unnamed registers by
+`musttail`.
 
 On both systems LLVM transfers i1 and i8 as bytes and i16 as a halfword.
 Other integers up to 32 bits use a word and wider ones a doubleword.

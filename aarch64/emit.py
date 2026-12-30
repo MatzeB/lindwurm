@@ -52,6 +52,7 @@ from .operands import (
     ShiftOperand,
     decode_logical,
 )
+from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
 from .unwind import cfi_rows, register_name
 
 
@@ -222,6 +223,12 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     name = op.name
     if name is TRAP:
         return "brk\t#1"
+    if name is SAVE_VARARG_Q:
+        base = _input(op, 0).asmname
+        return "\n\t".join(
+            f"stp\tq{2 * n}, q{2 * n + 1}, [{base}, #{32 * n}]"
+            for n in range(VARARG_Q_PAIRS)
+        )
     if name is BLR:
         return f"blr\t{_input(op, 1).asmname}"
     if name is BL:

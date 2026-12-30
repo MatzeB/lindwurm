@@ -41,6 +41,7 @@ from .operands import (
 from .stack import (
     LIFETIME_END,
     LIFETIME_START,
+    SAVE_VARARG_Q,
     STACK_ADDRESS,
     STACK_LOAD,
     STACK_STORE,
@@ -242,6 +243,7 @@ def parse_context() -> ParseContext:
                 MOVaddr.name: MOVaddr,
                 MOVi32imm.name: MOVi32imm,
                 MOVi64imm.name: MOVi64imm,
+                SAVE_VARARG_Q.name: SAVE_VARARG_Q,
                 STACK_ADDRESS.name: STACK_ADDRESS,
                 STACK_STORE.name: STACK_STORE,
                 LIFETIME_START.name: LIFETIME_START,

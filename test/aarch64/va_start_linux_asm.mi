@@ -1,0 +1,235 @@
+// RUN: --start-after=llvm2mir --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@list = global [32 x i8] zeroinitializer, align 8
+declare void @llvm.va_start.p0(ptr)
+declare void @llvm.va_copy.p0(ptr, ptr)
+declare void @llvm.va_end.p0(ptr)
+declare void @touch()
+declare void @none(...)
+declare void @three(ptr, ptr, i32, ...)
+declare void @eight(ptr, i64, i64, i64, i64, i64, i64, i64, ...)
+declare void @stack(ptr, i64, i64, i64, i64, i64, i64, i64, i32, ...) "target-features"="-fp-armv8"
+declare void @no_neon(ptr, i64, i64, i64, i64, i64, i64, i64, ...) "target-features"="-neon"
+declare void @implicit(ptr, i64, i64, i64, i64, i64, i64, i64, ...) noimplicitfloat
+declare void @sret(ptr sret(i64), ptr, ...) "target-features"="-fp-armv8"
+}
+g = import generic
+func @none {
+  ^entry(%0:state):
+    %list:llvm<ptr> = g.global [@list]
+    %1:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %list, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// none:
+// 	.cfi_startproc
+// 	sub	sp, sp, #192
+// 	.cfi_def_cfa_offset 192
+// 	add	x8, sp, #0
+// 	stp	x0, x1, [x8]
+// 	stp	x2, x3, [x8, #16]
+// 	stp	x4, x5, [x8, #32]
+// 	stp	x6, x7, [x8, #48]
+// 	add	x0, sp, #64
+// 	stp	q0, q1, [x0, #0]
+// 	stp	q2, q3, [x0, #32]
+// 	stp	q4, q5, [x0, #64]
+// 	stp	q6, q7, [x0, #96]
+// 	adrp	x1, :got:list
+// 	ldr	x1, [x1, :got_lo12:list]
+// 	add	x2, sp, #192
+// 	add	x8, x8, #64
+// 	stp	x2, x8, [x1]
+// 	add	x0, x0, #128
+// 	str	x0, [x1, #16]
+// 	movn	w0, #63
+// 	str	w0, [x1, #24]
+// 	movn	w0, #127
+// 	str	w0, [x1, #28]
+// 	add	sp, sp, #192
+// 	ret
+// 	.cfi_endproc
+// ```
+func @three {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>, %k:llvm<i32>):
+    %touch:llvm<ptr> = g.global [@touch]
+    %1:state = g.call [function_type=llvm<"void ()">] %touch, %0
+    %2:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %s, %1
+    %3:state = g.builtin_call [callee_name="llvm.va_copy.p0", function_type=llvm<"void (ptr, ptr)">] %d, %s, %2
+    %4:state = g.builtin_call [callee_name="llvm.va_end.p0", function_type=llvm<"void (ptr)">] %s, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// three:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-208]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 208
+// 	.cfi_offset w30, -200
+// 	.cfi_offset w29, -208
+// 	add	x2, sp, #32
+// 	stp	x3, x4, [x2]
+// 	stp	x5, x6, [x2, #16]
+// 	str	x7, [x2, #32]
+// 	add	x3, sp, #80
+// 	stp	q0, q1, [x3, #0]
+// 	stp	q2, q3, [x3, #32]
+// 	stp	q4, q5, [x3, #64]
+// 	stp	q6, q7, [x3, #96]
+// 	stp	x1, x0, [sp, #16]
+// 	bl	touch
+// 	add	x0, sp, #208
+// 	ldr	x1, [sp, #16]
+// 	str	x0, [x1]
+// 	add	x0, sp, #32
+// 	add	x0, x0, #40
+// 	str	x0, [x1, #8]
+// 	add	x0, sp, #80
+// 	add	x0, x0, #128
+// 	str	x0, [x1, #16]
+// 	movn	w0, #39
+// 	str	w0, [x1, #24]
+// 	movn	w0, #127
+// 	str	w0, [x1, #28]
+// 	ldp	x0, x2, [x1]
+// 	ldp	x3, x1, [x1, #16]
+// 	ldr	x4, [sp, #24]
+// 	stp	x0, x2, [x4]
+// 	stp	x3, x1, [x4, #16]
+// 	ldp	x29, x30, [sp], #208
+// 	ret
+// 	.cfi_endproc
+// ```
+func @eight {
+  ^entry(%0:state, %p:llvm<ptr>, %1:llvm<i64>, %2:llvm<i64>, %3:llvm<i64>, %4:llvm<i64>, %5:llvm<i64>, %6:llvm<i64>, %7:llvm<i64>):
+    %8:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %p, %0
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// eight:
+// 	.cfi_startproc
+// 	sub	sp, sp, #128
+// 	.cfi_def_cfa_offset 128
+// 	add	x1, sp, #0
+// 	stp	q0, q1, [x1, #0]
+// 	stp	q2, q3, [x1, #32]
+// 	stp	q4, q5, [x1, #64]
+// 	stp	q6, q7, [x1, #96]
+// 	add	x2, sp, #128
+// 	str	x2, [x0]
+// 	add	x1, x1, #128
+// 	str	x1, [x0, #16]
+// 	movn	w1, #127
+// 	stp	wzr, w1, [x0, #24]
+// 	add	sp, sp, #128
+// 	ret
+// 	.cfi_endproc
+// ```
+func @stack {
+  attributes "target-features"="-fp-armv8"
+  ^entry(%0:state, %p:llvm<ptr>, %1:llvm<i64>, %2:llvm<i64>, %3:llvm<i64>, %4:llvm<i64>, %5:llvm<i64>, %6:llvm<i64>, %7:llvm<i64>, %8:llvm<i32>):
+    %9:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %p, %0
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// stack:
+// 	.cfi_startproc
+// 	add	x1, sp, #8
+// 	str	x1, [x0]
+// 	stp	wzr, wzr, [x0, #24]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @no_neon {
+  attributes "target-features"="-neon"
+  ^entry(%0:state, %p:llvm<ptr>, %1:llvm<i64>, %2:llvm<i64>, %3:llvm<i64>, %4:llvm<i64>, %5:llvm<i64>, %6:llvm<i64>, %7:llvm<i64>):
+    %8:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %p, %0
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// no_neon:
+// 	.cfi_startproc
+// 	sub	sp, sp, #128
+// 	.cfi_def_cfa_offset 128
+// 	add	x1, sp, #0
+// 	stp	q0, q1, [x1, #0]
+// 	stp	q2, q3, [x1, #32]
+// 	stp	q4, q5, [x1, #64]
+// 	stp	q6, q7, [x1, #96]
+// 	add	x2, sp, #128
+// 	str	x2, [x0]
+// 	add	x1, x1, #128
+// 	str	x1, [x0, #16]
+// 	movn	w1, #127
+// 	stp	wzr, w1, [x0, #24]
+// 	add	sp, sp, #128
+// 	ret
+// 	.cfi_endproc
+// ```
+func @implicit {
+  attributes noimplicitfloat
+  ^entry(%0:state, %p:llvm<ptr>, %1:llvm<i64>, %2:llvm<i64>, %3:llvm<i64>, %4:llvm<i64>, %5:llvm<i64>, %6:llvm<i64>, %7:llvm<i64>):
+    %8:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %p, %0
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// implicit:
+// 	.cfi_startproc
+// 	sub	sp, sp, #128
+// 	.cfi_def_cfa_offset 128
+// 	add	x1, sp, #0
+// 	stp	q0, q1, [x1, #0]
+// 	stp	q2, q3, [x1, #32]
+// 	stp	q4, q5, [x1, #64]
+// 	stp	q6, q7, [x1, #96]
+// 	add	x2, sp, #128
+// 	str	x2, [x0]
+// 	add	x1, x1, #128
+// 	str	x1, [x0, #16]
+// 	movn	w1, #127
+// 	stp	wzr, w1, [x0, #24]
+// 	add	sp, sp, #128
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sret {
+  attributes "target-features"="-fp-armv8"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %q, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// sret:
+// 	.cfi_startproc
+// 	sub	sp, sp, #64
+// 	.cfi_def_cfa_offset 64
+// 	add	x8, sp, #0
+// 	stp	x1, x2, [x8]
+// 	stp	x3, x4, [x8, #16]
+// 	stp	x5, x6, [x8, #32]
+// 	str	x7, [x8, #48]
+// 	add	x1, sp, #64
+// 	add	x8, x8, #56
+// 	stp	x1, x8, [x0]
+// 	movn	w1, #55
+// 	stp	w1, wzr, [x0, #24]
+// 	add	sp, sp, #64
+// 	ret
+// 	.cfi_endproc
+// ```

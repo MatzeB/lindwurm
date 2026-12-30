@@ -2,6 +2,8 @@
 target triple = "arm64-apple-macos14"
 target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
 data {
+declare void @llvm.va_copy.p0(ptr, ptr)
+declare void @copy(ptr, ptr)
 declare void @take(i64, i64, i64, i64, i64, i64, i64, i64, i8, i16, ...)
 declare void @send(i8, i16, i32) uwtable(sync)
 declare i64 @get(i64, i64, i64, i64, i64, i64, i64, i64, i8, i16, i32, i64)
@@ -87,6 +89,22 @@ func @va {
 // _va:
 // 	.cfi_startproc
 // 	add	x1, sp, #8
+// 	str	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+
+func @copy {
+  ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>):
+    %1:state = g.builtin_call [callee_name="llvm.va_copy.p0", function_type=llvm<"void (ptr, ptr)">] %dst, %src, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// _copy:
+// 	.cfi_startproc
+// 	ldr	x1, [x1]
 // 	str	x1, [x0]
 // 	ret
 // 	.cfi_endproc

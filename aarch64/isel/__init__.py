@@ -56,7 +56,7 @@ from llvm_ir.globals import GlobalVariable as GlobalVariable
 from llvm_ir.instructions import AtomicOrdering as AtomicOrdering
 from llvm_ir.instructions import Predicate as Predicate
 from llvm_ir.linkage import Linkage as Linkage
-from llvm_ir.types import FunctionType, IntegerType
+from llvm_ir.types import FunctionType, IntegerType, typ_void
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.block_address import (
     constant_block_address_symbol as constant_block_address_symbol,
@@ -193,7 +193,15 @@ from .atomics import (
 from .atomics import (
     releases as releases,
 )
-from .calls import _call, _incoming, _return, _save_link, _va_start
+from .calls import (
+    _call,
+    _incoming,
+    _return,
+    _save_link,
+    _save_varargs,
+    _va_copy,
+    _va_start,
+)
 from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
 from .jump_tables import JUMP_TABLE_DEST32 as JUMP_TABLE_DEST32
@@ -256,6 +264,15 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     ops.I_SExt: _cast,
     ops.I_ZExt: _cast,
 }
+
+
+def _variadic(function: MIFunction) -> bool:
+    decl = function.declaration
+    return (
+        decl is not None
+        and isinstance(decl.value_type, FunctionType)
+        and decl.value_type.variable_arguments
+    )
 
 
 def _check_leaf(function: MIFunction, *, before_legalization: bool) -> None:
@@ -335,22 +352,19 @@ def _check_operation(
                 and g.value_type(args[0]) == typ
             ):
                 return
-        if (
-            name.split(".")[:2] == ["llvm", "va_end"]
-            or is_discarded_intrinsic(name)
-            or is_lifetime_marker(name)
-        ):
+        if is_discarded_intrinsic(name) or is_lifetime_marker(name):
             return
-        if (
-            name.split(".")[:2] == ["llvm", "va_start"]
-            and isinstance(function.policy, AArch64Policy)
-            and function.policy.darwin
-        ):
-            decl = function.declaration
+        if kind in ("va_start", "va_copy", "va_end"):
+            props = g.call_properties(op)
+            args = g.call_arguments(op)
             if (
-                decl is not None
-                and isinstance(decl.value_type, FunctionType)
-                and decl.value_type.variable_arguments
+                name in (f"llvm.{kind}", f"llvm.{kind}.p0")
+                and props.function_type.return_type is typ_void
+                and not props.function_type.variable_arguments
+                and not props.bundles
+                and len(args) == (2 if kind == "va_copy" else 1)
+                and all(g.pointer_address_space(arg) == 0 for arg in args)
+                and (kind != "va_start" or _variadic(function))
             ):
                 return
         raise RefusedInputError(f"@{function.name}: unsupported AArch64 call @{name}")
@@ -418,8 +432,8 @@ def _effects(
 ) -> Value | None:
     """Map states in definition order and return the last call's state."""
     states[entry.arguments[0]] = ctx.block.arguments[0]
-    if entry is ctx.source.entry() and ctx.saved_link is not None:
-        states[entry.arguments[0]] = ctx.saved_link
+    if entry is ctx.source.entry() and ctx.after_saves is not None:
+        states[entry.arguments[0]] = ctx.after_saves
     initial = previous_call = states[entry.arguments[0]]
     for op in order:
         if op.name is ops.I_BuiltinCall:
@@ -432,6 +446,8 @@ def _effects(
             callee = op.props(ops.BuiltinCallProperties).callee_name
             if callee.split(".")[:2] == ["llvm", "va_start"]:
                 state = _va_start(ctx, op, state)
+            elif callee.split(".")[:2] == ["llvm", "va_copy"]:
+                state = _va_copy(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
         elif op.name is ops.I_Call:
@@ -547,6 +563,18 @@ def aarch64_select_instructions(
         ctx.value_map[arg] = selected
     if any(op.name is ops.I_Call for b in source.blocks for op in b):
         _save_link(ctx)
+    if (
+        not policy.darwin
+        and _variadic(source)
+        and any(
+            op.name is ops.I_BuiltinCall
+            and op.props(ops.BuiltinCallProperties).callee_name.split(".")[:2]
+            == ["llvm", "va_start"]
+            for b in source.blocks
+            for op in b
+        )
+    ):
+        _save_varargs(ctx, policy)
     _control_flow(ctx)
     while ctx.worklist:
         item = ctx.worklist.pop()
