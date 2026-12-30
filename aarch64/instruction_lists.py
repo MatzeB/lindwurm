@@ -108,6 +108,9 @@ from .gen.instructions import (
     I_EORXrs,
     I_EXTRWrri,
     I_EXTRXrri,
+    I_FMOVv2f32_ns,
+    I_FMOVv2f64_ns,
+    I_FMOVv4f32_ns,
     I_LDPDi,
     I_LDPDpost,
     I_LDPQi,
@@ -189,6 +192,14 @@ from .gen.instructions import (
     I_LSRVXr,
     I_MADDWrrr,
     I_MADDXrrr,
+    I_MOVIv2d_ns,
+    I_MOVIv2i32,
+    I_MOVIv2s_msl,
+    I_MOVIv4i16,
+    I_MOVIv4i32,
+    I_MOVIv4s_msl,
+    I_MOVIv8b_ns,
+    I_MOVIv8i16,
     I_MOVIv16b_ns,
     I_MOVKWi,
     I_MOVKXi,
@@ -198,6 +209,12 @@ from .gen.instructions import (
     I_MOVZXi,
     I_MSUBWrrr,
     I_MSUBXrrr,
+    I_MVNIv2i32,
+    I_MVNIv2s_msl,
+    I_MVNIv4i16,
+    I_MVNIv4i32,
+    I_MVNIv4s_msl,
+    I_MVNIv8i16,
     I_ORNWrs,
     I_ORNXrs,
     I_ORRWri,
@@ -611,6 +628,31 @@ CRC32: Mapping[str, MIOperationName] = frozendict(
 
 # No ordinary loads, stores, calls or implicit flag traffic. TLS_IE
 # reads only a fixed offset in the GOT.
+# Immediate moves keyed by opcode. Selection uses the reverse map.
+# The third field is the interpretation of the optional shift operand.
+VECTOR_IMMEDIATES = {
+    I_MOVIv8b_ns: ("movi", "8b", ""),
+    I_MOVIv16b_ns: ("movi", "16b", ""),
+    I_MOVIv2d_ns: ("movi", "2d", ""),
+    I_FMOVv2f32_ns: ("fmov", "2s", ""),
+    I_FMOVv4f32_ns: ("fmov", "4s", ""),
+    I_FMOVv2f64_ns: ("fmov", "2d", ""),
+    I_MOVIv2i32: ("movi", "2s", "lsl"),
+    I_MOVIv4i32: ("movi", "4s", "lsl"),
+    I_MOVIv4i16: ("movi", "4h", "lsl"),
+    I_MOVIv8i16: ("movi", "8h", "lsl"),
+    I_MOVIv2s_msl: ("movi", "2s", "msl"),
+    I_MOVIv4s_msl: ("movi", "4s", "msl"),
+    I_MVNIv2i32: ("mvni", "2s", "lsl"),
+    I_MVNIv4i32: ("mvni", "4s", "lsl"),
+    I_MVNIv4i16: ("mvni", "4h", "lsl"),
+    I_MVNIv8i16: ("mvni", "8h", "lsl"),
+    I_MVNIv2s_msl: ("mvni", "2s", "msl"),
+    I_MVNIv4s_msl: ("mvni", "4s", "msl"),
+}
+VECTOR_MOVE = {form: name for name, form in VECTOR_IMMEDIATES.items()}
+
+
 PURE = frozenset(
     (
         *CRC32.values(),
@@ -684,7 +726,7 @@ PURE = frozenset(
         I_MOVNWi,
         I_MOVNXi,
         I_DUPv16i8gpr,
-        I_MOVIv16b_ns,
+        *VECTOR_IMMEDIATES,
         I_MOVZWi,
         I_MOVZXi,
         I_MOVKWi,

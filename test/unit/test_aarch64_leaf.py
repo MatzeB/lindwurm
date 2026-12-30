@@ -749,9 +749,11 @@ declare i32 @__gxx_personality_v0(...)"""
     assert ".cfi_offset b9" in pad and "bl\t_Unwind_Resume" in pad
 
 
-@pytest.mark.parametrize("attribute", ["", "noimplicitfloat"])
-def test_vector_copy_is_internal(attribute: str) -> None:
-    with pytest.raises(RefusedInputError, match="unsupported AArch64 input <16 x i8>"):
+@pytest.mark.parametrize("attribute", ["noimplicitfloat", '"target-features"="-neon"'])
+def test_vector_copy_needs_neon(attribute: str) -> None:
+    with pytest.raises(
+        RefusedInputError, match="unsupported AArch64 load type <16 x i8>"
+    ):
         compile_leaf(
             f"""define void @copy(ptr %d, ptr %s) {attribute} {{
   %v = load <16 x i8>, ptr %s, align 1
@@ -759,3 +761,32 @@ def test_vector_copy_is_internal(attribute: str) -> None:
   ret void
 }}"""
         )
+
+
+@pytest.mark.parametrize(
+    ("intrinsic", "result", "args", "inputs"),
+    [
+        (
+            "llvm.aarch64.neon.ld2.v16i8.p0",
+            "{ <16 x i8>, <16 x i8> }",
+            "ptr",
+            "ptr %p",
+        ),
+        (
+            "llvm.aarch64.neon.tbl2.v16i8",
+            "<16 x i8>",
+            "<16 x i8>, <16 x i8>, <16 x i8>",
+            ", ".join(["<16 x i8> zeroinitializer"] * 3),
+        ),
+    ],
+)
+def test_vector_group_refusal(
+    intrinsic: str, result: str, args: str, inputs: str
+) -> None:
+    with pytest.raises(RefusedInputError, match=re.escape(f"intrinsic {intrinsic}")):
+        compile_leaf(f"""define void @group(ptr %p) {{
+  %v = call {result} @{intrinsic}({inputs})
+  store {result} %v, ptr %p
+  ret void
+}}
+declare {result} @{intrinsic}({args})""")

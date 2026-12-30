@@ -1,0 +1,128 @@
+"""D and Q transfers. Materialize a repeated pattern with one instruction,
+otherwise load an aligned, private constant before scalar legalization.
+"""
+
+from __future__ import annotations
+
+from ir.ir import Operation, Value
+from isel import matchers as g
+from isel.generic_build import build_constant
+from isel.generic_ops import I_Constant, I_Load, LLVMValueType, LoadProperties
+from isel.pool_entries import vector_pool_entry
+from isel.rewrite_utils import append_operation
+from llvm_ir.constants import (
+    ConstantAggregateZero,
+    ConstantInt,
+    ConstantVector,
+    UndefValue,
+)
+from llvm_ir.types import IntegerType, VectorType
+from mir.arbitrary import ARBITRARY_STATE
+from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationName, MIOperationProperties
+from mir.mistate import type_state
+from passes.refusal import RefusedInputError
+
+from ..gen.instructions import I_MOVID, I_FMOVDi
+from ..instruction_lists import VECTOR_MOVE
+from ..operands import encode_fp_immediate
+from .context import Context, _instruction
+from .vector_legalize import native_integer_vector
+
+
+def vector_width(value: Value) -> int:
+    typ = value.type
+    if isinstance(typ, LLVMValueType):
+        vector = typ.llvm_type
+        if isinstance(vector, VectorType) and native_integer_vector(vector):
+            lane = vector.element_type
+            assert isinstance(lane, IntegerType)
+            return vector.num_elements * lane.bits
+    return 0
+
+
+def _bits(value: Value) -> int:
+    if value.owner.name is not I_Constant:
+        return 0  # Choose zero for undef and poison, including under freeze.
+    literal = g.payload(value)
+    if isinstance(literal, ConstantAggregateZero):
+        return 0
+    if isinstance(literal, ConstantVector):
+        bits = 0
+        for i, lane in enumerate(literal.operands):
+            if isinstance(lane, UndefValue):
+                continue
+            if not isinstance(lane, ConstantInt):
+                raise RefusedInputError("unsupported AArch64 vector constant lane")
+            assert isinstance(lane.type, IntegerType)
+            width = lane.type.bits
+            bits |= (lane.value & ((1 << width) - 1)) << (width * i)
+        return bits
+    raise RefusedInputError("unsupported AArch64 vector constant")
+
+
+type Immediate = tuple[MIOperationName, int, int | None]
+
+
+def _immediate(bits: int, size: int) -> Immediate | None:
+    # Try narrower repeating patterns first. MVNI complements the lane
+    # after LSL (zero low bits) or MSL (one low bits).
+    for width, suffix in ((8, "b"), (16, "h"), (32, "s"), (64, "d")):
+        mask = (1 << width) - 1
+        lane = bits & mask
+        if bits != lane * (((1 << size) - 1) // mask):
+            continue
+        shape = f"{size // width}{suffix}"
+        if width == 8:
+            return VECTOR_MOVE["movi", shape, ""], lane, None
+        if width == 64:
+            octets = lane.to_bytes(8, "little")
+            if all(b in (0, 255) for b in octets):
+                byte = sum((b & 1) << i for i, b in enumerate(octets))
+                name = I_MOVID if size == 64 else VECTOR_MOVE["movi", shape, ""]
+                return name, byte, None
+        else:
+            for mnemonic, n in (("movi", lane), ("mvni", lane ^ mask)):
+                for shift in range(0, width, 8):
+                    if n & ~(255 << shift) == 0:
+                        return VECTOR_MOVE[mnemonic, shape, "lsl"], n >> shift, shift
+                if width == 32:
+                    for choice, shift in enumerate((8, 16)):
+                        if n | (255 << shift) == (256 << shift) - 1:
+                            return (
+                                VECTOR_MOVE[mnemonic, shape, "msl"],
+                                n >> shift,
+                                choice,
+                            )
+        if width >= 32 and (fp := encode_fp_immediate(lane, width)) is not None:
+            name = I_FMOVDi if shape == "1d" else VECTOR_MOVE["fmov", shape, ""]
+            return name, fp, None
+    return None
+
+
+def pool_vector(function: MIFunction, op: Operation, size: int) -> None:
+    value = op.results[0]
+    bits = _bits(value)
+    if _immediate(bits, size) is not None:
+        return
+    entry = vector_pool_entry(function, bits, size)
+    pointer = build_constant(function, entry)
+    arbitrary = Operation(ARBITRARY_STATE, op.block, MIOperationProperties())
+    state = arbitrary.add_result(type_state)
+    append_operation(op.block, arbitrary)
+    op.name = I_Load
+    op.properties = LoadProperties(align=entry.alignment)
+    op.add_operand(pointer)
+    op.add_operand(state)
+    op.add_result(type_state)
+
+
+def vector_constant(ctx: Context, value: Value) -> Value:
+    form = _immediate(_bits(value), vector_width(value))
+    assert form is not None
+    name, byte, shift = form
+    if name is I_FMOVDi:
+        return _instruction(ctx, name, imm=byte)
+    if shift is None:
+        return _instruction(ctx, name, imm8=byte)
+    return _instruction(ctx, name, imm8=byte, shift=shift)

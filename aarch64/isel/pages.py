@@ -39,7 +39,7 @@ from llvm_ir.types import IntegerType, PointerType
 from ..operands import PageReference
 from .context import Context, _reference
 from .inline_asm import prints_symbol
-from .memory_calls import COPY_TYPE
+from .vectors import vector_width
 
 
 def _folds_low(use: OpOperand) -> bool:
@@ -83,8 +83,8 @@ def _accesses(address: Value) -> list[tuple[Operation, int]]:
 def _access_bytes(op: Operation) -> int:
     data = op.results[0] if op.name is I_Load else op.operands[0].value
     typ = g.value_type(data)
-    if typ == COPY_TYPE:
-        return 16
+    if width := vector_width(data):
+        return width // 8
     if isinstance(typ, PointerType):
         return 8
     return typ.bits // 8 if isinstance(typ, IntegerType) else 0

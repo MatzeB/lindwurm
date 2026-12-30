@@ -125,6 +125,23 @@ OPCODES = (
     "MOVID",
     "ORRv16i8",
     "MOVIv16b_ns",
+    "MOVIv8b_ns",
+    "MOVIv2d_ns",
+    "MOVIv2i32",
+    "MOVIv4i32",
+    "MOVIv4i16",
+    "MOVIv8i16",
+    "MOVIv2s_msl",
+    "MOVIv4s_msl",
+    "MVNIv2i32",
+    "MVNIv4i32",
+    "MVNIv4i16",
+    "MVNIv8i16",
+    "MVNIv2s_msl",
+    "MVNIv4s_msl",
+    "FMOVv2f32_ns",
+    "FMOVv4f32_ns",
+    "FMOVv2f64_ns",
     "DUPv16i8gpr",
     *PREFETCH_OPCODES,
     *_MEMORY_OPCODES,
@@ -270,6 +287,8 @@ _MODIFIED = {
     "logical_shifted_reg64": ("shift", "ShiftOperand('shift', 64, True)"),
 }
 _IMMEDIATES = {
+    "logical_vec_hw_shift": (1, 8),
+    "logical_vec_shift": (2, 8),
     "prfop": (5, 1),
     "tbz_imm0_31_diag": (5, 1),
     "ccode": (4, 1),
@@ -391,13 +410,18 @@ def write_instruction(
                 specs.append(f"OP_{field}=ImmediateOperand({field!r}, 1)")
                 fields.append(field)
             continue
-        if kind in ("fpimm32", "fpimm64"):
+        if kind in ("fpimm32", "fpimm64", "fpimm8"):
             specs.append(f"OP_{key}=FPImmediateOperand({key!r}, 8)")
             fields.append(key)
             continue
         if kind in ("logical_imm32", "logical_imm64"):
             width = 32 if kind == "logical_imm32" else 64
             specs.append(f"OP_{key}=LogicalImmediateOperand({key!r}, {width})")
+            fields.append(key)
+            continue
+        if kind == "move_vec_shift":
+            # MSL admits 8 and 16 only. Encode the choice as a single bit.
+            specs.append(f"OP_{key}=ImmediateOperand({key!r}, 1)")
             fields.append(key)
             continue
         if kind in _IMMEDIATES:

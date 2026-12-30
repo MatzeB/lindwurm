@@ -63,7 +63,14 @@ from ..gen.instructions import (
     I_SUBWrs,
     I_SUBXrs,
 )
-from ..instruction_lists import LOADS, PREFETCH, SIGNED_LOADS, STORES
+from ..instruction_lists import (
+    FLOAT_LOADS,
+    FLOAT_STORES,
+    LOADS,
+    PREFETCH,
+    SIGNED_LOADS,
+    STORES,
+)
 from ..policy import AArch64Policy
 from ..stack import (
     GUARD_DIRECT,
@@ -94,8 +101,8 @@ from .jump_tables import (
     JumpTableReference,
 )
 from .matchers import _bits, _width
-from .memory_calls import is_q_copy
 from .pages import direct_page
+from .vectors import vector_width
 
 
 def _fixed_slot(function: MIFunction, op: Operation) -> StackObject:
@@ -440,7 +447,8 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     load = op.name is I_Load
     data = op.results[0] if load else op.operands[0].value
     access = op.props(MemoryAccessProperties)
-    bits = 128 if is_q_copy(data) else access.memory_bits or _bits(data)
+    vector = vector_width(data)
+    bits = vector or access.memory_bits or _bits(data)
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
     alignment = access.align or ctx.source.data_layout.abi_alignment(g.value_type(data))
@@ -460,17 +468,19 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     # single local user here, without changing the width of the access.
     dest = data
     signed = load and op.props(LoadProperties).extension is ExtensionKind.SIGN
-    if load and bits != 128 and bits == _bits(data) and len(data.uses) == 1:
+    if load and not vector and bits == _bits(data) and len(data.uses) == 1:
         (use,) = data.uses
         if isinstance(use, OpOperand) and use.owner.name in (I_SExt, I_ZExt):
             dest = use.owner.results[0]
             signed = use.owner.name is I_SExt
-    if signed:
+    if vector == 64:
+        forms = (FLOAT_LOADS if load else FLOAT_STORES)[bits]
+    elif signed:
         forms = SIGNED_LOADS[bits, _width(dest)]
     else:
         forms = (LOADS if load else STORES)[bits]
     pointer = op.operands[0 if load else 1].value
-    if load and access.volatile and bits == 64 and ordering is None:
+    if load and not vector and access.volatile and bits == 64 and ordering is None:
         result = _guard_read(ctx, policy, pointer, data, state)
         if result is not None:
             return result

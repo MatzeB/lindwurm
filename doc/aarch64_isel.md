@@ -69,8 +69,7 @@ unless the whole chunk is zero. Late simplification leaves vector loads
 alone to avoid materializing another copy of the data. Volatile operations, strict alignment
 and sizes outside the budget take the library path.
 
-Before expansion, refuse user vector accesses. The internal `<16 x i8>`
-load or byte splat has only store readers. A move joins all loads before any store.
+The internal `<16 x i8>` load or byte splat has only store readers. A move joins all loads before any store.
 Use the ordinary addresses and their actual alignment, including for stack
 objects. As in llc, a Q copy next to two X stores or loads stays wide.
 Measure store forwarding on hardware before changing that choice.
@@ -1513,3 +1512,15 @@ use D for a remaining eight bytes or less. Widening a tail adds lanes
 only in registers. Memory still covers exactly the original range.
 Argument promotion is a separate ABI decision. In particular, LLVM
 passes a four-byte vector of four i8 lanes in D as four halfwords.
+
+Native integer vectors of 64 and 128 bits use D and Q for block arguments,
+loads and stores. A bitcast between these lane layouts and a freeze need
+no instruction. Choose zero for undefined lanes before materializing a
+constant. Vector arguments and results at the ABI boundary are separate
+work. Keep the same NEON feature check as for memory expansion.
+
+For constants, try an immediate MOVI or MVNI (including LSL, MSL and byte
+masks), or FMOV for matching bit patterns. LLVM's Neoverse V2 model gives
+each immediate move two cycles of latency and a Q load six. Load other
+constants from the function's pool at their natural alignment, eight or
+sixteen bytes. Pool loads keep their state edge through selection.

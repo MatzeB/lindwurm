@@ -13,11 +13,15 @@ from isel.extensions import ExtensionKind
 from isel.generic_ops import (
     BuiltinCallProperties,
     I_AtomicCmpXchg,
+    I_BitCast,
     I_BuiltinCall,
+    I_Constant,
+    I_Freeze,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
     I_Load,
-    I_Store,
+    I_PoisonValue,
+    I_UndefValue,
     LegalizedScalarType,
     LLVMValueType,
 )
@@ -44,9 +48,11 @@ from passes.refusal import RefusedInputError
 
 from ..gen import registers as r
 from ..policy import AArch64Policy
+from ..thread_local import fast_tls
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
-from .memory_calls import fill_operation, is_q_copy
+from .memory_calls import fill_operation
+from .vectors import vector_width
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -110,26 +116,42 @@ def _width(
 
 
 def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
-    """Return whether selection needs the FP bank. Only opaque copies
-    can carry Q values. Before wide integer lowering, allow its inputs."""
+    """Return whether selection needs the FP bank. Before wide
+    integer lowering, allow its inputs."""
+    policy = function.policy
+    assert isinstance(policy, AArch64Policy)
+    neon = policy.neon and not fast_tls(function)
     needs_fp = False
     for block in function.blocks:
         for arg in block.arguments:
-            if arg.type is not type_state:
+            if (
+                neon
+                and vector_width(arg)
+                and block not in (function.blocks[0], function.blocks[-1])
+            ):
+                needs_fp = True
+            elif arg.type is not type_state:
                 _width(function, "block argument", arg, wide=wide)
         for op in block.operations:
             if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 # Each direct output has its own constraint.
                 continue
-            if fill_operation(op):
-                needs_fp = True
-                continue
-            if op.name is I_Load and is_q_copy(op.results[0]):
-                needs_fp = True
-                assert all(
-                    isinstance(u, OpOperand) and u.owner.name is I_Store
-                    for u in op.results[0].uses
+            if neon and (
+                fill_operation(op)
+                or (
+                    op.name
+                    in (
+                        I_Load,
+                        I_Constant,
+                        I_UndefValue,
+                        I_PoisonValue,
+                        I_Freeze,
+                        I_BitCast,
+                    )
+                    and vector_width(op.results[0])
                 )
+            ):
+                needs_fp = True
                 continue
             if op.name is I_AtomicCmpXchg:
                 # Its old value and success, which selection takes apart.

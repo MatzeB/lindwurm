@@ -83,6 +83,7 @@ from .instruction_lists import (
     INLINE_ASM,
     POST_INDEXED,
     TLS_LENGTHS,
+    VECTOR_IMMEDIATES,
 )
 from .isel.atomics import ATOMIC_OPCODES, BARRIERS
 from .isel.jump_tables import (
@@ -200,6 +201,14 @@ def _jump_table_dest(op: Operation, format: AssemblyFormat, table: str) -> str:
         f"\tadr\t{d}, {anchor}\n"
         f"\tadd\t{d}, {d}, {x}\n"
     )
+
+
+class _VectorImmediate(Protocol):
+    imm8: int
+
+
+class _ShiftedVectorImmediate(_VectorImmediate, Protocol):
+    shift: int
 
 
 class _Index(Protocol):
@@ -379,9 +388,23 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return (
             f"adrp\t{dst}, {page}\n\tldr\t{dst}, [{dst}, {low}]\n\tldr\t{dst}, [{dst}]"
         )
-    if name is i.I_MOVIv16b_ns:
-        byte = op.props(i.MOVIv16b_nsProperties).imm8
-        return f"movi\tv{_destination(op)[1:]}.16b, #{byte}"
+    if name in VECTOR_IMMEDIATES:
+        assert isinstance(name, MIOperationName)
+        mnemonic, shape, kind = VECTOR_IMMEDIATES[name]
+        byte = cast(_VectorImmediate, op.props(name.properties_type)).imm8
+        immediate = str(byte)
+        if mnemonic == "fmov":
+            immediate = f"{fp_immediate_value(byte):.8f}"
+        elif shape == "2d":
+            immediate = hex(sum(255 << (8 * k) for k in range(8) if byte >> k & 1))
+        suffix = ""
+        if kind:
+            shift = cast(_ShiftedVectorImmediate, op.properties).shift
+            if kind == "msl":
+                shift = (shift + 1) * 8
+            if shift:
+                suffix = f", {kind} #{shift}"
+        return f"{mnemonic}\tv{_destination(op)[1:]}.{shape}, #{immediate}{suffix}"
     if name is i.I_DUPv16i8gpr:
         return f"dup\tv{_destination(op)[1:]}.16b, {_input(op, 0).asmname}"
     if name is i.I_ORRv16i8:

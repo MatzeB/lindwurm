@@ -37,6 +37,7 @@ from isel.generic_ops import (
     I_Alloca,
     I_AtomicCmpXchg,
     I_AtomicRMW,
+    I_BitCast,
     I_Br,
     I_BuiltinCall,
     I_Call,
@@ -116,7 +117,8 @@ from ..gen.instructions import (
     I_B,
     I_BR,
     I_DUPv16i8gpr,
-    I_MOVIv16b_ns,
+    I_FMOVDXr,
+    I_FMOVXDr,
     I_SMULHrr,
     I_UMULHrr,
 )
@@ -193,6 +195,17 @@ from .memory import (
 from .memory_calls import fill_byte, fill_operation, is_q_copy
 from .overflow import OVERFLOW_BIT
 from .tail_calls import find_tail_calls
+from .vectors import pool_vector, vector_constant, vector_width
+
+
+def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
+    src = op.operands[0].value
+    if not vector_width(src):
+        return _instruction(ctx, I_FMOVXDr, src)
+    if not vector_width(op.results[0]):
+        return _instruction(ctx, I_FMOVDXr, src)
+    return Forward(src)
+
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_BuiltinCall: _builtin,
@@ -205,6 +218,7 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_IConst: _constant,
     I_Global: _global,
     I_Constant: _block_address,
+    I_BitCast: _bitcast,
     # The old value of a compare-exchange, which `_cmpxchg()` maps.
     I_ExtractValue: lambda _ctx, op: Forward(op.operands[0].value),
     I_PtrAdd: _binary,
@@ -267,6 +281,16 @@ def _check_operation(
         LOOP_INFINITE,
     ):
         return
+    if op.name in (I_Constant, I_UndefValue, I_PoisonValue) and vector_width(
+        op.results[0]
+    ):
+        return
+    if op.name is I_BitCast:
+        src, dst = op.operands[0].value, op.results[0]
+        if not (vector_width(src) or vector_width(dst)) or not all(
+            vector_width(v) or g.value_type(v) == IntegerType(64) for v in (src, dst)
+        ):
+            raise RefusedInputError(f"@{function.name}: unsupported AArch64 bitcast")
     if fill_operation(op):
         return
     if before_legalization and op.name in (I_UndefValue, I_PoisonValue):
@@ -291,7 +315,11 @@ def _check_operation(
     if op.name in (I_Load, I_Store):
         access = op.props(MemoryAccessProperties)
         data = op.results[0] if op.name is I_Load else op.operands[0].value
-        if is_q_copy(data):
+        if vector_width(data):
+            if access.ordering is not None:
+                raise RefusedInputError(
+                    f"@{function.name}: unsupported AArch64 atomic vector"
+                )
             return
         bits = access.memory_bits or _bits(data)
         width = CARRIERS.memory_bits(bits) if before_legalization else bits
@@ -470,7 +498,12 @@ def _check_lse(function: MIFunction, op: Operation) -> None:
 
 def check_aarch64_leaf(function: MIFunction) -> None:
     GenericPhase.VECTOR_PIECES.enter(function)
-    _check_leaf(function, before_legalization=True)
+    _, has_vectors = _check_leaf(function, before_legalization=True)
+    if has_vectors:
+        for block in function.blocks:
+            for op in list(block.operations):
+                if op.name is I_Constant and (size := vector_width(op.results[0])):
+                    pool_vector(function, op, size)
 
 
 def _effects(
@@ -590,6 +623,10 @@ def _control_flow(ctx: Context) -> None:
                 ctx.value_map[arg] = block.add_argument(
                     boundary(ctx.source, arg, r.R_X0)
                 )
+                continue
+            if width := vector_width(arg):
+                cls = r.CLS_FPR64 if width == 64 else r.CLS_FPR128
+                ctx.value_map[arg] = block.add_argument(RegisterClassResult(cls))
                 continue
             result = RegisterClassResult(r.CLS_GPR64)
             if _width(arg) == 32:
@@ -749,14 +786,14 @@ def aarch64_select_instructions(
         if result is None:
             op = g.operation(value)
             ctx.block = isel_block(ctx, op.block)
-            if is_q_copy(value):
+            if op.name in (I_Constant, I_UndefValue, I_PoisonValue) and vector_width(
+                value
+            ):
+                selected_value = vector_constant(ctx, value)
+            elif is_q_copy(value) and fill_operation(op):
                 byte = fill_byte(value)
                 assert byte is not None
-                selected_value = (
-                    _instruction(ctx, I_MOVIv16b_ns, imm8=byte)
-                    if isinstance(byte, int)
-                    else _instruction(ctx, I_DUPv16i8gpr, byte)
-                )
+                selected_value = _instruction(ctx, I_DUPv16i8gpr, byte)
             elif op.name in CARRY_OPERATIONS:
                 selected_value = _carry_value(ctx, value)
             else:

@@ -2,7 +2,7 @@
 (`lower_aarch64_memory_calls()`): small constant sizes as loads and stores,
 the rest as calls of the C library's routines.
 
-After user vector accesses have been refused, COPY_TYPE carries 16
+COPY_TYPE carries 16
 bytes from a load or a byte splat to stores. Q copies use the shared planner and the
 same state edges as scalar ones. A last chunk can overlap its predecessor.
 Volatile ones are calls, as LLVM
@@ -33,7 +33,7 @@ from isel.lower_memops import (
 )
 from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_call
-from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
+from llvm_ir.constants import ConstantAggregateZero
 from llvm_ir.types import IntegerType, VectorType
 from mir.mifunction import MIFunction
 
@@ -71,20 +71,8 @@ def is_q_copy(value: Value) -> bool:
     return isinstance(value.type, LLVMValueType) and value.type.llvm_type == COPY_TYPE
 
 
-def fill_byte(value: Value) -> int | Value | None:
-    """The two splats built by lower_memops._fill and the zero chunk
-    from a constant source. No general vector expression is selected."""
-    if value.owner.name is I_Constant:
-        literal = g.payload(value)
-        if isinstance(literal, ConstantAggregateZero):
-            return 0
-        if isinstance(literal, ConstantVector):
-            first = literal.operands[0]
-            if isinstance(first, ConstantInt) and all(
-                isinstance(c, ConstantInt) and c.value == first.value
-                for c in literal.operands
-            ):
-                return first.value & 255
+def fill_byte(value: Value) -> Value | None:
+    """The variable byte splat built by lower_memops._fill."""
     if value.owner.name is I_ShuffleVector:
         inserted = g.input_value(value, 0)
         if (

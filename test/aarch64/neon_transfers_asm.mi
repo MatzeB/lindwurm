@@ -1,0 +1,157 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @d_join(ptr, ptr, i1)
+declare void @shifted_ones(ptr)
+declare void @q_copy(ptr, ptr)
+declare void @mix(ptr)
+declare i64 @d_to_x(ptr)
+declare void @x_to_d(ptr, i64)
+}
+g = import generic
+func @d_join {
+  ^entry(%0:state, %x:llvm<ptr>, %y:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 11, i32 99>"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^a %0
+    > ^b %0, %1
+  ^a(%2:state):
+    %v:llvm<<2 x i32>>, %3:state = g.load %x, %2
+    g.br
+    > ^b %3, %v
+  ^b(%4:state, %r:llvm<<2 x i32>>):
+    %s:llvm<<8 x i8>> = g.bitcast %r
+    %t:llvm<<8 x i8>> = g.freeze %s
+    %5:state = g.store %t, %y, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// d_join:
+// 	.cfi_startproc
+// 	tbz	w2, #0, .LBB0_2
+// 	ldr	d0, [x0]
+// 	b	.LBB0_3
+// .LBB0_2:
+// 	adrp	x0, .Lconst.d_join.v64.000000630000000b
+// 	ldr	d0, [x0, :lo12:.Lconst.d_join.v64.000000630000000b]
+// .LBB0_3:
+// 	str	d0, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.d_join.v64.000000630000000b:
+// 	.quad	425201762315
+// ```
+func @shifted_ones {
+  ^entry(%0:state, %x:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 767, i32 767, i32 767, i32 767>"]
+    %2:state = g.store %1, %x, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// shifted_ones:
+// 	.cfi_startproc
+// 	movi	v0.4s, #2, msl #8
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @q_copy {
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %b:llvm<<2 x i64>> = g.bitcast %a
+    %2:state = g.store [align=1] %b, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// q_copy:
+// 	.cfi_startproc
+// 	ldr	q0, [x1]
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mix {
+  ^entry(%0:state, %x:llvm<ptr>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 12, i64 178>"]
+    %2:state = g.store [volatile=true] %1, %x, %0
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1065353216, i32 1065353216>"]
+    %4:state = g.store [volatile=true] %3, %x, %2
+    %5:llvm<<1 x i64>> = g.constant [constant="<1 x i64> <i64 4607182418800017408>"]
+    %6:state = g.store [volatile=true] %5, %x, %4
+    %7:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 -257, i16 -257, i16 -257, i16 -257>"]
+    %8:state = g.store [volatile=true] %7, %x, %6
+    %9:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 16711935, i64 16711935>"]
+    %10:state = g.store [volatile=true] %9, %x, %8
+    %11:llvm<<8 x i8>> = g.constant [constant="<8 x i8> <i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1>"]
+    %12:state = g.store [volatile=true] %11, %x, %10
+    %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 undef, i32 poison, i32 0>"]
+    %14:state = g.store [volatile=true] %13, %x, %12
+    g.return
+    > ^exit %14
+  ^exit(%15:state):
+}
+// ```output
+// mix:
+// 	.cfi_startproc
+// 	adrp	x1, .Lconst.mix.v128.00000000000000b2000000000000000c
+// 	ldr	q0, [x1, :lo12:.Lconst.mix.v128.00000000000000b2000000000000000c]
+// 	str	q0, [x0]
+// 	fmov	v0.2s, #1.00000000
+// 	str	d0, [x0]
+// 	fmov	d0, #1.00000000
+// 	str	d0, [x0]
+// 	mvni	v0.4h, #1, lsl #8
+// 	str	d0, [x0]
+// 	movi	v0.2d, #0xff00ff
+// 	str	q0, [x0]
+// 	movi	v0.8b, #1
+// 	str	d0, [x0]
+// 	movi	v0.16b, #0
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mix.v128.00000000000000b2000000000000000c:
+// 	.quad	12
+// 	.quad	178
+// ```
+func @d_to_x {
+  ^entry(%0:state, %x:llvm<ptr>):
+    %a:llvm<<2 x i32>>, %1:state = g.load %x, %0
+    %r:llvm<i64> = g.bitcast %a
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// d_to_x:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	fmov	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @x_to_d {
+  ^entry(%0:state, %x:llvm<ptr>, %a:llvm<i64>):
+    %v:llvm<<2 x i32>> = g.bitcast %a
+    %1:state = g.store %v, %x, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// x_to_d:
+// 	.cfi_startproc
+// 	fmov	d0, x1
+// 	str	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
