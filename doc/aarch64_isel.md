@@ -962,6 +962,14 @@ the frame record takes over, remove both transfers, including the old
 reload's state dependency. A tail hint still emits a call and a return.
 Refuse `musttail` and unsupported conventions.
 
+## Function symbols
+
+Read linkage, visibility and alignment from the LLVM declaration even
+after transfer has discarded the body. Local functions stay local and
+weak definitions remain replaceable. Darwin permits the linker to hide
+a `linkonce_odr` copy with `unnamed_addr` or `local_unnamed_addr`, as in
+LLVM’s `canBeOmittedFromSymbolTable`. Mach-O has no COMDAT groups.
+
 ## ELF section layout
 
 With `-function-sections`, use the shared text prefix from attributes

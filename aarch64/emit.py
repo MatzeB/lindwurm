@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from functools import partial
 from typing import Protocol, TextIO, cast
 
@@ -35,6 +36,7 @@ from debuginfo.module import ModuleDebug
 from ir.ir import Block, Operation
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
+from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.visibility import Visibility
 from mir.block_address import block_address_symbol
 from mir.emitted_blocks import landing_block
@@ -402,6 +404,7 @@ _ELF_LSDA = LSDAFormat(
 )
 
 
+_WEAK_HIDDEN = ".globl\t{name}\n.weak_def_can_be_hidden\t{name}\n"
 _MACHO_LSDA = LSDAFormat(
     ".section\t__TEXT,__gcc_except_tab",
     encoding=0x10,
@@ -463,7 +466,7 @@ def aarch64_emit_function(
         )
     plan = lsda_plan(function)
     lsda = _MACHO_LSDA if format.object_format is ObjectFormat.MACHO else _ELF_LSDA
-    linkage = decl.linkage if decl else Linkage.EXTERNAL
+    linkage = decl.linkage if decl is not None else Linkage.EXTERNAL
     name = format.symbol_name(function.name, linkage)
     tables = {
         block: (format.private_label(f"JTI{function_number}_{n}"), table)
@@ -498,13 +501,22 @@ def aarch64_emit_function(
         text_section, table_section, lsda_section = comdat_sections(
             function.name, f"{quoted(group)},comdat"
         )
+    # Darwin can hide an ODR copy whose address need not be unique
+    # (GlobalValue::canBeOmittedFromSymbolTable).
+    if (
+        format.object_format is ObjectFormat.MACHO
+        and decl is not None
+        and linkage is Linkage.LINKONCE_ODR
+        and decl.unnamed_addr is not UnnamedAddr.NONE
+    ):
+        format = replace(format, weak_definition=_WEAK_HIDDEN)
     begin_function(
         out,
         name,
         linkage,
-        function_alignment(decl, 4) if decl else 4,
+        function_alignment(decl, 4) if decl is not None else 4,
         format,
-        decl.visibility if decl else Visibility.DEFAULT,
+        decl.visibility if decl is not None else Visibility.DEFAULT,
         text_section,
     )
     func_end = format.private_label(f"func_end{function_number}")

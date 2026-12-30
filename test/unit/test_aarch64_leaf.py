@@ -503,3 +503,11 @@ def test_asm_reserved_x18(triple: str, attrs: str) -> None:
             'call void asm sideeffect "", "~{x18}"()\n ret void }',
             triple,
         )
+
+
+def test_darwin_comdat_refused() -> None:
+    with pytest.raises(RefusedInputError, match="comdat"):
+        compile_leaf(
+            "$same = comdat any\ndefine linkonce_odr void @same() comdat { ret void }",
+            "arm64-apple-macosx14",
+        )

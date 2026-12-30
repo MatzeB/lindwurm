@@ -282,3 +282,16 @@ def test_tls(tmp_path: Path, dynamic: bool) -> None:
 def test_inline_asm(tmp_path: Path) -> None:
     """Register and memory constraints, flag outputs, LR and a moving SP."""
     _against_llc(tmp_path, "inline_asm")
+
+
+@needs_tools
+def test_function_linkage(tmp_path: Path) -> None:
+    """The two local definitions must stay distinct, the ODR copies may coalesce."""
+    objects = [
+        _ours(INPUTS / f"{stem}.ll", tmp_path / f"{stem}.s")
+        for stem in ("linkage", "linkage_check")
+    ]
+    program = tmp_path / "linked"
+    aarch64_run.link(TOOLS, objects, program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

@@ -1,0 +1,153 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare internal i32 @i()
+declare weak i32 @w() align 64
+declare weak_odr i32 @o()
+declare linkonce_odr i32 @l()
+declare hidden i32 @h()
+declare protected i32 @p()
+declare private i32 @q()
+declare linkonce_odr i32 @hidden_copy() local_unnamed_addr
+}
+g = import generic
+func @i {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .p2align	2
+// _i:
+// 	.cfi_startproc
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @w {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [2]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_w
+// .weak_definition	_w
+// .p2align	6
+// _w:
+// 	.cfi_startproc
+// 	movz	w0, #2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @o {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [3]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_o
+// .weak_definition	_o
+// .p2align	2
+// _o:
+// 	.cfi_startproc
+// 	movz	w0, #3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @l {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [4]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_l
+// .weak_definition	_l
+// .p2align	2
+// _l:
+// 	.cfi_startproc
+// 	movz	w0, #4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @h {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [5]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_h
+// .private_extern	_h
+// .p2align	2
+// _h:
+// 	.cfi_startproc
+// 	movz	w0, #5
+// 	ret
+// 	.cfi_endproc
+// ```
+func @p {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [6]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_p
+// .p2align	2
+// _p:
+// 	.cfi_startproc
+// 	movz	w0, #6
+// 	ret
+// 	.cfi_endproc
+// ```
+func @q {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [7]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .p2align	2
+// lq:
+// 	.cfi_startproc
+// 	movz	w0, #7
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hidden_copy {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [8]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_hidden_copy
+// .weak_def_can_be_hidden	_hidden_copy
+// .p2align	2
+// _hidden_copy:
+// 	.cfi_startproc
+// 	movz	w0, #8
+// 	ret
+// 	.cfi_endproc
+// ```

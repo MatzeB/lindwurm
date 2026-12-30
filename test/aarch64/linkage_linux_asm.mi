@@ -1,0 +1,154 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+$l = comdat any
+declare internal i32 @i()
+declare weak i32 @w() align 64
+declare weak_odr i32 @o()
+declare linkonce_odr i32 @l() comdat
+declare hidden i32 @h()
+declare protected i32 @p()
+declare private i32 @q()
+}
+g = import generic
+func @i {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .p2align	2
+// .type	i,@function
+// i:
+// 	.cfi_startproc
+// 	movz	w0, #1
+// 	ret
+// .Lfunc_end0:
+// .size	i, .Lfunc_end0-i
+// 	.cfi_endproc
+// ```
+func @w {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [2]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .weak	w
+// .p2align	6
+// .type	w,@function
+// w:
+// 	.cfi_startproc
+// 	movz	w0, #2
+// 	ret
+// .Lfunc_end1:
+// .size	w, .Lfunc_end1-w
+// 	.cfi_endproc
+// ```
+func @o {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [3]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .weak	o
+// .p2align	2
+// .type	o,@function
+// o:
+// 	.cfi_startproc
+// 	movz	w0, #3
+// 	ret
+// .Lfunc_end2:
+// .size	o, .Lfunc_end2-o
+// 	.cfi_endproc
+// ```
+func @l {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [4]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .section	.text.l,"axG",@progbits,l,comdat
+// .weak	l
+// .p2align	2
+// .type	l,@function
+// l:
+// 	.cfi_startproc
+// 	movz	w0, #4
+// 	ret
+// .Lfunc_end3:
+// .size	l, .Lfunc_end3-l
+// 	.cfi_endproc
+// ```
+func @h {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [5]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	h
+// .hidden	h
+// .p2align	2
+// .type	h,@function
+// h:
+// 	.cfi_startproc
+// 	movz	w0, #5
+// 	ret
+// .Lfunc_end4:
+// .size	h, .Lfunc_end4-h
+// 	.cfi_endproc
+// ```
+func @p {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [6]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	p
+// .protected	p
+// .p2align	2
+// .type	p,@function
+// p:
+// 	.cfi_startproc
+// 	movz	w0, #6
+// 	ret
+// .Lfunc_end5:
+// .size	p, .Lfunc_end5-p
+// 	.cfi_endproc
+// ```
+func @q {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [7]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .p2align	2
+// .type	.Lq,@function
+// .Lq:
+// 	.cfi_startproc
+// 	movz	w0, #7
+// 	ret
+// .Lfunc_end6:
+// .size	.Lq, .Lfunc_end6-.Lq
+// 	.cfi_endproc
+// ```
