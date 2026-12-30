@@ -80,6 +80,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 
 ## Backend coverage and next steps
 
+- Try AArch64 CCMP across blocks (doc/aarch64_isel.md). Measure cycles on
+  hardware to weigh fewer mispredictions against speculative work.
+
 ### Address preparation
 
 - When a real input needs it, extend GEP preparation to scalable element

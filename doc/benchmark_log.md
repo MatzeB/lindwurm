@@ -49,6 +49,23 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-30 — AArch64 conditional compares across blocks
+
+Same 71 Linux programs and QEMU instruction counters as on December 29.
+LLVM 23.1 `llc -O2 -filetype=obj` executed 246,912,415,935 instructions,
+against 247,031,446,746 with `-aarch64-enable-ccmp=false`. The pass saved
+119.0M net, mostly in spiff G_do_miller (88.5M), aha fix_operands (24.4M)
+and dijkstra (7.6M). At 0fc74f066 we already select CCMP at the first
+loop entry in G_do_miller. Its later conditions are local boolean selects.
+
+A scan of our linked code found 24 possible branch triangles with at
+most two extra arithmetic instructions and 785M head visits, before SSA
+checks. Of those, 742M visits are in netbench-url find_destination.
+There LLVM's conversion of CBZ, two adds, CMP and B.gt to CMP, two adds,
+CCMP and B.gt costs 27,008 extra instructions over 6,752 early exits.
+The remaining gap includes a stack reload and a back-edge jump. Defer
+cross-block conversion until branch costs can be measured on hardware.
+
 ## 2026-12-29 — AArch64 integer instruction counts
 
 At `ccbeb6d1c`, 71 Linux integer programs from the test suite ran with

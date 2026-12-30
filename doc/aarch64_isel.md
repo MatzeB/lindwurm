@@ -541,6 +541,28 @@ mask requires full-width operands. For a private variable bit mask
 `1 << n`, shift the data right by n and test bit zero with TBZ or TBNZ.
 A mask used again stays available for the TST.
 
+**Possible extension across blocks.** LLVM's AArch64ConditionalCompares
+recognizes a head branching to a second comparison or a common exit.
+Only the head may reach the second block. That block must branch to
+the common exit or a different successor. Both paths must pass the
+same arguments to the common exit. A pass after placement and before
+scheduling would have to follow empty blocks on split edges. Retain
+the head's edge to the common exit and the other edge of the second
+block. Multiply the probabilities along that other path and give the
+common exit the complement. Preserve SSA inputs, locations and probes
+as for a block join.
+
+The head condition enables the second comparison. Otherwise supply
+NZCV for the common exit. CBZ and CBNZ can become compares against
+zero. TBZ and TBNZ would need an extra bit test. The second compare
+must have no live arithmetic result or other flag readers and must
+accept a register or an unshifted five-bit immediate. Speculate only
+safe arithmetic. Exclude loads, even GOT references, stores, calls and
+other flag writes. LLVM bounds branch delay and resource depth on a
+trace. Start with short arithmetic sequences and avoid code growth.
+The trade between speculation and mispredictions needs cycle counts
+(doc/benchmark_log.md).
+
 For an i1 AND or OR of two single-use comparisons in the same block,
 keep the first result in NZCV and feed it to CCMP. Try both orders
 because the second test needs a register or a five-bit immediate
