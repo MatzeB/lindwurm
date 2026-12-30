@@ -403,3 +403,21 @@ define void @asm_local() {
     assert!(markers[1].contains("x.INLINEASM"));
     assert!(markers[2].contains("x.LIFETIME_END"));
 }
+
+#[test]
+fn musttail_cannot_drop_the_callers_boolean_extension() {
+    let source = r#"target triple = "x86_64-unknown-linux-gnu"
+declare i1 @g(i32)
+define zeroext i1 @f(i32 %x) {
+  %r = musttail call i1 @g(i32 %x)
+  ret i1 %r
+}
+"#;
+    let error = llparse::driver::compile_llvm(source, &Default::default()).unwrap_err();
+    assert!(
+        error.to_string().ends_with(
+            "Unsupported musttail call: the callee does not extend the result as the function does"
+        ),
+        "{error}"
+    );
+}

@@ -384,7 +384,7 @@ impl Selector<'_> {
                     .block(self.source.entry(self.cx).expect("entry"))
                     .arguments()[1 + i]
             }),
-            checked_extension_bits: 0,
+            checked_extension_bits: 1,
             variadic: self.variadic,
             result: self.declared_result.as_ref(),
             returns_void: self.return_values.is_empty(),
