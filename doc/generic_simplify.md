@@ -198,6 +198,9 @@ contents, because our constants are not uniqued.
 
 A PHI is a block argument fed by edges (`phi_block()`, `incoming()`); the
 arguments of the entry block are the function's and dominate everything.
+Arguments supplied by the unwinder or by a second return have placeholder
+edge operands. Exclude them in `phi_block()` so that a query about their
+readers cannot turn a real comparison into undef.
 `thread_over_select()` and `thread_over_phi()` are LLVM's threading of a
 binary operation over a select or PHI operand: the operation on every arm or
 incoming value is queried, and a common result, or the select itself if

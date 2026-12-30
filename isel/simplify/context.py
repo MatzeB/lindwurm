@@ -64,7 +64,12 @@ from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, Vecto
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY
 from mir.invoke_results import invoke_result_reaches, is_invoke_result
-from mir.mifunction import MIFunction, operation_function
+from mir.mifunction import (
+    MIFunction,
+    is_abnormal_entry,
+    is_landing_pad,
+    operation_function,
+)
 
 if TYPE_CHECKING:
     from .conditions import AssumptionIndex
@@ -505,6 +510,10 @@ def phi_block(term: Term) -> Block | None:
     if block.name is not BLOCK or number == 0:
         return None
     assert isinstance(block, Block)
+    # The unwinder and a second return supply values of their own.
+    # Querying their edge placeholders would let a reader fold to undef.
+    if is_landing_pad(block) or is_abnormal_entry(block):
+        return None
     function = block.parent
     if not block.ins or (isinstance(function, MIFunction) and block is function.exit()):
         return None

@@ -1,0 +1,100 @@
+// RUN: --run-pass=isel.generic_simplify.simplify_legalized_mir
+// A second return and a landing pad get their values from outside the CFG.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @handler()
+declare i32 @__gxx_personality_v0(...)
+@_ZTIi = external constant ptr
+declare nonnull ptr @again(ptr) returns_twice
+declare void @maybe()
+declare i1 @reenter(ptr)
+}
+g = import generic
+x = import x86
+func @reenter {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %again:i64<ptr> = g.global [@again]
+    %maybe:i64<ptr> = g.global [@maybe]
+    %1:i64<ptr> = g.iconst [0]
+    %r:i64<ptr>, %2:state = g.invoke [function_type=llvm<"ptr (ptr)">, return_attributes=(Attribute(name="nonnull", argument=null, is_string=false)), probabilities=(0x7fffffff, 0x00000001)] %again, %p, %0
+    > ^entry.arrival %2, %r
+    > ^dispatch %2
+  ^entry.arrival(%3:state, %4:i64<ptr>) abnormal_entry:
+    %c:i32<i1> = g.icmp [pred=$g.eq] %4, %1
+    %5:state = g.invoke [function_type=llvm<"void ()">, probabilities=(0x7fffffff, 0x00000001)] %maybe, %3
+    > ^entry.arrival.resume %5
+    > ^dispatch %5
+  ^entry.arrival.resume(%6:state):
+    g.return
+    > ^exit %6, %c
+  ^dispatch(%7:state) abnormal_entry:
+    %8:i64<ptr> = g.arbitrary [state]
+    g.abnormal_dispatch
+    > ^entry.arrival %7, %8
+  ^exit(%9:state, %10:i32<i1>[x.rax]):
+}
+// ```output
+// func @reenter {
+//   ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+//     %again:i64<ptr> = g.global [@again]
+//     %maybe:i64<ptr> = g.global [@maybe]
+//     %1:i64<ptr> = g.iconst [0]
+//     %r:i64<ptr>, %2:state = g.invoke [function_type=llvm<"ptr (ptr)">, return_attributes=(Attribute(name="nonnull", argument=null, is_string=false)), probabilities=(0x7fffffff, 0x00000001)] %again, %p, %0
+//     > ^entry.arrival %2, %r
+//     > ^dispatch %2
+//   ^entry.arrival(%3:state, %4:i64<ptr>) abnormal_entry:
+//     %c:i32<i1> = g.icmp [pred=$g.eq] %4, %1
+//     %5:state = g.invoke [function_type=llvm<"void ()">, probabilities=(0x7fffffff, 0x00000001)] %maybe, %3
+//     > ^entry.arrival.resume %5
+//     > ^dispatch %5
+//   ^entry.arrival.resume(%6:state):
+//     g.return
+//     > ^exit %6, %c
+//   ^dispatch(%7:state) abnormal_entry:
+//     %8:i64<ptr> = g.arbitrary [state]
+//     g.abnormal_dispatch
+//     > ^entry.arrival %7, %8
+//   ^exit(%9:state, %10:i32<i1>[x.rax]):
+// }
+// ```
+func @handler {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state):
+    %maybe:i64<ptr> = g.global [@maybe]
+    %any:i32 = g.arbitrary [state]
+    %yes:i32<i1> = g.iconst [1]
+    %id:i32 = g.iconst [1]
+    %1:state = g.invoke [function_type=llvm<"void ()">] %maybe, %0
+    > ^normal %1
+    > ^pad %1, %any
+  ^normal(%2:state):
+    g.return
+    > ^exit %2, %yes
+  ^pad(%3:state, %sel:i32) landing_pad(catch @_ZTIi):
+    %matches:i32<i1> = g.icmp [pred=$g.eq] %sel, %id
+    g.return
+    > ^exit %3, %matches
+  ^exit(%4:state, %5:i32<i1>[x.rax]):
+}
+// ```output
+// func @handler {
+//   personality ptr @__gxx_personality_v0
+//   ^entry(%0:state):
+//     %maybe:i64<ptr> = g.global [@maybe]
+//     %any:i32 = g.arbitrary [state]
+//     %yes:i32<i1> = g.iconst [1]
+//     %id:i32 = g.iconst [1]
+//     %1:state = g.invoke [function_type=llvm<"void ()">] %maybe, %0
+//     > ^normal %1
+//     > ^pad %1, %any
+//   ^normal(%2:state):
+//     g.return
+//     > ^exit %2, %yes
+//   ^pad(%3:state, %sel:i32) landing_pad(catch @_ZTIi):
+//     %matches:i32<i1> = g.icmp [pred=$g.eq] %sel, %id
+//     g.return
+//     > ^exit %3, %matches
+//   ^exit(%4:state, %5:i32<i1>[x.rax]):
+// }
+// ```
