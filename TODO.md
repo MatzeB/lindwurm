@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,039 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,040 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,143 test inputs. It skipped 16 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8501, 8502 and 8503 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 8504
+With default debug verification, seeds 8601, 8602 and 8603 each match on all 100 files
+(300 distinct files from the local corpus of 14,476), as do all 50 files of seed 8604
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,17 +21,17 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-At `df9c07f10`, assembly, diagnostics and exit status matched `e6c018597`
+At `0fd0c46b9`, assembly, diagnostics and exit status matched `a0e3e05ed`
 in all 43,428 file and mode pairs. All generated x86 tables were identical.
-The target header comparisons matched Python in all 108 cases with
-`cg_test`, `--stop-after=llvm2mir` and `llpc_backend`. The 50 attribute
-refusals matched including exit status, allowing for the backend program name.
+The 14 driver comparisons matched on status, output and the last diagnostic
+line allowing for the program name. They include error priority on an unsupported
+triple and checking allocated MIR with `--reparse-after=all`.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
 ## Known assembly differences
 
-None at the pin.
+Rust still refuses AArch64 input with its existing unsupported-target diagnostic. Python now compiles it. No known assembly differences for x86.
 
 ## Differences in the MIR dumps
 
@@ -55,6 +55,11 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
 `build_constant` makes directly.
 
 ## Not ported yet
+
+- [ ] Adapt `generate_iv_user_expectations.py` and `generate_llvm_pass_expectations.py`
+  to the current `collect_uses` and `form_lcssa` signatures and compare the results.
+  Have the expectation generators' `--check` compare the recorded results independently
+  of the Python revision and input hashes.
 
 - [ ] Inputs LLVM rejects that Python compiles (TODO_PYTHON.md, "Test inputs real LLVM rejects"),
   among them `allocsize` of a parameter that does not exist: Rust fails to parse them, Python
@@ -99,9 +104,19 @@ Python commits that change no output but restructure code Rust has a counterpart
 
 ## AArch64 groundwork deferred in the Rust port
 
-Until Python compiles hello world for AArch64 end to end, the Rust compiler uses x86
-directly. These Python changes are the starting points for sharing the
-existing Rust code with a second backend.
+The Python backend now compiles AArch64. These shared interfaces and
+moves are still open in Rust. Paths under `src/` give the Rust counterparts.
+
+- `8c5b09198`, `b8e75d2d2`, `bfac93ace`, `6a3b562f4` separate the common pass driver, pipeline, stages and copy inventory from x86 driver options and debug target selection. Split `src/driver.rs` and the binaries along those lines, and connect `src/mir/targets.rs` and `src/debuginfo`.
+- `97774eb89`, `a200a3c54`, `b2610debd` move data emission, symbol formatting and the PLT suffix hook to `asm_emit`. Rust uses `src/x86/emit/{data,format,mod}.rs`.
+- `b522e0165` shares call type and attribute readers in `isel/call_signature.py`. See `src/x86/abi.rs` and `src/x86/select`.
+- `967474db4` shares callee-save discovery and spill removal in `regalloc/callee_saves.py`. Separate these from x86 push order in `src/x86/callee_saves.rs`.
+- `798fb695e` shares CFI directives in `asm_emit/cfi.py`. Rust spells registers and computes rows in `src/x86/emit/unwind.rs`.
+- `63608d381`, `78364d502`, `5340b4e26` share integer expansion, odd-width memory lowering and discarded intrinsics in `isel`. See `src/isel/expand.rs`, `src/x86/lower_generic.rs` and `src/x86/select`.
+- `1b8ae6b16` and `b7e4e7369` move fact attributes and target feature application into `llvm_ir`. Rust uses `src/x86/policy.rs`. The volatile memory expansion switch of `02db2c317` stays off in `src/isel/lower_memops.rs`.
+- `883e75bad` shares frame save placement and register repair, `03ba1ceba` shares frame slot placement. See `src/x86/frame.rs`, `src/x86/prologue_epilogue.rs` and `src/mir/verify_registers.rs`.
+- `84de15d6d` binds the allocation and edge-move observers in `regalloc/check.py`. Rust retains the checks in `src/driver.rs` and `src/x86/regalloc/check.rs`.
+- `b7fea3153` adds the target choice `keep_long_recreations` to the allocator. It remains off in `src/x86/regalloc/{calls,costs,context}.rs`.
 
 - `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
 - `23744fb0a` shares register classes and units. Revisit the register generator there if another target uses it.
