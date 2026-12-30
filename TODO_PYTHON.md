@@ -100,8 +100,3 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   result with `VMOVPQIto64rr` or `VMOVPDI2DIrr`, whose operand class is `vr128`, so the verifier
   fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
   assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
-
-## Scalarized x86_fp80 classification
-
-- [ ] Vector legalization introduces scalar `llvm.is.fpclass.f80` calls after
-  the scalar expansion has run. Selection rejects these calls.

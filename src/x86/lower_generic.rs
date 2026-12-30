@@ -2096,6 +2096,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             "llvm.smul.with.overflow.",
             "llvm.umul.with.overflow.",
         ]),
+        // Vector legalization can introduce new scalar x87 tests.
+        rule_expand_is_fpclass_f80(),
         RewriteRule::new("R_EXPAND_IS_FPCLASS", expansion_rule(expand_is_fpclass))
             .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
         RewriteRule::new("R_EXPAND_INFINITY_COMPARE", expand_infinity_compare)
