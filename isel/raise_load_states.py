@@ -7,22 +7,23 @@ stores that cannot write its bytes, and above them an ordinary load of
 the same size at the next or previous address of the same base, reads at
 that neighbour's state, so that the two may become one access; what read
 its output state reads that output joined with the old input. Each load
-joins one neighbour, as a pair would; a load without a free neighbour
-stays: raised further, loads would gather before their readers wherever
+joins one neighbour, as a pair would; an unpaired load can also release two
+neighbouring stores by reading at the first store's input state. Without
+such a pair, loads would gather before their readers wherever
 the scheduler does not weigh pressure.
 Only joins, ordinary loads and ordinary stores proven disjoint by
 `accesses_disjoint()` are crossed; calls, fences, atomic and volatile
 accesses, lifetime markers, inline assembly and every other effect stop
 the walk, which stays within the block and within `RAISE_WORK` states per
 load. The scheduler decides where the load goes. The pass is target
-neutral; AArch64 runs it so that neighbours can become load pairs.
+neutral; AArch64 runs it so that neighbours can become load or store pairs.
 """
 
 from __future__ import annotations
 
 import heapq
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import MemoryAccessProperties
@@ -33,6 +34,7 @@ from isel.memory_disambiguate import (
 )
 from isel.unread_loads import unordered_load
 from llvm_ir.data_layout import DataLayout, LayoutError
+from llvm_ir.gep import signed_index
 from llvm_ir.globals import GlobalValue
 from llvm_ir.identity import identity_key
 from mir.definition_order import sort_into_definition_order
@@ -85,9 +87,12 @@ def _raise_block(
             partnered.update((load, wanted[old]))
             continue
         target = _earliest(load, old, set(wanted), ranks, layout, policy)
-        if target is None:
-            continue
-        partnered.update((load, wanted[target]))
+        if target is not None:
+            partnered.update((load, wanted[target]))
+        else:
+            target = _between_stores(load, old, size, layout, policy)
+            if target is None:
+                continue
         output = state_result(load)
         readers = list(output.uses)
         state_operand(load).set(target)
@@ -99,6 +104,68 @@ def _raise_block(
         ranks[joined] = ranks[output] + 0.5
         changed = True
     return changed
+
+
+def _between_stores(
+    load: Operation,
+    old: Value,
+    size: int,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+) -> Value | None:
+    """Release two adjacent stores with just this load between them."""
+    first = old.owner
+    if (
+        not isinstance(first, Operation)
+        or first.name is not ops.I_Store
+        or first.block is not load.block
+    ):
+        return None
+    readers = state_result(load).uses
+    if len(readers) != 1:
+        return None
+    (reader,) = readers
+    if not isinstance(reader, OpOperand):
+        return None
+    last = reader.owner
+    if last.name is not ops.I_Store or last.block is not load.block:
+        return None
+    props = last.props(MemoryAccessProperties)
+    if props.volatile or props.ordering is not None:
+        return None
+    try:
+        width = g.memory_access_size(first, layout)
+        if width not in (4, 8) or width != g.memory_access_size(last, layout):
+            return None
+    except LayoutError:
+        return None
+    a = memory_address(first.operands[1].value, layout, policy)
+    b = memory_address(last.operands[1].value, layout, policy)
+    if (
+        a is None
+        or b is None
+        or a.base is not b.base
+        or a.bits != b.bits
+        or a.address_space != b.address_space
+        or a.terms != b.terms
+    ):
+        return None
+    x = signed_index(a.offset, a.bits)
+    y = signed_index(b.offset, b.bits)
+    # The lower address must fit a signed seven-bit scaled displacement.
+    lo = min(x, y)
+    if abs(x - y) != width or lo % width or not -64 <= lo // width <= 63:
+        return None
+    if not _store_elsewhere(
+        first,
+        load.operands[0].value,
+        size,
+        load.props(MemoryAccessProperties),
+        layout,
+        policy,
+    ):
+        return None
+    return input_state(first)
 
 
 def _earliest(

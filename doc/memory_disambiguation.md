@@ -365,13 +365,20 @@ load reads at an earlier state of its block, past stores that
 `accesses_disjoint()` keeps off its bytes. It only removes order. The
 scheduler still decides where the load goes, under its own pressure rules.
 
-- **Toward a neighbour only:** a load is raised only to the state of a
+- **Pairing loads:** a load can move to the state of a
   load of the same size at the next or previous address of the same base
   and index terms, so the two read at one state and may become one access
   (a load pair on AArch64). Each load joins one neighbour. Raising every
   load as far as it goes lets loads gather before their readers wherever
   the scheduler does not weigh pressure: a block of loads each followed by
   its store spilled half its values.
+- **Pairing stores:** without a load partner, an ordinary load directly
+  between two neighbouring ordinary stores can read at the first store's
+  input state if their byte ranges are disjoint. The load can feed the
+  second store. It cannot feed the first, which already precedes it on
+  the state chain. Require the same base and index terms and a signed
+  seven-bit scaled displacement for a pair of four- or eight-byte stores.
+  Joining the two output states keeps both effects before the second store.
 - **What it crosses:** state joins, other ordinary loads, and ordinary
   stores proven disjoint. Calls stop the walk. A load moved above a call
   that may exit, unwind or loop forever can fault where the program would
@@ -414,7 +421,7 @@ scheduler still decides where the load goes, under its own pressure rules.
   lie between a load and its consumer, the load moves after the consumer's
   previous effect.
 - **Raising loads** (`isel/raise_load_states.py`): a load reads at the state
-  of its neighbour at the next address, past disjoint stores (above).
+  of a neighbouring load or before the first of two stores (above).
 
 ## Plan
 
