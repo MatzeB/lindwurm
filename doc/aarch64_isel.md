@@ -503,6 +503,10 @@ ones and the disjoint remainder. Both masks must be encodable.
 
 ### Integer memory operations
 
+Pass state unchanged through the invariant memory markers. The descriptor
+from `llvm.invariant.start.p0` can be arbitrary because its only consumer
+is `llvm.invariant.end`, which also emits nothing.
+
 `llvm.prefetch.p0` uses PRFM or PRFUM with the address modes of a
 doubleword access. Keep the state edge for the hint. Locality zero
 requests streaming at L1, and localities 1, 2, 3 select L3, L2, L1.

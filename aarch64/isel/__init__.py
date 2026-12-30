@@ -327,6 +327,15 @@ def _check_operation(
             return
         if trap_immediate(op) is not None:
             return
+        if name == "llvm.invariant.start.p0":
+            args = g.call_arguments(op)
+            if (
+                len(args) == 2
+                and g.pointer_address_space(args[1]) == 0
+                and g.call_properties(op).function_type.return_type == PointerType(0)
+                and not g.call_properties(op).bundles
+            ):
+                return
         if name == "llvm.prefetch.p0":
             args = g.call_arguments(op)
             if (
@@ -480,6 +489,10 @@ def _effects(
                 state = _frame_address(
                     ctx, op, state, return_address=_is_return_address(callee)
                 )
+            elif callee == "llvm.invariant.start.p0":
+                # Only invariant.end can inspect the descriptor. It too
+                # disappears, even if a block argument carries it there.
+                ctx.value_map[op.results[0]] = new_arbitrary(ctx.block, r.CLS_GPR64)
             elif callee == "llvm.prefetch.p0":
                 state = _prefetch(ctx, op, state)
             elif callee == "llvm.stackprotector":
