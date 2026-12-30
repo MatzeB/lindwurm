@@ -49,6 +49,7 @@ from .frame import lower_aarch64_frame
 from .gen import instructions as i
 from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
+from .memory_calls import lower_aarch64_memory_calls
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers
 from .select import aarch64_select_instructions, check_aarch64_leaf
@@ -193,6 +194,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(lower_aarch64_addresses, StageContext.mir),
         Stage(lower_aarch64_intrinsics, StageContext.mir),
         Stage(lower_switches, StageContext.mir, lambda _: (_SWITCH_POLICY,)),
+        Stage(lower_aarch64_memory_calls, StageContext.mir),
         Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
         Stage(cse_constants, StageContext.mir),
         Stage(

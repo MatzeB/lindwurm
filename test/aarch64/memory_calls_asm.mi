@@ -1,0 +1,111 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memset.p0.i32(ptr, i8, i32, i1)
+declare void @set(ptr, i8, i64) nounwind
+declare ptr @copy(ptr, ptr, i64) nounwind
+declare void @narrow(ptr, i32) nounwind
+declare void @volatile(ptr, ptr, i64) nounwind
+}
+g = import generic
+func @set {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i8>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %c, %n, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// set:
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	and	w1, w1, #0xff
+// 	bl	memset
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// ```
+func @copy {
+  attributes nounwind
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %n, %1, %0
+    %3:state = g.builtin_call [callee_name="llvm.memmove.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %s, %d, %n, %1, %2
+    g.return
+    > ^exit %3, %d
+  ^exit(%4:state, %5:llvm<ptr>):
+}
+// ```output
+// copy:
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	str	x2, [sp, #16]
+// 	str	x1, [sp]
+// 	str	x0, [sp, #8]
+// 	bl	memcpy
+// 	ldr	x0, [sp]
+// 	ldr	x1, [sp, #8]
+// 	ldr	x2, [sp, #16]
+// 	bl	memmove
+// 	ldr	x0, [sp, #8]
+// 	ldp	x29, x30, [sp, #32]
+// 	add	sp, sp, #48
+// 	ret
+// ```
+func @narrow {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i32", function_type=llvm<"void (ptr, i8, i32, i1)">] %p, %1, %n, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// narrow:
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	mov	w2, w1
+// 	mov	w1, wzr
+// 	bl	memset
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// ```
+func @volatile {
+  attributes nounwind
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i1> = g.iconst [1]
+    %2:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %s, %n, %1, %0
+    %3:llvm<i8> = g.iconst [1]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %3, %n, %1, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// volatile:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	str	x2, [sp, #8]
+// 	str	x0, [sp]
+// 	bl	memcpy
+// 	movz	w1, #1
+// 	ldr	x0, [sp]
+// 	ldr	x2, [sp, #8]
+// 	bl	memset
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// ```

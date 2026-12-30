@@ -234,8 +234,11 @@ def split_at_stores(
     return split
 
 
-def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
-    """Match nonvolatile address-space-zero calls with lengths <= size_bits.
+def memory_intrinsic_routine(
+    value: Operation, size_bits: int, *, allow_volatile: bool = False
+) -> str | None:
+    """Match nonvolatile address-space-zero calls with lengths <= size_bits,
+    volatile ones too with `allow_volatile`.
 
     Shared by MIR expansion and the libcall fallback. Unsupported overloads,
     bundles and calling conventions need their own lowering; malformed types
@@ -243,7 +246,9 @@ def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     The `.inline` variants, which must not call the library, are
     `inline_memory_intrinsic_routine()`'s.
     """
-    return _memory_intrinsic(value, size_bits, inline=False)
+    return _memory_intrinsic(
+        value, size_bits, inline=False, is_volatile=None if allow_volatile else False
+    )
 
 
 def inline_memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
@@ -264,8 +269,9 @@ def is_volatile_memcpy(value: Operation, size_bits: int) -> bool:
 
 
 def _memory_intrinsic(
-    value: Operation, size_bits: int, *, inline: bool, is_volatile: bool = False
+    value: Operation, size_bits: int, *, inline: bool, is_volatile: bool | None = False
 ) -> str | None:
+    """`is_volatile` None matches either kind."""
     if value.name is not ops.I_BuiltinCall:
         return None
     arguments = g.call_arguments(value)
@@ -305,7 +311,7 @@ def _memory_intrinsic(
     ):
         raise ValueError(f"Invalid memory intrinsic {name}")
     if (
-        (volatile != 0) != is_volatile
+        (is_volatile is not None and (volatile != 0) != is_volatile)
         or length_type.bits > size_bits
         or bundles
         or convention != 0

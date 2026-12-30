@@ -25,17 +25,23 @@ def expand_memory_intrinsic(
     *,
     size_type: IntegerType,
     int_type: IntegerType,
+    allow_volatile: bool = False,
 ) -> Operation | None:
-    """Lower nonvolatile memcpy/memmove/memset in address space zero.
+    """Lower nonvolatile memcpy/memmove/memset in address space zero, and
+    volatile ones with `allow_volatile`, as LLVM calls the library for a
+    volatile one it does not expand.
 
-    Return None for inline/atomic variants, volatile accesses, other address
-    spaces, or lengths wider than size_t; those require different lowering.
+    Return None for inline/atomic variants, volatile accesses without
+    `allow_volatile`, other address spaces, or lengths wider than size_t;
+    those require different lowering.
     The target must provide a C library implementing the named routine.
     """
     block = value.block
     if value.name is not generic_ops.I_BuiltinCall:
         return None
-    routine = memory_intrinsic_routine(value, size_type.bits)
+    routine = memory_intrinsic_routine(
+        value, size_type.bits, allow_volatile=allow_volatile
+    )
     if routine is None:
         return None
     arguments = g.call_arguments(value)

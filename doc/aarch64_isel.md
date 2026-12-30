@@ -51,6 +51,12 @@ x86: selection passes their state on, and a value only they read (the
 metadata of a scope declaration, a condition) is neither checked nor
 selected. Stack coloring does not read the markers yet.
 
+`llvm.memcpy`, `llvm.memmove` and `llvm.memset` become calls of the C
+library before the leaf check (`aarch64/memory_calls.py`), volatile ones
+too, as LLVM calls the library for a volatile one it does not expand.
+Small constant sizes are not
+expanded inline yet; the `.inline` variants stay refused.
+
 A frameless leaf uses the assembler's initial unwind rules for SP and
 LR. Emit `.cfi_startproc` and `.cfi_endproc` on both systems unless the
 function has `nounwind`, no `uwtable` and no personality. Refuse `naked`
