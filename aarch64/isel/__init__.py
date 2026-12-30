@@ -199,7 +199,15 @@ from .memory import (
 from .overflow import OVERFLOW_BIT
 from .tail_calls import find_tail_calls
 from .vector_legalize import VECTOR_BINARY
-from .vectors import binary, pool_vector, vector_builtin, vector_constant, vector_width
+from .vectors import (
+    binary,
+    cast_lanes,
+    native_cast,
+    pool_vector,
+    vector_builtin,
+    vector_constant,
+    vector_width,
+)
 
 
 def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
@@ -813,6 +821,8 @@ def aarch64_select_instructions(
             elif op.name in VECTOR_BINARY and vector_width(value):
                 fused = blend(ctx, op)
                 selected_value = fused or binary(ctx, op)
+            elif native_cast(op):
+                selected_value = cast_lanes(ctx, op)
             elif op.name is I_SExt and vector_width(value):
                 selected_value = compare(ctx, op)
             elif op.name in CARRY_OPERATIONS:

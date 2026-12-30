@@ -15,8 +15,11 @@ from isel.generic_ops import (
     I_IConst,
     I_Load,
     I_LShr,
+    I_SExt,
     I_Shl,
     I_Store,
+    I_Trunc,
+    I_ZExt,
     IConstProperties,
     LLVMValueType,
     LoadProperties,
@@ -249,3 +252,24 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
     if kind in ("abs", "smin", "smax", "umin", "umax"):
         return VECTOR_ALU.get((kind, size, bits))
     return None
+
+
+def native_cast(op: Operation) -> bool:
+    if op.name not in (I_SExt, I_ZExt, I_Trunc):
+        return False
+    src = op.operands[0].value
+    dst = op.results[0]
+    narrow, wide = (dst, src) if op.name is I_Trunc else (src, dst)
+    return vector_width(narrow) == 64 and vector_width(wide) == 128
+
+
+def cast_lanes(ctx: Context, op: Operation) -> Value:
+    source = op.operands[0].value
+    narrow = op.results[0] if op.name is I_Trunc else source
+    typ = g.value_type(narrow)
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    bits = typ.element_type.bits
+    if op.name is I_Trunc:
+        return _instruction(ctx, VECTOR_ALU["xtn", 64, bits], source)
+    form = "sshll" if op.name is I_SExt else "ushll"
+    return _instruction(ctx, VECTOR_ALU[form, 64, bits], source, imm=0)

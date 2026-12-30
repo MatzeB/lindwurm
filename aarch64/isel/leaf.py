@@ -53,7 +53,7 @@ from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
 from .lanes import shuffle_mask
 from .masks import mask_compare
 from .vector_legalize import VECTOR_BINARY, VECTOR_TRANSFERS
-from .vectors import pack_short_store, vector_builtin, vector_width
+from .vectors import native_cast, pack_short_store, vector_builtin, vector_width
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -147,6 +147,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                         op.name in VECTOR_TRANSFERS
                         or op.name in VECTOR_BINARY
                         or vector_builtin(op) is not None
+                        or native_cast(op)
                         or (
                             op.name is I_SExt
                             and op.operands[0].value.owner.name is I_ICmp

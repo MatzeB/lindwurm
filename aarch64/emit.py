@@ -437,6 +437,15 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             _destination(op),
             *(_input(op, k).asmname for k in range(len(op.operands))),
         ]
+        if mnemonic in ("xtn", "sshll", "ushll"):
+            narrow = f"{64 // bits}{suffix}"
+            wide = f"{64 // bits}{ {8: 'h', 16: 's', 32: 'd'}[bits] }"
+            if mnemonic == "xtn":
+                return f"xtn\tv{regs[0][1:]}.{narrow}, v{regs[1][1:]}.{wide}"
+            count = cast(_VectorShift, op.properties).imm
+            return (
+                f"{mnemonic}\tv{regs[0][1:]}.{wide}, v{regs[1][1:]}.{narrow}, #{count}"
+            )
         if size != bits:
             regs = [f"v{reg[1:]}.{size // bits}{suffix}" for reg in regs]
         if mnemonic in ("bsl", "bif", "bit"):

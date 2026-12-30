@@ -1567,3 +1567,7 @@ has no MOVMSK. A blend of complementary masks takes BSL, or BIT/BIF
 when an arm dies and the mask has more readers. The tied destination
 keeps the destructive use visible to allocation. Neoverse V2 models both
 the compare and the blend as two-cycle operations.
+
+Widen from D to Q with SSHLL or USHLL by zero, and take the low bits
+of Q lanes with XTN. These operate on the same number of lanes at
+twice or half the element width. The V2 latency is two cycles each.
