@@ -33,7 +33,6 @@ from mir.mioperation import (
 )
 from mir.mistack import FRAME_SETUP, StackObject, frame_setup
 from mir.registers import assigned_register
-from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
@@ -42,10 +41,17 @@ from regalloc.callee_saves import (
     SpillSlot,
     callee_saves,
 )
+from regalloc.frame_layout import (
+    Reference,
+    References,
+    align_up,
+    density_order,
+    place_units,
+    stack_colors,
+)
 from regalloc.frame_placement import choose_save_point
 from regalloc.liveness import compute_liveness
-from regalloc.stack_coloring import StackColor, color_stack_objects
-from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
+from regalloc.stack_coloring import StackColor
 
 from .callee_saves import X86_CALLEE_SAVE_HOOKS
 from .combine import result
@@ -430,34 +436,15 @@ def _unsaved_returns(
     return total
 
 
-def _align_up(value: int, alignment: int) -> int:
-    return (value + alignment - 1) & ~(alignment - 1)
-
-
-def _lifetime_events(
-    function: MIFunction, objects: list[StackObject], pushed: set[StackObject]
-) -> dict[StackObject, dict[Operation, LifetimeEvent]]:
-    events: dict[StackObject, dict[Operation, LifetimeEvent]] = {
-        slot: {}
-        for slot in objects
-        if slot.lifetime_scoped
-        and slot.model is StackModel.OPAQUE
-        and slot not in pushed
-        and slot.pushed is None
-        and slot.incoming_offset is None
-        and slot.outgoing_offset is None
-        and slot.size_bytes > 0
-    }
-    if len(events) < 2:
-        return {}
+def _references(function: MIFunction) -> References:
+    """What each symbolic stack address does to its object."""
+    references: list[tuple[Operation, StackObject, Reference]] = []
     for operation, _, properties in stack_addresses(function):
         address = properties.address
         assert address is not None
         slot = address.symbol_or_stackaddress
         assert isinstance(slot, StackObject)
-        if slot not in events:
-            continue
-        event = LifetimeEvent.ACCESS
+        kind = Reference.ACCESS
         if operation.name in (LIFETIME_START, LIFETIME_END):
             if (
                 address.offset != 0
@@ -465,65 +452,17 @@ def _lifetime_events(
                 or properties.index != -1
                 or properties.segment is not None
             ):
-                del events[slot]
-                continue
-            event = (
-                LifetimeEvent.START
-                if operation.name is LIFETIME_START
-                else LifetimeEvent.END
-            )
+                kind = Reference.MALFORMED
+            elif operation.name is LIFETIME_START:
+                kind = Reference.START
+            else:
+                kind = Reference.END
         elif operation.name in (I_LEA64r, I_LEA32r, I_LEA64_32r):
             # Computing the address does not access the storage. Selection
             # checked explicit accesses against the ordered source markers.
-            continue
-        events[slot][operation] = event
-    return events
-
-
-def _take_hole(holes: list[tuple[int, int]], size: int, alignment: int) -> int | None:
-    """The lowest offset in `holes` that fits `size` bytes at `alignment`,
-    taken out of them, or None."""
-    for index, (start, end) in enumerate(holes):
-        offset = _align_up(start, alignment)
-        if offset + size > end:
-            continue
-        rest = [(start, offset), (offset + size, end)]
-        holes[index : index + 1] = [hole for hole in rest if hole[0] < hole[1]]
-        return offset
-    return None
-
-
-def _by_density(
-    function: MIFunction,
-    units: list[StackColor | StackObject],
-    colors: dict[StackObject, StackColor],
-    from_top: bool,
-    analysis: AnalysisManager[MIFunction],
-) -> list[StackColor | StackObject]:
-    """`units` in allocation order, starting at the bottom of the frame: the
-    most frequently accessed bytes first, nearest the stack pointer, so that
-    their accesses get 8-bit displacements, or last, nearest the frame
-    pointer, when `from_top` says that stack objects are addressed from it.
-    Accesses count with the frequency of their block. Ties keep the order of
-    `units`, first reference first."""
-    if len(units) < 2:
-        return units
-    frequencies = analysis.get_analysis(analyses.frequencies)
-    weights: dict[StackColor | StackObject, float] = dict.fromkeys(units, 0.0)
-    for operation, _, properties in stack_addresses(function):
-        address = properties.address
-        assert address is not None
-        stack_object = address.symbol_or_stackaddress
-        assert isinstance(stack_object, StackObject)
-        unit = colors.get(stack_object, stack_object)
-        if unit in weights:
-            weights[unit] += frequencies.bounded_weight(operation.block)
-    sign = 1 if from_top else -1
-    keys = {
-        unit: (sign * weights[unit] / max(unit.size_bytes, 1), index)
-        for index, unit in enumerate(units)
-    }
-    return sorted(units, key=keys.__getitem__)
+            kind = Reference.ADDRESS
+        references.append((operation, slot, kind))
+    return references
 
 
 @managed_pass
@@ -743,17 +682,9 @@ def _colors(
     stack_coloring: bool,
 ) -> dict[StackObject, StackColor]:
     """The colors whose members share an offset; pushed slots take none."""
-    if not stack_coloring:
-        return {}
-    colors = color_stack_objects(function, stack_objects, excluded=excluded)
-    colors.update(
-        color_lifetime_regions(
-            function,
-            stack_objects,
-            _lifetime_events(function, stack_objects, excluded),
-        )
+    return stack_colors(
+        function, stack_objects, excluded, _references(function), stack_coloring
     )
-    return colors
 
 
 def _offsets(
@@ -820,22 +751,21 @@ def _offsets(
         elif color not in placed:
             placed.add(color)
             units.append(color)
-    unit_offsets: dict[StackColor | StackObject, int] = {}
-    # Alignment padding left behind, as [start, end) ranges a later, smaller
-    # unit can take.
-    holes: list[tuple[int, int]] = []
-    for unit in _by_density(
-        function, units, colors, policy.has_frame_pointer, analysis
-    ):
-        offset = _take_hole(holes, unit.size_bytes, unit.alignment)
-        if offset is None:
-            offset = _align_up(size, unit.alignment)
-            if offset > size:
-                holes.append((size, offset))
-            size = offset + unit.size_bytes
-        unit_offsets[unit] = offset
+    # Frequencies only matter, and are only computed, for two units or more.
+    order = (
+        density_order(
+            units,
+            colors,
+            _references(function),
+            analysis.get_analysis(analyses.frequencies),
+            policy.has_frame_pointer,
+        )
+        if len(units) > 1
+        else units
+    )
+    unit_offsets, size = place_units(order, size)
     for stack_object in protectors:
-        offset = _align_up(size, stack_object.alignment)
+        offset = align_up(size, stack_object.alignment)
         unit_offsets[stack_object] = offset
         size = offset + stack_object.size_bytes
     for stack_object in stack_objects:
@@ -855,7 +785,7 @@ def _offsets(
     else:
         # Subtract 8 modulo 16 so rsp is 16-byte aligned inside the body.
         frame_size = (
-            _align_up(size + _ENTRY_MISALIGNMENT, STACK_ALIGNMENT) - _ENTRY_MISALIGNMENT
+            align_up(size + _ENTRY_MISALIGNMENT, STACK_ALIGNMENT) - _ENTRY_MISALIGNMENT
         )
     top = [push.slot for push in pushes] + list(spill_pushes)
     for index, slot in enumerate(top):
