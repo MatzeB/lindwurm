@@ -66,9 +66,10 @@ def test_unsupported_type(typ: str) -> None:
 
 def test_unsupported_operation() -> None:
     with pytest.raises(RefusedInputError, match=r"@f: .*atomic"):
-        compile_leaf(
-            "define i32 @f(ptr %p) {\n  %r = load atomic i32, ptr %p acquire, align 4\n  ret i32 %r\n}"
-        )
+        compile_leaf("""define i32 @f(ptr %p) {
+  %r = load atomic i32, ptr %p acquire, align 4
+  ret i32 %r
+}""")
 
 
 def test_musttail_refused() -> None:
