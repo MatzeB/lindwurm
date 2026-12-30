@@ -36,12 +36,12 @@ from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
 from .atomics import ATOMIC_OPCODES, BARRIERS
-from .branches import BIT_TESTS, CONDITIONS, emits_instruction, plan_branches
+from .branches import CONDITIONS, emits_instruction, plan_branches
 from .calls import BL, BLR, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
+from .instruction_lists import BIT_TESTS, INDEX_SHIFT, POST_INDEXED
 from .jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
-from .memory import INDEX_SHIFT, POST_INDEXED
 from .operands import (
     Displacement,
     ExtendOperand,

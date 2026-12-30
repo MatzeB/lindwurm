@@ -17,7 +17,6 @@ and restores stay as they are for unwinding. See doc/aarch64_pairs.md.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Hashable
 from dataclasses import dataclass
 
@@ -43,51 +42,16 @@ from passes.run import managed_pass
 
 from .gen import instructions as i
 from .gen import registers as r
-from .memory import WRITEBACK_FORMS
+from .instruction_lists import (
+    PAIRED,
+    PLAIN_ACCESS_BYTES,
+    UNORDERED_LOADS,
+    WRITEBACK_FORMS,
+)
 from .operands import ImmediateOperand, MemoryProperties
 
 # llc's aarch64-load-store-scan-limit.
 SEARCH_LIMIT = 20
-
-# Single transfer: direction, byte width in memory and matching pair.
-_SINGLES = {
-    i.I_LDRXui: (True, 8, i.I_LDPXi),
-    i.I_LDURXi: (True, 8, i.I_LDPXi),
-    i.I_LDRWui: (True, 4, i.I_LDPWi),
-    i.I_LDURWi: (True, 4, i.I_LDPWi),
-    i.I_LDRSWui: (True, 4, i.I_LDPSWi),
-    i.I_LDURSWi: (True, 4, i.I_LDPSWi),
-    i.I_STRXui: (False, 8, i.I_STPXi),
-    i.I_STURXi: (False, 8, i.I_STPXi),
-    i.I_STRWui: (False, 4, i.I_STPWi),
-    i.I_STURWi: (False, 4, i.I_STPWi),
-}
-# Plain accesses whose address is a base and an immediate: what may lie
-# between two paired ones when the base is the same and the bytes differ.
-_PLAIN = {
-    **{name: size for name, (_, size, _) in _SINGLES.items()},
-    i.I_LDRHHui: 2,
-    i.I_LDURHHi: 2,
-    i.I_LDRBBui: 1,
-    i.I_LDURBBi: 1,
-    i.I_STRHHui: 2,
-    i.I_STURHHi: 2,
-    i.I_STRBBui: 1,
-    i.I_STURBBi: 1,
-    i.I_LDPXi: 16,
-    i.I_STPXi: 16,
-    i.I_LDPWi: 8,
-    i.I_LDPSWi: 8,
-    i.I_STPWi: 8,
-}
-# Loads without ordering of every addressing form: what may lie between
-# two paired loads unless volatile or chained in state to one of them.
-UNORDERED_LOADS = frozenset(
-    name
-    for name in vars(i).values()
-    if isinstance(name, MIOperationName)
-    and re.fullmatch(r"LD(R|UR|P)[A-Z]*(ui|i|roW|roX)", name.name)
-)
 
 
 @dataclass(slots=True)
@@ -130,7 +94,7 @@ def _state_result(op: Operation) -> Value:
 
 
 def _access(op: Operation, saves: set[tuple[int, int]]) -> _Access | None:
-    kind = _SINGLES.get(op.name)
+    kind = PAIRED.get(op.name)
     if kind is None:
         return None
     offset = _plain_offset(op)
@@ -171,7 +135,7 @@ def _writes(op: Operation) -> int:
 
 def _disjoint(op: Operation, first: _Access, second: _Access) -> bool:
     """Whether `op`, a memory access, stays apart from both."""
-    size = _PLAIN.get(op.name)
+    size = PLAIN_ACCESS_BYTES.get(op.name)
     if size is None:
         return False
     offset = _plain_offset(op)

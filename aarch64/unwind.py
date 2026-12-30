@@ -41,6 +41,14 @@ from mir.registers import Register, assigned_register
 
 from .gen import instructions as i
 from .gen import registers as r
+from .instruction_lists import (
+    FRAME_POPS,
+    FRAME_STORES,
+    FRAME_WRITEBACK,
+    WHOLE_LOADS,
+    WHOLE_PAIRS,
+    WHOLE_STORES,
+)
 from .operands import Displacement
 from .policy import AArch64Policy
 
@@ -63,33 +71,6 @@ _SLOT = 8
 # Linux promises nothing there.
 _DARWIN_RED_ZONE = 128
 
-# The bytes each store writes at its address. Stores with a register
-# offset go into arrays and never reach a tracked slot. Atomic stores and
-# read-modify-writes (STLR, STLUR, CAS, SWP, LDADD and the rest of LSE)
-# with SP as base reach only locals, never a save slot, so like stores
-# through any other pointer they write no tracked location.
-_STORES = {
-    i.I_STPXi: 16,
-    i.I_STPWi: 8,
-    i.I_STPXpre: 16,
-    i.I_STRXpre: 8,
-    i.I_STRXui: 8,
-    i.I_STURXi: 8,
-    i.I_STRWui: 4,
-    i.I_STURWi: 4,
-    i.I_STRHHui: 2,
-    i.I_STURHHi: 2,
-    i.I_STRBBui: 1,
-    i.I_STURBBi: 1,
-}
-_WHOLE_STORES = (i.I_STRXui, i.I_STURXi, i.I_STPXi, i.I_STPXpre, i.I_STRXpre)
-_WHOLE_LOADS = (i.I_LDRXui, i.I_LDURXi, i.I_LDPXi, i.I_LDPXpost, i.I_LDRXpost)
-_PAIRS = (i.I_STPXi, i.I_STPXpre, i.I_LDPXi, i.I_LDPXpost)
-# Write-back forms: the base moves by the offset, before the access
-# (pre-indexed) or after it (post-indexed, which reads the base itself).
-_WRITEBACK = (i.I_STPXpre, i.I_STRXpre, i.I_LDPXpost, i.I_LDRXpost)
-_POST_INDEXED = (i.I_LDPXpost, i.I_LDRXpost)
-
 
 def register_name(reg: Register) -> str:
     return reg.sub_registers[r.AArch64SubReg.sub_32].asmname
@@ -106,7 +87,7 @@ def _amount(op: Operation) -> int:
 def _frame_change(operation: Operation) -> FrameChange | None:
     stack = defines(operation, r.R_SP)
     frame = defines(operation, r.R_FP)
-    if operation.name in _WRITEBACK:
+    if operation.name in FRAME_WRITEBACK:
         # The base moves by the offset; FP, if loaded, loses its known
         # distance from the CFA, as after x86's pop.
         return FrameChange(
@@ -148,11 +129,11 @@ def _slot(operation: Operation, frame: Frame) -> int | None:
     )
     if distance is None:
         return None
-    return distance + (0 if operation.name in _POST_INDEXED else _offset(operation))
+    return distance + (0 if operation.name in FRAME_POPS else _offset(operation))
 
 
 def _stores(operation: Operation, frame: Frame) -> Ranges:
-    size = _STORES.get(operation.name)
+    size = FRAME_STORES.get(operation.name)
     if size is None:
         return ()
     start = _slot(operation, frame)
@@ -191,24 +172,24 @@ def _copies(operation: Operation, frame: Frame, ranges: Ranges) -> Copies:
         if source is None or destination is None:
             return ()
         return ((source, destination),)
-    if name in _WHOLE_STORES:
+    if name in WHOLE_STORES:
         if not ranges:
             return ()
         start = ranges[0][0]
-        count = 2 if name in _PAIRS else 1
+        count = 2 if name in WHOLE_PAIRS else 1
         copied: list[tuple[Location, Location]] = []
         for index in range(count):
             source = _whole(operation.operands[index].value)
             if source is not None:
                 copied.append((source, start + _SLOT * index))
         return tuple(copied)
-    if name in _WHOLE_LOADS:
+    if name in WHOLE_LOADS:
         start = _slot(operation, frame)
         if start is None:
             return ()
-        count = 2 if name in _PAIRS else 1
+        count = 2 if name in WHOLE_PAIRS else 1
         # The write-back result comes first.
-        first = 1 if name in _POST_INDEXED else 0
+        first = 1 if name in FRAME_POPS else 0
         loaded: list[tuple[Location, Location]] = []
         for index in range(count):
             destination = _whole(operation.results[first + index])

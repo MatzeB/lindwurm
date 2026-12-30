@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Block, Operation, OperationName
+from ir.ir import Block, Operation
 from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import MIFunction
 from mir.traits import NO_CODE
 from passes.refusal import RefusedInputError
 
 from .gen import instructions as i
+from .instruction_lists import BIT_TESTS, REGISTER_CONDITIONS
 from .jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
 
 CONDITIONS = (
@@ -37,25 +38,10 @@ CONDITIONS = (
 )
 
 
-# Use EQ and NE for the zero and nonzero forms. Inversion then toggles
-# the same bit as it does for Bcc.
-BIT_TESTS = (i.I_TBZW, i.I_TBZX, i.I_TBNZW, i.I_TBNZX)
-_REGISTER_COND: dict[OperationName, int] = {
-    i.I_CBZW: 0,
-    i.I_CBZX: 0,
-    i.I_CBNZW: 1,
-    i.I_CBNZX: 1,
-    i.I_TBZW: 0,
-    i.I_TBZX: 0,
-    i.I_TBNZW: 1,
-    i.I_TBNZX: 1,
-}
-
-
 def emits_instruction(op: Operation) -> bool:
     return (
         op.name not in (ARBITRARY_STATE, i.I_B, i.I_Bcc)
-        and op.name not in _REGISTER_COND
+        and op.name not in REGISTER_CONDITIONS
         and not op.has_trait(NO_CODE)
     )
 
@@ -73,12 +59,12 @@ def _branches(block: Block, following: Block) -> list[Branch]:
         return []
     target = block.outs[0].dest
     result = []
-    if term.name is i.I_Bcc or term.name in _REGISTER_COND:
+    if term.name is i.I_Bcc or term.name in REGISTER_CONDITIONS:
         other = block.outs[1].dest
         cond = (
             term.props(i.BccProperties).cond
             if term.name is i.I_Bcc
-            else _REGISTER_COND[term.name]
+            else REGISTER_CONDITIONS[term.name]
         )
         # AL and NV both branch unconditionally.
         if target is not other and cond < 14:

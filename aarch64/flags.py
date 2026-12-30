@@ -6,7 +6,7 @@ from collections.abc import KeysView
 from dataclasses import fields
 from typing import Protocol, cast
 
-from ir.ir import Block, Operation, OperationName, OpOperand
+from ir.ir import Block, Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -22,26 +22,9 @@ from mir.mioperation import (
 
 from .gen import instructions as i
 from .gen import registers as r
+from .instruction_lists import FLAG_SETTING_FORMS
 
-_FORMS: dict[OperationName, MIOperationName] = {
-    i.I_ADDWri: i.I_ADDSWri,
-    i.I_ADDXri: i.I_ADDSXri,
-    i.I_ADDWrs: i.I_ADDSWrs,
-    i.I_ADDXrs: i.I_ADDSXrs,
-    i.I_ADDWrx: i.I_ADDSWrx,
-    i.I_ADDXrx: i.I_ADDSXrx,
-    i.I_SUBWri: i.I_SUBSWri,
-    i.I_SUBXri: i.I_SUBSXri,
-    i.I_SUBWrs: i.I_SUBSWrs,
-    i.I_SUBXrs: i.I_SUBSXrs,
-    i.I_SUBWrx: i.I_SUBSWrx,
-    i.I_SUBXrx: i.I_SUBSXrx,
-    i.I_ANDWri: i.I_ANDSWri,
-    i.I_ANDXri: i.I_ANDSXri,
-    i.I_ANDWrs: i.I_ANDSWrs,
-    i.I_ANDXrs: i.I_ANDSXrs,
-}
-_COMPARE = frozenset(_FORMS.values())
+_COMPARE = frozenset(FLAG_SETTING_FORMS.values())
 _SWAP = {0: 0, 1: 1, 2: 9, 3: 8, 8: 3, 9: 2, 10: 13, 11: 12, 12: 11, 13: 10}
 _ZERO = {0: 0, 1: 1, 10: 5, 11: 4}  # EQ, NE, GE as PL, LT as MI
 
@@ -123,7 +106,7 @@ def _reuse(block: Block, index: int, cmp: Operation) -> bool:
             pos != index - 1 or block.operations[index + 1] is not reader
         ):
             break
-        form = _FORMS.get(op.name)
+        form = FLAG_SETTING_FORMS.get(op.name)
         if form is None or not isinstance(
             result := op.results[0].type, RegisterClassResult
         ):

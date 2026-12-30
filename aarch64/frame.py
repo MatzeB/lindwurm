@@ -67,7 +67,7 @@ from regalloc.stack_ssa import (
 
 from .gen import instructions as i
 from .gen import registers as r
-from .memory import LOADS, STORES
+from .instruction_lists import LOADS, STORES
 from .policy import AArch64Policy
 from .stack import (
     LIFETIME_END,

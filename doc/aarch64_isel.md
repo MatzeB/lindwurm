@@ -207,8 +207,11 @@ pass with CSE and equal block argument elimination (doc/placement.md).
 Keep NZCV unspillable. Count SDIV and UDIV as long latency when choosing
 between equally frequent blocks. Neither traps on this target.
 
-The CSE policy in `aarch64/placement.py` lists pure register calculations.
-Its key includes the result class and subregister along with the opcode,
+The CSE policy in `aarch64/placement.py` takes the pure register
+calculations `PURE` of `aarch64/instruction_lists.py`, which holds the
+instruction lists, sets and maps of every AArch64 pass with what they say
+(transfer forms and widths, write-back and pair forms, frame transfers,
+flag-setting forms, register branches). Its key includes the result class and subregister along with the opcode,
 properties and inputs. Keep comparisons and flag readers separate so that
 each NZCV definition still has one local use. Exclude all memory accesses,
 even invariant loads, and all calls, even speculatable ones. ADRP may
@@ -861,7 +864,8 @@ Then `aarch64/pairs.py` joins adjacent loads and stores into LDP and STP
 (doc/aarch64_pairs.md).
 
 The rows come from the shared solver (`asm_emit/unwind_rows.py`,
-doc/unwind_rows.md) with the classifiers of `aarch64/unwind.py`: ADDXri
+doc/unwind_rows.md) with the classifiers of `aarch64/unwind.py` and the
+frame lists of `aarch64/instruction_lists.py`: ADDXri
 and SUBXri move SP and FP, and so do the write-back forms, by their
 offset (FP, when loaded, loses its distance from the CFA); STR, STUR and
 STP relative to SP or the frame

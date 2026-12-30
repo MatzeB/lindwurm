@@ -100,6 +100,7 @@ from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
+from .instruction_lists import LOADS, SIGNED_LOADS, STORES
 from .jump_tables import JUMP_TABLE_DEST32, JUMP_TABLE_DEST64
 from .leaf import (
     ARGUMENT_REGISTERS,
@@ -2032,7 +2033,7 @@ def _check_operation(
         if before_legalization and 64 < bits <= MAX_WIDE_BITS:
             # Wide integer lowering splits it into words.
             width = 64
-        if width is None or width not in memory.LOADS:
+        if width is None or width not in LOADS:
             raise RefusedInputError(
                 f"@{function.name}: unsupported AArch64 {op.name.name} i{bits}"
             )
@@ -2321,9 +2322,9 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
             dest = use.owner.results[0]
             signed = use.owner.name is ops.I_SExt
     if signed:
-        forms = memory.SIGNED_LOADS[bits, _width(dest)]
+        forms = SIGNED_LOADS[bits, _width(dest)]
     else:
-        forms = (memory.LOADS if load else memory.STORES)[bits]
+        forms = (LOADS if load else STORES)[bits]
     pointer = op.operands[0 if load else 1].value
     if ref := _direct_page(ctx, pointer, bits // 8):
         name = forms.scaled

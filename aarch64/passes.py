@@ -69,17 +69,13 @@ from .flags import reuse_aarch64_flags
 from .frame import lower_aarch64_frame
 from .gen import instructions as i
 from .gen import registers as r
+from .instruction_lists import UNORDERED_LOADS
 from .leaf import CARRIERS, plan_aarch64_abi
 from .memory_calls import lower_aarch64_memory_calls
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .overflow import OVERFLOW_REWRITES
-from .pairs import (
-    UNORDERED_LOADS,
-    neighbour_key,
-    pair_aarch64_accesses,
-    place_aarch64_updates,
-)
+from .pairs import neighbour_key, pair_aarch64_accesses, place_aarch64_updates
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
