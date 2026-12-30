@@ -38,8 +38,6 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
   context, so `nofpclass` arguments are not used there (LLVM's computeKnownFPClass uses them).
 - [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`
   (ZeroDivisionError for zero-size array elements); `get_element_pointer._divisible` likewise.
-- [ ] `constant_range.parse_range`: `int(typ[1:])` is outside the `try`, so a malformed width
-  raises; Rust returns None.
 
 ## Hot entry alignment (pin a2c16dbd)
 

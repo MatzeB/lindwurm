@@ -435,7 +435,6 @@ pub fn parse_range(text: &str) -> Option<(u32, BigInt, BigInt)> {
         return None;
     };
     let (lower, upper) = (python_int(lower)?, python_int(upper)?);
-    // Python's int() of the width raises ValueError, outside the try; valid IR has none such.
     let bits = ty.strip_prefix('i')?.parse().ok()?;
     Some((bits, lower, upper))
 }
@@ -1093,6 +1092,9 @@ mod tests {
         assert_eq!(parse_range("i8 0, 9"), Some((8, b(0), b(9))));
         assert_eq!(parse_range("i32 -1, 1_0"), Some((32, b(-1), b(10))));
         assert_eq!(parse_range("i8 0"), None);
+        assert_eq!(parse_range("i32 -4, 5"), Some((32, b(-4), b(5))));
+        assert_eq!(parse_range("iBAD 0, 1"), None);
+        assert_eq!(parse_range("i 0, 1"), None);
         // Python's `>>` floors, as num-bigint does.
         assert_eq!(b(-5) >> 1usize, b(-3));
     }
