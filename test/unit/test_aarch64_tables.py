@@ -93,9 +93,12 @@ attributes #0 = {{ nounwind uwtable "target-cpu"="{cpu}"
 def test_target_attributes() -> None:
     assert subtarget_features("apple-m1", "") == subtarget_features("apple-a14", "")
     assert "sve2" not in subtarget_features("neoverse-v2", "-sve")
-    for flag in ("+no-such-feature", "-no-such-feature"):
-        with pytest.raises(UnsupportedAttributeError, match="no-such-feature"):
-            subtarget_features("apple-m1", flag)
+    with pytest.raises(UnsupportedAttributeError, match="no-such-feature"):
+        subtarget_features("apple-m1", "+no-such-feature")
+    # Turned off and newer than the tables: nothing known depends on it.
+    assert subtarget_features("apple-m1", "-no-such-feature,+v8a") == (
+        subtarget_features("apple-m1", "+v8a")
+    )
     module = parse(StringIO('define void @f() "unknown-attribute" { ret void }'))
     assert module is not None
     with pytest.raises(UnsupportedAttributeError, match="unknown-attribute"):

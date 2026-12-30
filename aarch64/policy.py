@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import NoReturn
 
 from llvm_ir.attributes import Attribute
 from llvm_ir.fact_attributes import FACT_FUNCTION_ATTRIBUTES
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_ir.target import is_darwin
+from llvm_ir.target_features import apply_target_features
 from llvm_transform.stack_protector import requires_stack_protector
 from passes.refusal import RefusedInputError
 
@@ -78,19 +80,19 @@ def _cpu(name: str) -> str:
 
 
 def subtarget_features(cpu: str, flags: str) -> frozenset[str]:
-    """Apply feature changes in order, including reverse implications for '-'."""
-    features = set(CPU_FEATURES[_cpu(cpu)])
-    for flag in filter(None, flags.split(",")):
-        name = flag[1:]
-        if flag[0] not in "+-" or name not in IMPLIES:
-            raise UnsupportedAttributeError(f"unknown target feature '{flag}'")
-        if flag[0] == "+":
-            features.add(name)
-            features.update(IMPLIES[name])
-        else:
-            features.discard(name)
-            features.difference_update(k for k, v in IMPLIES.items() if name in v)
-    return frozenset(features)
+    """The CPU's features with the flags of `"target-features"` applied
+    (llvm_ir/target_features.py)."""
+    return apply_target_features(
+        frozenset(CPU_FEATURES[_cpu(cpu)]), flags, _MEMBERS, _IMPLIES, _unknown_feature
+    )
+
+
+_MEMBERS = {name: frozenset({name}) for name in IMPLIES}
+_IMPLIES = {name: frozenset(implied) for name, implied in IMPLIES.items()}
+
+
+def _unknown_feature(flag: str) -> NoReturn:
+    raise UnsupportedAttributeError(f"unknown target feature '{flag}'")
 
 
 def check_module_flags(module: Module | None) -> None:
