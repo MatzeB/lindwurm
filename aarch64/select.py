@@ -386,6 +386,21 @@ def _logical(
     name = _IMM[kind][x]
     mask = (1 << width) - 1
     bits = number & mask
+    if (
+        kind is ops.I_And
+        and bits
+        and not bits & (bits + 1)
+        and lhs.owner.name in (ops.I_LShr, ops.I_AShr)
+        and len(lhs.uses) == 1
+    ):
+        source, amount = g.data_inputs(g.operation(lhs))
+        start = g.int_constant(amount)
+        # Do not include sign fill in an unsigned field.
+        if start is not None and 0 <= start <= _bits(lhs) - bits.bit_length():
+            name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+            return _instruction(
+                ctx, name, source, immr=start, imms=start + bits.bit_length() - 1
+            )
     if (imm := encode_logical(bits, width)) is not None:
         return _instruction(ctx, name, lhs, imm=imm)
     if len(rhs.uses) != 1 or len(materialize(bits, width)) == 1:
@@ -493,6 +508,14 @@ def _shift(ctx: Context, op: Operation) -> Value:
         name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
     if op.name is ops.I_Shl:
         return _instruction(ctx, name, lhs, immr=-n % width, imms=width - 1 - n)
+    if g.matches(lhs, ops.I_Shl) and len(lhs.uses) == 1 and n < bits:
+        source, amount = g.data_inputs(g.operation(lhs))
+        left = g.int_constant(amount)
+        if left is not None and 0 <= left < bits:
+            # A wrapped rotation inserts the field above zero low bits.
+            return _instruction(
+                ctx, name, source, immr=(n - left) % width, imms=bits - 1 - left
+            )
     return _instruction(ctx, name, lhs, immr=n, imms=bits - 1)
 
 
@@ -650,9 +673,14 @@ def _test_bit(ctx: Context, value: Value, bit: int, nonzero: bool) -> None:
     if g.matches(value, ops.I_LShr) or g.matches(value, ops.I_AShr):
         source, shift = g.data_inputs(g.operation(value))
         amount = g.int_constant(shift)
-        if amount is not None and 0 <= amount < _bits(source) - bit:
+        bits = _bits(source)
+        # A shared arithmetic shift still has to run. Keep testing
+        # its sign fill there instead of extending the input lifetime.
+        sign_fill = g.matches(value, ops.I_AShr) and len(value.uses) == 1
+        limit = bits if sign_fill else bits - bit
+        if amount is not None and 0 <= amount < limit:
+            bit = min(bit + amount, bits - 1)
             value = source
-            bit += amount
     if bit < 32:
         name = i.I_TBNZW if nonzero else i.I_TBZW
     else:

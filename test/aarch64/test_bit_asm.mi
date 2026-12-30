@@ -8,6 +8,8 @@ declare i64 @sign64(i64, i64) nounwind
 declare i64 @bit5(i64, i64) nounwind
 declare i64 @bit40(i64, i64) nounwind
 declare i32 @independent(i32, i32, i32) nounwind
+declare i64 @shifted_sign(i64, i64) nounwind
+declare i32 @shifted_bit(i32, i32) nounwind
 }
 g = import generic
 func @sign7 {
@@ -162,5 +164,60 @@ func @independent {
 // 	add	w0, w0, #12
 // 	ret
 // .LBB5_2:
+// 	ret
+// ```
+func @shifted_sign {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [17]
+    %s:llvm<i64> = g.ashr %a, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %s, %2
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %a
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %y
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// shifted_sign:
+// 	tbnz	x0, #63, .LBB6_2
+// 	mov	x0, x1
+// 	ret
+// .LBB6_2:
+// 	ret
+// ```
+func @shifted_bit {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i32>, %y:llvm<i32>):
+    %t:llvm<i7> = g.trunc %a
+    %1:llvm<i7> = g.iconst [4]
+    %s:llvm<i7> = g.ashr %t, %1
+    %2:llvm<i7> = g.iconst [8]
+    %x:llvm<i7> = g.and %s, %2
+    %3:llvm<i7> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %x, %3
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%4:state):
+    g.return
+    > ^exit %4, %a
+  ^no(%5:state):
+    g.return
+    > ^exit %5, %y
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// shifted_bit:
+// 	tbnz	w0, #6, .LBB7_2
+// 	mov	w0, w1
+// 	ret
+// .LBB7_2:
 // 	ret
 // ```

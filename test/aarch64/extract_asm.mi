@@ -1,0 +1,115 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @high(i64)
+declare i32 @low(i32)
+declare i32 @past(i32)
+declare i32 @signed(i32)
+declare i64 @insert(i64)
+declare i7 @odd(i7)
+}
+g = import generic
+func @high {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [27]
+    %s:llvm<i64> = g.lshr %x, %1
+    %2:llvm<i64> = g.iconst [65535]
+    %r:llvm<i64> = g.and %s, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// high:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #27, #42
+// 	ret
+// 	.cfi_endproc
+// ```
+func @low {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [3]
+    %s:llvm<i32> = g.ashr %x, %1
+    %2:llvm<i32> = g.iconst [255]
+    %r:llvm<i32> = g.and %s, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// low:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #3, #10
+// 	ret
+// 	.cfi_endproc
+// ```
+func @past {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [29]
+    %s:llvm<i32> = g.ashr %x, %1
+    %2:llvm<i32> = g.iconst [15]
+    %r:llvm<i32> = g.and %s, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// past:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #29, #31
+// 	and	w0, w0, #0xf
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %s:llvm<i32> = g.shl %x, %1
+    %2:llvm<i32> = g.iconst [12]
+    %r:llvm<i32> = g.ashr %s, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// signed:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #5, #24
+// 	ret
+// 	.cfi_endproc
+// ```
+func @insert {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [33]
+    %s:llvm<i64> = g.shl %x, %1
+    %2:llvm<i64> = g.iconst [16]
+    %r:llvm<i64> = g.lshr %s, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// insert:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #47, #30
+// 	ret
+// 	.cfi_endproc
+// ```
+func @odd {
+  ^entry(%0:state, %x:llvm<i7>):
+    %1:llvm<i7> = g.iconst [4]
+    %s:llvm<i7> = g.shl %x, %1
+    %2:llvm<i7> = g.iconst [2]
+    %r:llvm<i7> = g.ashr %s, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i7>):
+}
+// ```output
+// odd:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #30, #2
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -263,6 +263,13 @@ low bits or twelve bits shifted left by twelve. Negating a constant can
 exchange ADD and SUB. Prefer the cheaper materialization, with addition
 winning ties.
 
+A right shift followed by a low mask is UBFM when every retained bit
+comes from the input. A left shift by L followed by a right shift by R
+uses UBFM for a logical right shift or SBFM for an arithmetic one. The
+rotation is R minus L modulo the register width. The highest source bit
+is the logical sign bit minus L, even for a narrow value. If L exceeds
+R, the field starts above zero low bits.
+
 As in LLVM's AArch64 machine peepholes, split a private constant that
 needs multiple moves into two immediate operations when possible.
 For addition and subtraction split the positive magnitude at bit twelve
@@ -367,9 +374,10 @@ register as unspillable.
 Branches on zero use CBZ or CBNZ after clearing any undefined high bits.
 Use TBZ or TBNZ for an i1, a test of one masked bit or a sign test. Read
 the original sign bit even for narrow types. A truncation needs no code
-and a constant right shift can move into the bit number. Bits below 32
-use the W view even on a 64-bit input. These branches read only the data
-register. The scheduler can place an unrelated flag definition between
+and a constant right shift can move into the bit number. A bit shifted
+in by a single-use arithmetic shift reads the original sign bit.
+Bits below 32 use the W view even on a 64-bit input. These branches read only
+the data register. The scheduler can place an unrelated flag definition between
 the producer and the branch. If the producer is a call, an edge copy
 into a clobbered register must stay below the call.
 
