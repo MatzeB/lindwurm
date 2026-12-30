@@ -64,7 +64,10 @@ _SLOT = 8
 _DARWIN_RED_ZONE = 128
 
 # The bytes each store writes at its address. Stores with a register
-# offset go into arrays and never reach a tracked slot.
+# offset go into arrays and never reach a tracked slot. Atomic stores and
+# read-modify-writes (STLR, STLUR, CAS, SWP, LDADD and the rest of LSE)
+# with SP as base reach only locals, never a save slot, so like stores
+# through any other pointer they write no tracked location.
 _STORES = {
     i.I_STPXi: 16,
     i.I_STRXui: 8,
