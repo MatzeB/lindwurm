@@ -173,6 +173,22 @@ def test_sibling_calls(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_tail_marker_frames(tmp_path: Path) -> None:
+    """Calls marked `tail` jump from functions with fixed, dynamic and
+    realigned allocas, and the callee's frame covers the caller's; one
+    that passes an alloca stays a call."""
+    source = INPUTS / "tail_marker_frames.ll"
+    ours = _ours(source, tmp_path / "tail_marker_frames.s")
+    text = ours.read_text()
+    assert text.count("\tb\tfill") == 3, text
+    assert "\tbl\tread_first" in text, text
+    program = tmp_path / "tail_marker_frames"
+    aarch64_run.link(TOOLS, [INPUTS / "tail_marker_frames_check.ll", ours], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
 def test_jump_table_range(tmp_path: Path) -> None:
     """The entry of a jump table in a loop is loaded only below the range
     check: a value far beyond the table takes the default, not a fault."""

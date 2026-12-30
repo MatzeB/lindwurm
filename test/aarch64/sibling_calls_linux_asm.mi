@@ -260,7 +260,7 @@ func @with_alloca {
     %p:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %1
     %2:state = g.call [function_type=llvm<"void (ptr)">] %use, %p, %0
     %g:llvm<ptr> = g.global [@g]
-    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %x, %2
+    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32)">] %g, %x, %2
     g.return
     > ^exit %3, %r
   ^exit(%4:state, %5:llvm<i32>):

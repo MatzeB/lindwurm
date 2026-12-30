@@ -12,8 +12,10 @@ result), and those of AArch64:
 - every argument goes in a register: an outgoing stack area does not
   survive the epilogue;
 - the callee returns its result in registers, the same ones the
-  function returns, part for part;
-- the stack pointer does not move in the function (no dynamic stack).
+  function returns, part for part.
+
+A dynamic or realigned stack is no obstacle: the epilogue restores the
+stack pointer from the frame pointer before the jump, as before RET.
 
 A `musttail` call that cannot jump, or that is not before its return,
 is refused with the reason. Selection skips a matched call where it
@@ -35,7 +37,7 @@ from isel.generic_ops import I_Call, I_Return
 from isel.tail_calls import is_musttail, last_call, sret_index, tail_call_obstacle
 from llvm_ir.calling_convention import FAST, C
 from llvm_ir.types import FunctionType, typ_void
-from mir.mifunction import DYNAMIC_STACK, MIFunction
+from mir.mifunction import MIFunction
 from mir.mistate import StateType
 from passes.refusal import RefusedInputError
 
@@ -104,8 +106,6 @@ def _obstacle(function: MIFunction, block: Block, call: Operation) -> str | None
     if caller_type.variable_arguments:
         # A musttail call would have to forward the unnamed registers.
         return "the caller is variadic"
-    if function.has_property(DYNAMIC_STACK):
-        return "the stack pointer moves in the function"
     result_type = properties.function_type.return_type
     if returns_in_memory(function.name, result_type):
         return "the callee returns its result in memory"

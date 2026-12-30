@@ -18,6 +18,7 @@ from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes, call_return_attributes
+from isel.generic_ext_ops import I_PtrAdd
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
@@ -29,6 +30,26 @@ from mir.mistate import state_result
 
 # What a callee's result extension must give for the caller's promise.
 _EXTENSIONS = ("zeroext", "signext")
+
+# Operations whose result may point where one of their data inputs does.
+_PASS_ADDRESS = frozenset(
+    (
+        I_PtrAdd,
+        generic_ops.I_GetElementPtr,
+        generic_ops.I_Select,
+        generic_ops.I_Freeze,
+        generic_ops.I_IntToPtr,
+        generic_ops.I_PtrToInt,
+        generic_ops.I_AddrSpaceCast,
+        generic_ops.I_Add,
+        generic_ops.I_Sub,
+        generic_ops.I_And,
+        generic_ops.I_Or,
+        generic_ops.I_Xor,
+    )
+)
+# Values one search for an alloca behind the arguments may visit.
+_ARGUMENT_WORK = 64
 
 
 def last_call(block: Block) -> Operation | None:
@@ -101,6 +122,36 @@ def _guard_slot(alloca: Operation) -> bool:
     return protector == 1
 
 
+def _passes_alloca(call: Operation) -> bool:
+    """Whether an argument of `call` visibly comes from an alloca: through
+    address arithmetic, casts, selects and block arguments. A search that
+    runs too long counts as found."""
+    pending = list(g.call_arguments(call))
+    seen: set[Value] = set(pending)
+    work = _ARGUMENT_WORK
+    while pending:
+        work -= 1
+        if work < 0:
+            return True
+        value = pending.pop()
+        owner = value.owner
+        if isinstance(owner, Block):
+            inputs = [edge.operands[value.number].value for edge in owner.ins]
+        elif not isinstance(owner, Operation):
+            continue
+        elif owner.name is generic_ops.I_Alloca:
+            return True
+        elif owner.name in _PASS_ADDRESS:
+            inputs = list(g.data_inputs(owner))
+        else:
+            continue
+        for item in inputs:
+            if item not in seen:
+                seen.add(item)
+                pending.append(item)
+    return False
+
+
 def tail_call_obstacle(
     function: MIFunction,
     block: Block,
@@ -122,10 +173,12 @@ def tail_call_obstacle(
     callers trust (LLVM's `attributesPermitTailCall()`); dropping the
     callee's is fine.
 
-    A plain or `tail` call declines any function with an alloca, because
-    its storage must remain alive until the callee has returned; the
-    `musttail` marker promises that the callee does not access it, as
-    `tail` does. The stack protector's slot does not count.
+    A plain call declines any function with an alloca, because its storage
+    must remain alive until the callee has returned. The `tail` and
+    `musttail` markers promise that the callee does not access it, and llc
+    trusts them: so do we, except where an argument visibly comes from an
+    alloca (`_passes_alloca()`), so that a program that works today despite
+    a wrong marker keeps working. The stack protector's slot does not count.
     """
     properties = g.call_properties(call)
     musttail = properties.tail_kind is TailCallKind.MUSTTAIL
@@ -186,10 +239,14 @@ def tail_call_obstacle(
         and properties.calling_convention != declaration.calling_convention
     ):
         return "an indirect callee has another calling convention"
-    if not musttail and any(
-        inst.name is generic_ops.I_Alloca and not _guard_slot(inst)
-        for b in function
-        for inst in b
+    if (
+        not musttail
+        and any(
+            inst.name is generic_ops.I_Alloca and not _guard_slot(inst)
+            for b in function
+            for inst in b
+        )
+        and (properties.tail_kind is not TailCallKind.TAIL or _passes_alloca(call))
     ):
         return "the function has an alloca"
     unsupported = {"inalloca", "preallocated"}

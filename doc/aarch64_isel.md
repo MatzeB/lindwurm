@@ -1020,13 +1020,15 @@ A call before a return becomes B or BR after the epilogue where llc
 makes a sibling call (aarch64/isel/tail_calls.py). The reasons every
 target shares are in isel/tail_calls.py: `notail`, `"disable-tail-calls"`,
 a variadic caller, a result not returned unchanged, an alloca other than
-the stack protector's slot, byval arguments and `sret` pointers other than
-the function's own. On AArch64 a caller's `zeroext` or `signext` result
+the stack protector's slot unless the call is marked `tail` and passes
+none (doc/x86_isel.md, "Tail calls"), byval arguments and `sret`
+pointers other than the function's own. On AArch64 a caller's `zeroext` or `signext` result
 needs the same promise from its callee at every width, since llc's callers
 trust it; a plain result, an i1 among them, goes on as the callee leaves
 it, as llc's jump does where its BL would mask. AArch64 adds: C or `fastcc`
 on both sides (Darwin's `cxx_fast_tlscc` keeps its call), every argument
-in a register, a result in registers part for part, no dynamic stack.
+in a register, a result in registers part for part. A dynamic or
+realigned stack is restored from the frame pointer before the jump.
 
 Matching runs once before selection, so that a function whose only call
 jumps saves no LR and needs no frame: `b g` alone. The matched call is

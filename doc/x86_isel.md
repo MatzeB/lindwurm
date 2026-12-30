@@ -3242,7 +3242,8 @@ this hook.
   goes on unchanged to the same stack position.
 - **Tail calls** (`_match_tail_call()`, `_tail_call_obstacle()`): a `ret`
   of a call's result whose arguments are all in registers (none in
-  several parts), with no allocas in the function, no byval-like
+  several parts), with no allocas in the function unless the call is
+  marked `tail` (see below), no byval-like
   attributes and a non-variadic caller becomes `jmp sym`, or a memory jump
   through the GOT under `-fno-plt`. The callee has to keep every register
   the caller saves for its own caller: a preserve_none function may jump
@@ -3251,7 +3252,15 @@ this hook.
   also jump to a call whose integer or pointer result in a general-purpose
   register it discards. This lets a terminal memory intrinsic use its C
   library routine as a tail call. The LLVM `tail` marker is not needed:
-  without allocas the callee cannot reach the frame it replaces. A `notail`
+  without allocas the callee cannot reach the frame it replaces. With
+  allocas the marker is LangRef's promise that the callee accesses none
+  of them, and llc trusts it without looking further: a marked call
+  jumps, also from a dynamic or realigned frame, whose epilogue restores
+  RSP from RBP first; a plain one stays a call. Only a marked call one of
+  whose arguments visibly comes from an alloca (through address
+  arithmetic, casts, selects and block arguments) stays a call, which llc
+  breaks, because a wrong marker that works today should keep working.
+  A `notail`
   call stays a call, and in a function with `"disable-tail-calls"="true"`
   every call but a `musttail` one does, as in llc's `LowerCall()`
   (`tail_calls` in the policy). The checks every target shares are in

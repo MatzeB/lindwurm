@@ -10,22 +10,23 @@ define i32 @protected(i32 %x) sspreq {
   ret i32 %r
 }
 
-; An alloca of its own keeps the call.
+; An alloca of its own keeps a call without the `tail` marker.
 define i32 @protected_local(i32 %x) sspreq {
   %p = alloca i32
   call void @use(ptr %p)
-  %r = tail call i32 @g(i32 %x)
+  %r = call i32 @g(i32 %x)
   ret i32 %r
 }
 
 declare void @llvm.stackprotector(ptr, ptr)
 
-; A slot whose address also goes to a call is an alloca like any other.
+; A slot whose address also goes to a call is an alloca like any other,
+; which keeps a call without the marker.
 define i32 @escaped(i32 %x, ptr %guard) {
   %slot = alloca ptr
   call void @llvm.stackprotector(ptr %guard, ptr %slot)
   call void @use(ptr %slot)
-  %r = tail call i32 @g(i32 %x)
+  %r = call i32 @g(i32 %x)
   ret i32 %r
 }
 

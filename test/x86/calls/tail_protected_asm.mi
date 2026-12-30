@@ -78,7 +78,7 @@ func @protected_local {
     > ^SP_return %8
     > ^CallStackCheckFailBlk %8
   ^SP_return(%9:state):
-    %r:llvm<i32>, %10:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %x, %9
+    %r:llvm<i32>, %10:state = g.call [function_type=llvm<"i32 (i32)">] %g, %x, %9
     g.return
     > ^exit %10, %r
   ^CallStackCheckFailBlk(%11:state):
@@ -117,7 +117,7 @@ func @escaped {
     %use:llvm<ptr> = g.global [@use]
     %3:state = g.call [function_type=llvm<"void (ptr)">] %use, %slot, %2
     %g:llvm<ptr> = g.global [@g]
-    %r:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %x, %3
+    %r:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %g, %x, %3
     g.return
     > ^exit %4, %r
   ^exit(%5:state, %6:llvm<i32>):
