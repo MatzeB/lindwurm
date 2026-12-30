@@ -875,6 +875,11 @@ an address stored as data or an access outside the immediate range.
 When the address stays, keep it as the base of a possible pair if the
 new displacement is not a multiple of the element size.
 
+In the December 30 L2 sample at da5517591, 17,199 of 21,588 slot
+addresses were live across a call, but only 19 were spilled. The
+allocator rebuilt 15,491 addresses at their uses, where frame lowering
+can fold them, so we keep the slot address as a value through allocation.
+
 Measure pressure in one bank of allocatable X registers. Each W view
 counts against the same slot as its X register. Filter reserved registers
 by the same unit mask as allocation. Use the bank for entry budgets and
