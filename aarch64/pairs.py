@@ -1,16 +1,15 @@
-"""Pair adjacent loads and stores into LDP and STP after frame lowering.
+"""Pair adjacent transfers and fold base updates after frame lowering.
 
 Two LDR or two STR of the same width (W or X), off the same base value at
 adjacent offsets that a pair instruction reaches, become one pair at the
 place of the first or the second; both search directions stop after
-`SEARCH_LIMIT` instructions, as llc's. Neither may be volatile, atomic
-accesses are other instructions, and a pair of loads needs two different
-registers. Between the two, no access that may alias (a load between two
-loads never does; the same base at disjoint offsets never does), and no
-write of a moved operand's register or read or write of a moved result's
-register. The state operands order the pair with what came before either
-access. Saves and restores of frame lowering stay as they are: the unwind
-rows describe them. doc/aarch64_pairs.md has the reasoning.
+`SEARCH_LIMIT` instructions, as llc's. Neither may be volatile. A load
+pair needs distinct registers. Between the two, no conflicting memory
+access and no write of a moved operand's register or read or write of
+a moved result's register. The state operands order the pair with what
+came before either access. Then fold in-place address updates into single
+transfers without moving the access or changing its state. Frame saves
+and restores stay as they are for unwinding. See doc/aarch64_pairs.md.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ import re
 from collections.abc import Hashable
 from dataclasses import dataclass
 
-from ir.ir import Block, Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -28,6 +27,7 @@ from mir.mioperation import (
     FixedRegisterResult,
     MIOperationName,
     MIOperationProperties,
+    ReadRegister,
     add_mi_operand,
     clobbered_register_units,
 )
@@ -36,6 +36,7 @@ from mir.registers import assigned_register
 
 from .gen import instructions as i
 from .gen import registers as r
+from .memory import WRITEBACK_FORMS
 from .operands import MemoryProperties
 
 # llc's aarch64-load-store-scan-limit.
@@ -457,7 +458,110 @@ def neighbour_key(op: Operation) -> tuple[Hashable, int, int] | None:
     return (access.base, access.state_in), offset, size
 
 
+def _update(op: Operation) -> int | None:
+    """Plain 64-bit base update, with no flag result or relocation."""
+    if op.name is i.I_ADDXri:
+        add = op.props(i.ADDXriProperties)
+        if isinstance(add.imm, int):
+            return add.imm << add.shift
+    elif op.name is i.I_SUBXri:
+        sub = op.props(i.SUBXriProperties)
+        return -(sub.imm << sub.shift)
+    return None
+
+
+def _fold_update(
+    access: Operation, update: Operation, name: MIOperationName, amount: int
+) -> None:
+    """Keep all SSA values, including the base result, and the memory state.
+    Detach the consumed ADD or SUB for a single compaction of the block."""
+    rn = name.OP_Rn
+    assert isinstance(rn, ReadRegister)
+    index = rn.operand_index
+    base = update.operands[0]
+    register = assigned_register(base.value)
+    assert register is not None
+    if access.operands[index].value is not base.value:
+        access.operands[index].set(base.value)
+    base.clear()
+    update.block = INVALID_BLOCK
+
+    old = _memory(access)
+    props = name.properties_type(offset=amount, align=old.align)
+    props.operand_constraints = old.operand_constraints
+    props.operand_constraints[index] = FixedRegisterOperand(register)
+    access.properties = props
+    access.name = name
+    result = update.results.pop()
+    result.owner = access
+    result.type = FixedRegisterResult(register, early_clobber=True, tied_to=index)
+    access.results.insert(0, result)
+    for number, value in enumerate(access.results):
+        value.number = number
+
+
+def _writeback(
+    block: Block, pos: int, pre: MIOperationName, post: MIOperationName
+) -> bool:
+    ops = block.operations
+    access = ops[pos]
+    offset = _plain_offset(access)
+    if offset is None or _memory(access).volatile:
+        return False
+    base = _base(access)
+    register = assigned_register(base)
+    if register is None or register in (r.R_SP, r.R_FP, r.R_LR):
+        return False
+    # Writeback overlapping the data is unpredictable, including W in X.
+    units = register.register_units
+    if _writes(access) & units or any(
+        _units(o.value) & units for o in access.operands[:-2]
+    ):
+        return False
+
+    # In either direction the first touch of the base must be the update.
+    # An earlier update can only feed an access at offset zero.
+    for step in (1, -1):
+        if step < 0 and offset:
+            break
+        for distance in range(1, SEARCH_LIMIT + 1):
+            k = pos + step * distance
+            if not 0 <= k < len(ops):
+                break
+            op = ops[k]
+            if op.block is INVALID_BLOCK or not ((_reads(op) | _writes(op)) & units):
+                continue
+            amount = _update(op)
+            if not amount or not -256 <= amount <= 255:
+                break
+            if assigned_register(op.results[0]) is not register:
+                break
+            if step > 0:
+                if op.operands[0].value is not base or offset not in (0, amount):
+                    break
+            elif (
+                op.results[0] is not base
+                or assigned_register(op.operands[0].value) is not register
+            ):
+                break
+            name = post if step > 0 and not offset else pre
+            _fold_update(access, op, name, amount)
+            return True
+    return False
+
+
+def _writebacks(block: Block) -> None:
+    changed = False
+    for pos, op in enumerate(block.operations):
+        forms = WRITEBACK_FORMS.get(op.name)
+        if forms is not None and _writeback(block, pos, *forms):
+            changed = True
+    if changed:
+        block.operations[:] = [op for op in block if op.block is block]
+
+
 def pair_aarch64_accesses(function: MIFunction) -> None:
     saves = _save_slots(function)
     for block in function.blocks:
         _pair_block(block, saves)
+        _writebacks(block)

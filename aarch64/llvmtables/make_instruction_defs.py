@@ -34,9 +34,11 @@ _MEMORY = (
     "STRW",
     "STRX",
 )
-# Frame setup and teardown move SP with the first save and the last
-# restore, as llc does: pre-indexed stores and post-indexed loads.
-_WRITEBACK = ("STPXpre", "LDPXpost", "STRXpre", "LDRXpost")
+_WRITEBACK = (
+    "STPXpre",
+    "LDPXpost",
+    *(base + when for base in _MEMORY for when in ("pre", "post")),
+)
 _MEMORY_OPCODES = (
     "STPXi",
     "LDPXi",

@@ -41,7 +41,7 @@ from .calls import BL, BLR, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
 from .jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
-from .memory import INDEX_SHIFT
+from .memory import INDEX_SHIFT, POST_INDEXED
 from .operands import (
     Displacement,
     ExtendOperand,
@@ -144,9 +144,6 @@ def _relocation(
     return (":got_lo12:" if ref.got else ":lo12:") + symbol
 
 
-_WRITEBACK = (i.I_STPXpre, i.I_STRXpre, i.I_LDPXpost, i.I_LDRXpost)
-
-
 def _block_address_label(
     function: MIFunction, format: AssemblyFormat, address: str
 ) -> str:
@@ -158,22 +155,26 @@ def _block_address_label(
 
 
 def _writeback(op: Operation, name: MIOperationName, mnemonic: str) -> str:
-    """`stp x29, x30, [sp, #-16]!` and `ldp x29, x30, [sp], #16`."""
     offset = cast(Displacement, op.props(name.properties_type)).offset
-    if name in (i.I_LDPXpost, i.I_LDRXpost):
-        data = [assigned_register(result) for result in op.results[1:-1]]
-        rn = _input(op, 0)
-        registers = ", ".join(reg.asmname for reg in data if reg is not None)
-        return f"{mnemonic}\t{registers}, [{rn.asmname}], #{offset}"
-    count = 2 if name is i.I_STPXpre else 1
-    registers = ", ".join(_input(op, n).asmname for n in range(count))
-    return f"{mnemonic}\t{registers}, [{_input(op, count).asmname}, #{offset}]!"
+    rn = name.OP_Rn
+    assert isinstance(rn, ReadRegister)
+    base = _input(op, rn.operand_index).asmname
+    data = []
+    for value in op.results[1:-1]:
+        reg = encoded_register(value.type, assigned_register(value))
+        assert reg is not None
+        data.append(reg.asmname)
+    data.extend(_input(op, n).asmname for n in range(rn.operand_index))
+    address = (
+        f"[{base}], #{offset}" if name in POST_INDEXED else f"[{base}, #{offset}]!"
+    )
+    return f"{mnemonic}\t{', '.join(data)}, {address}"
 
 
 def _memory(
     op: Operation, name: MIOperationName, mnemonic: str, format: AssemblyFormat
 ) -> str:
-    if name in _WRITEBACK:
+    if hasattr(name, "RES_wback"):
         return _writeback(op, name, mnemonic)
     rt = getattr(name, "RES_Rt", None)
     if isinstance(rt, WriteRegister):

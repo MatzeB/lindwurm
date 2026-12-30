@@ -1,0 +1,208 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @atomic_walk(ptr, ptr, i64)
+declare void @atomic_copy(ptr, ptr)
+declare void @volatile_walk(ptr, ptr, i64)
+declare void @volatile_copy(ptr, ptr)
+declare void @plain_walk(ptr, ptr, i64)
+declare void @plain_copy(ptr, ptr)
+declare i32 @same_address(ptr, ptr)
+}
+g = import generic
+func @atomic_walk {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [-4]
+    g.br
+    > ^loop %0, %p, %q, %n
+  ^loop(%5:state, %i:llvm<ptr>, %j:llvm<ptr>, %k:llvm<i64>):
+    %val:llvm<i32>, %6:state = g.load [align=4, ordering=$g.ordering.monotonic] %i, %5
+    %7:state = g.store [align=4, ordering=$g.ordering.monotonic] %val, %j, %6
+    %dec:llvm<i64> = g.sub %k, %1
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %dec, %2
+    %next:llvm<ptr> = g.ptr_add %i, %3
+    %out:llvm<ptr> = g.ptr_add %j, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^end %7
+    > ^loop %7, %next, %out, %dec
+  ^end(%8:state):
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// atomic_walk:
+// 	.cfi_startproc
+// .LBB0_1:
+// 	ldr	w3, [x0], #4
+// 	str	w3, [x1], #-4
+// 	sub	x2, x2, #1
+// 	cbnz	x2, .LBB0_1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @atomic_copy {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %j:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %2
+    %b:llvm<i32>, %3:state = g.load [align=4, ordering=$g.ordering.monotonic] %j, %1
+    %4:state = g.store [align=4, ordering=$g.ordering.monotonic] %a, %q, %3
+    %k:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %q, %2
+    %5:state = g.store [align=4, ordering=$g.ordering.monotonic] %b, %k, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// atomic_copy:
+// 	.cfi_startproc
+// 	ldp	w2, w0, [x0]
+// 	stp	w2, w0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @volatile_walk {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [-4]
+    g.br
+    > ^loop %0, %p, %q, %n
+  ^loop(%5:state, %i:llvm<ptr>, %j:llvm<ptr>, %k:llvm<i64>):
+    %val:llvm<i32>, %6:state = g.load [align=4, volatile=true] %i, %5
+    %7:state = g.store [align=4, volatile=true] %val, %j, %6
+    %dec:llvm<i64> = g.sub %k, %1
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %dec, %2
+    %next:llvm<ptr> = g.ptr_add %i, %3
+    %out:llvm<ptr> = g.ptr_add %j, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^end %7
+    > ^loop %7, %next, %out, %dec
+  ^end(%8:state):
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// volatile_walk:
+// 	.cfi_startproc
+// .LBB2_1:
+// 	ldr	w3, [x0]
+// 	str	w3, [x1]
+// 	add	x0, x0, #4
+// 	sub	x1, x1, #4
+// 	sub	x2, x2, #1
+// 	cbnz	x2, .LBB2_1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @volatile_copy {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.load [align=4, volatile=true] %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %j:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %2
+    %b:llvm<i32>, %3:state = g.load [align=4, volatile=true] %j, %1
+    %4:state = g.store [align=4, volatile=true] %a, %q, %3
+    %k:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %q, %2
+    %5:state = g.store [align=4, volatile=true] %b, %k, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// volatile_copy:
+// 	.cfi_startproc
+// 	ldr	w2, [x0]
+// 	ldr	w0, [x0, #4]
+// 	str	w2, [x1]
+// 	str	w0, [x1, #4]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @plain_walk {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [-4]
+    g.br
+    > ^loop %0, %p, %q, %n
+  ^loop(%5:state, %i:llvm<ptr>, %j:llvm<ptr>, %k:llvm<i64>):
+    %val:llvm<i32>, %6:state = g.load [align=4] %i, %5
+    %7:state = g.store [align=4] %val, %j, %6
+    %dec:llvm<i64> = g.sub %k, %1
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %dec, %2
+    %next:llvm<ptr> = g.ptr_add %i, %3
+    %out:llvm<ptr> = g.ptr_add %j, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^end %7
+    > ^loop %7, %next, %out, %dec
+  ^end(%8:state):
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// plain_walk:
+// 	.cfi_startproc
+// .LBB4_1:
+// 	ldr	w3, [x0], #4
+// 	str	w3, [x1], #-4
+// 	sub	x2, x2, #1
+// 	cbnz	x2, .LBB4_1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @plain_copy {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %j:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %2
+    %b:llvm<i32>, %3:state = g.load [align=4] %j, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:state = g.store [align=4] %a, %q, %4
+    %k:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %q, %2
+    %6:state = g.store [align=4] %b, %k, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// plain_copy:
+// 	.cfi_startproc
+// 	ldp	w2, w0, [x0]
+// 	stp	w2, w0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @same_address {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    %2:state = g.store [align=4, ordering=$g.ordering.monotonic] %a, %q, %1
+    %b:llvm<i32>, %3:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %2
+    %4:llvm<i64> = g.iconst [1]
+    %j:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %4
+    %c:llvm<i32>, %5:state = g.load [align=4, ordering=$g.ordering.monotonic] %j, %3
+    %d:llvm<i32> = g.sub %a, %b
+    %e:llvm<i32> = g.xor %d, %c
+    g.return
+    > ^exit %5, %e
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// same_address:
+// 	.cfi_startproc
+// 	ldr	w2, [x0]
+// 	str	w2, [x1]
+// 	ldp	w1, w0, [x0]
+// 	sub	w2, w2, w1
+// 	eor	w0, w2, w0
+// 	ret
+// 	.cfi_endproc
+// ```

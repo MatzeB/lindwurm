@@ -42,6 +42,30 @@ SIGNED_LOADS = {
     (32, 64): Forms(i.I_LDRSWui, i.I_LDURSWi, i.I_LDRSWroW, i.I_LDRSWroX),
 }
 
+# The scaled and unscaled base-plus-immediate forms share the same
+# pre/post-indexed variants.
+_WRITEBACK = (
+    (LOADS[8], i.I_LDRBBpre, i.I_LDRBBpost),
+    (LOADS[16], i.I_LDRHHpre, i.I_LDRHHpost),
+    (LOADS[32], i.I_LDRWpre, i.I_LDRWpost),
+    (LOADS[64], i.I_LDRXpre, i.I_LDRXpost),
+    (STORES[8], i.I_STRBBpre, i.I_STRBBpost),
+    (STORES[16], i.I_STRHHpre, i.I_STRHHpost),
+    (STORES[32], i.I_STRWpre, i.I_STRWpost),
+    (STORES[64], i.I_STRXpre, i.I_STRXpost),
+    (SIGNED_LOADS[8, 32], i.I_LDRSBWpre, i.I_LDRSBWpost),
+    (SIGNED_LOADS[8, 64], i.I_LDRSBXpre, i.I_LDRSBXpost),
+    (SIGNED_LOADS[16, 32], i.I_LDRSHWpre, i.I_LDRSHWpost),
+    (SIGNED_LOADS[16, 64], i.I_LDRSHXpre, i.I_LDRSHXpost),
+    (SIGNED_LOADS[32, 64], i.I_LDRSWpre, i.I_LDRSWpost),
+)
+WRITEBACK_FORMS = {
+    name: (pre, post)
+    for forms, pre, post in _WRITEBACK
+    for name in (forms.scaled, forms.unscaled)
+}
+POST_INDEXED = frozenset((i.I_LDPXpost, *(post for _, _, post in _WRITEBACK)))
+
 # Assembly prints the shift in bits, the instruction stores one scale bit.
 INDEX_SHIFT = {
     name: bits.bit_length() - 4

@@ -94,8 +94,7 @@ func @wide {
 // 	add	x1, x8, #48
 // 	str	x0, [x1, #8]
 // 	movz	w0, #12345
-// 	str	x0, [x8, #64]
-// 	add	x8, x8, #64
+// 	str	x0, [x8, #64]!
 // 	str	xzr, [x8, #8]
 // 	ret
 // 	.cfi_endproc

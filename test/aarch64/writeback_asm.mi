@@ -1,0 +1,212 @@
+// RUN: --start-before=aarch64.pairs.pair_aarch64_accesses --asm=body --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @flags(ptr, i64)
+declare void @other_read(ptr, i64)
+declare void @pre(ptr, i64)
+declare void @post(ptr, i64)
+declare void @pre_offset(ptr, i64)
+declare void @far(ptr, i64)
+declare void @shifted(ptr, i64)
+declare void @self_store(ptr, i64)
+declare void @twice(ptr, i64)
+declare void @self_word(ptr, i64)
+declare void @chase(ptr, i64)
+declare void @chase_word(ptr, i64)
+}
+a = import aarch64
+func @pre scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %next:a.x0 = a.SUBXri [256, 0] %p:a.x0
+    %val:a.x1, %end:state = a.LDRXui [0, align 8] %next:a.x0, %s:state
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// pre:
+// 	.cfi_startproc
+// 	ldr	x1, [x0, #-256]!
+// 	ret
+// 	.cfi_endproc
+// ```
+func @post scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRBBui [0, align 1] %v:a.gpr64<sub_32>, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [255, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// post:
+// 	.cfi_startproc
+// 	strb	w1, [x0], #255
+// 	ret
+// 	.cfi_endproc
+// ```
+func @pre_offset scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRXui [8, align 8] %v:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [8, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// pre_offset:
+// 	.cfi_startproc
+// 	str	x1, [x0, #8]!
+// 	ret
+// 	.cfi_endproc
+// ```
+func @far scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRXui [0, align 8] %v:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [256, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// far:
+// 	.cfi_startproc
+// 	str	x1, [x0]
+// 	add	x0, x0, #256
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shifted scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRXui [0, align 8] %v:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [1, 12] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// shifted:
+// 	.cfi_startproc
+// 	str	x1, [x0]
+// 	add	x0, x0, #1, lsl #12
+// 	ret
+// 	.cfi_endproc
+// ```
+func @self_store scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRXui [0, align 8] %p:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [8, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// self_store:
+// 	.cfi_startproc
+// 	str	x0, [x0]
+// 	add	x0, x0, #8
+// 	ret
+// 	.cfi_endproc
+// ```
+func @twice scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRXui [0, align 8] %v:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [8, 0] %p:a.x0
+    %last:a.x0 = a.ADDXri [4, 0] %next:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// twice:
+// 	.cfi_startproc
+// 	str	x1, [x0], #8
+// 	add	x0, x0, #4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @self_word scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRWui [0, align 4] %p:a.gpr64<sub_32>, %p:a.x0, %s:state
+    %next:a.x0 = a.SUBXri [4, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// self_word:
+// 	.cfi_startproc
+// 	str	w0, [x0]
+// 	sub	x0, x0, #4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @chase scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %next:a.x0 = a.ADDXri [8, 0] %p:a.x0
+    %last:a.x0, %end:state = a.LDRXui [0, align 8] %next:a.x0, %s:state
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// chase:
+// 	.cfi_startproc
+// 	add	x0, x0, #8
+// 	ldr	x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @chase_word scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %next:a.x0 = a.ADDXri [4, 0] %p:a.x0
+    %last:a.gpr64<sub_32>[a.x0], %end:state = a.LDRWui [0, align 4] %next:a.x0, %s:state
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// chase_word:
+// 	.cfi_startproc
+// 	add	x0, x0, #4
+// 	ldr	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+
+func @flags scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRXui [0, align 8] %v:a.gpr64, %p:a.x0, %s:state
+    %next:a.gpr64[a.x0], %cc:a.nzcv = a.SUBSXri [8, 0] %p:a.gpr64sp
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// flags:
+// 	.cfi_startproc
+// 	str	x1, [x0]
+// 	cmp	x0, #8
+// 	ret
+// 	.cfi_endproc
+// ```
+
+func @other_read scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v:a.x1, %lr:a.lr):
+    %end:state = a.STRXui [0, align 8] %v:a.gpr64, %p:a.x0, %s:state
+    %x:a.x1 = a.ADDXri [8, 0] %p:a.x0
+    %next:a.x0 = a.ADDXri [16, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// other_read:
+// 	.cfi_startproc
+// 	str	x1, [x0]
+// 	add	x1, x0, #8
+// 	add	x0, x0, #16
+// 	ret
+// 	.cfi_endproc
+// ```

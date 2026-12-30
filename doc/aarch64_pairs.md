@@ -22,10 +22,18 @@ Two loads or two stores of four or eight bytes (LDR, LDUR, STR, STUR of W
 or X), off the same base value, at adjacent offsets whose lower one the
 pair reaches: a signed seven-bit multiple of the width, -512 to 504 bytes
 for X, -256 to 252 for W. The same base value means the base register is
-not written between them. Neither may be volatile; atomic accesses are
-other instructions and never candidates. A pair of loads needs two
-different registers. The search from each access looks at most 20
-instructions ahead, llc's default.
+not written between them. Neither may be volatile. Acquire and
+release operations have their own opcodes and never pair. A pair of
+loads needs two different registers. The search from each access looks
+at most 20 instructions ahead, llc's default.
+
+Unordered and monotonic loads and stores use ordinary LDR and STR. Each
+naturally aligned word of an LDP or STP is a separate single-copy atomic
+access. Monotonic ordering does not require an order across different
+locations. The state chain keeps operations on overlapping locations
+ordered. LLVM's load/store optimizer excludes monotonic accesses with
+`hasOrderedMemoryRef`. Here they may also take writeback, which leaves
+the transfer in place at the same address and width.
 
 Saves and restores of frame lowering are left alone: they touch the save
 area, which nothing else accesses, so an access overlapping a slot of the
@@ -78,3 +86,24 @@ without it until the scheduler's front-loading in such loops is cured.
 Pairs of 16-byte vector registers and struct copies wait for vector
 registers. LDPSW, sign-extending pairs, and pairs whose candidates lie
 beyond the search distance or across an aliasing access are not formed.
+
+## Updating the base register
+
+After pairing, fold an in-place 64-bit ADD or SUB immediate into a
+single transfer. With an update after the transfer, offset zero means
+post-indexing and an offset equal to the update means pre-indexing.
+An earlier update whose result feeds the transfer at offset zero gives
+pre-indexing too. The signed byte displacement must fit nine bits.
+Leave symbols, volatile transfers and flag-setting arithmetic alone.
+
+Search up to 20 instructions either way in the block. The first read,
+definition or clobber of the base in each direction ends the search.
+Only an update of that exact SSA value in the same register qualifies.
+The data register must be disjoint from the base even when encoded as W,
+since overlap with writeback is unpredictable. Exclude SP, FP and LR
+to keep the frame and return address rules unchanged.
+
+Only the base update moves. The access keeps its operands for data and
+state and its original results. The update's result becomes its first
+result, tied to the base and early-clobber. Detach updates during the
+bounded walk and compact the operation list once per changed block.
