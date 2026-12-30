@@ -419,6 +419,7 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
     if op.name is ops.I_ZExt and g.integer_bits(source) == 32:
         if isinstance(source.owner, Operation) and source.owner.name not in (
             ops.I_Trunc,
+            ops.I_Freeze,
             ops.I_Call,
         ):
             return Forward(source)
@@ -622,6 +623,7 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     **dict.fromkeys(_SHIFT, _shift),
     ops.I_Mul: _multiply,
     **dict.fromkeys(_DIVISION, _divide),
+    ops.I_Freeze: lambda _ctx, op: Forward(op.operands[0].value),
     ops.I_Trunc: _cast,
     ops.I_SExt: _cast,
     ops.I_ZExt: _cast,

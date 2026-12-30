@@ -1,0 +1,78 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i16 @llvm.smin.i16(i16, i16)
+declare i64 @llvm.umax.i64(i64, i64)
+declare i64 @count(i64) nounwind
+declare i16 @least(i16, i16) nounwind
+declare i64 @most(i64, i64) nounwind
+}
+g = import generic
+func @count {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// count:
+// 	and	x1, x0, #0x5555555555555555
+// 	ubfm	x0, x0, #1, #63
+// 	and	x0, x0, #0x5555555555555555
+// 	add	x1, x1, x0
+// 	ubfm	x0, x1, #2, #63
+// 	and	x0, x0, #0x3333333333333333
+// 	and	x1, x1, #0x3333333333333333
+// 	add	x1, x1, x0
+// 	ubfm	x0, x1, #4, #63
+// 	and	x0, x0, #0xf0f0f0f0f0f0f0f
+// 	and	x1, x1, #0xf0f0f0f0f0f0f0f
+// 	add	x1, x1, x0
+// 	ubfm	x0, x1, #8, #63
+// 	and	x0, x0, #0xff00ff00ff00ff
+// 	and	x1, x1, #0xff00ff00ff00ff
+// 	add	x1, x1, x0
+// 	ubfm	x0, x1, #16, #63
+// 	and	x0, x0, #0xffff0000ffff
+// 	and	x1, x1, #0xffff0000ffff
+// 	add	x1, x1, x0
+// 	and	x0, x1, #0xffffffff
+// 	add	x0, x0, x1, lsr #32
+// 	ret
+// ```
+func @least {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i16>, %y:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.smin.i16", function_type=llvm<"i16 (i16, i16)">] %x, %y, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// least:
+// 	sbfm	w2, w0, #0, #15
+// 	sbfm	w3, w1, #0, #15
+// 	cmp	w2, w3
+// 	csel	w0, w0, w1, lt
+// 	ret
+// ```
+func @most {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.umax.i64", function_type=llvm<"i64 (i64, i64)">] %x, %y, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// most:
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, hi
+// 	ret
+// ```

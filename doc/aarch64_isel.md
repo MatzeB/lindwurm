@@ -128,8 +128,8 @@ opcode descriptions, so the namespace chooses the property syntax.
 
 The pipeline in `aarch64/passes.py` starts with debug and probe detachment
 and transfer. It runs no loop strength reduction. After aggregate splitting
-and GEP expansion
-the target check refuses unsupported types and control flow. This establishes
+and expansion of address calculations and integer intrinsics, the target
+check refuses unsupported types and control flow. This establishes
 the vector phase. The ordinary constant, wide-integer and scalar stages
 can then use the same phase checks as other targets.
 
@@ -166,6 +166,14 @@ For a variable right shift extend the input first. W shifts read five
 amount bits. Mask the count for i1 through i4 because the higher bits
 of an argument or a truncated value can be arbitrary. Explicit return
 attributes can also require an extension.
+
+### Integer intrinsics
+
+Expand signed and unsigned minimum and maximum to a comparison and a
+select. Use the shared integer population count until the floating-point
+and vector registers are available for CNT. A freeze forwards its input
+at selection, when all its uses read the same machine value. It does
+not write W, so an i32 freeze cannot by itself remove a zero extension.
 
 ### Combining one-use operands
 

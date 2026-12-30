@@ -9,7 +9,11 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
-from isel.expand import build_constant_operation
+from isel.expand import (
+    build_constant_operation,
+    expand_integer_intrinsic,
+    expand_minmax,
+)
 from isel.generic_build import build_constant
 from isel.generic_rewrite import R_GEP, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
@@ -79,6 +83,38 @@ def lower_aarch64_addresses(function: MIFunction) -> None:
     )
 
 
+def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    if g.call_properties(op).bundles:
+        return False
+    replacement = expand_minmax(op) or expand_integer_intrinsic(op)
+    if replacement is None:
+        return False
+    replace_pure(op, replacement)
+    return True
+
+
+_INTRINSICS = rewrites_of(
+    RewriteRule(
+        _integer_intrinsic,
+        callee_prefixes=(
+            "llvm.ctpop.",
+            "llvm.smin.",
+            "llvm.smax.",
+            "llvm.umin.",
+            "llvm.umax.",
+        ),
+    )
+)
+
+
+def lower_aarch64_intrinsics(function: MIFunction) -> None:
+    apply_rewrites(
+        _INTRINSICS,
+        GenericRewriteContext(function, function.data_layout),
+        fixpoint=True,
+    )
+
+
 def aarch64_split_critical_edges(function: MIFunction) -> None:
     for block in split_critical_edges(function):
         new_mi_operation(i.I_B, block)
@@ -99,6 +135,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         ),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
         Stage(lower_aarch64_addresses, StageContext.mir),
+        Stage(lower_aarch64_intrinsics, StageContext.mir),
         Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
         Stage(cse_constants, StageContext.mir),
         Stage(
