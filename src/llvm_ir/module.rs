@@ -6533,6 +6533,25 @@ impl Module {
         Ok(())
     }
 
+    /// Split after a call, moving the suffix and repairing successor PHIs
+    /// through the same checked edit as a split before the next instruction.
+    pub fn split_after(
+        &mut self,
+        call: InstructionId,
+        name: Option<super::ValueName>,
+    ) -> Result<BlockId, IrError> {
+        let block = self.instruction(call)?.parent;
+        let instructions = self.block(block)?.instructions();
+        let index = instructions
+            .iter()
+            .position(|&id| id == call)
+            .ok_or(IrError::BrokenLink)?;
+        let next = *instructions
+            .get(index + 1)
+            .ok_or(IrError::InvalidBlockSplit)?;
+        self.split_block_before(next, name)
+    }
+
     /// Split a terminated block before an instruction, inserting a
     /// branch and a new block immediately after the original.
     /// The suffix (including debug records and the terminator) retains its

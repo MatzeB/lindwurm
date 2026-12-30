@@ -159,16 +159,8 @@ fn lower_builtin_setjmp(
     let block = ir(module.instruction(call))?.parent;
     let base = block_base(module, block)?;
     // Move what follows the call into a new block behind it, the arrival.
-    let instructions = ir(module.block(block))?.instructions().to_vec();
-    let index = instructions
-        .iter()
-        .position(|&i| i == call)
-        .ok_or("a setjmp outside its block")?;
-    let next = *instructions
-        .get(index + 1)
-        .ok_or("a setjmp that ends its block")?;
     let arrival_name = namer.name([&base[..], b".arrival"].concat());
-    let arrival = ir(module.split_block_before(next, Some(arrival_name)))?;
+    let arrival = ir(module.split_after(call, Some(arrival_name)))?;
     let receiver_name = namer.name([&base[..], b".receiver"].concat());
 
     let receiver = ir(module.append_block(function, Some(receiver_name)))?;
