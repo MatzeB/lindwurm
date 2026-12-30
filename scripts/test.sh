@@ -17,7 +17,10 @@ fi
 for argument in "$@"; do
     if [ -e "${argument%%::*}" ]; then
         paths=()
-        break
+    elif [[ "$argument" == */* && "$argument" != -* ]]; then
+        # pytest-xdist calls this "no tests collected", which passes below.
+        echo "scripts/test.sh: no such test: $argument" >&2
+        exit 4
     fi
 done
 
