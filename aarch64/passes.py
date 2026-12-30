@@ -11,6 +11,7 @@ from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
 from isel.expand import (
     build_constant_operation,
+    expand_constant_expression,
     expand_funnel_shift,
     expand_integer_intrinsic,
     expand_minmax,
@@ -64,10 +65,14 @@ def _policy(function: MIFunction) -> AArch64Policy:
     return function.policy
 
 
-def _constant_gep(ctx: GenericRewriteContext, op: Operation) -> bool:
+def _constant_expression(ctx: GenericRewriteContext, op: Operation) -> bool:
     expr = g.payload(op.results[0])
     if not isinstance(expr, GetElementPtrConstantExpr):
-        return False
+        replacement = expand_constant_expression(op)
+        if replacement is None:
+            return False
+        replace_pure(op, replacement)
+        return True
     operands = []
     for value in expr.operands:
         assert isinstance(value, Constant)
@@ -76,8 +81,8 @@ def _constant_gep(ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
-R_CONSTANT_GEP = RewriteRule(_constant_gep, operations=(ops.I_Constant,))
-_ADDRESSES = rewrites_of(R_CONSTANT_GEP, R_GEP)
+R_CONSTANT_EXPRESSION = RewriteRule(_constant_expression, operations=(ops.I_Constant,))
+_ADDRESSES = rewrites_of(R_CONSTANT_EXPRESSION, R_GEP)
 
 
 def lower_aarch64_addresses(function: MIFunction) -> None:

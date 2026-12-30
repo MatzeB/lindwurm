@@ -1,0 +1,63 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare ptr @sentinel() nounwind
+declare i64 @low_address(ptr) nounwind
+declare ptr @short_address(i16) nounwind
+declare ptr @word_address(i32) nounwind
+}
+g = import generic
+func @sentinel {
+  attributes nounwind
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr inttoptr (i64 1 to ptr)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// sentinel:
+// 	movz	w0, #1
+// 	ret
+// ```
+func @low_address {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i32> = g.ptrtoint %p
+    %z:llvm<i64> = g.zext %x
+    g.return
+    > ^exit %0, %z
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// low_address:
+// 	mov	w0, w0
+// 	ret
+// ```
+func @short_address {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<i16>):
+    %x:llvm<ptr> = g.inttoptr %p
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// short_address:
+// 	and	x0, x0, #0xffff
+// 	ret
+// ```
+func @word_address {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<i32>):
+    %x:llvm<ptr> = g.inttoptr %p
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// word_address:
+// 	mov	w0, w0
+// 	ret
+// ```

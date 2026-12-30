@@ -412,13 +412,16 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
     dest = op.results[0]
     if op.name is ops.I_ZExt and g.matches(source, ops.I_ICmp):
         return Forward(source)
-    if op.name is ops.I_Trunc:
+    if op.name in (ops.I_Trunc, ops.I_PtrToInt):
+        return Forward(source)
+    if op.name is ops.I_IntToPtr and _bits(source) == 64:
         return Forward(source)
     # Truncation does not write W. Incoming arguments and call results have
     # unspecified high bits. Every other i32 definition writes W.
-    if op.name is ops.I_ZExt and g.integer_bits(source) == 32:
+    if op.name in (ops.I_ZExt, ops.I_IntToPtr) and g.integer_bits(source) == 32:
         if isinstance(source.owner, Operation) and source.owner.name not in (
             ops.I_Trunc,
+            ops.I_PtrToInt,
             ops.I_Freeze,
             ops.I_Call,
         ):
@@ -624,6 +627,8 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     ops.I_Mul: _multiply,
     **dict.fromkeys(_DIVISION, _divide),
     ops.I_Freeze: lambda _ctx, op: Forward(op.operands[0].value),
+    ops.I_PtrToInt: _cast,
+    ops.I_IntToPtr: _cast,
     ops.I_Trunc: _cast,
     ops.I_SExt: _cast,
     ops.I_ZExt: _cast,

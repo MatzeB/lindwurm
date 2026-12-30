@@ -204,6 +204,11 @@ ones and the disjoint remainder. Both masks must be encodable.
 
 ### Integer memory operations
 
+Expand pointer constant expressions with the same casts as instructions.
+A pointer to integer cast keeps the low bits of the address. Converting
+an integer back to a pointer zero extends to 64 bits, including after
+a cast that kept only the low 32 bits without writing W.
+
 Use the generic GEP rewrite to expose byte offsets. A displacement is
 unsigned in units of the access size when it fits twelve bits, otherwise
 signed in bytes when it fits nine. Larger constants need a separate add.
