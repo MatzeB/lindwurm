@@ -1,0 +1,60 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --verify-each --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @quad() "target-features"="+avx512f"
+declare i32 @word() "target-features"="+avx512f"
+declare ptr @address() "target-features"="+avx512f"
+}
+g = import generic
+func @quad {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state):
+    %v:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"", constraints=b"={xmm17}", function_type=llvm<"i64 ()">] %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// quad:
+// 	.cfi_startproc
+// 	#APP
+// 	#NO_APP
+// 	vmovq	%xmm17, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @word {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state):
+    %v:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"", constraints=b"={xmm16}", function_type=llvm<"i32 ()">] %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// word:
+// 	.cfi_startproc
+// 	#APP
+// 	#NO_APP
+// 	vmovd	%xmm16, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @address {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state):
+    %v:llvm<ptr>, %1:state = g.inline_asm_call [asm_string=b"", constraints=b"={xmm31}", function_type=llvm<"ptr ()">] %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// address:
+// 	.cfi_startproc
+// 	#APP
+// 	#NO_APP
+// 	vmovq	%xmm31, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -84,6 +84,8 @@ from ..gen.instructions import (
     I_MOVPQIto64rr,
     I_SHL32ri,
     I_SHR32ri,
+    I_VMOVPDI2DIZrr,
+    I_VMOVPQIto64Zrr,
 )
 from ..gen.registers import (
     CLS_GR64,
@@ -286,6 +288,10 @@ def _binding_for(
             if bits == 32
             else (I_MOV64toPQIrr, I_MOVPQIto64rr)
         )
+        if location not in CLS_VR128:
+            # The output move reads the fixed register itself, before
+            # allocation can copy it to the low sixteen.
+            write = I_VMOVPDI2DIZrr if bits == 32 else I_VMOVPQIto64Zrr
     return _RegisterBinding(location, part, typ, bits, read, write)
 
 
