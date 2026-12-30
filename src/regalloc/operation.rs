@@ -1788,22 +1788,26 @@ fn assign_results(
                 } else {
                     RegisterUnits::EMPTY
                 };
-                let mut reuse: Option<Register> = None;
+                // A carried operand can save the copy back into its header
+                // argument. Keep the first other usable register as fallback.
+                let mut reuse = None;
                 for &(vacated_value, vacated_register) in vacated {
-                    if result_type.class.contains(vacated_register)
-                        && !clobbered(&beside, vacated_register)
-                        && available(&state.assigned_units, vacated_register)
-                        && !clobbered(
-                            &if carried_back(env.cx, &env.ctx, state, result, vacated_value) {
-                                loop_local_clobbers(&env.ctx, state, avoid)
-                            } else {
-                                avoid
-                            },
-                            vacated_register,
-                        )
+                    if !result_type.class.contains(vacated_register)
+                        || clobbered(&beside, vacated_register)
+                        || !available(&state.assigned_units, vacated_register)
                     {
+                        continue;
+                    }
+                    if carried_back(env.cx, &env.ctx, state, result, vacated_value) {
+                        if !clobbered(
+                            &loop_local_clobbers(&env.ctx, state, avoid),
+                            vacated_register,
+                        ) {
+                            reuse = Some(vacated_register);
+                            break;
+                        }
+                    } else if reuse.is_none() && !clobbered(&avoid, vacated_register) {
                         reuse = Some(vacated_register);
-                        break;
                     }
                 }
                 let register =
