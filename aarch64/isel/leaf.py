@@ -19,8 +19,10 @@ from isel.generic_ops import (
     I_Freeze,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
+    I_InsertElement,
     I_Load,
     I_PoisonValue,
+    I_ShuffleVector,
     I_UndefValue,
     LegalizedScalarType,
     LLVMValueType,
@@ -51,7 +53,7 @@ from ..policy import AArch64Policy
 from ..thread_local import fast_tls
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
-from .memory_calls import fill_operation
+from .lanes import shuffle_mask
 from .vectors import vector_width
 
 
@@ -137,7 +139,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                 # Each direct output has its own constraint.
                 continue
             if neon and (
-                fill_operation(op)
+                (op.name is I_Constant and shuffle_mask(op.results[0]))
                 or (
                     op.name
                     in (
@@ -146,6 +148,8 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                         I_UndefValue,
                         I_PoisonValue,
                         I_Freeze,
+                        I_InsertElement,
+                        I_ShuffleVector,
                         I_BitCast,
                     )
                     and vector_width(op.results[0])

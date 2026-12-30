@@ -42,6 +42,7 @@ from isel.generic_ops import (
     I_BuiltinCall,
     I_Call,
     I_Constant,
+    I_ExtractElement,
     I_ExtractValue,
     I_Fence,
     I_Freeze,
@@ -51,6 +52,7 @@ from isel.generic_ops import (
     I_IndirectBr,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
+    I_InsertElement,
     I_IntToPtr,
     I_Invoke,
     I_Load,
@@ -61,6 +63,7 @@ from isel.generic_ops import (
     I_Return,
     I_Select,
     I_SExt,
+    I_ShuffleVector,
     I_Store,
     I_ThreadLocal,
     I_Trunc,
@@ -116,7 +119,6 @@ from ..gen import registers as r
 from ..gen.instructions import (
     I_B,
     I_BR,
-    I_DUPv16i8gpr,
     I_FMOVDXr,
     I_FMOVXDr,
     I_SMULHrr,
@@ -169,6 +171,7 @@ from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
 from .dynamic_stack import stack_effect
 from .inline_asm import constraints, select_asm
+from .lanes import element, shuffle, shuffle_mask
 from .leaf import (
     CARRIERS,
     boundary,
@@ -192,7 +195,6 @@ from .memory import (
     _protect_stack,
     _transfer,
 )
-from .memory_calls import fill_byte, fill_operation, is_q_copy
 from .overflow import OVERFLOW_BIT
 from .tail_calls import find_tail_calls
 from .vectors import pool_vector, vector_constant, vector_width
@@ -219,6 +221,9 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_Global: _global,
     I_Constant: _block_address,
     I_BitCast: _bitcast,
+    I_ExtractElement: element,
+    I_InsertElement: element,
+    I_ShuffleVector: shuffle,
     # The old value of a compare-exchange, which `_cmpxchg()` maps.
     I_ExtractValue: lambda _ctx, op: Forward(op.operands[0].value),
     I_PtrAdd: _binary,
@@ -291,7 +296,7 @@ def _check_operation(
             vector_width(v) or g.value_type(v) == IntegerType(64) for v in (src, dst)
         ):
             raise RefusedInputError(f"@{function.name}: unsupported AArch64 bitcast")
-    if fill_operation(op):
+    if op.name is I_Constant and shuffle_mask(op.results[0]):
         return
     if before_legalization and op.name in (I_UndefValue, I_PoisonValue):
         return
@@ -502,7 +507,11 @@ def check_aarch64_leaf(function: MIFunction) -> None:
     if has_vectors:
         for block in function.blocks:
             for op in list(block.operations):
-                if op.name is I_Constant and (size := vector_width(op.results[0])):
+                if (
+                    op.name is I_Constant
+                    and not shuffle_mask(op.results[0])
+                    and (size := vector_width(op.results[0]))
+                ):
                     pool_vector(function, op, size)
 
 
@@ -790,10 +799,6 @@ def aarch64_select_instructions(
                 value
             ):
                 selected_value = vector_constant(ctx, value)
-            elif is_q_copy(value) and fill_operation(op):
-                byte = fill_byte(value)
-                assert byte is not None
-                selected_value = _instruction(ctx, I_DUPv16i8gpr, byte)
             elif op.name in CARRY_OPERATIONS:
                 selected_value = _carry_value(ctx, value)
             else:

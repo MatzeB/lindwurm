@@ -1527,3 +1527,12 @@ sixteen bytes. Pool loads keep their state edge through selection.
 For D constants and 32- or 64-bit splats this can mean a pool load where
 llc uses DUP or FMOV from a GPR. Compare the two on hardware before
 changing that choice.
+
+A constant lane index selects UMOV or INS. Each reads the full register
+named by the arrangement in assembly. The `_D` form in MIR restricts
+the index to the low half and takes a D value. INS preserves the high
+half, which has no independent owner. This lets a D value keep its
+register over a call. Use DUP for a lane splat, directly from the scalar
+when the shuffle reads a lane just inserted. The LLVM Neoverse V2
+scheduling model gives DUP from a lane two cycles, DUP from a general
+register three and INS from a general register five.

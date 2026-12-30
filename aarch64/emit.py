@@ -81,6 +81,7 @@ from .instruction_lists import (
     CONDITIONS,
     INDEX_SHIFT,
     INLINE_ASM,
+    LANE_OPERATIONS,
     POST_INDEXED,
     TLS_LENGTHS,
     VECTOR_IMMEDIATES,
@@ -201,6 +202,10 @@ def _jump_table_dest(op: Operation, format: AssemblyFormat, table: str) -> str:
         f"\tadr\t{d}, {anchor}\n"
         f"\tadd\t{d}, {d}, {x}\n"
     )
+
+
+class _Lane(Protocol):
+    idx: int
 
 
 class _VectorImmediate(Protocol):
@@ -405,8 +410,21 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             if shift:
                 suffix = f", {kind} #{shift}"
         return f"{mnemonic}\tv{_destination(op)[1:]}.{shape}, #{immediate}{suffix}"
-    if name is i.I_DUPv16i8gpr:
-        return f"dup\tv{_destination(op)[1:]}.16b, {_input(op, 0).asmname}"
+    if isinstance(name, MIOperationName) and name in LANE_OPERATIONS:
+        mnemonic, size, lane, source_width = LANE_OPERATIONS[name]
+        elem = {8: "b", 16: "h", 32: "s", 64: "d"}[lane]
+        rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))
+        assert rd is not None
+        dst = rd.asmname
+        source = _input(op, 0).asmname
+        if mnemonic == "dup" and not source_width:
+            return f"dup\tv{dst[1:]}.{size // lane}{elem}, {source}"
+        idx = cast(_Lane, op.props(name.properties_type)).idx
+        if mnemonic == "ins":
+            return f"ins\tv{dst[1:]}.{elem}[{idx}], {_input(op, 1).asmname}"
+        if mnemonic == "dup":
+            dst = f"v{dst[1:]}.{size // lane}{elem}"
+        return f"{mnemonic}\t{dst}, v{source[1:]}.{elem}[{idx}]"
     if name is i.I_ORRv16i8:
         dst, left, right = (
             _destination(op),

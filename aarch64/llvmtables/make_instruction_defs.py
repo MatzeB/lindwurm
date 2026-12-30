@@ -142,7 +142,15 @@ OPCODES = (
     "FMOVv2f32_ns",
     "FMOVv4f32_ns",
     "FMOVv2f64_ns",
-    "DUPv16i8gpr",
+    *(
+        f"DUPv{size // lane}i{lane}{kind}"
+        for size in (64, 128)
+        for lane in (8, 16, 32, 64)
+        if size != lane
+        for kind in ("gpr", "lane")
+    ),
+    *(f"UMOVvi{lane}" for lane in (8, 16, 32, 64)),
+    *(f"INSvi{lane}gpr" for lane in (8, 16, 32, 64)),
     *PREFETCH_OPCODES,
     *_MEMORY_OPCODES,
     *ATOMIC_OPCODES,
@@ -311,9 +319,15 @@ def write_instruction(
     data: dict[str, Record],
     flags: dict[str, list[str]],
     layouts: PropertyLayouts,
+    *,
+    low_lane: bool = False,
 ) -> None:
     record = data[name]
     apply_effects(name, record, flags)
+    if low_lane:
+        # A lane in the low 64 bits can use a D value directly. INS also
+        # writes the high half back unchanged, but that part is dead.
+        name += "_D"
     ties, early, unknown = constraints(record)
     # A write-back result is the base register, tied, and must not share a
     # register with the transferred ones (LLVM's early clobber).
@@ -424,6 +438,11 @@ def write_instruction(
             specs.append(f"OP_{key}=ImmediateOperand({key!r}, 1)")
             fields.append(key)
             continue
+        if kind.startswith("VectorIndex"):
+            bits = 4 - "BHSD".index(kind[-1]) - low_lane
+            specs.append(f"OP_{key}=ImmediateOperand({key!r},{bits})")
+            fields.append(key)
+            continue
         if kind in _IMMEDIATES:
             bits, step = _IMMEDIATES[kind]
             specs.append(f"OP_{key}=ImmediateOperand({key!r}, {bits}, {step})")
@@ -443,6 +462,8 @@ def write_instruction(
             fields.extend((key, "shift"))
             continue
         cls = register_class(data, data[kind])["!name"]
+        if low_lane and cls == "FPR128":
+            cls = "FPR64"
         # A base register that only takes a zero offset, which is all
         # selection gives it.
         if cls == "GPR64sp0":
@@ -469,6 +490,8 @@ def write_instruction(
     for i, (arg, key) in enumerate(outputs):
         kind = operand_def(arg)
         cls = register_class(data, data[kind])["!name"]
+        if low_lane and name.startswith("INSvi"):
+            cls = "FPR64"
         if cls not in CLASSES or key is None or arg["kind"] != "def":
             raise ValueError(f"{name}: unsupported result {kind}")
         tied = inputs[ties[key]] if key in ties else None
@@ -519,6 +542,8 @@ from aarch64.gen import registers as r
     layouts = PropertyLayouts()
     for name in OPCODES:
         write_instruction(name, data, flags, layouts)
+        if name.startswith(("UMOVvi", "INSvi")) or name.endswith("lane"):
+            write_instruction(name, data, flags, layouts, low_lane=True)
 
 
 if __name__ == "__main__":

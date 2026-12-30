@@ -12,16 +12,8 @@ The `.inline` variants, which must not call the library, stay refused.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import Operation
 from isel import matchers as g
-from isel.generic_ops import (
-    I_Constant,
-    I_InsertElement,
-    I_ShuffleVector,
-    I_Store,
-    I_UndefValue,
-    LLVMValueType,
-)
 from isel.libcalls import expand_memory_intrinsic
 from isel.lower_memops import (
     MEMORY_INTRINSICS,
@@ -33,7 +25,6 @@ from isel.lower_memops import (
 )
 from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_call
-from llvm_ir.constants import ConstantAggregateZero
 from llvm_ir.types import IntegerType, VectorType
 from mir.mifunction import MIFunction
 
@@ -65,46 +56,6 @@ _EXPANSION = MemoryLoweringPolicy(
 )
 
 COPY_TYPE = VectorType(IntegerType(8), 16)
-
-
-def is_q_copy(value: Value) -> bool:
-    return isinstance(value.type, LLVMValueType) and value.type.llvm_type == COPY_TYPE
-
-
-def fill_byte(value: Value) -> Value | None:
-    """The variable byte splat built by lower_memops._fill."""
-    if value.owner.name is I_ShuffleVector:
-        inserted = g.input_value(value, 0)
-        if (
-            inserted.owner.name is I_InsertElement
-            and g.int_constant(g.input_value(inserted, 2)) == 0
-            and g.vector_mask(value) == (0,) * 16
-        ):
-            return g.input_value(inserted, 1)
-    return None
-
-
-def fill_operation(op: Operation) -> bool:
-    """Only stores read a splat. The insert, undef and mask have no
-    independent register value."""
-    if op.name not in (I_Constant, I_UndefValue, I_InsertElement, I_ShuffleVector):
-        return False
-    v = op.results[0]
-    if is_q_copy(v) and fill_byte(v) is not None:
-        readers = (I_Store,)
-    elif op.name is I_UndefValue and is_q_copy(v):
-        readers = (I_ShuffleVector, I_InsertElement)
-    elif (op.name is I_InsertElement and is_q_copy(v)) or (
-        op.name is I_Constant
-        and g.value_type(v) == VectorType(IntegerType(32), 16)
-        and isinstance(g.payload(v), ConstantAggregateZero)
-    ):
-        readers = (I_ShuffleVector,)
-    else:
-        return False
-    return bool(v.uses) and all(
-        isinstance(u, OpOperand) and u.owner.name in readers for u in v.uses
-    )
 
 
 _Q_EXPANSION = MemoryLoweringPolicy(

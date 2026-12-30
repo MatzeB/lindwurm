@@ -23,6 +23,7 @@ from isel.generic_ops import (
     I_And,
     I_AShr,
     I_Call,
+    I_ExtractElement,
     I_ICmp,
     I_IConst,
     I_Load,
@@ -237,7 +238,12 @@ def _instruction(
     """Use the instruction's declared classes and tie. None denotes ZR.
     A source value queues its producer, a selected intermediate is ready."""
     op = new_mi_operation(name, ctx.block, name.properties_type(**fields))
-    rd = name.RES_Xd if name is I_ADRP else name.RES_Rd
+    if name is I_ADRP:
+        rd = name.RES_Xd
+    elif hasattr(name, "RES_dst"):
+        rd = name.RES_dst
+    else:
+        rd = name.RES_Rd
     assert isinstance(rd, WriteRegister)
     _inputs(ctx, op, inputs, rd)
     return _result(op, rd)
@@ -394,6 +400,8 @@ def _selection_clears(value: Value) -> bool:
         if _bits(source) >= 32:
             known = known_bits(source)
             return known is not None and known.maximum <= 1
+    if value.owner.name is I_ExtractElement:
+        return True  # UMOV zero-extends each integer lane.
     if value.owner.name in (I_ICmp, I_LShr):
         # A constant shift extracts up to the logical high bit. A variable
         # shift clears padding on its input before shifting.
