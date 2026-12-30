@@ -438,7 +438,7 @@ missing entry for a call that does throw would make the personality
 terminate.
 
 Where an entry has the landing pad and action of the one before it, the two
-become one (`add_call_site()` of `x86/lsda.py`), and so do two without a
+become one (`add_call_site()` of `asm_emit/lsda.py`), and so do two without a
 landing pad. The range then covers the code in between as well. That code
 cannot unwind, or it would have an entry of its own, so it does not matter
 which entry it has. Every invoke has a landing pad block of its own, also in

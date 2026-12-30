@@ -34,6 +34,7 @@ from asm_emit.format import (
     function_comdat_group,
     global_symbol_names,
 )
+from asm_emit.lsda import ModuleExceptions, exception_table_notes
 from asm_emit.stack_metadata import stack_usage_entry, warn_stack_size
 from ir.ir import Block
 from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
@@ -76,7 +77,6 @@ from x86.gen.features import X86Feature
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
 from x86.isel.vector_legalize import widest_vector_policy
-from x86.lsda import ModuleExceptions, exception_table_notes
 from x86.naked import check_naked_body
 from x86.parse import parse_mir
 from x86.passes import (

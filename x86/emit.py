@@ -22,6 +22,14 @@ from asm_emit.format import (
     emit_module_footer,
     quoted,
 )
+from asm_emit.lsda import (
+    CallSite,
+    LSDAPlan,
+    ModuleExceptions,
+    add_call_site,
+    is_invoke,
+    lsda_plan,
+)
 from asm_emit.stack_metadata import StackSizeSections
 from debuginfo.builder import DebugFunction
 from debuginfo.module import ModuleDebug
@@ -138,12 +146,6 @@ from .inline_asm import (
 from .instruction_length import estimated_length
 from .lsda import (
     LSDA_FORMATS,
-    CallSite,
-    LSDAPlan,
-    ModuleExceptions,
-    add_call_site,
-    is_invoke,
-    lsda_plan,
     personality_reference,
     write_lsda,
     write_module_exception_data,
@@ -214,7 +216,7 @@ class _EmitContext:
     cfi: CFIRows | None = None
     # A function with an exception table: its call sites so far, where the
     # stretch of code after the last one started and whether it holds a
-    # call that may throw (x86/lsda.py).
+    # call that may throw (asm_emit/lsda.py).
     lsda: LSDAPlan | None = None
     call_sites: list[CallSite] = field(default_factory=list)
     gap_start: str = ""
