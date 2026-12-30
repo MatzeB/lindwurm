@@ -100,7 +100,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 - Fold an AArch64 TLS descriptor result plus the thread pointer into
   a single register-offset access of 4 or 8 bytes with no displacement.
 - Consider Darwin `memset_pattern16` for large constant fills once the
-  lowering can create a private 16-byte pattern in the module.
+  lowering can create a private 16-byte pattern in the module. The
+  December 30 survey found 72 constant fills of at least 64 bytes and
+  34 more with a variable length in the Darwin integer sample.
 - Add AArch64 sysreg stack guards for kernel builds if needed.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.
@@ -109,16 +111,12 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   such as a multiply still sees a value: fold `srem`/`urem` by ±1 in the
   generic simplification, for both targets (x86 output changes).
 
-- AArch64 placement hoists a division by a variable above its zero check,
-  since SDIV and UDIV do not trap; on Neoverse V2 one costs 5 to 12
-  cycles or more, so a speculated one is not free (aha's `divu` runs 2.65
-  million more than llc). Keep divisions behind their branches unless
-  the path runs them anyway.
-
 - Split the ADRP and ADD of an AArch64 jump table off its
   JUMP_TABLE_DEST as an operation of its own that may leave a loop, as
   llc's machine LICM moves them, and keep LDRSW, ADR and ADD at the BR
-  in the state chain (doc/aarch64_isel.md, "Jump tables").
+  in the state chain (doc/aarch64_isel.md, "Jump tables"). Leave it
+  alone for now. Of 100,809 executions in step17 on 93f984776, 100,000
+  are already once per function invocation in evalloop.
 
 - AArch64 sibling calls with stack arguments that fit the caller's
   incoming area, written in place as llc's sibcalls do, and `musttail`
@@ -133,6 +131,8 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   constant, where llc subtracts `k` from the dividend first (one SUB);
   and `ule limit` where llc compares `ult` with the bias itself, which
   shares one constant. Both are in the shared rule (x86 output changes).
+  The step17 IR has just two direct matches for nonzero unsigned or zero
+  signed comparisons with a divisor of magnitude above one, one unexecuted.
 
 - Try AArch64 CCMP across blocks (doc/aarch64_isel.md). Measure cycles on
   hardware to weigh fewer mispredictions against speculative work.

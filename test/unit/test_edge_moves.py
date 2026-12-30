@@ -236,3 +236,39 @@ def test_insertion_around_clobbers() -> None:
         edge_moves._insertion_point(block, branch, [], R_RCX.register_units) is branch
     )
     assert edge_moves._insertion_point(block, branch, [], R_RBX.register_units) is call
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_expensive_prefix_needs_every_path(same: bool) -> None:
+    # Price MOV as expensive here. The left source is an edge argument.
+    source = "%a" if same else "%b"
+    function = parse_mir_fragment(
+        StringIO(
+            """func @moves scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %flags:x.eflags = x.TEST32rr %a:x.gr64<sub_32bit>, %a:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^left %s, %a
+    > ^right %s
+  ^left(%sl:state, %x:x.rdi):
+    %l:x.rax = x.MOV64rr %x:x.gr64
+    x.JMP_1
+    > ^join %sl, %l
+  ^right(%sr:state):
+    %r:x.rax = x.MOV64rr %source:x.gr64
+    x.JMP_1
+    > ^join %sr, %r
+  ^join(%sj:state, %v:x.rax):
+    x.RET64
+    > ^exit %sj, %v
+    ^exit(%end:state, %res:x.rax):
+}
+""".replace("%source", source)
+        )
+    )[0]
+    entry, left, right, *_ = function.blocks
+    move = left.operations[0].name
+    edge_moves.hoist_edge_moves(function, no_speculation=(move,))
+    assert [
+        sum(op.name is move for op in b.operations) for b in (entry, left, right)
+    ] == ([1, 0, 0] if same else [0, 1, 1])

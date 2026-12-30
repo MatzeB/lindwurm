@@ -79,7 +79,7 @@ from .flags import reuse_aarch64_flags
 from .frame import lower_aarch64_frame
 from .gen import instructions as i
 from .gen import registers as r
-from .instruction_lists import UNORDERED_LOADS
+from .instruction_lists import DIVISIONS, UNORDERED_LOADS
 from .isel import aarch64_select_instructions, check_aarch64_leaf
 from .isel.atomics import ATOMIC_REWRITES
 from .isel.boundary import split_aarch64_boundaries, split_aarch64_call
@@ -493,7 +493,10 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(
             hoist_edge_moves,
             StageContext.mir,
-            keywords=lambda _: {"should_schedule_adjacent": _compare_branch},
+            keywords=lambda _: {
+                "should_schedule_adjacent": _compare_branch,
+                "no_speculation": DIVISIONS,
+            },
         ),
         Stage(expand_aarch64_moves, StageContext.mir),
         Stage(lower_aarch64_frame, StageContext.mir, full_after=True),

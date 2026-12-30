@@ -16,6 +16,8 @@ A block B qualifies when
   arms that it deliberately made conditional;
 - every other instruction of B reads and writes registers only: no state,
   which memory accesses and side effects have, and no clobbers;
+- an operation the target excludes from speculation must already be
+  needed by every successor;
 - nothing they write is live at the end of P towards another successor, is
   read by P's branch (flags or data), or is fed on another of P's edges;
 - B runs at least a third as often as P's other successors together, going
@@ -65,8 +67,10 @@ from analysis.block_frequency import BlockFrequencyInfo
 from ir.ir import (
     KEEP,
     Block,
+    BlockEdge,
     BlockEdgeOperand,
     Operation,
+    OperationName,
     OpOperand,
     Value,
 )
@@ -384,6 +388,7 @@ def _hoist(
     frequencies: BlockFrequencyInfo[Block],
     live_in: dict[Block, RegisterUnits],
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
+    no_speculation: tuple[OperationName, ...] = (),
 ) -> _Hoisted | None:
     """Hoist the moves of `block` if it qualifies."""
     predecessor = _conditional_source(block)
@@ -430,6 +435,8 @@ def _hoist(
         argument: operand.value
         for argument, operand in zip(block.arguments, edge.operands, strict=True)
     }
+    if no_speculation and _speculates(block, others, no_speculation):
+        return None
     read: list[Value] = []
     for operation in operations:
         for operand in operation.operands:
@@ -488,10 +495,31 @@ def _move_key(
     return tuple(key)
 
 
+def _speculates(
+    block: Block, others: list[BlockEdge], no_speculation: tuple[OperationName, ...]
+) -> bool:
+    """An expensive prefix must already run on the remaining paths.
+    Match the operands as they will look to _merge_duplicates()."""
+    for i in range(len(block.operations) - 2, -1, -1):
+        if block.operations[i].name in no_speculation:
+            passed = {
+                arg: op.value
+                for arg, op in zip(block.arguments, block.ins[0].operands, strict=True)
+            }
+            key = _move_key(block.operations[: i + 1], passed)
+            return key is None or any(
+                len(edge.dest.ins) != 1
+                or _move_key(edge.dest.operations[: i + 1], {}) != key
+                for edge in others
+            )
+    return False
+
+
 def _hoist_indirect(
     function: MIFunction,
     frequencies: BlockFrequencyInfo[Block],
     live_in: dict[Block, RegisterUnits],
+    no_speculation: tuple[OperationName, ...] = (),
 ) -> tuple[Block, ...] | None:
     """Hoist the moves that the edge blocks of an indirect branch repeat.
 
@@ -556,6 +584,8 @@ def _hoist_indirect(
             continue
         first = group[0]
         operations = first.operations[:-1]
+        if others and no_speculation and _speculates(first, others, no_speculation):
+            continue
         written = 0
         for operation in operations:
             for result in operation.results:
@@ -729,6 +759,7 @@ def hoist_edge_moves(
     function: MIFunction,
     *,
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
+    no_speculation: tuple[OperationName, ...] = (),
     am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     analyses.preserve_flow(am)
@@ -741,7 +772,9 @@ def hoist_edge_moves(
     candidates = _Candidates(function)
     while True:
         while (block := candidates.next()) is not None:
-            hoisted = _hoist(block, frequencies, live_in, should_schedule_adjacent)
+            hoisted = _hoist(
+                block, frequencies, live_in, should_schedule_adjacent, no_speculation
+            )
             if hoisted is None:
                 continue
             candidates.touch(hoisted.changed)
@@ -749,7 +782,7 @@ def hoist_edge_moves(
             candidates.touch(
                 value.owner for value in hoisted.read if isinstance(value.owner, Block)
             )
-        changed = _hoist_indirect(function, frequencies, live_in)
+        changed = _hoist_indirect(function, frequencies, live_in, no_speculation)
         if changed is None:
             break
         _refresh_live_in(changed, transfers, live_in)

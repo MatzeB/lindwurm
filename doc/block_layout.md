@@ -31,6 +31,13 @@ register no later hoisted move overwrites still holds its value at the
 branch: gobmk's `attack_move_reason_known` loads a table address into RCX
 on both edges and then replaces it with an element address.
 
+A target can list expensive opcodes in `no_speculation`. An edge prefix
+through the last such instruction can move only if every successor
+already needs that prefix. A group with identical moves on all edges
+qualifies directly. For the other successors compare the prefix with
+the same register assignments and input values that duplicate removal
+will see after hoisting.
+
 A jump table's edges get the same treatment as a group: where the edge
 blocks of an indirect branch hold the same copy, it goes in front of the
 branch once, and the table points at the joins themselves. folly's

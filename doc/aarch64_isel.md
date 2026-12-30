@@ -215,7 +215,12 @@ demanded value once. Reject unsupported operations even when unused.
 After selection and critical edge splitting, run the shared placement
 pass with CSE and equal block argument elimination (doc/placement.md).
 Keep NZCV unspillable. Count SDIV and UDIV as long latency when choosing
-between equally frequent blocks. Neither traps on this target.
+between equally frequent blocks. Neither traps on this target. A loop
+hoist may save a division on each later round. Moving a
+division off an edge after allocation can only save a jump at the cost
+of an extra division on the other path. Give `hoist_edge_moves` the four
+W and X forms as `no_speculation`. Both arms can still share a quotient
+through CSE or by hoisting an identical prefix.
 
 The CSE policy in `aarch64/placement.py` takes the pure register
 calculations `PURE` of `aarch64/instruction_lists.py`, which holds the

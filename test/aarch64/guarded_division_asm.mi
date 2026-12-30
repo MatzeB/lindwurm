@@ -1,0 +1,126 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Keep variable divides on the edges that use them, even when the divisor
+// cannot be zero. Both arms in @both ask for the same quotient, so share it.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@flag = global i32 0
+declare i32 @u(i32, i32)
+declare i64 @s(i64, i64, i1)
+declare i64 @both(i64, i64, i1)
+}
+g = import generic
+func @u {
+  ^entry(%0:state, %x:llvm<i32>, %d:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %d, %1
+    %2:llvm<i32> = g.iconst [1]
+    %flag:llvm<ptr> = g.global [@flag]
+    g.br [probabilities=(0x30000000, 0x50000000)] %zero
+    > ^bad %0
+    > ^ok %0
+  ^bad(%3:state):
+    %4:state = g.store %2, %flag, %3
+    g.br
+    > ^end %4, %1
+  ^ok(%5:state):
+    %q:llvm<i32>, %6:state = g.udiv %x, %d, %5
+    g.br
+    > ^end %6, %q
+  ^end(%7:state, %r:llvm<i32>):
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// u:
+// 	.cfi_startproc
+// 	cbnz	w1, .LBB0_2
+// 	movz	w0, #1
+// 	adrp	x1, :got:flag
+// 	ldr	x1, [x1, :got_lo12:flag]
+// 	str	w0, [x1]
+// 	mov	w0, wzr
+// 	ret
+// .LBB0_2:
+// 	udiv	w0, w0, w1
+// .LBB0_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @s {
+  ^entry(%0:state, %x:llvm<i64>, %d:llvm<i64>, %p:llvm<i1>):
+    %1:llvm<i32> = g.iconst [1]
+    %flag:llvm<ptr> = g.global [@flag]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %n:llvm<i64> = g.or %d, %3
+    g.br [probabilities=(0x40000000, 0x40000000)] %p
+    > ^bad %0
+    > ^ok %0
+  ^bad(%4:state):
+    %5:state = g.store %1, %flag, %4
+    g.br
+    > ^end %5, %2
+  ^ok(%6:state):
+    %q:llvm<i64>, %7:state = g.sdiv %x, %n, %6
+    g.br
+    > ^end %7, %q
+  ^end(%8:state, %r:llvm<i64>):
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// s:
+// 	.cfi_startproc
+// 	tbz	w2, #0, .LBB1_2
+// 	movz	w0, #1
+// 	adrp	x1, :got:flag
+// 	ldr	x1, [x1, :got_lo12:flag]
+// 	str	w0, [x1]
+// 	mov	x0, xzr
+// 	ret
+// .LBB1_2:
+// 	orr	x1, x1, #0x1
+// 	sdiv	x0, x0, x1
+// .LBB1_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @both {
+  ^entry(%0:state, %x:llvm<i64>, %d:llvm<i64>, %p:llvm<i1>):
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [11]
+    g.br [probabilities=(0x40000000, 0x40000000)] %p
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    %qa:llvm<i64>, %4:state = g.udiv %x, %d, %3
+    %a1:llvm<i64> = g.add %qa, %1
+    g.br
+    > ^end %4, %a1
+  ^b(%5:state):
+    %qb:llvm<i64>, %6:state = g.udiv %x, %d, %5
+    %b1:llvm<i64> = g.sub %2, %qb
+    g.br
+    > ^end %6, %b1
+  ^end(%7:state, %r:llvm<i64>):
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// both:
+// 	.cfi_startproc
+// 	udiv	x0, x0, x1
+// 	tbz	w2, #0, .LBB2_2
+// 	add	x0, x0, #7
+// 	ret
+// .LBB2_2:
+// 	movz	w1, #11
+// 	sub	x0, x1, x0
+// .LBB2_3:
+// 	ret
+// 	.cfi_endproc
+// ```
