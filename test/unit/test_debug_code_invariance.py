@@ -91,3 +91,23 @@ def test_aarch64_elf_debug(split: bool) -> None:
     )[1]
     assert info.count("DW_TAG_variable") == 2
     assert info.count("DW_AT_location") == 1
+
+
+def test_arm64_macho_debug(tmp_path: Path) -> None:
+    path = tmp_path / "counter.ll"
+    path.write_text(
+        (DEBUG_INPUTS / "aarch64.ll")
+        .read_text()
+        .replace("aarch64-unknown-linux-gnu", "arm64-apple-macosx14.0")
+    )
+    asm = _assembly(path)
+    assert code_lines(asm) == code_lines(_assembly(path, "--strip-debug-info"))
+    assert ".section\t__DWARF,__debug_info,regular,debug" in asm
+    assert "Lline_table_start0-Lorigin_debug_line" in asm
+    assert ".section\t__DWARF,__debug_rnglists,regular,debug" in asm
+    info = asm.split(".section\t__DWARF,__debug_info,", 1)[1]
+    assert "\t.quad\t_counter" in info
+    assert "\t.quad\t_limit" in info
+    with pytest.raises(subprocess.CalledProcessError) as exc:
+        _assembly(path, "--split-dwarf-file=out.dwo")
+    assert "--split-dwarf-file requires ELF" in exc.value.stderr

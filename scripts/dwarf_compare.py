@@ -469,7 +469,8 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
     if arm:
         mc.append("-mattr=+v9a")
     assemble = mc if arm else [str(llvm / "clang"), "-c", "-x", "assembler"]
-    if ".subsections_via_symbols" in ours.read_text():
+    macho = ".subsections_via_symbols" in ours.read_text()
+    if macho and not arm:
         # Mach-O output has no debug info yet; its code was checked.
         return "same code (Mach-O, no DWARF yet)", []
     gas = shutil.which("as")
@@ -525,6 +526,8 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
     if result.returncode != 0:
         return "same (llc's assembly failed)", []
     try:
+        if macho:
+            return _compare_macho(llvm, our_object, llc_object)
         mine = read_object(our_object.read_bytes())
         verify = verify_units(mine, read_units(mine))
         if verify:
@@ -533,6 +536,51 @@ def check(path: Path, args: argparse.Namespace, work: Path) -> tuple[str, list[s
     except DwarfError as error:
         return "reader failed", [str(error)]
     return ("differs", differences) if differences else ("same", [])
+
+
+def _macho_entries(llvm: Path, obj: Path) -> list[str]:
+    """Compare the named types, members, subprograms and global variables
+    without needing a second object reader. Ignore addresses and DIE order."""
+    result = _run([str(llvm / "llvm-dwarfdump"), "--debug-info", str(obj)])
+    if result.returncode:
+        raise DwarfError(result.stderr)
+    entries = []
+    for die in re.split(r"(?m)^0x[0-9a-f]+: ", result.stdout)[1:]:
+        tag = die.split()[0]
+        if not tag.endswith("_type") and tag not in (
+            "DW_TAG_member",
+            "DW_TAG_enumerator",
+            "DW_TAG_typedef",
+            "DW_TAG_subprogram",
+            "DW_TAG_compile_unit",
+            "DW_TAG_variable",
+        ):
+            continue
+        if tag == "DW_TAG_variable" and len(die) - len(die.lstrip()) > 2:
+            continue
+        fields = re.findall(
+            r"DW_AT_(name|type|byte_size|encoding|data_member_location|const_value)\s+\((.*)\)",
+            die,
+        )
+        if not any(key == "name" for key, _ in fields):
+            continue
+        attrs = []
+        for key, value in fields:
+            if key == "type":
+                value = re.sub(r"^0x[0-9a-f]+ *", "", value)
+            attrs.append(f"{key}={value}")
+        entries.append(tag + " " + " ".join(sorted(attrs)))
+    return sorted(entries)
+
+
+def _compare_macho(llvm: Path, ours: Path, reference: Path) -> tuple[str, list[str]]:
+    mine = _macho_entries(llvm, ours)
+    theirs = _macho_entries(llvm, reference)
+    if mine == theirs:
+        return "same", []
+    return "differs", list(
+        difflib.unified_diff(theirs, mine, "llc", "ours", lineterm="")
+    )[:40]
 
 
 _DWO_NAME = "out.dwo"

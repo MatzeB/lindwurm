@@ -1029,11 +1029,12 @@ class UnitBuilder:
                 continue
             symbol = self.target.symbol(global_variable.name)
             if global_variable.thread_local_mode is not None:
-                offset = self.target.thread_local_offset(symbol)
-                if offset is None:
+                tls = self.target.thread_local_location(symbol)
+                if tls is None:
                     continue
-                parts.append(ConstantOperation(offset))
-                parts.append(bytes([OP["GNU_push_tls_address"]]))
+                directive, opcode = tls
+                parts.append(ConstantOperation(directive))
+                parts.append(bytes([opcode]))
             else:
                 parts.append(AddressOperation(symbol))
             encoded = _encode_operations(operations)

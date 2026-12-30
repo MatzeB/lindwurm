@@ -1,7 +1,6 @@
 """x86's `DebugTarget` (debuginfo/target.py): how DWARF directives are
-spelled in x86-64 ELF assembly (doc/debug_info.md). Mach-O, whose debug
-sections are `__DWARF,__debug_*` and whose offsets are differences from a
-section start label, is a later step.
+spelled in x86-64 ELF assembly (doc/debug_info.md). Mach-O debug
+output is unsupported on x86.
 
     target = X86DebugTarget(symbol)
     target.section("debug_info")   # '.section\\t.debug_info,"",@progbits'
@@ -15,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from debuginfo.dwarf import OP
 from debuginfo.elf import ELFDebugTarget
 
 
@@ -24,5 +24,5 @@ class X86DebugTarget(ELFDebugTarget):
     def comment(self) -> str:
         return "#"
 
-    def thread_local_offset(self, symbol: str) -> str | None:
-        return f".quad\t{symbol}@DTPOFF"
+    def thread_local_location(self, symbol: str) -> tuple[str, int]:
+        return f".quad\t{symbol}@DTPOFF", OP["GNU_push_tls_address"]

@@ -137,12 +137,12 @@ target and its object format:
   (`.section .debug_info,"",@progbits`, `.debug_str` mergeable);
 - `private_label(name)`: `.Lname` on ELF;
 - `address(expression)`: `.quad sym`; `section_offset(label, section)`:
-  `.long label`, which the assembler relocates on ELF (Mach-O would need a
-  difference from a section start label);
+  `.long label` on ELF, a difference from a section start label on Mach-O;
 - `symbol(name)`: the assembly spelling of an LLVM global, as emission
   decides it (`symbol_names`);
-- `thread_local_offset(symbol)`: `.quad sym@DTPOFF` for a thread-local
-  global's location;
+- `thread_local_location(symbol)`: a constant directive and the operator
+  that consumes it, or no location. On x86 ELF these are `.quad sym@DTPOFF`
+  and `DW_OP_GNU_push_tls_address`;
 - later: `dwarf_register(register)` (x86-64: RAX 0, RDX 1, RCX 2, RBX 3,
   RSI 4, RDI 5, RBP 6, RSP 7, R8–R15 8–15, XMM0–15 17–32, ...),
   `frame_base(function)` for `DW_AT_frame_base`, and stack slot offsets.
@@ -152,6 +152,12 @@ section flags of split DWARF. AArch64 uses `//` for comments. On AArch64
 ELF a thread-local global keeps its DIE without a location, as in llc.
 The entry row and the labels delimiting a subprogram surround the emitted
 body and never enter branch range planning.
+
+AArch64 Mach-O uses `__DWARF,__debug_*,regular,debug` and local labels
+starting with L. Keep each function in its own range since the linker can
+move the atoms independently. Its TLS location feeds the address of the descriptor
+to `DW_OP_form_tls_address`. Split DWARF is refused. Only the objects
+have been verified. See doc/aarch64_testing.md for linking and dsymutil.
 
 ### DWARF choices
 
@@ -491,6 +497,11 @@ The ELF reader selects relocations by machine, including AArch64
 ABS32 and ABS64 in debug sections.
 
 ### Differential check against llc
+
+On AArch64 Mach-O the script verifies objects with llvm-dwarfdump and
+compares named types, members, subprograms and file-scope variables
+from its text output. This is a narrower check than the ELF reader's
+comparison below. In particular it does not compare nesting or ranges.
 
 `scripts/dwarf_compare.py --llvm-bin DIR [--debugify] FILE.ll...` checks,
 for each input:

@@ -876,6 +876,12 @@ def main(argv: list[str] | None = None) -> None:
                 1,
                 f"{parser.prog}: error: specified codegen flags require ELF\n",
             )
+        if (
+            driver.name == "aarch64"
+            and object_format is ObjectFormat.MACHO
+            and args.split_dwarf_file is not None
+        ):
+            parser.exit(1, f"{parser.prog}: error: --split-dwarf-file requires ELF\n")
         llvm_module.name_unnamed_globals()
         addrsig = None
         if args.addrsig:

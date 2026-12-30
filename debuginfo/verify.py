@@ -284,11 +284,13 @@ def code_lines(assembly: str) -> list[str]:
     info must not change code")."""
     lines = []
     for line in assembly.splitlines():
-        if line.startswith(".section\t.debug_"):
+        if line.startswith((".section\t.debug_", ".section\t__DWARF,")):
             break
         if line.startswith(("\t.file\t", "\t.loc\t")):
             continue
-        if line.startswith(".Lfunc_begin") and line.endswith(":"):
+        if line.startswith(
+            (".Lfunc_begin", "Lfunc_begin", "Lfunc_end")
+        ) and line.endswith(":"):
             continue
         lines.append(line)
     return lines

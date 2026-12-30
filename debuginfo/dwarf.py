@@ -454,6 +454,7 @@ _OP: dict[str, int] = {
     "call_frame_cfa": 0x9C,
     "bit_piece": 0x9D,
     "implicit_value": 0x9E,
+    "form_tls_address": 0x9B,
     "stack_value": 0x9F,
     "addrx": 0xA1,
     "constx": 0xA2,

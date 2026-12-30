@@ -518,7 +518,10 @@ def aarch64_emit_function(
             called=info.called,
             begin=format.private_label(f"func_begin{function_number}"),
             end=func_end,
-            section=text_section,
+            # Mach-O atoms can move apart even inside the same text section.
+            section=name
+            if format.object_format is ObjectFormat.MACHO
+            else text_section,
             number=function_number,
         )
         out.write(f"{record.begin}:\n")

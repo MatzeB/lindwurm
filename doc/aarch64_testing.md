@@ -109,3 +109,28 @@ with `xcrun clang++ -arch arm64` and compare their output and status
 against llc. On Linux, object checks alone can confirm the personality
 and LSDA relocations in `__compact_unwind` and the type references in
 `__gcc_except_tab`. They cannot test the system unwinder.
+
+### Debug objects and the debug map on a Mac
+
+Only the arm64 Mach-O objects have been checked on Linux. On a Mac, keep
+the object at its original path until dsymutil has read the linker's
+debug map. From the checkout root with LLVM 23 on PATH, check a TLS
+variable and a subprogram from a separate object.
+
+```bash
+set -e
+out=$(mktemp -d)
+sed s/aarch64-unknown-linux-gnu/arm64-apple-macosx14.0/ \
+    test/debuginfo/aarch64.ll >"$out/counter.ll"
+python cg_test.py "$out/counter.ll" -o "$out/counter.s"
+clang -arch arm64 -c "$out/counter.s" -o "$out/counter.o"
+clang -arch arm64 -dynamiclib -undefined dynamic_lookup "$out/counter.o" -o "$out/libcounter.dylib"
+dsymutil --dump-debug-map "$out/libcounter.dylib"
+dsymutil "$out/libcounter.dylib" -o "$out/counter.dSYM"
+llvm-dwarfdump --verify "$out/counter.dSYM"
+llvm-dwarfdump --debug-info "$out/counter.dSYM"
+```
+
+Check that the map names counter.o and the dSYM has read_counter at its
+linked address, counter with DW_OP_form_tls_address, and limit at its
+data address. The compiler emits no linker debug-map records itself.

@@ -49,7 +49,7 @@ class DebugTarget(Protocol):
         `section`."""
         ...
 
-    def thread_local_offset(self, symbol: str) -> str | None:
-        """An address-sized directive for the offset of the thread-local
-        `symbol` in its module's block, or None where unsupported."""
+    def thread_local_location(self, symbol: str) -> tuple[str, int] | None:
+        """The address-sized constant directive and DWARF operator locating a
+        TLS variable, or None where unsupported."""
         ...
