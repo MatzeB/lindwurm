@@ -15,7 +15,7 @@ dynamic stack allocations sets its frame up at the entry.
 It then pushes the callee-saved registers frame layout chose and subtracts
 whatever else the frame needs; tearing down adds that back and pops
 them in reverse, the pops defining the values the returns and edges hand on.
-The spills and reloads the pushes and pops replace go (x86/callee_saves.py).
+The spills and reloads the pushes and pops replace go (regalloc/callee_saves.py).
 PUSH/POP and SUB/ADD expose their RSP and EFLAGS results to ordinary MIR
 verification; state operands/results preserve the frame-readiness dependency.
 Symbolic frame addresses become numeric displacements with explicit RSP/RBP
@@ -63,9 +63,7 @@ from mir.traits import UNSCHEDULED
 from mir.verify_registers import assigned_register
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
-from regalloc.liveness import compute_liveness
-
-from .callee_saves import (
+from regalloc.callee_saves import (
     CalleeSave,
     callee_saves,
     overlaps,
@@ -73,6 +71,9 @@ from .callee_saves import (
     remove_unused,
     saved_value,
 )
+from regalloc.liveness import compute_liveness
+
+from .callee_saves import X86_CALLEE_SAVE_HOOKS
 from .combine import operand_value
 from .combine import result as result_value
 from .frame import (
@@ -830,7 +831,10 @@ def _pushes(function: MIFunction) -> list[CalleeSave]:
     ]
     if not pushed:
         return []
-    saves = {save.slot: save for save in callee_saves(function, spill_slots(function))}
+    saves = {
+        save.slot: save
+        for save in callee_saves(function, spill_slots(function), X86_CALLEE_SAVE_HOOKS)
+    }
     pushes: list[CalleeSave] = []
     for slot in dict.fromkeys(pushed):
         save = saves.get(slot)
@@ -972,7 +976,7 @@ def x86_prologue_epilogue(
         invalidate_operation(setup)
         for push in pushes:
             remove_spills(slots[push.slot])
-            remove_unused(function, push.values)
+            remove_unused(function, push.values, X86_CALLEE_SAVE_HOOKS)
     if not function.frame_size and body_rsp is not None:
         _resolve_frame_addresses(function, body_rsp)
     function._frame_setup = None

@@ -25,9 +25,10 @@ from mir.mistate import StateType
 from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from mir_print.print import print_function
+from regalloc.callee_saves import callee_saves
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
-from x86.callee_saves import PUSH_ORDER, callee_saves
+from x86.callee_saves import PUSH_ORDER, X86_CALLEE_SAVE_HOOKS
 from x86.cost import estimate_layout_cost
 from x86.emit import x86_emit_function
 from x86.frame import spill_slots, stack_addresses, x86_layout_frame
@@ -379,7 +380,9 @@ def test_callee_saves_spilled_on_a_conditional_path_stay_spills(name: str) -> No
     # still use conditional stores and reloads instead of entry pushes.
     slots = spill_slots(function)
     conditional = [
-        save for save in callee_saves(function, slots) if save.slot.pushed is None
+        save
+        for save in callee_saves(function, slots, X86_CALLEE_SAVE_HOOKS)
+        if save.slot.pushed is None
     ]
     assert conditional
     assert all(
@@ -428,12 +431,12 @@ def test_values_carried_round_loops_are_recognized_and_removed() -> None:
         patch(
             "x86.frame._pushes",
             side_effect=lambda function, _policy, _analysis: callee_saves(
-                function, spill_slots(function)
+                function, spill_slots(function), X86_CALLEE_SAVE_HOOKS
             ),
         ),
     ):
         function = _laid_out(_BINARYTREES, "main")
-    saves = callee_saves(function, spill_slots(function))
+    saves = callee_saves(function, spill_slots(function), X86_CALLEE_SAVE_HOOKS)
     save = next(save for save in saves if save.register is R_R15)
     fixed = (function.entry(), function.exit())
     carried = [

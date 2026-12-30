@@ -449,7 +449,7 @@ The surrounding passes and callee-save value model make allocation tractable:
   allocator spills them under pressure, carries their stack slots across
   blocks, and reloads them into their original registers at the return.
   A spill slot that only ever holds such a value becomes a push in the
-  prologue and pops in the epilogues (`x86/callee_saves.py`).
+  prologue and pops in the epilogues (`regalloc/callee_saves.py`).
 - **Edge moves** (`scheduler/edge_moves.py`) that register allocation left in
   a split edge block move in front of the predecessor's branch where that is
   free to do, so that block layout can forward the emptied block. Each hoist

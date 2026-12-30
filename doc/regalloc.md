@@ -2128,3 +2128,29 @@ high-pressure code. The lookahead makes allocation several times slower on
 small inputs and costs memory for its cached events and slot-interference
 sets; very large high-pressure functions deserve profiling. Numbers are in
 `doc/benchmark_log.md`.
+
+## Callee-saved registers in the prologue
+
+The allocator treats what a callee-saved register held on entry like any
+other value: it stays in its register until pressure spills it, and a
+reload brings it back before a return. Where a spill slot only ever holds
+that value, the target's prologue can save the register there instead and
+its epilogues restore it (x86 pushes and pops, doc/x86_isel.md, "Pushing
+callee-saved registers"); regalloc/callee_saves.py finds such slots and
+then removes the spills, reloads and copies the saves replace.
+
+`callee_saves()` finds the slots. The values holding a register's
+caller's value are the entry argument, copies of such values, block arguments
+every incoming edge feeds one, and reloads of slots that nothing but such
+values is stored to. Loops carry the value through block arguments that the
+back edges feed from each other, so the set is found optimistically, as
+the greatest fixed point: every copy-like value belongs until one of its
+inputs does not. A spill slot is one node in that dependency graph. Its
+stores feed it and its reloads read it. A slot all of whose stores store
+members is that register's save slot.
+
+What it needs of a target is a record of values and queries,
+`CalleeSaveHooks`: the registers in save order, whether a value fills a
+whole such register, the source of a register copy, and the value a spill
+stores and a reload defines. Removing a spill needs nothing more: the
+spill's state result is replaced by its state input (mir/mistate.py).

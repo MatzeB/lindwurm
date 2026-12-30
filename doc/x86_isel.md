@@ -3167,7 +3167,7 @@ this hook.
   (`PRESERVE_NONE_CALL_CLOBBERS`), so a C function calling one saves them
   in its prologue and spills what lives across the call, as llc does.
   The registers a function saves for its caller are derived from its exit
-  block's arguments (`saved_registers()` in x86/callee_saves.py): push and
+  block's arguments (`saved_registers()` in regalloc/callee_saves.py): push and
   pop slots, unwind rows and `UNREACHABLE_KEEP` (whose other operands read an
   uncommitted ARBITRARY) follow them, and the R12 to R15 a preserve_none
   function receives arguments in are no caller's values. Variadic
@@ -3982,16 +3982,10 @@ epilogue do the same as those spills and reloads, and move the stack pointer
 besides: `lea_flags` in `test/x86/calls/invoke_lea_flags.ll` went from a `sub`, three
 stores, three loads and an `add` per return to three pushes and three pops.
 
-`x86/callee_saves.py` finds the slots. The values holding a register's
-caller's value are the entry argument, copies of such values, block arguments
-every incoming edge feeds one, and reloads of slots that nothing but such
-values is stored to. Loops carry the value through block arguments that the
-back edges feed from each other, so the set is found optimistically, as
-the greatest fixed point: every copy-like value belongs until one of its
-inputs does not. A spill slot is one node in that dependency graph. Its
-stores feed it and its reloads read it. A slot all of whose stores store
-members is that register's
-save slot. When no other access uses the slot, frame layout
+`regalloc/callee_saves.py` finds the slots (doc/regalloc.md, "Callee-saved
+registers in the prologue"), with x86's registers and instructions from
+`X86_CALLEE_SAVE_HOOKS` (x86/callee_saves.py). When no other access uses the
+slot, frame layout
 (`_pushes()` in `x86/frame.py`) pushes the register, and places the slots
 at the top of the frame, below a frame record if present and otherwise below
 the return address, in LLVM's order (RBP, R15, R14, R13, R12, RBX). A frame

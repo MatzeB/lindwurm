@@ -55,8 +55,9 @@ from mir.mioperation import (
 from mir.notes import Notes
 from mir.registers import Register, assigned_register
 from mir.traits import NO_CODE, UNSCHEDULED
+from regalloc.callee_saves import saved_registers
 
-from .callee_saves import PUSH_ORDER, saved_registers
+from .callee_saves import PUSH_ORDER, X86_CALLEE_SAVE_HOOKS
 from .combine import operand_value, result
 from .conditional_tails import conditional_tails
 from .gen.instructions import (
@@ -665,7 +666,7 @@ def cfi_rows(function: MIFunction, layout: list[Block]) -> CFIRows:
     assert function.has_property(BLOCKS_LAYOUTED)
     rows = CFIRows()
     at_entry, steps = _states_at_entry(function)
-    kept = saved_registers(function)
+    kept = saved_registers(function, X86_CALLEE_SAVE_HOOKS)
     emitted = _INITIAL_ROW
     for block in layout:
         state = at_entry.get(block)

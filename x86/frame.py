@@ -40,11 +40,18 @@ from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
+from regalloc.callee_saves import (
+    CalleeSave,
+    SpillSlot,
+    callee_saves,
+    overlaps,
+    saved_value,
+)
 from regalloc.liveness import compute_liveness
 from regalloc.stack_coloring import StackColor, color_stack_objects
 from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
 
-from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_value
+from .callee_saves import X86_CALLEE_SAVE_HOOKS
 from .combine import result
 from .gen.instructions import I_LEA32r, I_LEA64_32r, I_LEA64r, I_MOV64mr, I_MOV64rm
 from .gen.registers import R_EFLAGS, R_RBP, R_RSP
@@ -413,7 +420,7 @@ def _pushes(
     slots = spill_slots(function)
     saves = [
         save
-        for save in callee_saves(function, slots)
+        for save in callee_saves(function, slots, X86_CALLEE_SAVE_HOOKS)
         if not (policy.has_frame_pointer and save.register is R_RBP)
     ]
     if not saves:

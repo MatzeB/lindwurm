@@ -1,5 +1,5 @@
 ; Callee-saved registers the allocator spills become pushes in the prologue
-; and pops in every epilogue (x86/callee_saves.py, doc/x86_isel.md). Values
+; and pops in every epilogue (regalloc/callee_saves.py, doc/x86_isel.md). Values
 ; live across a call in a loop get callee-saved registers.
 
 declare i64 @g(i64)

@@ -324,7 +324,7 @@ offset from the CFA, which covers pushes, spill slots, the frame pointer's
 save slot and slots addressed through RBP alike.
 
 The callee-saved registers are those the function's convention keeps, read
-from its exit block's arguments (`saved_registers()` in x86/callee_saves.py):
+from its exit block's arguments (`saved_registers()` in regalloc/callee_saves.py):
 all of RBX, RBP and R12 to R15 for C, RBP alone for preserve_none, whose
 callers expect the others changed. The rows leave the others at the CIE's
 rule, with no directive, as llc's do, and a call where one is lost is no
