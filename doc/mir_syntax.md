@@ -157,10 +157,10 @@ Operations use an imported alias and a dialect spelling: `g.iconst`,
 below lists their canonical spellings. It includes generic helpers defined in
 `mir/`, LLVM-style operations in `isel/generic_ops.py`, and lowering-only
 extensions in `isel/generic_ext_ops.py`. The latter defines `add_carry`,
-`sub_borrow`, `umul_high`, `join_integers`, `extract_integer`, `zext_in_reg`,
-`sext_in_reg`, `bit_test`, `jump_table`, the prepared byte-GEP `ptr_add`, and
-the base/index/scale `gather` form, and `fma` with three same-type
-floating-point operands and a result of that type. On `fma`, the optional
+`sub_borrow`, `umul_high`, `smul_high`, `join_integers`, `extract_integer`,
+`zext_in_reg`, `sext_in_reg`, `bit_test`, `jump_table`, the prepared
+byte-GEP `ptr_add`, and the base/index/scale `gather` form, and `fma` with
+three same-type floating-point operands and a result of that type. On `fma`, the optional
 boolean `negate_product` and `negate_addend` fields set the signs before
 the single rounding, and `flags` holds fast-math flags.
 They share the same `generic` dialect, aliases and property syntax; there is
@@ -249,6 +249,7 @@ no separate extension dialect or import directive.
 | `g.trunc` |
 | `g.udiv` |
 | `g.umul_high` |
+| `g.smul_high` |
 | `g.uitofp` |
 | `g.undef` |
 | `g.unreachable` |
@@ -433,7 +434,9 @@ Integer-pair and carry operations are defined in `isel/generic_ext_ops.py`.
 Integer pairs use `%pair:llvm<i128> = g.join_integers %low, %high`, with i64
 operands in low-to-high order. `g.extract_integer [indices=(0)] %pair` returns the low i64 word;
 index 1 returns the high word. `g.umul_high %a, %b` returns the upper half
-of the unsigned product at its operands' width; x86 currently selects i64.
+of the unsigned product at its operands' width; x86 and AArch64 select
+i64. `g.smul_high` is the same for the signed product, which only AArch64
+selects (`WideIntegerPolicy.signed_high`).
 `%s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %ci` returns `a + b + ci`
 and its carry out, `g.sub_borrow` `a - b - ci` and its borrow out.
 See [wide integer legalization](wide_integers.md).

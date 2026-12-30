@@ -68,7 +68,11 @@ join still read would have two readers and could not fold into the other.
   folds away, and x86 takes the low product from the `mul` that computes
   the high half, so `zext(a) * zext(b)` is one `mul`. Wider products accumulate
   the low and high partial products in schoolbook rows. The final
-  carry and partial products above the result width are discarded.
+  carry and partial products above the result width are discarded. A
+  target that selects the signed high half says so (`signed_high`): a
+  product of two factors whose high limbs only copy their low limbs'
+  signs, as of `sext(a) * sext(b)`, is then the low product and
+  `g.smul_high`, AArch64's MUL and SMULH.
 - Equality xors the limbs and ors the differences together, in a chain,
   then compares that with zero once, as LLVM does for every expanded width;
   the halves give LLVM a tree of the same operations. Two limbs used to

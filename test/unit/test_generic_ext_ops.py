@@ -22,6 +22,7 @@ EXTENSIONS = {
     "I_ZExtInReg": "zext_in_reg",
     "I_SExtInReg": "sext_in_reg",
     "I_UMulHigh": "umul_high",
+    "I_SMulHigh": "smul_high",
     "I_JoinIntegers": "join_integers",
     "I_ExtractInteger": "extract_integer",
     "I_BitTest": "bit_test",

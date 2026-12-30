@@ -93,6 +93,9 @@ I_ExtractInteger = _name("extract_integer", properties_type=IndicesProperties)
 
 # Upper half of the unsigned product of two equal-width integer operands.
 I_UMulHigh = _name("umul_high")
+# The same of the signed product, for a target whose wide-integer policy
+# says it selects it (`WideIntegerPolicy.signed_high`).
+I_SMulHigh = _name("smul_high")
 
 
 # A link of a carry chain, LLVM's UADDO_CARRY and USUBO_CARRY: `a + b +

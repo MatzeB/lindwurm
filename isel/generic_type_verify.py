@@ -208,7 +208,7 @@ def _widened(ctx: VerifyContext, shape: _Shape, *, result: bool) -> bool:
         values.append(operation.results[0])
     if not any(isinstance(value.type, LegalizedScalarType) for value in values):
         return False
-    # g.umul_high has no width of its own.
+    # g.umul_high and g.smul_high have no width of their own.
     width = getattr(
         operation.properties, "operation_bits", None
     ) or implied_operation_bits(operation)
@@ -585,6 +585,7 @@ _CHECKS: dict[object, Callable[[VerifyContext, Operation], None]] = {
             ops.I_Or,
             ops.I_Xor,
             ext.I_UMulHigh,
+            ext.I_SMulHigh,
             *_FLOAT_BINARY,
         ),
         _check_binary,

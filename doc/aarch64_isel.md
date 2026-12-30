@@ -291,6 +291,10 @@ fast shifted-register forms also cover two successive additions or
 subtractions with shifts of at most four. Keep multiplication when
 none of these decompositions applies.
 
+A product wider than a register takes the high half of a 64-bit product
+from UMULH, or from SMULH when both factors are sign extended, and adds
+the cross products with MADD, as llc does.
+
 ADD, SUB and CMP can absorb extension of a byte, halfword or word in
 their second operand, optionally followed by a left shift of up to four.
 Recognize explicit extensions and low masks.

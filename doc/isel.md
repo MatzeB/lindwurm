@@ -1343,8 +1343,8 @@ constraints, independently allocated for each operation; it has no attribute
 dictionary or origin chain. This covers:
 
 - `return`, `unreachable`, `jump_table`, and `indirect_br`;
-- `bit_test`, `bswap`, `ptr_add`, `join_integers`, `umul_high`, `add_carry`,
-  and `sub_borrow`;
+- `bit_test`, `bswap`, `ptr_add`, `join_integers`, `umul_high`,
+  `smul_high`, `add_carry`, and `sub_borrow`;
 - `extract_element`, `insert_element`, and `shuffle_vector` (including its
   mask operand);
 - `freeze` and `va_arg`;

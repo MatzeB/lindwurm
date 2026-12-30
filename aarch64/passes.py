@@ -26,7 +26,7 @@ from isel.phases import GenericPhase
 from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
 from isel.switch import SwitchLoweringPolicy
-from isel.wide_integers import lower_wide_integers
+from isel.wide_integers import WideIntegerPolicy, lower_wide_integers
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr
 from llvm_ir.types import IntegerType
 from mir.critical_edges import split_critical_edges
@@ -175,6 +175,9 @@ def lower_aarch64_intrinsics(function: MIFunction) -> None:
     )
 
 
+# SMULH gives the high limb of a product of two sign-extended limbs.
+_WIDE_INTEGERS = WideIntegerPolicy(signed_high=True)
+
 _SWITCH_POLICY = SwitchLoweringPolicy(
     # Counted in clusters as LLVM does; llc makes a table of ten cases.
     min_jump_table_cases=10,
@@ -220,6 +223,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(
             lower_wide_integers,
             StageContext.mir,
+            lambda _: (_WIDE_INTEGERS,),
             phase=GenericPhase.WIDE_INTEGERS_LOWERED,
         ),
         Stage(plan_aarch64_abi, StageContext.mir, role=StageRole.PLAN_ABI),

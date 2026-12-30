@@ -51,6 +51,7 @@ from isel.generic_ext_ops import (
     I_ExtractInteger,
     I_JoinIntegers,
     I_PtrAdd,
+    I_SMulHigh,
     I_SubBorrow,
     I_UMulHigh,
     I_WideCompare,
@@ -99,9 +100,12 @@ class WideIntegerPolicy:
     """Target choices for lower_wide_integers(). `carry_operations`: the
     target selects g.add_carry and g.sub_borrow on i64 limbs, as x86 does
     with `adc` and `sbb`, and g.wide_compare, an ordered comparison as a
-    chain of them that ends in a condition."""
+    chain of them that ends in a condition. `signed_high`: it selects
+    g.smul_high, which takes the high limb of a product of two sign
+    extended limbs, as AArch64 does with SMULH."""
 
     carry_operations: bool = False
+    signed_high: bool = False
 
 
 # Comparison carries, which every target selects.
@@ -796,6 +800,15 @@ def _i128_signed_product(
     return result, overflow
 
 
+def _sign_copy(high: Value, low: Value) -> bool:
+    """Whether the limb `high` copies the sign of `low`, as a sign extension
+    makes it."""
+    if not g.matches(high, ops.I_AShr):
+        return False
+    source, amount = g.data_inputs(g.operation(high))
+    return source is low and g.int_constant(amount) == 63
+
+
 def _multiply(
     operation: Operation, lhs: Value, rhs: Value, policy: WideIntegerPolicy
 ) -> Value:
@@ -809,6 +822,9 @@ def _multiply(
     lo, hi = _parts(block, lhs)
     rlo, rhi = _parts(block, rhs)
     low = build_value(block, ops.I_Mul, _LIMB, (lo, rlo), BinOpProperties())
+    if policy.signed_high and _sign_copy(hi, lo) and _sign_copy(rhi, rlo):
+        high = build_value(block, I_SMulHigh, _LIMB, (lo, rlo), MIOperationProperties())
+        return _join(operation, [low, high])
     # Only the low 128 bits matter: the high*high product falls outside.
     high = build_value(block, I_UMulHigh, _LIMB, (lo, rlo), MIOperationProperties())
     cross1 = build_value(block, ops.I_Mul, _LIMB, (lo, rhi), BinOpProperties())

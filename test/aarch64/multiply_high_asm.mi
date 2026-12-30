@@ -1,0 +1,241 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i128 @mul_i128(i128, i128)
+declare i128 @mul_i128_constant(i128)
+declare void @mul_i256(ptr, ptr, ptr)
+declare i64 @umulh(i64, i64)
+declare i64 @smulh(i64, i64)
+declare i64 @mixed_high(i64, i64)
+declare i128 @smul_wide(i64, i64)
+declare i128 @umul_wide(i64, i64)
+declare void @mul_i96(ptr, ptr, ptr)
+}
+g = import generic
+func @mul_i128 {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// mul_i128:
+// 	.cfi_startproc
+// 	madd	x4, x0, x2, xzr
+// 	umulh	x5, x0, x2
+// 	madd	x0, x0, x3, x5
+// 	madd	x1, x1, x2, x0
+// 	mov	x0, x4
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mul_i128_constant {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:llvm<i128> = g.iconst [1000000007]
+    %r:llvm<i128> = g.mul %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// mul_i128_constant:
+// 	.cfi_startproc
+// 	movz	w2, #51719
+// 	movk	w2, #15258, lsl #16
+// 	umulh	x3, x0, x2
+// 	madd	x1, x1, x2, x3
+// 	madd	x0, x0, x2, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mul_i256 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %a:llvm<i256>, %1:state = g.load %pa, %0
+    %b:llvm<i256>, %2:state = g.load %pb, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<i256> = g.mul %a, %b
+    %4:state = g.store %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// mul_i256:
+// 	.cfi_startproc
+// 	str	x19, [sp, #-16]!
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset w19, -16
+// 	ldp	x3, x4, [x1]
+// 	ldp	x5, x1, [x1, #16]
+// 	ldp	x6, x7, [x2]
+// 	ldp	x8, x2, [x2, #16]
+// 	madd	x9, x3, x6, xzr
+// 	str	x9, [x0]
+// 	madd	x9, x3, x7, xzr
+// 	umulh	x10, x3, x6
+// 	add	x10, x9, x10
+// 	madd	x11, x4, x6, x10
+// 	str	x11, [x0, #8]
+// 	madd	x12, x3, x8, xzr
+// 	umulh	x13, x3, x7
+// 	add	x13, x12, x13
+// 	cmp	x10, x9
+// 	csinc	x9, x13, x13, hs
+// 	madd	x14, x4, x7, x9
+// 	cmp	x11, x10
+// 	csinc	x10, x14, x14, hs
+// 	umulh	x11, x4, x6
+// 	add	x11, x10, x11
+// 	madd	x15, x5, x6, x11
+// 	str	x15, [x0, #16]
+// 	umulh	x19, x3, x8
+// 	madd	x3, x3, x2, x19
+// 	cmp	x13, x12
+// 	ccmp	x9, x13, #0, hs
+// 	csinc	x3, x3, x3, hs
+// 	madd	x8, x4, x8, x3
+// 	cmp	x14, x9
+// 	ccmp	x10, x14, #0, hs
+// 	csinc	x8, x8, x8, hs
+// 	umulh	x4, x4, x7
+// 	add	x8, x8, x4
+// 	cmp	x11, x10
+// 	csinc	x8, x8, x8, hs
+// 	madd	x7, x5, x7, x8
+// 	cmp	x15, x11
+// 	csinc	x7, x7, x7, hs
+// 	umulh	x5, x5, x6
+// 	add	x7, x7, x5
+// 	madd	x1, x1, x6, x7
+// 	str	x1, [x0, #24]
+// 	ldr	x19, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umulh {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %1:llvm<i128> = g.iconst [64]
+    %h:llvm<i128> = g.lshr %m, %1
+    %t:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// umulh:
+// 	.cfi_startproc
+// 	umulh	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smulh {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i128> = g.sext %a
+    %y:llvm<i128> = g.sext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %1:llvm<i128> = g.iconst [64]
+    %h:llvm<i128> = g.ashr %m, %1
+    %t:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// smulh:
+// 	.cfi_startproc
+// 	smulh	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed_high {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i128> = g.sext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    %1:llvm<i128> = g.iconst [64]
+    %h:llvm<i128> = g.lshr %m, %1
+    %t:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mixed_high:
+// 	.cfi_startproc
+// 	umulh	x2, x0, x1
+// 	sbfm	x0, x0, #63, #63
+// 	madd	x0, x0, x1, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smul_wide {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i128> = g.sext %a
+    %y:llvm<i128> = g.sext %b
+    %m:llvm<i128> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// smul_wide:
+// 	.cfi_startproc
+// 	madd	x2, x0, x1, xzr
+// 	smulh	x1, x0, x1
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umul_wide {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %m:llvm<i128> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// umul_wide:
+// 	.cfi_startproc
+// 	madd	x2, x0, x1, xzr
+// 	umulh	x1, x0, x1
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mul_i96 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %a:llvm<i96>, %1:state = g.load %pa, %0
+    %b:llvm<i96>, %2:state = g.load %pb, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<i96> = g.mul %a, %b
+    %4:state = g.store %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// mul_i96:
+// 	.cfi_startproc
+// 	ldr	x3, [x1]
+// 	ldr	w1, [x1, #8]
+// 	ldr	x4, [x2]
+// 	ldr	w2, [x2, #8]
+// 	madd	x5, x3, x4, xzr
+// 	str	x5, [x0]
+// 	umulh	x5, x3, x4
+// 	and	x2, x2, #0xffffffff
+// 	madd	x3, x3, x2, x5
+// 	and	x1, x1, #0xffffffff
+// 	madd	x1, x1, x4, x3
+// 	and	x1, x1, #0xffffffff
+// 	str	w1, [x0, #8]
+// 	ret
+// 	.cfi_endproc
+// ```

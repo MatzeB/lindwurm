@@ -15,7 +15,13 @@ from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
 from isel.extensions import ExtensionKind
-from isel.generic_ext_ops import I_JoinIntegers, I_JumpTable, I_PtrAdd
+from isel.generic_ext_ops import (
+    I_JoinIntegers,
+    I_JumpTable,
+    I_PtrAdd,
+    I_SMulHigh,
+    I_UMulHigh,
+)
 from isel.generic_print import type_text
 from isel.isel import (
     Forward,
@@ -1332,6 +1338,8 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     **dict.fromkeys(_REG, _binary),
     **dict.fromkeys(_SHIFT, _shift),
     ops.I_Mul: _multiply,
+    I_UMulHigh: lambda ctx, op: _instruction(ctx, i.I_UMULHrr, *g.data_inputs(op)),
+    I_SMulHigh: lambda ctx, op: _instruction(ctx, i.I_SMULHrr, *g.data_inputs(op)),
     **dict.fromkeys(_DIVISION, _divide),
     ops.I_Freeze: lambda _ctx, op: Forward(op.operands[0].value),
     ops.I_PtrToInt: _cast,
