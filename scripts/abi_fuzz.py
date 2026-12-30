@@ -859,6 +859,137 @@ def check_boolean(w: Writer, case: Case, where: str) -> None:
     check_words(w, label, 0, 8, result, case.salt & 1, signed=False)
 
 
+# Widths an AArch64 caller or callee extends to 32 bits at most, leaving
+# the upper half of X open (AAPCS64), and how the other side reads them.
+DIRTY_BITS = (1, 2, 7, 8, 9, 16, 17, 24, 31)
+DIRTY_SHAPES = ("zext", "sext", "zext32", "sext32", "select", "phi", "freeze")
+
+
+@dataclass(slots=True)
+class DirtyProbe:
+    """A narrow value in a register whose upper bits are dirty, as far as
+    the ABI allows: a result declared `zeroext` or `signext` is extended to
+    32 bits only, a plain argument not at all."""
+
+    bits: int
+    attribute: str  # "", "zeroext" or "signext"
+    value: int
+    register: int  # all of X as the sender leaves it
+    shapes: list[str]
+
+    @property
+    def text(self) -> str:
+        """As a result type: the attribute first."""
+        prefix = f"{self.attribute} " if self.attribute else ""
+        return f"{prefix}i{self.bits}"
+
+    @property
+    def parameter(self) -> str:
+        """As a parameter type: the attribute after the type."""
+        return f"i{self.bits} {self.attribute}".rstrip()
+
+
+def dirty_probe(case: Case, *, result: bool) -> DirtyProbe:
+    rng = random.Random(f"dirty/{'result' if result else 'argument'}/{case.salt}")  # noqa: S311
+    bits = rng.choice(DIRTY_BITS)
+    attributes = ("zeroext", "signext") if result else ("", "zeroext", "signext")
+    attribute = rng.choice(attributes)
+    value = rng.getrandbits(bits)
+    if attribute:
+        low = value
+        if attribute == "signext" and value >> (bits - 1):
+            low = (value - (1 << bits)) & 0xFFFFFFFF
+        register = low | (rng.getrandbits(32) | 1) << 32
+    else:
+        register = value | (rng.getrandbits(64 - bits) | 1) << bits
+    shapes = rng.sample(DIRTY_SHAPES, 3)
+    return DirtyProbe(bits, attribute, value, register & (1 << 64) - 1, shapes)
+
+
+def _signed64(value: int) -> int:
+    value &= (1 << 64) - 1
+    return value - (1 << 64) if value >> 63 else value
+
+
+def read_dirty(w: Writer, probe: DirtyProbe, operand: str, where: str) -> None:
+    """Read the narrow `operand` in the probe's shapes, each of which needs
+    all of X, and report a wrong value."""
+    n = probe.bits
+    narrow = f"i{n} {operand}"
+    signed = probe.value - (1 << n) if probe.value >> (n - 1) else probe.value
+    for lane, shape in enumerate(probe.shapes):
+        if shape == "zext":
+            got, want = w.value(f"zext {narrow} to i64"), probe.value
+        elif shape == "sext":
+            got, want = w.value(f"sext {narrow} to i64"), signed
+        elif shape == "zext32":
+            word = w.value(f"zext {narrow} to i32")
+            got, want = w.value(f"zext i32 {word} to i64"), probe.value
+        elif shape == "sext32":
+            word = w.value(f"sext {narrow} to i32")
+            got, want = w.value(f"zext i32 {word} to i64"), signed & 0xFFFFFFFF
+        elif shape == "freeze":
+            frozen = w.value(f"freeze {narrow}")
+            got, want = w.value(f"zext i{n} {frozen} to i64"), probe.value
+        else:
+            flag = w.constant_global(integer(8), "1")
+            byte = w.value(f"load volatile i8, ptr {flag}")
+            condition = w.value(f"trunc i8 {byte} to i1")
+            if shape == "select":
+                chosen = w.value(f"select i1 {condition}, {narrow}, i{n} 0")
+            else:
+                label = f"{w.prefix}.dirty{lane}"
+                w.emit(f"br i1 {condition}, label %{label}.a, label %{label}.b")
+                w.lines += [
+                    f"{label}.a:",
+                    f"  br label %{label}.e",
+                    f"{label}.b:",
+                    f"  br label %{label}.e",
+                    f"{label}.e:",
+                ]
+                chosen = w.value(
+                    f"phi i{n} [ {operand}, %{label}.a ], [ 0, %{label}.b ]"
+                )
+            got, want = w.value(f"sext i{n} {chosen} to i64"), signed
+        name = w.text_global(f"{where} dirty {probe.text} {shape}")
+        w.emit(
+            f"call void @abi_check(ptr {name}, i32 {lane}, i64 {got}, "
+            f"i64 {_signed64(want)})"
+        )
+
+
+def dirty_callee(case: Case) -> str:
+    """The callee module's side of both probes: a result left dirty above
+    its extension, and a narrow argument read from a dirty register."""
+    if case.cpu not in AARCH64_CPUS:
+        return ""
+    n = case.number
+    result = dirty_probe(case, result=True)
+    argument = dirty_probe(case, result=False)
+    w = Writer(f"da{n}", random.Random(0))  # noqa: S311
+    read_dirty(w, argument, "%x", f"case {n} callee")
+    body = "\n".join(w.lines)
+    return (
+        f"define i64 @dirty_result{n}() #0 {{\n"
+        f"  ret i64 {_signed64(result.register)}\n}}\n\n"
+        + "\n".join(w.globals)
+        + f"\ndefine void @dirty_argument{n}({argument.parameter} %x) #0 {{\n"
+        f"{body}\n  ret void\n}}\n\n"
+    )
+
+
+def check_dirty(w: Writer, case: Case, where: str) -> None:
+    """The caller module's side of both probes (`dirty_callee()`)."""
+    n = case.number
+    result = dirty_probe(case, result=True)
+    argument = dirty_probe(case, result=False)
+    w.globals.append(f"declare {result.text} @dirty_result{n}()")
+    w.globals.append(f"declare void @dirty_argument{n}(i64)")
+    value = w.value(f"call {result.text} @dirty_result{n}()")
+    read_dirty(w, result, value, where)
+    w.emit(f"call void @dirty_argument{n}(i64 {_signed64(argument.register)})")
+
+
 def callee_module(case: Case) -> str:
     """The module that defines the function."""
     w = Writer(f"g{case.number}", random.Random(f"callee/{case.salt}"))  # noqa: S311
@@ -900,6 +1031,7 @@ def callee_module(case: Case) -> str:
         + f"\n\ndefine {case.convention} {result_type(case, attributes=True)} "
         f"@f{number}({definition_parameters(case)}) #0 {{\n{body}\n}}\n\n"
         + boolean_probe(case)
+        + dirty_callee(case)
         + f"attributes #0 = {{ {case.function_attributes} }}\n"
     )
 
@@ -993,6 +1125,7 @@ def caller_module(case: Case) -> str:
         check_value(w, argument, slot, where)
     if case.cpu in AARCH64_CPUS:
         check_boolean(w, case, where)
+        check_dirty(w, case, where)
     else:
         w.emit(f"call void @abi_x87(ptr {w.text_global(where + ' x87 stack')})")
     w.emit("ret void")

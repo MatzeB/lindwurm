@@ -93,6 +93,16 @@ the whole ABI byte, as a C caller can. An `i1` comparison on both sides
 would discard the bits under test. The probe covers a register argument,
 a stack argument and a return value.
 
+Each AArch64 case also passes a narrow integer in a register whose open
+bits are dirty, in both directions, since AAPCS64 leaves them to the
+sender and both compilers write clean W registers themselves. The sending
+module declares the value as `i64`: a result the receiver declares
+`zeroext` or `signext` comes extended to 32 bits with garbage above, a
+plain argument with garbage above its width, an extended one again with
+garbage above bit 31. The receiver reads it in three ways that need all
+of X: extensions to `i64`, through `i32`, a select, a block argument and
+a `freeze` (`dirty_probe()`).
+
 `test/unit/test_abi_fuzz.py` runs a few fixed cases; longer runs are made by
 hand after a change to a calling convention, to call lowering or to
 argument legalization. preserve_none is not stable between versions of LLVM
