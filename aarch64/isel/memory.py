@@ -485,8 +485,6 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
         forms = (FLOAT_LOADS if load else FLOAT_STORES)[bits]
     elif signed:
         forms = SIGNED_LOADS[bits, _width(dest)]
-    elif is_float_value(data) and not zero:
-        forms = (FLOAT_LOADS if load else FLOAT_STORES)[bits]
     else:
         forms = (LOADS if load else STORES)[bits]
     pointer = op.operands[0 if load else 1].value
