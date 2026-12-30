@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes, call_return_attributes
@@ -74,6 +74,33 @@ def sret_index(attributes: Sequence[tuple[Attribute, ...]]) -> int | None:
     )
 
 
+def _guard_slot(alloca: Operation) -> bool:
+    """Whether `alloca` is the stack protector's slot, whose address no
+    callee can have (llvm_transform/stack_protector.py), as llc lets such a
+    function jump: it is the slot operand of exactly one
+    `llvm.stackprotector` call, which stores the guard into it, and
+    otherwise only the address of loads. Stored, passed to a call, on an
+    edge or used any other way, it is an alloca like the others."""
+    protector = 0
+    for use in g.data_uses(alloca):
+        if not isinstance(use, OpOperand):
+            return False
+        user = use.owner
+        if user.name is generic_ops.I_Load and use is user.operands[0]:
+            continue
+        if (
+            user.name is generic_ops.I_BuiltinCall
+            and user.props(generic_ops.BuiltinCallProperties).callee_name
+            == "llvm.stackprotector"
+            and use is user.operands[1]
+            and user.operands[0].value is not alloca
+        ):
+            protector += 1
+            continue
+        return False
+    return protector == 1
+
+
 def tail_call_obstacle(
     function: MIFunction,
     block: Block,
@@ -98,7 +125,7 @@ def tail_call_obstacle(
     A plain or `tail` call declines any function with an alloca, because
     its storage must remain alive until the callee has returned; the
     `musttail` marker promises that the callee does not access it, as
-    `tail` does.
+    `tail` does. The stack protector's slot does not count.
     """
     properties = g.call_properties(call)
     musttail = properties.tail_kind is TailCallKind.MUSTTAIL
@@ -160,7 +187,9 @@ def tail_call_obstacle(
     ):
         return "an indirect callee has another calling convention"
     if not musttail and any(
-        inst.name is generic_ops.I_Alloca for b in function for inst in b
+        inst.name is generic_ops.I_Alloca and not _guard_slot(inst)
+        for b in function
+        for inst in b
     ):
         return "the function has an alloca"
     unsupported = {"inalloca", "preallocated"}

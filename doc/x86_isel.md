@@ -3251,7 +3251,9 @@ this hook.
   every call but a `musttail` one does, as in llc's `LowerCall()`
   (`tail_calls` in the policy). The checks every target shares are in
   isel/tail_calls.py (`tail_call_obstacle()`), those of x86 in
-  `_tail_call_obstacle()`. A `zeroext` or `signext` result the caller
+  `_tail_call_obstacle()`. The stack protector's slot, which only the
+  protector reads, is no alloca in this sense: a protected function checks
+  its guard and jumps, as llc's does. A `zeroext` or `signext` result the caller
   promises must be the callee's promise too only for an i1, whose whole
   byte callers may trust; an i8 or i16 one jumps whatever its callee
   promises, where llc calls, because x86 callers, ours, llc's and GCC's,
