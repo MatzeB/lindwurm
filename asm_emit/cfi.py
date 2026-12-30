@@ -3,7 +3,8 @@
 A target's unwind analysis says which directives go where in a laid-out
 function (`CFIRows`); each directive is a `CFIDirective` of a `CFIKind`,
 which the emitter writes with the target's spelling of registers. How the
-rows are found is the target's (x86/unwind.py, doc/x86_unwind.md).
+rows are found is asm_emit/unwind_rows.py (doc/unwind_rows.md), with what
+the target says of its instructions.
 """
 
 from __future__ import annotations

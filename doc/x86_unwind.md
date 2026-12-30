@@ -236,8 +236,10 @@ stack maps for garbage-collected languages want the same. See
 ## Reading the rows off the final code
 
 The rows are not carried through the passes, as LLVM's `CFI_INSTRUCTION`s
-are: they are an analysis of the final MIR, `cfi_rows()` in x86/unwind.py,
-which the emitter runs on a function with tables as it writes it. LLVM needs
+are: they are an analysis of the final MIR, `cfi_rows()` in
+asm_emit/unwind_rows.py (doc/unwind_rows.md) with the x86 classifiers of
+x86/unwind.py, which the emitter runs on a function with tables as it
+writes it. LLVM needs
 the instructions because its rows record frame lowering's decisions, which
 later passes could not recover. Ours follow from what the code does: how it
 moves RSP and RBP, and what it copies, stores, reloads, pushes and pops.

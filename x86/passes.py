@@ -237,7 +237,7 @@ def x86_merge_identical_blocks(
             common_tails,
             common_tail_frequency,
             partial(_block_visits, function),
-            unwind_state_after,
+            partial(unwind_state_after, function),
             make_jump,
         )
     removed = merge_identical_blocks(
