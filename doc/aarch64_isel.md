@@ -337,8 +337,8 @@ example for division by a nonzero constant. Carry parallel loads, joins
 and volatile ordering through scheduling. Ordered divisions pass state
 through. An unordered division has no state result to select.
 Accept byte, halfword, word and doubleword transfers, including pointers
-in the default address space. Refuse atomics and, under strict alignment,
-unaligned transfers. No addressing mode writes back the base yet.
+in the default address space. Refuse, under strict alignment, unaligned
+transfers. No addressing mode writes back the base yet.
 
 Round integer memory widths up to whole bytes. A single transfer uses
 the shared scalar legalizer, which clears padding bits on stores. Loads
@@ -471,6 +471,18 @@ the branch itself in four-byte units. If a signed offset overflows
 (14 bits for TBZ and TBNZ, 19 for the other conditional branches),
 invert the condition over a B. Recompute positions until no branch grows.
 Refuse a B outside signed 26-bit reach until there is a long jump sequence.
+
+### Atomic operations
+
+The instructions are those llc takes with LSE (`aarch64/atomics.py`). An
+unordered or monotonic load or store is a plain transfer with every
+addressing mode. An acquire load is LDAPR where the processor has RCPC,
+LDAR otherwise; a sequentially consistent load is LDAR. A release or
+sequentially consistent store is STLR, or STLUR with a nine-bit offset
+under RCPC-IMMO. An acquire fence is DMB ISHLD, every other fence DMB ISH,
+and one within a single thread makes no code. Each takes and gives the
+state, so that nothing merges or moves them; an atomic access needs its
+natural alignment, as LLVM calls the library otherwise.
 
 ### Indirect branches
 

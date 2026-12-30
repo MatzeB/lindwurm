@@ -1,0 +1,667 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i8 @load_8_unordered(ptr)
+declare i8 @load_8_monotonic(ptr)
+declare i8 @load_8_acquire(ptr)
+declare i8 @load_8_seq_cst(ptr)
+declare void @store_8_unordered(ptr, i8)
+declare void @store_8_monotonic(ptr, i8)
+declare void @store_8_release(ptr, i8)
+declare void @store_8_seq_cst(ptr, i8)
+declare void @store_8_offset(ptr, i8)
+declare i16 @load_16_unordered(ptr)
+declare i16 @load_16_monotonic(ptr)
+declare i16 @load_16_acquire(ptr)
+declare i16 @load_16_seq_cst(ptr)
+declare void @store_16_unordered(ptr, i16)
+declare void @store_16_monotonic(ptr, i16)
+declare void @store_16_release(ptr, i16)
+declare void @store_16_seq_cst(ptr, i16)
+declare void @store_16_offset(ptr, i16)
+declare i32 @load_32_unordered(ptr)
+declare i32 @load_32_monotonic(ptr)
+declare i32 @load_32_acquire(ptr)
+declare i32 @load_32_seq_cst(ptr)
+declare void @store_32_unordered(ptr, i32)
+declare void @store_32_monotonic(ptr, i32)
+declare void @store_32_release(ptr, i32)
+declare void @store_32_seq_cst(ptr, i32)
+declare void @store_32_offset(ptr, i32)
+declare i64 @load_64_unordered(ptr)
+declare i64 @load_64_monotonic(ptr)
+declare i64 @load_64_acquire(ptr)
+declare i64 @load_64_seq_cst(ptr)
+declare void @store_64_unordered(ptr, i64)
+declare void @store_64_monotonic(ptr, i64)
+declare void @store_64_release(ptr, i64)
+declare void @store_64_seq_cst(ptr, i64)
+declare void @store_64_offset(ptr, i64)
+declare i32 @load_acquire_v8(ptr) #0
+declare void @store_offset_v8(ptr, i32) #0
+declare void @store_zero(ptr)
+declare i16 @two_bytes(ptr)
+declare i32 @fences(ptr)
+attributes #0 = { "target-cpu"="cortex-a53" }
+}
+g = import generic
+func @load_8_unordered {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i8>, %1:state = g.load [align=1, ordering=$g.ordering.unordered] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// load_8_unordered:
+// 	.cfi_startproc
+// 	ldrb	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_8_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i8>, %1:state = g.load [align=1, ordering=$g.ordering.monotonic] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// load_8_monotonic:
+// 	.cfi_startproc
+// 	ldrb	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_8_acquire {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i8>, %1:state = g.load [align=1, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// load_8_acquire:
+// 	.cfi_startproc
+// 	ldaprb	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_8_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i8>, %1:state = g.load [align=1, ordering=$g.ordering.sequentially_consistent] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// load_8_seq_cst:
+// 	.cfi_startproc
+// 	ldarb	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_8_unordered {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %1:state = g.store [align=1, ordering=$g.ordering.unordered] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_8_unordered:
+// 	.cfi_startproc
+// 	strb	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_8_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %1:state = g.store [align=1, ordering=$g.ordering.monotonic] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_8_monotonic:
+// 	.cfi_startproc
+// 	strb	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_8_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %1:state = g.store [align=1, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_8_release:
+// 	.cfi_startproc
+// 	stlrb	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_8_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %1:state = g.store [align=1, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_8_seq_cst:
+// 	.cfi_startproc
+// 	stlrb	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_8_offset {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %1:llvm<i64> = g.iconst [-8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=1, ordering=$g.ordering.release] %v, %q, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_8_offset:
+// 	.cfi_startproc
+// 	stlurb	w1, [x0, #-8]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_16_unordered {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i16>, %1:state = g.load [align=2, ordering=$g.ordering.unordered] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// load_16_unordered:
+// 	.cfi_startproc
+// 	ldrh	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_16_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i16>, %1:state = g.load [align=2, ordering=$g.ordering.monotonic] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// load_16_monotonic:
+// 	.cfi_startproc
+// 	ldrh	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_16_acquire {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i16>, %1:state = g.load [align=2, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// load_16_acquire:
+// 	.cfi_startproc
+// 	ldaprh	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_16_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i16>, %1:state = g.load [align=2, ordering=$g.ordering.sequentially_consistent] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// load_16_seq_cst:
+// 	.cfi_startproc
+// 	ldarh	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_16_unordered {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %1:state = g.store [align=2, ordering=$g.ordering.unordered] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_16_unordered:
+// 	.cfi_startproc
+// 	strh	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_16_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %1:state = g.store [align=2, ordering=$g.ordering.monotonic] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_16_monotonic:
+// 	.cfi_startproc
+// 	strh	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_16_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %1:state = g.store [align=2, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_16_release:
+// 	.cfi_startproc
+// 	stlrh	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_16_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %1:state = g.store [align=2, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_16_seq_cst:
+// 	.cfi_startproc
+// 	stlrh	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_16_offset {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %1:llvm<i64> = g.iconst [-16]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=2, ordering=$g.ordering.release] %v, %q, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_16_offset:
+// 	.cfi_startproc
+// 	stlurh	w1, [x0, #-16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_32_unordered {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.unordered] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load_32_unordered:
+// 	.cfi_startproc
+// 	ldr	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_32_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load_32_monotonic:
+// 	.cfi_startproc
+// 	ldr	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_32_acquire {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load_32_acquire:
+// 	.cfi_startproc
+// 	ldapr	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_32_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.sequentially_consistent] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load_32_seq_cst:
+// 	.cfi_startproc
+// 	ldar	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_32_unordered {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4, ordering=$g.ordering.unordered] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_32_unordered:
+// 	.cfi_startproc
+// 	str	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_32_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4, ordering=$g.ordering.monotonic] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_32_monotonic:
+// 	.cfi_startproc
+// 	str	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_32_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_32_release:
+// 	.cfi_startproc
+// 	stlr	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_32_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:state = g.store [align=4, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_32_seq_cst:
+// 	.cfi_startproc
+// 	stlr	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_32_offset {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [-32]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=4, ordering=$g.ordering.release] %v, %q, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_32_offset:
+// 	.cfi_startproc
+// 	stlur	w1, [x0, #-32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_64_unordered {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=8, ordering=$g.ordering.unordered] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load_64_unordered:
+// 	.cfi_startproc
+// 	ldr	x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_64_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=8, ordering=$g.ordering.monotonic] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load_64_monotonic:
+// 	.cfi_startproc
+// 	ldr	x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_64_acquire {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=8, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load_64_acquire:
+// 	.cfi_startproc
+// 	ldapr	x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_64_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=8, ordering=$g.ordering.sequentially_consistent] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load_64_seq_cst:
+// 	.cfi_startproc
+// 	ldar	x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_64_unordered {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:state = g.store [align=8, ordering=$g.ordering.unordered] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_64_unordered:
+// 	.cfi_startproc
+// 	str	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_64_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:state = g.store [align=8, ordering=$g.ordering.monotonic] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_64_monotonic:
+// 	.cfi_startproc
+// 	str	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_64_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:state = g.store [align=8, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_64_release:
+// 	.cfi_startproc
+// 	stlr	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_64_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:state = g.store [align=8, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_64_seq_cst:
+// 	.cfi_startproc
+// 	stlr	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_64_offset {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-64]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=8, ordering=$g.ordering.release] %v, %q, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_64_offset:
+// 	.cfi_startproc
+// 	stlur	x1, [x0, #-64]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_acquire_v8 {
+  attributes "target-cpu"="cortex-a53"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load_acquire_v8:
+// 	.cfi_startproc
+// 	ldar	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_offset_v8 {
+  attributes "target-cpu"="cortex-a53"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=4, ordering=$g.ordering.release] %v, %q, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_offset_v8:
+// 	.cfi_startproc
+// 	add	x0, x0, #8
+// 	stlr	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_zero {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:state = g.store [align=8, ordering=$g.ordering.sequentially_consistent] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_zero:
+// 	.cfi_startproc
+// 	stlr	xzr, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_bytes {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<i8>, %1:state = g.load [align=2, ordering=$g.ordering.monotonic] %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b:llvm<i8>, %3:state = g.load [align=1, ordering=$g.ordering.monotonic] %q, %1
+    %b16:llvm<i16> = g.zext %b
+    %4:llvm<i16> = g.iconst [8]
+    %h:llvm<i16> = g.shl %b16, %4
+    %a16:llvm<i16> = g.zext %a
+    %r:llvm<i16> = g.or %h, %a16
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i16>):
+}
+// ```output
+// two_bytes:
+// 	.cfi_startproc
+// 	ldrb	w1, [x0]
+// 	ldrb	w0, [x0, #1]
+// 	orr	w0, w1, w0, lsl #8
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fences {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<i32>, %1:state = g.load %p, %0
+    %2:state = g.fence [ordering=$g.ordering.acquire] %1
+    %b:llvm<i32>, %3:state = g.load %p, %2
+    %4:state = g.fence [ordering=$g.ordering.release] %3
+    %5:state = g.store %a, %p, %4
+    %6:state = g.fence [ordering=$g.ordering.acquire_release] %5
+    %7:state = g.store %b, %p, %6
+    %8:state = g.fence [ordering=$g.ordering.sequentially_consistent] %7
+    %9:state = g.store %b, %p, %8
+    %10:state = g.fence [ordering=$g.ordering.sequentially_consistent, sync_scope=b"singlethread"] %9
+    %11:state = g.store %a, %p, %10
+    %r:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %11, %r
+  ^exit(%12:state, %13:llvm<i32>):
+}
+// ```output
+// fences:
+// 	.cfi_startproc
+// 	ldr	w1, [x0]
+// 	dmb	ishld
+// 	ldr	w2, [x0]
+// 	dmb	ish
+// 	str	w1, [x0]
+// 	dmb	ish
+// 	str	w2, [x0]
+// 	dmb	ish
+// 	str	w2, [x0]
+// 	str	w1, [x0]
+// 	add	w0, w1, w2
+// 	ret
+// 	.cfi_endproc
+// ```

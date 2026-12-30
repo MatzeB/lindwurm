@@ -1,0 +1,68 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macosx14.0.0"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i16 @load_acquire(ptr)
+declare i64 @load_seq_cst(ptr)
+declare void @store_release(ptr, i8)
+declare void @fence_acquire()
+}
+g = import generic
+func @load_acquire {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i16>, %1:state = g.load [align=2, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// _load_acquire:
+// 	.cfi_startproc
+// 	ldaprh	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=8, ordering=$g.ordering.sequentially_consistent] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// _load_seq_cst:
+// 	.cfi_startproc
+// 	ldar	x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>):
+    %1:llvm<i64> = g.iconst [3]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=1, ordering=$g.ordering.release] %v, %q, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _store_release:
+// 	.cfi_startproc
+// 	stlurb	w1, [x0, #3]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fence_acquire {
+  ^entry(%0:state):
+    %1:state = g.fence [ordering=$g.ordering.acquire] %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// _fence_acquire:
+// 	.cfi_startproc
+// 	dmb	ishld
+// 	ret
+// 	.cfi_endproc
+// ```

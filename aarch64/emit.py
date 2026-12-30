@@ -34,6 +34,7 @@ from mir.registers import Register, assigned_register
 from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
+from .atomics import ATOMIC_OPCODES, BARRIERS
 from .branches import BIT_TESTS, CONDITIONS, emits_instruction, plan_branches
 from .calls import BL, BLR, TRAP, CallProperties
 from .gen import instructions as i
@@ -57,6 +58,36 @@ def _input(op: Operation, index: int) -> Register:
     reg = encoded_register(constraint, assigned_register(op.operands[index].value))
     assert reg is not None
     return reg
+
+
+def _atomic_register(op: Operation, name: MIOperationName, key: str) -> Register:
+    spec = getattr(name, f"OP_{key}", None)
+    if isinstance(spec, ReadRegister):
+        return _input(op, spec.operand_index)
+    spec = getattr(name, f"RES_{key}")
+    assert isinstance(spec, WriteRegister)
+    result = op.results[spec.result_index]
+    if not result.uses:
+        # Nothing reads the old value: the zero register discards it.
+        return r.R_XZR if spec.constraint is r.CLS_GPR64 else r.R_WZR
+    reg = encoded_register(result.type, assigned_register(result))
+    assert reg is not None
+    return reg
+
+
+def _atomic(op: Operation, name: MIOperationName) -> str:
+    """An instruction of `ATOMIC_OPCODES`, whose operands are the registers
+    of its assembly string."""
+    assert name.asmstring is not None
+    mnemonic = name.asmstring.split("\t")[0]
+    base = _atomic_register(op, name, "Rn").asmname
+    if hasattr(name, "OP_Rs"):
+        rs = _atomic_register(op, name, "Rs").asmname
+        rt = _atomic_register(op, name, "Rt").asmname
+        return f"{mnemonic}\t{rs}, {rt}, [{base}]"
+    if (offset := getattr(op.properties, "offset", 0)) != 0:
+        base += f", #{offset}"
+    return f"{mnemonic}\t{_atomic_register(op, name, 'Rt').asmname}, [{base}]"
 
 
 class _Index(Protocol):
@@ -159,6 +190,10 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return "ret" if rn is r.R_LR else f"ret\t{rn.asmname}"
     assert isinstance(name, MIOperationName) and name.asmstring
     mnemonic = name.asmstring.split("\t", 1)[0]
+    if name in ATOMIC_OPCODES:
+        return _atomic(op, name)
+    if name is i.I_DMB:
+        return f"dmb\t{BARRIERS[op.props(i.DMBProperties).CRm]}"
     if hasattr(name, "OP_state"):
         return _memory(op, name, mnemonic, format)
     rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))

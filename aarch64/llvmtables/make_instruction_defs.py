@@ -49,8 +49,35 @@ _MEMORY_OPCODES = (
     ),
 )
 
+# Acquiring loads, releasing stores, and the LSE read-modify-writes in their
+# four orderings (none, A acquire, L release, AL both) and widths.
+_ORDERED = (
+    *(f"{base}{size}" for base in ("LDAR", "LDAPR", "STLR") for size in "BHWX"),
+    *(f"STLUR{size}i" for size in "BHWX"),
+)
+_LSE = tuple(
+    f"{base}{order}{size}"
+    for base in (
+        "CAS",
+        "SWP",
+        "LDADD",
+        "LDCLR",
+        "LDSET",
+        "LDEOR",
+        "LDSMAX",
+        "LDSMIN",
+        "LDUMAX",
+        "LDUMIN",
+    )
+    for order in ("", "A", "L", "AL")
+    for size in "BHWX"
+)
+ATOMIC_OPCODES = (*_ORDERED, *_LSE)
+
 OPCODES = (
     *_MEMORY_OPCODES,
+    *ATOMIC_OPCODES,
+    "DMB",
     "ADRP",
     "ADDWrs",
     "ADDXrs",
@@ -178,6 +205,7 @@ _IMMEDIATES = {
     "movimm32_imm": (16, 1),
     "movimm32_shift": (1, 16),
     "movimm64_shift": (2, 16),
+    "barrier_op": (4, 1),
 }
 
 
@@ -197,12 +225,25 @@ def write_instruction(
     if name.startswith(("CBZ", "CBNZ", "TBZ", "TBNZ")):
         flow = "CONDITIONAL"
     memory = name in _MEMORY_OPCODES
+    # Atomic accesses and the barrier have effects LLVM marks as side effects;
+    # the state chain orders them.
+    ordered = name in ATOMIC_OPCODES or name == "DMB"
+    loads = (memory and name.startswith("LD")) or (
+        ordered and not name.startswith("ST")
+    )
+    stores = (memory and name.startswith("ST")) or (
+        ordered and not name.startswith(("LDAR", "LDAPR"))
+    )
     if (
-        bool(record["mayLoad"]) != (memory and name.startswith("LD"))
-        or bool(record["mayStore"]) != (memory and name.startswith("ST"))
+        bool(record["mayLoad"]) != loads
+        or bool(record["mayStore"]) != stores
         or (
             flow is None
-            and (record["hasSideEffects"] or record["isTerminator"] or record["isCall"])
+            and (
+                (record["hasSideEffects"] and not ordered)
+                or record["isTerminator"]
+                or record["isCall"]
+            )
         )
     ):
         raise ValueError(f"{name}: unsupported effects")
@@ -275,6 +316,10 @@ def write_instruction(
             fields.extend((key, "shift"))
             continue
         cls = register_class(data, data[kind])["!name"]
+        # A base register that only takes a zero offset, which is all
+        # selection gives it.
+        if cls == "GPR64sp0":
+            cls = "GPR64sp"
         if kind in _MODIFIED:
             cls = data[kind]["MIOperandInfo"]["args"][0][0]["def"]
             field, _ = _MODIFIED[kind]
@@ -307,7 +352,7 @@ def write_instruction(
         if reg != "NZCV":
             raise ValueError(f"{name}: unsupported definition {reg}")
         specs.append(f"RES_{reg}=WriteRegister(None, {i}, r.R_{reg})")
-    if memory:
+    if memory or ordered:
         specs.append(f"OP_state=ReadState(None,{len(inputs)})")
         specs.append(f"RES_state=WriteState(None,{len(outputs)})")
     properties = "MIOperationProperties"

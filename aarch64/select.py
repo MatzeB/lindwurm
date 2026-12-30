@@ -32,7 +32,7 @@ from llvm_ir.data_layout import LayoutError
 from llvm_ir.function import Function
 from llvm_ir.gep import signed_index
 from llvm_ir.globals import GlobalValue, GlobalVariable
-from llvm_ir.instructions import Predicate
+from llvm_ir.instructions import AtomicOrdering, Predicate
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
@@ -68,6 +68,7 @@ from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from . import memory
+from .atomics import DMB_ISH, DMB_ISHLD, STLUR, atomic_opcode
 from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .constants import materialize
 from .gen import instructions as i
@@ -1276,11 +1277,14 @@ def _check_operation(
         if before_legalization and 64 < bits <= MAX_WIDE_BITS:
             # Wide integer lowering splits it into words.
             width = 64
-        if access.ordering is not None or width is None or width not in memory.LOADS:
-            reason = "atomic" if access.ordering is not None else f"i{bits}"
+        if width is None or width not in memory.LOADS:
             raise RefusedInputError(
-                f"@{function.name}: unsupported AArch64 {op.name.name} {reason}"
+                f"@{function.name}: unsupported AArch64 {op.name.name} i{bits}"
             )
+        if access.ordering is not None:
+            _check_atomic_alignment(function, op, access.align, bits)
+        return
+    if op.name is ops.I_Fence:
         return
     if op.name is ops.I_BuiltinCall:
         name = op.props(ops.BuiltinCallProperties).callee_name
@@ -1331,9 +1335,77 @@ def _check_operation(
         )
 
 
+def _check_atomic_alignment(
+    function: MIFunction, op: Operation, align: int, bits: int
+) -> None:
+    """An atomic access is one instruction only at its natural alignment;
+    LLVM calls the library otherwise."""
+    if align < bits // 8:
+        raise RefusedInputError(
+            f"@{function.name}: unsupported AArch64 unaligned atomic {op.name.name}"
+        )
+
+
 def check_aarch64_leaf(function: MIFunction) -> None:
     GenericPhase.VECTOR_PIECES.enter(function)
     _check_leaf(function, before_legalization=True)
+
+
+def _ordered_transfer(
+    ctx: Context, op: Operation, ordering: AtomicOrdering, bits: int, state: Value
+) -> Value:
+    """An acquiring load or a releasing store, of one base register. An
+    acquire load takes LDAPR where the processor has it, as llc."""
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    if op.name is ops.I_Load:
+        family = "LDAR"
+        if ordering is AtomicOrdering.ACQUIRE and "rcpc" in policy.features:
+            family = "LDAPR"
+        name = atomic_opcode(family, bits)
+        selected = new_mi_operation(name, ctx.block)
+        _inputs(ctx, selected, (op.operands[0].value,))
+        rt = name.RES_Rt
+        assert isinstance(rt, WriteRegister)
+        ctx.value_map[op.results[0]] = _result(selected, rt)
+    else:
+        data, pointer = op.operands[0].value, op.operands[1].value
+        offset = _signed_offset(pointer) if "rcpc-immo" in policy.features else None
+        if offset is None:
+            selected = new_mi_operation(atomic_opcode("STLR", bits), ctx.block)
+        else:
+            name = STLUR[bits]
+            pointer, displacement = offset
+            selected = new_mi_operation(
+                name, ctx.block, name.properties_type(offset=displacement)
+            )
+        _inputs(ctx, selected, (None if g.int_constant(data) == 0 else data, pointer))
+    add_mi_operand(selected, type_state, state)
+    return selected.add_result(type_state)
+
+
+def _signed_offset(pointer: Value) -> tuple[Value, int] | None:
+    """The base and nonzero nine-bit byte offset of a pointer, as STLUR
+    takes them."""
+    if not g.matches(pointer, I_PtrAdd):
+        return None
+    base, index = g.data_inputs(g.operation(pointer))
+    constant = g.int_constant(index)
+    if constant is None or constant == 0 or not -256 <= constant < 256:
+        return None
+    return base, constant
+
+
+def _fence(ctx: Context, op: Operation, state: Value) -> Value:
+    """DMB ISHLD orders earlier loads, DMB ISH all accesses, as llc. A fence
+    within one thread makes no code: the state chain orders it."""
+    props = op.props(ops.FenceProperties)
+    if props.sync_scope == b"singlethread":
+        return state
+    option = DMB_ISHLD if props.ordering is AtomicOrdering.ACQUIRE else DMB_ISH
+    barrier = new_mi_operation(i.I_DMB, ctx.block, i.DMBProperties(CRm=option))
+    add_mi_operand(barrier, type_state, state)
+    return barrier.add_result(type_state)
 
 
 def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
@@ -1344,6 +1416,14 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
     alignment = access.align or ctx.source.data_layout.abi_alignment(g.value_type(data))
+    # Unordered and monotonic accesses are plain ones, as llc's; the state
+    # chain keeps them in place.
+    ordering = access.ordering
+    if ordering is not None and ordering not in (
+        AtomicOrdering.UNORDERED,
+        AtomicOrdering.MONOTONIC,
+    ):
+        return _ordered_transfer(ctx, op, ordering, bits, state)
     if "strict-align" in policy.features and alignment < bits // 8:
         raise RefusedInputError(
             f"@{ctx.source.name}: unaligned {op.name.name} with strict-align"
@@ -1543,6 +1623,8 @@ def _effects(
             state = arbitrary_state(ctx.function)
         elif op.name in (ops.I_Load, ops.I_Store):
             state = _transfer(ctx, op, states[input_state(op)])
+        elif op.name is ops.I_Fence:
+            state = _fence(ctx, op, states[input_state(op)])
         elif op.name in _DIVISION and len(op.results) == 2:
             state = states[input_state(op)]
         else:
