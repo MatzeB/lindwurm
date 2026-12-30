@@ -715,7 +715,7 @@ def _clears_high_bits(value: Value) -> bool:
         # A constant shift extracts up to the logical high bit. A variable
         # shift clears padding on its input before shifting.
         return True
-    if _compare_pair(value) is not None or _overflow_bit(value) is not None:
+    if _compare_chain(value) is not None or _overflow_bit(value) is not None:
         return True
     if value.owner.name is I_WideCompare or (
         value.owner.name in CARRY_OPERATIONS and value.number == 1
@@ -1512,16 +1512,42 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
 _TRUE_FLAGS = (4, 0, 2, 0, 8, 0, 1, 0, 2, 0, 0, 8, 0, 4)
 
 
-def _compare_pair(value: Value) -> tuple[Operation, Operation, bool] | None:
-    """The order selected for CCMP, also used to recognize its clean CSET."""
+@dataclass(slots=True)
+class _CompareChain:
+    first: Operation
+    # The comparison and whether it is joined by OR instead of AND.
+    links: list[tuple[Operation, bool]] = field(default_factory=list)
+
+    def can_follow(self, either: bool) -> bool:
+        return all(link == either for _, link in self.links)
+
+    def prefer_first(self) -> bool:
+        number = _compare_inputs(self.first)[-1]
+        return number is not None and abs(number) >= 32
+
+
+def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
+    """Flatten a private boolean tree to a left fold, as LLVM's
+    canEmitConjunction and emitConjunctionRec do. A mixed subtree must
+    go first: only a run of the parent connective can be appended to
+    the accumulated flags. For OR invert the gate and fallback instead
+    of negating all the leaves. Keep LLVM's depth bound."""
+    if len(value.uses) != 1:
+        return None
+    if depth and g.matches(value, ops.I_ICmp):
+        return _CompareChain(g.operation(value))
+    if depth > 6:
+        return None
     kind = value.owner.name
     if kind not in (ops.I_And, ops.I_Or, ops.I_Select) or _bits(value) != 1:
         return None
     op = g.operation(value)
     if kind is ops.I_Select:
         a, yes, no = g.data_inputs(op)
-        # Keep the guard first. CCMP supplies literal flags when the
-        # selected-away comparison would have produced poison.
+        # Both compares already execute in this block. Even a poison
+        # input gives a concrete machine bit, which cannot change false
+        # AND it or true OR it. Either order works without speculating
+        # the inputs or inferring anything about the ignored arm.
         if g.int_constant(no) == 0:
             b, either = yes, False
         elif g.int_constant(yes) == 1:
@@ -1531,42 +1557,52 @@ def _compare_pair(value: Value) -> tuple[Operation, Operation, bool] | None:
     else:
         a, b = g.data_inputs(op)
         either = kind is ops.I_Or
-    if not all(
-        g.matches(v, ops.I_ICmp)
-        and len(v.uses) == 1
-        and g.operation(v).block is op.block
-        for v in (a, b)
-    ):
+    left = _compare_chain(a, depth + 1)
+    if left is None or left.first.block is not op.block:
         return None
-    for first, second in ((a, b), (b, a)):
-        number = _compare_inputs(g.operation(second))[-1]
-        if number is None or abs(number) < 32:
-            return g.operation(first), g.operation(second), either
-        if kind is ops.I_Select:
-            break
-    return None
+    right = _compare_chain(b, depth + 1)
+    if right is None or right.first.block is not op.block:
+        return None
+    if not right.can_follow(either):
+        if not left.can_follow(either):
+            return None
+        left, right = right, left
+    elif left.can_follow(either) and right.prefer_first() and not left.prefer_first():
+        left, right = right, left
+    left.links.append((right.first, either))
+    left.links.extend(right.links)
+    return left
 
 
 def _conditional_compare(
     ctx: Context, value: Value, block: Block
 ) -> tuple[Value, int] | None:
-    """Test two private comparisons without materializing either boolean."""
-    pair = _compare_pair(value)
-    if pair is None or pair[0].block is not block:
+    """Keep the whole chain in NZCV with one reader of each definition."""
+    chain = _compare_chain(value)
+    if chain is None or chain.first.block is not block:
         return None
-    first, second, either = pair
+    flags, cond = _icmp(ctx, chain.first)
+    for compare, either in chain.links:
+        flags, cond = _compare_link(ctx, compare, either, flags, cond)
+    return flags, cond
+
+
+def _compare_link(
+    ctx: Context, second: Operation, either: bool, flags: Value, cond: int
+) -> tuple[Value, int]:
     pred, lhs, rhs, signed, number = _compare_inputs(second)
     bits = _bits(lhs)
     width = _width(lhs)
     # For AND compare again if the first test passed, else supply
     # flags making the second test false. OR reverses both choices.
-    flags, cond = _icmp(ctx, first)
     result = _CONDITIONS[pred]
     fallback = _TRUE_FLAGS[result if either else result ^ 1]
     if bits < width:
         lhs = _compare_operand(ctx, lhs, signed)
-    if number is None:
-        if bits < width:
+    if number is None or abs(number) >= 32:
+        if number is not None:
+            rhs = _materialize(ctx, number, width)
+        elif bits < width:
             rhs = _compare_operand(ctx, rhs, signed)
         name = i.I_CCMPWr if width == 32 else i.I_CCMPXr
         props = name.properties_type(nzcv=fallback, cond=cond ^ either)

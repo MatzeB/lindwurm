@@ -95,11 +95,10 @@ func @large {
 // ```output
 // large:
 // 	.cfi_startproc
+// 	movz	w2, #33
 // 	cmp	w0, #32
+// 	ccmp	w1, w2, #4, ne
 // 	cset	w0, eq
-// 	cmp	w1, #33
-// 	cset	w1, eq
-// 	orr	w0, w0, w1
 // 	ret
 // 	.cfi_endproc
 // ```

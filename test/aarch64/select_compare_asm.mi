@@ -4,7 +4,7 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i6
 data {
 declare i32 @both(i32, ptr)
 declare i32 @either(i64, i64, i32)
-declare i1 @no_reverse(i32, i32)
+declare i1 @large_first(i32, i32)
 declare i32 @guard(i32, ptr)
 }
 g = import generic
@@ -55,7 +55,7 @@ func @either {
 // 	ret
 // 	.cfi_endproc
 // ```
-func @no_reverse {
+func @large_first {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %a:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
@@ -68,12 +68,11 @@ func @no_reverse {
   ^exit(%4:state, %5:llvm<i1>):
 }
 // ```output
-// no_reverse:
+// large_first:
 // 	.cfi_startproc
 // 	cmp	w1, #32
-// 	cset	w1, eq
-// 	cmp	w0, #0
-// 	csel	w0, w1, wzr, eq
+// 	ccmp	w0, #0, #0, eq
+// 	cset	w0, eq
 // 	ret
 // 	.cfi_endproc
 // ```

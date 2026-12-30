@@ -1,0 +1,123 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @short(i32, i32, i32)
+declare i32 @four(i64, i64, i64, i32)
+declare i32 @two_mixed(i32, i32, i32, i32)
+declare i32 @guarded_shift(i32, i32)
+}
+g = import generic
+func @short {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %z:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %a:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [5]
+    %b:llvm<i1> = g.icmp [pred=$g.slt] %y, %2
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [27]
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %z, %4
+    %bc:llvm<i1> = g.select %b, %3, %c
+    %5:llvm<i1> = g.iconst [0]
+    %abc:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a, %bc, %5
+    %r:llvm<i32> = g.zext %abc
+    g.return
+    > ^exit %0, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// short:
+// 	.cfi_startproc
+// 	cmp	w1, #5
+// 	ccmp	w2, #27, #2, ge
+// 	ccmp	w0, #0, #0, hs
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @four {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [2]
+    %a:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    %2:llvm<i64> = g.iconst [7]
+    %b:llvm<i1> = g.icmp [pred=$g.ult] %y, %2
+    %ab:llvm<i1> = g.and %a, %b
+    %3:llvm<i64> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %z, %3
+    %4:llvm<i32> = g.iconst [4]
+    %d:llvm<i1> = g.icmp [pred=$g.sgt] %v, %4
+    %cd:llvm<i1> = g.or %c, %d
+    %all:llvm<i1> = g.and %ab, %cd
+    %5:llvm<i32> = g.iconst [0]
+    %r:llvm<i32> = g.select %all, %v, %5
+    g.return
+    > ^exit %0, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// four:
+// 	.cfi_startproc
+// 	cmn	x2, #1
+// 	ccmp	w3, #4, #0, ge
+// 	ccmp	x0, #2, #4, gt
+// 	ccmp	x1, #7, #2, ne
+// 	csel	w0, w3, wzr, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_mixed {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %z:llvm<i32>, %v:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %a:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    %2:llvm<i32> = g.iconst [7]
+    %b:llvm<i1> = g.icmp [pred=$g.ult] %y, %2
+    %ab:llvm<i1> = g.and %a, %b
+    %3:llvm<i32> = g.iconst [-1]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %z, %3
+    %4:llvm<i32> = g.iconst [4]
+    %d:llvm<i1> = g.icmp [pred=$g.sgt] %v, %4
+    %cd:llvm<i1> = g.and %c, %d
+    %all:llvm<i1> = g.or %ab, %cd
+    %r:llvm<i32> = g.zext %all
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// two_mixed:
+// 	.cfi_startproc
+// 	cmp	w0, #2
+// 	ccmp	w1, #7, #2, ne
+// 	cset	w0, lo
+// 	cmn	w2, #1
+// 	ccmp	w3, #4, #4, lt
+// 	cset	w1, gt
+// 	orr	w0, w0, w1
+// 	and	w0, w0, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @guarded_shift {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [16]
+    %ok:llvm<i1> = g.icmp [pred=$g.ult] %n, %1
+    %s:llvm<i32> = g.shl %x, %n
+    %2:llvm<i32> = g.iconst [300]
+    %test:llvm<i1> = g.icmp [pred=$g.ult] %s, %2
+    %3:llvm<i1> = g.iconst [0]
+    %guard:llvm<i1> = g.select %ok, %test, %3
+    %r:llvm<i32> = g.zext %guard
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// guarded_shift:
+// 	.cfi_startproc
+// 	lsl	w0, w0, w1
+// 	cmp	w0, #300
+// 	ccmp	w1, #16, #2, lo
+// 	cset	w0, lo
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -80,12 +80,10 @@ func @unencodable {
 // ```output
 // unencodable:
 // 	.cfi_startproc
+// 	movz	w2, #32
 // 	cmp	x0, #33
-// 	cset	w0, lt
-// 	cmp	x1, #32
-// 	cset	w1, ne
-// 	orr	w0, w0, w1
-// 	and	x0, x0, #0x1
+// 	ccmp	x1, x2, #0, ge
+// 	cset	w0, ne
 // 	ret
 // 	.cfi_endproc
 // ```

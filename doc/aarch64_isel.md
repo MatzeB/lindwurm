@@ -563,23 +563,27 @@ trace. Start with short arithmetic sequences and avoid code growth.
 The trade between speculation and mispredictions needs cycle counts
 (doc/benchmark_log.md).
 
-For an i1 AND or OR of two single-use comparisons in the same block,
-keep the first result in NZCV and feed it to CCMP. Try both orders
-because the second test needs a register or a five-bit immediate
-(CCMN for a negative constant). AND runs the second test when the
-first succeeds and otherwise supplies flags making the result false.
-OR runs it when the first fails and otherwise supplies a true result.
-Branch or select directly on the final flags for one local reader.
-Use the same flags for a conditional increment. For other uses
-materialize just the combined boolean. The same check for a legal
-CCMP order tells zero extension that CSET clears the upper bits.
-An ordinary AND or OR on i1 can still have dirty upper bits.
+**Same-block chains.** Match a private tree of i1 AND, OR and integer
+comparisons, with the depth limit of LLVM's `canEmitConjunction` (six
+levels below the root before the leaves). Keep the accumulating result
+in NZCV. AND compares again on success, otherwise supplying flags that
+make the new test false. OR inverts both choices. A subtree can follow
+another only if its links all use the parent connective. Put a mixed
+subtree first. If neither order works, leave the root separate and try
+the children independently.
 
-The same rule handles `select i1 a, b, false` and `select i1 a, true, b`.
-Keep the guard a first so that the flags from b are ignored when its
-result may be poison. Both compares and the select must already be in
-one block. No operation computing their inputs moves out of a guard,
-and a load keeps its state dependencies.
+Prefer a large immediate first where a plain CMP or CMN can encode it.
+Later links take a five-bit magnitude (CCMP or CCMN), otherwise a
+register. A local branch, select or conditional increment can read the
+final flags directly. For other uses materialize the combined boolean
+with CSET. The same check for a legal chain tells zero extension that
+CSET clears the upper bits.
+
+The rule includes `select i1 a, b, false` and `select i1 a, true, b`.
+In machine registers even a poison input supplies a concrete bit. When
+the guard ignores b, false AND b is false and true OR b is true, in
+either order. We infer no fact about b, move no operation computing
+its inputs out of a guard and keep the state dependencies of loads.
 
 CSEL reads the zero register for zero. On its false arm use CSINC for
 a single-use increment, CSINV for a complement or CSNEG for negation.
