@@ -47,6 +47,7 @@ from isel.generic_ops import (
 from isel.half_bits import from_float, to_float
 from isel.half_promotion import HalfConversions
 from isel.rewrite_utils import declare_function
+from isel.runtime_calls import build_runtime_call
 from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue
 from llvm_ir.types import (
     FunctionType,
@@ -60,7 +61,6 @@ from mir.arbitrary import arbitrary_state
 from mir.mioperation import MIOperationProperties
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
-from x86.isel.lower_generic import build_runtime_call
 
 _I16 = IntegerType(16)
 _I32 = IntegerType(32)

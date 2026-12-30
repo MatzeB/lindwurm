@@ -101,6 +101,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   the chain (EOR, CMP, CCMP, CSET) where llc reads V of the last ADCS or
   SBCS; the overflow bit could become a builtin on the top link, as the
   32- and 64-bit ones are (doc/aarch64_isel.md).
+- An ordered compare of an i128 with zero becomes `g.wide_compare` (CMP and
+  SBCS, `cmp` and `sbb` on x86) where the top limb's sign decides SLT and
+  SGE alone; `llvm.abs.i128` and signed saturation read such compares.
 
 ### Calling-convention boundaries
 

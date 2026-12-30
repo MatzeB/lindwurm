@@ -362,6 +362,13 @@ def _demote_call(function: MIFunction, call: Operation, layout: DataLayout) -> N
     invalidate_operation(call)
 
 
+def split_aarch64_call(call: Operation) -> None:
+    """Split the values of one call made after split_aarch64_boundaries(),
+    such as a runtime helper's, as that splits those of the calls before."""
+    function = function_of(call.block)
+    _split_call(function, call, function.data_layout)
+
+
 def split_aarch64_boundaries(function: MIFunction) -> None:
     """Give the entry, the exit and the calls of `function` one value for
     each register or stack slot of a value AAPCS64 passes in several; a

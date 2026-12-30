@@ -164,3 +164,10 @@ def test_wide_carry(tmp_path: Path) -> None:
     bits, on carry chains of ADDS and ADCS, SUBS and SBCS, give llc's
     values."""
     _against_llc(tmp_path, "wide_carry")
+
+
+@needs_tools
+def test_wide_bits(tmp_path: Path) -> None:
+    """i128 division through the runtime helpers, counts, reversals,
+    absolute values, saturation and funnel shifts give llc's values."""
+    _against_llc(tmp_path, "wide_bits")

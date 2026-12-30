@@ -1216,7 +1216,11 @@ def _wide_flags(ctx: Context, compare: Operation) -> tuple[Value, int]:
     if (flags := ctx.wide_flags.get(compare)) is None:
         inputs = g.data_inputs(compare)
         count = len(inputs) // 2
-        left, right = inputs[:count], inputs[count:]
+        # A zero limb is XZR.
+        left, right = (
+            [None if g.int_constant(v) == 0 else v for v in side]
+            for side in (inputs[:count], inputs[count:])
+        )
         flags = _flags(_instruction(ctx, i.I_SUBSXrs, left[0], right[0], shift=0))
         for lhs, rhs in zip(left[1:], right[1:], strict=True):
             flags = _flags(_instruction(ctx, i.I_SBCSXr, lhs, rhs, flags))

@@ -271,6 +271,16 @@ the other by one and then by the complemented register count. The latter
 uses only the low five or six bits, so the combined shift is the full
 width at zero. Narrower funnels use the generic expansion.
 
+Integers wider than a register go to limbs before wide integer lowering
+takes them: counts and reversals of i128 per limb
+(`expand_i128_bit_intrinsic()`), population counts as the sum of the
+limbs' counts, saturation and variable funnel shifts by the shared wide
+expansions, absolute values as a compare, a negation and a select
+(`R_ABS`). An i128 division or remainder calls `__divti3`, `__udivti3`,
+`__modti3` or `__umodti3`, as llc does (isel/runtime_calls.py). That call
+is made after the boundaries were split and splits its own i128 values
+(`split_aarch64_call()`).
+
 Compute signed saturation from operand and result signs, and unsigned
 saturation from a comparison. Later selection can use flag-setting
 ADDS or SUBS with CSINV or CSEL for saturation.

@@ -20,13 +20,12 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.atomic_expand import atomic_rmw_rule
-from isel.call_state import UNORDERED_ATTRIBUTES
-from isel.calls import build_call, build_call_properties, callee_name, callee_properties
+from isel.calls import callee_name, callee_properties
 from isel.contraction import R_NEGATE_FUSED, contract_sum_rule
 from isel.divisibility import R_DIVISIBILITY_TEST
 from isel.expand import (
@@ -119,6 +118,12 @@ from isel.rewrite_utils import (
     replace_call,
     replace_pure,
 )
+from isel.runtime_calls import (
+    I128_DIVISION,
+    build_runtime_call,
+    lower_i128_division,
+    reads_no_order,
+)
 from isel.sum_trees import balance_sums
 from isel.vector_constants import (
     build_lanes,
@@ -149,7 +154,7 @@ from llvm_ir.constants import (
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import FLAG_NINF, FLAG_NNAN, Predicate, TailCallKind
+from llvm_ir.instructions import FLAG_NINF, FLAG_NNAN, Predicate
 from llvm_ir.types import (
     ArrayType,
     FunctionType,
@@ -168,7 +173,7 @@ from mir.definition_order import sort_into_definition_order
 from mir.exceptions import exception_type_ids
 from mir.mifunction import MIFunction, landing_pads
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import input_state, optional_input_state, type_state
+from mir.mistate import input_state, type_state
 from x86.gen.features import X86Feature
 from x86.generic_ops import (
     I_FloatAbs,
@@ -233,51 +238,6 @@ _LIBM = frozenset(
         "trunc",
     )
 )
-
-
-def _reads_no_order(operation: Operation) -> bool:
-    """Whether `operation` reads no state or the arbitrary one."""
-    state = optional_input_state(operation)
-    return state is None or is_arbitrary(state)
-
-
-def build_runtime_call(
-    block: Block,
-    name: str,
-    typ: Type,
-    arguments: tuple[Value | Operation, ...],
-    *,
-    unordered: bool = False,
-) -> Operation:
-    """A call of the runtime function `name`; `unordered` when it stands for
-    an operation with nothing to order, and so reads the arbitrary state."""
-    function_type = FunctionType(
-        typ, tuple(g.value_type(g.result_value(v)) for v in arguments), False
-    )
-    target = declare_function(function_of(block), name, function_type)
-    return build_call(
-        block,
-        typ,
-        (
-            build_constant(function_of(block), target),
-            *(g.result_value(value) for value in arguments),
-        ),
-        build_call_properties(
-            ops.I_Call,
-            {
-                "function_type": function_type,
-                "num_arguments": len(arguments),
-                "tail_kind": TailCallKind.NONE,
-                "runtime_call": True,
-                "argument_attributes": (),
-                "return_attributes": (),
-                "attributes": UNORDERED_ATTRIBUTES if unordered else (),
-                "calling_convention": 0,
-                "bundles": [],
-                "forwards_variadic_arguments": False,
-            },
-        ),
-    )
 
 
 def _lower_memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
@@ -390,7 +350,7 @@ def _lower_libm_call(
         typ,
         tuple(arguments),
         # It keeps the state of the intrinsic it stands for.
-        unordered=_reads_no_order(operation),
+        unordered=reads_no_order(operation),
     )
     replace_call(operation, call)
     return True
@@ -425,7 +385,7 @@ def _lower_runtime_function(_ctx: RewriteContext, operation: Operation) -> bool:
         function,
         types[0],
         arguments,
-        unordered=_reads_no_order(operation),
+        unordered=reads_no_order(operation),
     )
     replace_call(operation, call)
     return True
@@ -563,7 +523,7 @@ def _lower_integer_rounding(_ctx: RewriteContext, operation: Operation) -> bool:
     )
     wide = IntegerType(64)
     call = build_runtime_call(
-        block, kind + suffix, wide, (source,), unordered=_reads_no_order(operation)
+        block, kind + suffix, wide, (source,), unordered=reads_no_order(operation)
     )
     if typ == wide:
         replace_call(operation, call)
@@ -847,14 +807,6 @@ def _aggregate_elements(constant: Constant) -> tuple[Constant, ...] | None:
     return None
 
 
-_I128_DIVISION: dict[OperationName, str] = {
-    ops.I_SDiv: "__divti3",
-    ops.I_UDiv: "__udivti3",
-    ops.I_SRem: "__modti3",
-    ops.I_URem: "__umodti3",
-}
-
-
 def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
     """Use compiler runtime helpers for i128 division and float conversions.
 
@@ -862,58 +814,41 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
     safe divisions and real state for potentially trapping ones. Pure
     conversions use an arbitrary state like frem.
     """
-    function = ctx.function
     name = operation.name
+    if name in I128_DIVISION:
+        return lower_i128_division(operation) is not None
     typ = g.value_type(operation.results[0])
     arguments = tuple(g.data_inputs(operation))
     wide = IntegerType(128)
-    if name in _I128_DIVISION:
-        if typ != wide:
-            return False
-        helper = _I128_DIVISION[name]
-    else:
-        to_float = name in (ops.I_SIToFP, ops.I_UIToFP)
-        source_type = g.value_type(arguments[0])
-        float_type = typ if to_float else source_type
-        if (source_type if to_float else typ) != wide or float_type not in (
-            typ_float,
-            typ_double,
-            typ_x86_fp80,
-        ):
-            return False
-        suffix = (
-            "sf"
-            if float_type is typ_float
-            else "df"
-            if float_type is typ_double
-            else "xf"
-        )
-        if to_float:
-            prefix = "float" if name is ops.I_SIToFP else "floatun"
-            helper = f"__{prefix}ti{suffix}"
-        else:
-            prefix = "fix" if name is ops.I_FPToSI else "fixuns"
-            helper = f"__{prefix}{suffix}ti"
-    call = build_runtime_call(
-        operation.block,
-        helper,
-        typ,
-        arguments,
-        unordered=name not in _I128_DIVISION or _reads_no_order(operation),
+    to_float = name in (ops.I_SIToFP, ops.I_UIToFP)
+    source_type = g.value_type(arguments[0])
+    float_type = typ if to_float else source_type
+    if (source_type if to_float else typ) != wide or float_type not in (
+        typ_float,
+        typ_double,
+        typ_x86_fp80,
+    ):
+        return False
+    suffix = (
+        "sf" if float_type is typ_float else "df" if float_type is typ_double else "xf"
     )
-    if name in _I128_DIVISION:
-        replace_call(operation, call)
+    if to_float:
+        prefix = "float" if name is ops.I_SIToFP else "floatun"
+        helper = f"__{prefix}ti{suffix}"
     else:
-        call.add_operand(arbitrary_state(function))
-        call.add_result(type_state)
-        replace_pure(operation, call)
+        prefix = "fix" if name is ops.I_FPToSI else "fixuns"
+        helper = f"__{prefix}{suffix}ti"
+    call = build_runtime_call(operation.block, helper, typ, arguments, unordered=True)
+    call.add_operand(arbitrary_state(ctx.function))
+    call.add_result(type_state)
+    replace_pure(operation, call)
     return True
 
 
 R_LOWER_I128_RUNTIME = RewriteRule(
     _lower_i128_runtime,
     operations=(
-        *_I128_DIVISION,
+        *I128_DIVISION,
         ops.I_SIToFP,
         ops.I_UIToFP,
         ops.I_FPToSI,

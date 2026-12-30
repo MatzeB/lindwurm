@@ -17,7 +17,7 @@ from isel.expand import (
     expand_minmax,
 )
 from isel.generic_build import build_constant
-from isel.generic_rewrite import R_GEP, R_RELATIVE_LOAD, GenericRewriteContext
+from isel.generic_rewrite import R_ABS, R_GEP, R_RELATIVE_LOAD, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
@@ -25,8 +25,16 @@ from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.phases import GenericPhase
 from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
+from isel.runtime_calls import I128_DIVISION, lower_i128_division
 from isel.switch import SwitchLoweringPolicy
-from isel.wide_integers import WideIntegerPolicy, lower_wide_integers
+from isel.wide_integers import (
+    WideIntegerPolicy,
+    expand_i128_bit_intrinsic,
+    expand_wide_funnel_shift,
+    expand_wide_population_count,
+    expand_wide_saturating,
+    lower_wide_integers,
+)
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr
 from llvm_ir.types import IntegerType
 from mir.critical_edges import split_critical_edges
@@ -47,7 +55,7 @@ from scheduler.edge_moves import hoist_edge_moves
 from scheduler.schedule import schedule_function
 
 from .atomics import ATOMIC_REWRITES
-from .boundary import split_aarch64_boundaries
+from .boundary import split_aarch64_boundaries, split_aarch64_call
 from .emit import aarch64_emit_function
 from .flags import reuse_aarch64_flags
 from .frame import lower_aarch64_frame
@@ -129,14 +137,26 @@ def lower_aarch64_addresses(function: MIFunction) -> None:
     )
 
 
+_SATURATING = ("llvm.sadd.sat.", "llvm.ssub.sat.", "llvm.uadd.sat.", "llvm.usub.sat.")
+
+
 def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
     if g.call_properties(op).bundles:
         return False
     name = op.props(ops.BuiltinCallProperties).callee_name
+    typ = g.call_properties(op).function_type.return_type
+    # Wider than a register: in limbs, which wide integer lowering takes.
+    wide = isinstance(typ, IntegerType) and typ.bits > 64
     if name.startswith(("llvm.fshl.", "llvm.fshr.")):
         if native_funnel(op) is not None:
             return False
         replacement = expand_funnel_shift(op)
+        if replacement is None and wide:
+            replacement = expand_wide_funnel_shift(op)
+    elif wide and name.startswith("llvm.ctpop."):
+        replacement = expand_wide_population_count(op)
+    elif wide and name.startswith(_SATURATING):
+        replacement = expand_wide_saturating(op)
     else:
         replacement = expand_minmax(op) or expand_integer_intrinsic(
             op, use_signed_overflow=False
@@ -147,8 +167,46 @@ def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+def _wide_bit_intrinsic(ctx: GenericRewriteContext, op: Operation) -> bool:
+    """Counts, reversals and absolute values wider than a register, which
+    selection takes only up to 64 bits: per limb, or a compare, negation
+    and select (`R_ABS`)."""
+    typ = g.call_properties(op).function_type.return_type
+    if not isinstance(typ, IntegerType) or typ.bits <= 64:
+        return False
+    if op.props(ops.BuiltinCallProperties).callee_name.startswith("llvm.abs."):
+        return R_ABS.callback(ctx, op)
+    if g.call_properties(op).bundles:
+        return False
+    replacement = expand_i128_bit_intrinsic(op)
+    if replacement is None:
+        return False
+    replace_pure(op, replacement)
+    return True
+
+
+def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """`__divti3` and its siblings, as llc calls them; the call is made
+    after the boundaries were split, and splits its own."""
+    if (call := lower_i128_division(op)) is None:
+        return False
+    split_aarch64_call(call)
+    return True
+
+
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,
+    RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),
+    RewriteRule(
+        _wide_bit_intrinsic,
+        callee_prefixes=(
+            "llvm.ctlz.",
+            "llvm.cttz.",
+            "llvm.bswap.",
+            "llvm.bitreverse.",
+            "llvm.abs.",
+        ),
+    ),
     *OVERFLOW_REWRITES,
     RewriteRule(
         _integer_intrinsic,
@@ -156,10 +214,7 @@ _INTRINSICS = rewrites_of(
             "llvm.ctpop.",
             "llvm.fshl.",
             "llvm.fshr.",
-            "llvm.sadd.sat.",
-            "llvm.ssub.sat.",
-            "llvm.uadd.sat.",
-            "llvm.usub.sat.",
+            *_SATURATING,
             "llvm.smin.",
             "llvm.smax.",
             "llvm.umin.",
