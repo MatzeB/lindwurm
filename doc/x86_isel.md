@@ -1337,18 +1337,9 @@ min/max, three-way comparisons, saturating arithmetic, population count,
 absolute differences, byte funnel shifts, `is.fpclass` and unfused fmuladd.
 It also lowers memory/libm calls, `modf`, `frexp`, `eh.typeid.for` and unwind resume,
 expands constant expressions and struct/pointer-vector constants, and rounds
-dynamic alloca sizes. A load or store of an integer of 3, 5, 6 or 7 bytes,
-which no instruction accesses, becomes power-of-two pieces in the state
-chain, little end first, as LLVM legalizes it: a load joins them with zero
-extensions, shifts and ors, a store shifts its value down for each
-(`_split_odd_memory()`; paq8p's `i24`, spirit's `i40`). An integer of 17
-to 63 bits that fills no whole bytes, `i28` or `i36`, accesses its store
-size the same way through the integer of that many bytes: the load
-truncates to it, the store zero-extends from it. A store of a whole number
-of bytes that reads a truncation from a native integer shifts that integer
-directly. Each piece's truncation discards bits beyond its access width.
-Stores with partial-byte padding still clear the padding bits. All new
-operations belong to the original MIR CFG.
+dynamic alloca sizes. For integers of 17 to 63 bits other than i32,
+use the [shared odd-width memory rule](isel.md#odd-width-integer-memory).
+Reject volatile or atomic accesses of those widths.
 
 `x86_lowering_rules(policy)` returns the local rules in first-match order:
 the `R_*` constants of x86/isel/lower_generic.py, and the rules for round,
@@ -1400,7 +1391,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_lower_float_pair` | f32/f64/f80 `llvm.modf`, `llvm.sincos`, and `llvm.frexp` with an i32 exponent | libm pair, frame slots and state chain (isel/math_intrinsics.py) |
 | `_widen_overflow_arithmetic` | `llvm.{s,u}{add,sub,mul}.with.overflow.` prefixes | scalar widths without an instruction whose flags report the overflow (not 8, 16, 32 or 64; `smul` of 8, `umul` of 8 and 16): the arithmetic in a wider type, overflow where extending the narrow result again differs |
 | `_lower_frem` | `I_FRem` | float, double or extended precision |
-| `_split_odd_memory` | `I_Load`, `I_Store` | odd integer accesses; volatile/atomic forms rejected |
+| [R_SPLIT_ODD_MEMORY](isel.md#odd-width-integer-memory) | `I_Load`, `I_Store` | odd integer accesses |
 
 `_lower_libm_call` recognizes the intrinsics of libm's elementary functions and
 roundings (`_LIBM`). `_lower_runtime_function` calls `ldexp`, for

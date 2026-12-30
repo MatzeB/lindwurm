@@ -2696,6 +2696,24 @@ the legalizer. The current expansions run early; selection consumes the result
 and creates target instructions, without constructing another generic graph.
 See `doc/intrinsic_lowering.md` for implemented helpers and candidate expansions.
 
+### Odd-width integer memory
+
+Little-endian targets with 64-bit pointer indices can use
+`R_SPLIT_ODD_MEMORY` in `isel/odd_memory.py` before scalar legalization.
+For integers of 17 to 63 bits other than i32, the rule rounds the
+width up to whole bytes. It zero extends before a store to clear the
+padding bits and truncates after a load.
+
+An access of three, five, six or seven bytes becomes power-of-two
+pieces on the state chain, largest first at the lowest address. Each
+piece keeps the alignment guaranteed at its offset. Loads join the
+pieces with zero extensions, shifts and ORs. Stores shift the value
+down and truncate for each piece. For whole-byte widths a store fed by
+a truncation from i32 or i64 can shift that source directly. The piece
+truncations discard the excess bits. The rule rejects volatile and
+atomic accesses. Targets that handle some widths directly can filter
+them before invoking the rule.
+
 ## Poison in generic MIR
 
 Generic MIR keeps LLVM's undef and poison from transfer until x86

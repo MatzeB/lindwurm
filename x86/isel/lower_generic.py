@@ -19,7 +19,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
-from math import gcd
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
@@ -100,6 +99,7 @@ from isel.generic_rewrite import (
 from isel.libcalls import expand_memory_intrinsic
 from isel.lower_memops import is_volatile_memcpy
 from isel.math_intrinsics import build_pair, call_float_pair
+from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.recurrences import FloatLatencies
 from isel.rewrite import (
     RewriteContext,
@@ -1363,30 +1363,6 @@ def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
 R_LOWER_FREM = RewriteRule(_lower_frem, operations=(ops.I_FRem,))
 
 
-def _byte_pieces(size: int) -> list[tuple[int, int]]:
-    """`(offset, bytes)` of the power-of-two pieces of `size` bytes, largest
-    first, as LLVM splits a load or store of a size no register access has."""
-    pieces = []
-    offset = 0
-    for piece in (8, 4, 2, 1):
-        while size - offset >= piece:
-            pieces.append((offset, piece))
-            offset += piece
-    return pieces
-
-
-def _piece_address(block: Block, address: Value, offset: int) -> Value:
-    if not offset:
-        return address
-    return build_value(
-        block,
-        I_PtrAdd,
-        g.value_type(address),
-        (address, build_iconst(function_of(block), IntegerType(64), offset)),
-        MIOperationProperties(),
-    )
-
-
 def _lower_fp80_bitcast(_ctx: RewriteContext, operation: Operation) -> bool:
     """Expose i80 limbs while keeping the exact fp80 carrier bits."""
     (source,) = g.data_inputs(operation)
@@ -1464,129 +1440,6 @@ def _float_logic(_ctx: RewriteContext, operation: Operation) -> bool:
 
 
 R_FLOAT_LOGIC = RewriteRule(_float_logic, operations=(ops.I_BitCast,))
-
-
-def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
-    """A load or store of an integer of 17 to 63 bits other than 32, which
-    no x86 instruction accesses, as power-of-two pieces of its store size in
-    the state chain, little end first, as LLVM legalizes it: a load joins
-    its pieces with zero extensions, shifts and ors, a store shifts its value
-    down for each. A width of no whole bytes goes through the integer of its
-    store size, `i28` through `i32`, `i36` through `i40`: the load truncates
-    to it, the store zero-extends from it, as LLVM promotes them."""
-    block = operation.block
-    function = function_of(block)
-    loading = operation.name is ops.I_Load
-    original = g.value_type(
-        operation.results[0] if loading else operation.operands[0].value
-    )
-    if not isinstance(original, IntegerType) or original.bits in (8, 16, 32, 64):
-        return False
-    if not 16 < original.bits < 64:
-        return False
-    if (
-        operation.props(MemoryAccessProperties).volatile
-        or operation.props(MemoryAccessProperties).ordering is not None
-    ):
-        raise ValueError(f"Volatile or atomic i{original.bits} access is not split")
-    typ = IntegerType((original.bits + 7) // 8 * 8)
-    align = operation.props(MemoryAccessProperties).align or 1
-    state = input_state(operation)
-    address = operation.operands[0 if loading else 1].value
-    value: Value | None = None
-    stored_value: Value = (
-        operation.operands[0].value
-        if loading or typ == original
-        else build_value(
-            block,
-            ops.I_ZExt,
-            typ,
-            (operation.operands[0].value,),
-            CastProperties(),
-        )
-    )
-    stored_type = typ
-    if not loading and typ == original and g.matches(stored_value, ops.I_Trunc):
-        source = g.operation(stored_value).operands[0].value
-        source_type = g.value_type(source)
-        if isinstance(source_type, IntegerType) and source_type.bits in (32, 64):
-            # Each piece truncates the shifted value before storing it.
-            # All bits it reads are already below the original truncation.
-            stored_value = source
-            stored_type = source_type
-    for offset, size in _byte_pieces(typ.bits // 8):
-        piece_type = IntegerType(size * 8)
-        piece_address = _piece_address(block, address, offset)
-        piece_align = gcd(align, offset) if offset else align
-        if loading:
-            piece, state = build_values(
-                block,
-                ops.I_Load,
-                (piece_type, type_state),
-                (piece_address, state),
-                LoadProperties(align=piece_align),
-            )
-            part: Value = build_value(
-                block, ops.I_ZExt, typ, (piece,), CastProperties()
-            )
-            if offset:
-                part = build_value(
-                    block,
-                    ops.I_Shl,
-                    typ,
-                    (part, build_iconst(function, typ, offset * 8)),
-                    BinOpProperties(),
-                )
-            value = (
-                part
-                if value is None
-                else build_value(
-                    block,
-                    ops.I_Or,
-                    typ,
-                    (value, part),
-                    BinOpProperties(),
-                )
-            )
-        else:
-            stored: Value = stored_value
-            if offset:
-                stored = build_value(
-                    block,
-                    ops.I_LShr,
-                    stored_type,
-                    (stored, build_iconst(function, stored_type, offset * 8)),
-                    BinOpProperties(),
-                )
-            stored = build_value(
-                block,
-                ops.I_Trunc,
-                piece_type,
-                (stored,),
-                CastProperties(),
-            )
-            (state,) = build_values(
-                block,
-                ops.I_Store,
-                (type_state,),
-                (stored, piece_address, state),
-                StoreProperties(align=piece_align),
-            )
-    if value is not None and typ != original:
-        value = build_value(block, ops.I_Trunc, original, (value,), CastProperties())
-    for result in operation.results:
-        if result.type is type_state:
-            replace_uses_with(result, state)
-        else:
-            assert value is not None
-            replace_uses_with(result, value)
-    invalidate_operation(operation)
-    return True
-
-
-R_SPLIT_ODD_MEMORY = RewriteRule(
-    _split_odd_memory, operations=(ops.I_Load, ops.I_Store)
-)
 
 
 def _integer_atomic_float(_ctx: RewriteContext, operation: Operation) -> bool:
