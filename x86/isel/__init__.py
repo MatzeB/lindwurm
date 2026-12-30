@@ -38,6 +38,7 @@ from isel.call_signature import call_argument_attributes, call_argument_types
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.calls import callee_name
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
+from isel.exceptions import function_exceptions
 from isel.extensions import ExtensionKind
 from isel.generic_analysis.bounds import dominated_upper_bound, unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
@@ -9679,7 +9680,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.divrem_pairs = division_pairs(graph)
     function = _select_function(ctx)
     substitute_states(ctx)
-    function.exceptions = _isel_eh.function_exceptions(ir_function)
+    function.exceptions = function_exceptions(ir_function)
     remove_unused_block_arguments(function)
     function.constant_pool = list(graph.constant_pool)
     prune_constant_pool(function)

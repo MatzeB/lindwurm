@@ -51,11 +51,9 @@ from isel.isel import (
 )
 from isel.legalize import legalize_type
 from isel.returns_twice import arrival_call
-from llvm_ir.globals import GlobalValue
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, typ_void
 from llvm_ir.types import Type as LLVMType
-from mir.exceptions import FunctionExceptions, exception_type_ids
-from mir.mifunction import MIFunction, is_abnormal_entry, landing_pads
+from mir.mifunction import is_abnormal_entry
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import StackObject
 from mir.mistate import StateType
@@ -352,20 +350,6 @@ def arrival_parts(source_block: Block) -> tuple[LLVMType, ...]:
         return ()
     return_type = g.call_properties(call).function_type.return_type
     return abi_parts(return_type) or (return_type,)
-
-
-def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
-    """The personality and type infos of a generic function with landing
-    pads, numbered as `llvm.eh.typeid.for` was (exception_type_ids()); None
-    without a personality to name."""
-    pads = landing_pads(function)
-    if not pads:
-        return None
-    personality = function.personality
-    if not isinstance(personality, GlobalValue):
-        return None
-    ids = exception_type_ids(pads)
-    return FunctionExceptions(personality.name, tuple(sorted(ids, key=ids.__getitem__)))
 
 
 def _load_invoke_result(

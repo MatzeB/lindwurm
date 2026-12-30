@@ -18,8 +18,8 @@ from isel.runtime_calls import build_runtime_call
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, PointerType, typ_void
-from mir.exceptions import exception_type_ids
-from mir.mifunction import landing_pads
+from mir.exceptions import FunctionExceptions, exception_type_ids
+from mir.mifunction import MIFunction, landing_pads
 from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, type_state
 
@@ -68,3 +68,17 @@ def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
 
 # The historical startswith check, including the unsuffixed name.
 R_LOWER_TYPE_ID = RewriteRule(_lower_type_id, callee_prefixes=("llvm.eh.typeid.for",))
+
+
+def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
+    """The personality and type infos of a generic function with landing
+    pads, numbered as `llvm.eh.typeid.for` was (exception_type_ids()); None
+    without a personality to name."""
+    pads = landing_pads(function)
+    if not pads:
+        return None
+    personality = function.personality
+    if not isinstance(personality, GlobalValue):
+        return None
+    ids = exception_type_ids(pads)
+    return FunctionExceptions(personality.name, tuple(sorted(ids, key=ids.__getitem__)))
