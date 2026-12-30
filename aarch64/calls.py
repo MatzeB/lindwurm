@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import OperationName
+from ir.ir import TERMINATOR, OperationName
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
+    ControlFlowShape,
     MIOperationProperties,
     ReadRegister,
     ReadState,
@@ -16,6 +17,7 @@ from mir.mioperation import (
     mioperation_name,
 )
 from mir.symbol import SymbolName
+from mir.traits import NO_CODE
 
 from .gen import registers as r
 
@@ -78,4 +80,26 @@ BLR = mioperation_name(
     OP_Rn=ReadRegister("Rn", 1, r.CLS_GPR64),
     RES_state=WriteState(None, 0),
     RES_LR=WriteRegister(None, 1, r.R_LR),
+)
+
+
+UNREACHABLE = mioperation_name(
+    "UNREACHABLE",
+    None,
+    MIOperationProperties,
+    (TERMINATOR, NO_CODE),
+    namespace="aarch64",
+    control_flow=ControlFlowShape.NORETURN,
+    OP_state=ReadState(None, 0),
+    RES_state=WriteState(None, 0),
+)
+TRAP = mioperation_name(
+    "TRAP",
+    "brk",
+    MIOperationProperties,
+    (TERMINATOR,),
+    namespace="aarch64",
+    control_flow=ControlFlowShape.NORETURN,
+    OP_state=ReadState(None, 0),
+    RES_state=WriteState(None, 0),
 )

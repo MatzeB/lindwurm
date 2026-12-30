@@ -46,6 +46,7 @@ _NO_EFFECT = frozenset(
         "mustprogress",
         "nofree",
         "norecurse",
+        "noreturn",
         "nosync",
         "willreturn",
         "memory",

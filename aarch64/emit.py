@@ -32,7 +32,7 @@ from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
 from .branches import CONDITIONS, emits_instruction, plan_branches
-from .calls import BL, BLR, CallProperties
+from .calls import BL, BLR, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
 from .memory import INDEX_SHIFT
@@ -127,6 +127,8 @@ def _memory(
 def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     """The first result is Rd. MOVK's tied input and NZCV are implicit."""
     name = op.name
+    if name is TRAP:
+        return "brk\t#1"
     if name is BLR:
         return f"blr\t{_input(op, 1).asmname}"
     if name is BL:

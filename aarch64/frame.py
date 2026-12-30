@@ -117,16 +117,25 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
             for load in spills[save.slot].loads:
                 replace_uses_with(state_result(load), input_state(load))
     fp = policy.frame_pointer == "all" or (calls and policy.frame_pointer != "none")
+    # A non-returning path has no exit edge keeping the caller's values
+    # live. An unwinder can still need them at any call on that path.
+    written = set(slots)
+    if policy.unwind_table and any(not b.outs for b in function.blocks[:-1]):
+        for block in function.blocks[:-1]:
+            for op in block:
+                for result in op.results:
+                    if (reg := assigned_register(result)) is not None and reg in _ORDER:
+                        written.add(reg)
     # A frame record always has FP first. Darwin saves complete adjacent
     # pairs for compact unwind, even if only one register of a pair is used.
     groups: list[tuple[Register, ...]] = []
     if policy.darwin:
         for a, b in zip(_ORDER[::2], _ORDER[1::2], strict=True):
-            if a in slots or b in slots:
+            if a in written or b in written:
                 groups.append((b, a))
         groups.reverse()
     else:
-        used = [reg for reg in _ORDER if reg in slots]
+        used = [reg for reg in _ORDER if reg in written]
         groups = [tuple(used[k : k + 2]) for k in range(0, len(used), 2)]
     if fp or calls:
         record = (r.R_FP, r.R_LR) if fp else (r.R_LR,)

@@ -1,0 +1,98 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macos14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @exit(i32) noreturn
+declare void @abort() noreturn
+declare void @f()
+declare void @end(i32) noreturn
+declare i32 @mixed(i32)
+declare void @regular()
+declare i32 @u()
+}
+g = import generic
+func @end {
+  attributes noreturn
+  ^entry(%0:state, %v:llvm<i32>):
+    %exit:llvm<ptr> = g.global [@exit]
+    %1:state = g.call [function_type=llvm<"void (i32)">] %exit, %v, %0
+    g.unreachable %1
+  ^exit(%2:state):
+}
+// ```output
+// _end:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_exit
+// 	.cfi_endproc
+// ```
+func @mixed {
+  ^entry(%0:state, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %abort:llvm<ptr> = g.global [@abort]
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %c
+    > ^bad %0
+    > ^ok %0
+  ^bad(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">] %abort, %2
+    g.unreachable %3
+  ^ok(%4:state):
+    g.return
+    > ^exit %4, %n
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// _mixed:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	cmp	w0, #0
+// 	b.eq	LBB1_2
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// LBB1_2:
+// 	bl	_abort
+// 	.cfi_endproc
+// ```
+func @regular {
+  ^entry(%0:state):
+    %f:llvm<ptr> = g.global [@f]
+    %1:state = g.call [function_type=llvm<"void ()">] %f, %0
+    g.unreachable %1
+  ^exit(%2:state):
+}
+// ```output
+// _regular:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_f
+// 	brk	#1
+// 	.cfi_endproc
+// ```
+func @u {
+  ^entry(%0:state):
+    g.unreachable %0
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// _u:
+// 	.cfi_startproc
+// 	brk	#1
+// 	.cfi_endproc
+// ```

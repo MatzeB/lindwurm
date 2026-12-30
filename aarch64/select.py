@@ -60,7 +60,7 @@ from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from . import memory
-from .calls import BL, BLR, CallProperties
+from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
@@ -635,7 +635,13 @@ def _check_leaf(function: MIFunction, *, before_legalization: bool) -> None:
 def _check_operation(
     function: MIFunction, op: Operation, before_legalization: bool
 ) -> None:
-    if op.name in (ops.I_Return, ops.I_Br, STATE_JOIN, ARBITRARY_STATE):
+    if op.name in (
+        ops.I_Return,
+        ops.I_Unreachable,
+        ops.I_Br,
+        STATE_JOIN,
+        ARBITRARY_STATE,
+    ):
         return
     if before_legalization and op.name in (ops.I_UndefValue, ops.I_PoisonValue):
         return
@@ -945,6 +951,19 @@ def _control_flow(ctx: Context) -> None:
         term = source.terminator()
         if term.name is ops.I_Return:
             _return(ctx, source, states[source.outs[0].operands[0].value])
+            continue
+        if term.name is ops.I_Unreachable:
+            dependency = input_state(term)
+            producer = dependency.owner
+            noreturn = isinstance(producer, Operation) and ops.is_noreturn_call(
+                producer
+            )
+            policy = ctx.function.policy
+            assert isinstance(policy, AArch64Policy)
+            name = TRAP if policy.darwin and not noreturn else UNREACHABLE
+            stop = new_mi_operation(name, ctx.block)
+            add_mi_operand(stop, type_state, states[dependency])
+            stop.add_result(type_state)
             continue
         if len(source.outs) == 1:
             new_mi_operation(i.I_B, ctx.block)

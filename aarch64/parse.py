@@ -24,7 +24,7 @@ from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
 from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 
-from .calls import BL, BLR, CallProperties
+from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
 from .operands import (
@@ -209,6 +209,8 @@ def parse_context() -> ParseContext:
             "aarch64": {
                 **_OPERATIONS,
                 BL.name: BL,
+                UNREACHABLE.name: UNREACHABLE,
+                TRAP.name: TRAP,
                 BLR.name: BLR,
                 STACK_LOAD.name: STACK_LOAD,
                 STACK_ADDRESS.name: STACK_ADDRESS,

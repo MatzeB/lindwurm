@@ -338,3 +338,15 @@ adds the frame size to reach them from the body's SP. Reserve the largest
 outgoing area once at offset zero. Stores feed the call state. Thread
 that state between calls in definition order even where attributes leave
 the calls independent, as they can use the same outgoing bytes.
+
+## Blocks without a successor
+
+Select `unreachable` as a terminator consuming the final state and
+having no edges. As in LLVM, emit no instruction on Linux. On Darwin
+emit `brk #1` unless the state comes from a call marked `noreturn`.
+The trap counts as one instruction for branch relaxation.
+
+On such a path there is no return edge to keep incoming register values
+live. An unwinder can still need them. When unwind tables are enabled,
+include the callee-saved registers written on these paths in the frame
+even if the allocator never spilled their incoming values.
