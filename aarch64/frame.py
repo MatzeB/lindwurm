@@ -82,6 +82,7 @@ from .stack import (
     LIFETIME_END,
     LIFETIME_MARKERS,
     LIFETIME_START,
+    READ_FP,
     STACK_ADDRESS,
     STACK_LOAD,
     STACK_STORE,
@@ -309,11 +310,14 @@ def _overwrites_link(op: Operation) -> bool:
 def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     spills: dict[StackObject, SpillSlot] = {}
     calls = False
+    reads_fp = False
     for block in function.blocks:
         for op in block.operations:
             if op.name in (STACK_LOAD, STACK_STORE):
                 spill = spills.setdefault(op.props(StackProperties).slot, SpillSlot())
                 (spill.loads if op.name is STACK_LOAD else spill.stores).append(op)
+            elif op.name is READ_FP:
+                reads_fp = True
             elif _overwrites_link(op):
                 calls = True
     saves = callee_saves(function, spills, _HOOKS) if spills else []
@@ -324,7 +328,8 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     )
     slots = {save.register: save.slot for save in saves}
     fp = (
-        function.has_property(DYNAMIC_STACK)
+        reads_fp
+        or function.has_property(DYNAMIC_STACK)
         or policy.frame_pointer == "all"
         or (calls and policy.frame_pointer != "none")
     )
@@ -415,7 +420,9 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     entry = function.entry()
     sources = {_reg(a): a for a in entry.arguments if assigned_register(a) is not None}
     save_block = (
-        _placement(function, policy, saves, slots, sources, am) if size else None
+        _placement(function, policy, saves, slots, sources, am)
+        if size and not reads_fp
+        else None
     )
     if save_block is None:
         save_block = entry

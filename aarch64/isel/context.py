@@ -101,6 +101,7 @@ class Context(ISelContext):
     )
     zero: Value = field(init=False, repr=False)
     link: StackObject | None = field(default=None, repr=False)
+    saved_lr: Value | None = field(default=None, repr=False)
     after_saves: Value | None = field(default=None, repr=False)
     # The Linux va_list tops, each paired with its negative initial offset.
     varargs: tuple[tuple[Value | None, int], ...] = field(default=(), repr=False)

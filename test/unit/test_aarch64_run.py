@@ -331,3 +331,14 @@ def test_stack_guard(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, [INPUTS / "guard_check.ll", source], program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_frame_address(tmp_path: Path) -> None:
+    """Read both frame records after a call has overwritten LR."""
+    name = "frame_address"
+    source = _ours(INPUTS / f"{name}.ll", tmp_path / f"{name}.s")
+    program = tmp_path / name
+    aarch64_run.link(TOOLS, [source], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

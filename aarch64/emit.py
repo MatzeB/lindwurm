@@ -101,6 +101,8 @@ from .operands import (
 from .stack import (
     GUARD_DIRECT,
     GUARD_GOT,
+    READ_FP,
+    READ_LR,
     READ_SP,
     SAVE_VARARG_Q,
     VARARG_Q_PAIRS,
@@ -343,7 +345,9 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return "brk\t#1"
     if name is BRK:
         return f"brk\t#{op.props(BreakProperties).imm:#x}"
-    if name is READ_SP or name is WRITE_SP:
+    if name is READ_FP:
+        return f"mov\t{_destination(op)}, x29"
+    if name in (READ_LR, READ_SP, WRITE_SP):
         return f"mov\t{_destination(op)}, {_input(op, 0).asmname}"
     if name in (GUARD_DIRECT, GUARD_GOT):
         dst = _destination(op)
@@ -390,7 +394,7 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     inputs = [_input(op, n) for n in range(len(op.operands))]
     if inputs and inputs[-1] is r.R_NZCV:
         inputs.pop()  # implicit NZCV
-    if name in (i.I_MOVKWi, i.I_MOVKXi):
+    if name in (i.I_MOVKWi, i.I_MOVKXi, i.I_XPACI):
         inputs.clear()
     args = [] if rd is r.R_NZCV else [rd.asmname]
     args.extend(reg.asmname for reg in inputs)

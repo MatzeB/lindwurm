@@ -1177,6 +1177,22 @@ that state between calls in definition order even where attributes leave
 the calls independent, as they can use the same outgoing bytes. Restore
 LR after the last call even if the call has no memory effects.
 
+## Frame and return addresses
+
+A read of the frame pointer (`a.read_fp`) requires a frame record from
+entry, even on paths where shrink wrapping would otherwise omit it. Each
+level of `llvm.frameaddress` follows the link at offset zero. For
+`llvm.returnaddress` above level zero, load the saved PC at offset eight
+of the requested frame. As with LLVM, this walk requires frame records
+in the callers. Limit the constant depth to 4096.
+
+At level zero the return address is the incoming LR, even after another
+call. In a calling function capture it with `a.read_lr` in the entry
+state chain before calls can overwrite it. This value survives separately
+from the save and restore of LR folded into the prologue and epilogue.
+Strip the pointer authentication code with XPACI at every level. Refuse
+`llvm.returnaddress` without the pauth feature.
+
 ## Dynamic stack
 
 Before scalar legalization, `lower_aarch64_allocas` uses

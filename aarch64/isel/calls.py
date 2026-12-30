@@ -9,7 +9,7 @@ from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
 from isel.dynamic_stack import saves_stack_before
 from isel.generic_build import function_of
-from isel.generic_ops import BuiltinCallProperties, I_Invoke
+from isel.generic_ops import BuiltinCallProperties, I_BuiltinCall, I_Invoke
 from isel.isel import (
     isel_set_or_enqueue,
 )
@@ -43,6 +43,7 @@ from ..calls import BL, BL_INVOKE, BLR, BLR_INVOKE, BRK, BreakProperties, CallPr
 from ..gen import registers as r
 from ..gen.instructions import (
     I_RET,
+    I_XPACI,
     I_ADDXri,
     I_ADDXrs,
 )
@@ -50,6 +51,8 @@ from ..instruction_lists import LOADS, STORES
 from ..operands import PageReference
 from ..policy import AArch64Policy
 from ..stack import (
+    READ_FP,
+    READ_LR,
     SAVE_VARARG_Q,
     STACK_ADDRESS,
     STACK_LOAD,
@@ -241,9 +244,42 @@ def _thread_local(ctx: Context, op: Operation, state: Value) -> Value:
     return state
 
 
+def _is_return_address(name: str) -> bool:
+    return name in ("llvm.returnaddress", "llvm.returnaddress.p0")
+
+
+def _incoming_lr(ctx: Context) -> Value:
+    return next(
+        s.entry for s in ctx.callee_saves if assigned_register(s.entry) is r.R_LR
+    )
+
+
+def _frame_address(
+    ctx: Context, op: Operation, state: Value, *, return_address: bool
+) -> Value:
+    """Walk the frame chain, except that this call's return PC enters in LR."""
+    depth = g.int_constant(g.call_arguments(op)[0])
+    assert depth is not None
+    if return_address and depth == 0:
+        address = ctx.saved_lr or _incoming_lr(ctx)
+    else:
+        read = new_mi_operation(READ_FP, ctx.block)
+        add_mi_operand(read, type_state, state)
+        address = read.add_result(RegisterClassResult(r.CLS_GPR64))
+        state = read.add_result(type_state)
+        for _ in range(depth):
+            address, state = _load_at(ctx, state, address, 0, 64)
+        if return_address:
+            address, state = _load_at(ctx, state, address, 8, 64)
+    if return_address:
+        address = _instruction(ctx, I_XPACI, address)
+    ctx.value_map[op.results[0]] = address
+    return state
+
+
 def _save_link(ctx: Context) -> None:
     """Make the reserved LR lifetime explicit before the allocator sees calls."""
-    lr = next(s.entry for s in ctx.callee_saves if assigned_register(s.entry) is r.R_LR)
+    lr = _incoming_lr(ctx)
     props = StackProperties()
     ctx.link = props.slot = make_spill_slot(lr)
     get_stack_object_name(ctx.function, props.slot)
@@ -251,6 +287,20 @@ def _save_link(ctx: Context) -> None:
     add_mi_operand(store, FixedRegisterOperand(r.R_LR), lr)
     add_mi_operand(store, type_state, frame_setup(ctx.function))
     ctx.after_saves = store.add_result(type_state)
+    # LR is reserved. Its save is later folded into the frame record,
+    # so a returnaddress user needs a separate value before any call.
+    if any(
+        op.name is I_BuiltinCall
+        and _is_return_address(op.props(BuiltinCallProperties).callee_name)
+        and g.int_constant(g.call_arguments(op)[0]) == 0
+        for block in ctx.source.blocks
+        for op in block
+    ):
+        read = new_mi_operation(READ_LR, ctx.entry)
+        add_mi_operand(read, FixedRegisterOperand(r.R_LR), lr)
+        add_mi_operand(read, type_state, ctx.after_saves)
+        ctx.saved_lr = read.add_result(RegisterClassResult(r.CLS_GPR64))
+        ctx.after_saves = read.add_result(type_state)
 
 
 def _va_address(ctx: Context, props: StackProperties) -> Value:
@@ -368,7 +418,7 @@ def _va_start(ctx: Context, op: Operation, state: Value) -> Value:
     return state
 
 
-def _va_load(
+def _load_at(
     ctx: Context, state: Value, base: Value, offset: int, width: int
 ) -> tuple[Value, Value]:
     name = LOADS[width].scaled
@@ -386,11 +436,11 @@ def _va_arg(ctx: Context, op: Operation, state: Value) -> Value:
     """Darwin LP64: advance the cursor before reading the old slot.
     Narrow integer arguments are promoted to at least a word."""
     dest = op.operands[0].value
-    cursor, state = _va_load(ctx, state, dest, 0, 64)
+    cursor, state = _load_at(ctx, state, dest, 0, 64)
     after = _instruction(ctx, I_ADDXri, cursor, imm=8, shift=0)
     state = _store_at(ctx, state, dest, 0, after)
     value = op.results[0]
-    ctx.value_map[value], state = _va_load(ctx, state, cursor, 0, _width(value))
+    ctx.value_map[value], state = _load_at(ctx, state, cursor, 0, _width(value))
     return state
 
 
@@ -401,7 +451,7 @@ def _va_copy(ctx: Context, op: Operation, state: Value) -> Value:
     dest, source = g.call_arguments(op)
     words = []
     for offset in range(0, 8 if policy.darwin else 32, 8):
-        word, state = _va_load(ctx, state, source, offset, 64)
+        word, state = _load_at(ctx, state, source, offset, 64)
         words.append(word)
     for index, word in enumerate(words):
         state = _store_at(ctx, state, dest, index * 8, word)

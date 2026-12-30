@@ -139,6 +139,7 @@ OPCODES = (
     "RORVXr",
     "RBITWr",
     "RBITXr",
+    "XPACI",
     "CLZWr",
     "CLZXr",
     "REV16Wr",

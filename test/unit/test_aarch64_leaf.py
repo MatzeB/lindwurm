@@ -611,3 +611,13 @@ def test_linux_va_arg_needs_frontend_expansion() -> None:
           %v = va_arg ptr %ap, ptr
           ret ptr %v
         }""")
+
+
+def test_return_address_without_pauth() -> None:
+    with pytest.raises(RefusedInputError, match=r"llvm\.returnaddress"):
+        compile_leaf("""
+        define ptr @pc() "target-features"="-pauth" {
+          %v = call ptr @llvm.returnaddress(i32 0)
+          ret ptr %v
+        }
+        declare ptr @llvm.returnaddress(i32 immarg)""")

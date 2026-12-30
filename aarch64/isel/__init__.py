@@ -143,7 +143,9 @@ from .atomics import (
 )
 from .calls import (
     _call,
+    _frame_address,
     _incoming,
+    _is_return_address,
     _return,
     _save_link,
     _save_varargs,
@@ -324,6 +326,20 @@ def _check_operation(
             return
         if name == "llvm.stackprotector" and len(g.call_arguments(op)) == 2:
             return
+        if name == "llvm.frameaddress.p0" or _is_return_address(name):
+            props = g.call_properties(op)
+            args = g.call_arguments(op)
+            policy = function.policy
+            assert isinstance(policy, AArch64Policy)
+            if (
+                props.function_type.return_type == PointerType(0)
+                and not props.bundles
+                and len(args) == 1
+                and (depth := g.int_constant(args[0])) is not None
+                and 0 <= depth <= 4096
+                and (kind == "frameaddress" or "pauth" in policy.features)
+            ):
+                return
         if kind in ("va_start", "va_copy", "va_end", "stacksave", "stackrestore"):
             props = g.call_properties(op)
             args = g.call_arguments(op)
@@ -446,6 +462,10 @@ def _effects(
                 state = _va_start(ctx, op, state)
             elif callee.split(".")[:2] == ["llvm", "va_copy"]:
                 state = _va_copy(ctx, op, state)
+            elif callee == "llvm.frameaddress.p0" or _is_return_address(callee):
+                state = _frame_address(
+                    ctx, op, state, return_address=_is_return_address(callee)
+                )
             elif callee == "llvm.stackprotector":
                 state = _protect_stack(ctx, op, state)
             elif is_lifetime_marker(callee):

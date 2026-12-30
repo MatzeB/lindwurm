@@ -1,5 +1,7 @@
 """Symbolic stack accesses and incoming vector argument saves.
 
+READ_LR captures the incoming link before a call can clobber it.
+READ_FP reads the frame record installed by the prologue.
 READ_SP and WRITE_SP are state-ordered moves across a stack adjustment.
 Keep the whole X register even for a W use. Scheduled order fixes a reload
 after the store that reaches it. Both depend on the frame-ready state.
@@ -77,6 +79,27 @@ VARARG_Q_PAIRS = 4
 
 
 # The state dependency keeps changes to SP ordered with calls and memory.
+READ_FP = mioperation_name(
+    "read_fp",
+    None,
+    MIOperationProperties,
+    (),
+    namespace="aarch64",
+    OP_state=ReadState(None, 0),
+    RES_Rd=WriteRegister("Rd", 0, r.CLS_GPR64),
+    RES_state=WriteState(None, 1),
+)
+READ_LR = mioperation_name(
+    "read_lr",
+    None,
+    MIOperationProperties,
+    (),
+    namespace="aarch64",
+    OP_LR=ReadRegister(None, 0, r.R_LR),
+    OP_state=ReadState(None, 1),
+    RES_Rd=WriteRegister("Rd", 0, r.CLS_GPR64),
+    RES_state=WriteState(None, 1),
+)
 READ_SP = mioperation_name(
     "read_sp",
     None,
