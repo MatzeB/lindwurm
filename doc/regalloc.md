@@ -1793,7 +1793,8 @@ A loop entry also turns out values living through the loop unread where more
 values cross one of its calls than registers survive the loop's calls
 (`_make_call_room()`). `_prepare_call_demand()` records once, in one
 backward walk over the calling blocks in loops that hold no indirect branch,
-which values cross each call and how often it runs; for each enclosing loop,
+which values cross each call and how often it runs, for each pressure bank
+in which a register survives the loop's clobbers; for each enclosing loop,
 those it defines count as a number, the live-ins it reads and its header's
 arguments by value, since only the entry knows which of them arrive in
 memory, each with the range of calls it crosses in its block. A value is

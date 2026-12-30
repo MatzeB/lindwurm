@@ -151,7 +151,9 @@ def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> No
 
     Each value is classified once per loop and counted when it becomes
     live and when its definition ends it (_DemandWalk), so a call costs
-    its own operands and results, and a block its live-out set.
+    its own operands and results, and a block its live-out set. A bank in
+    which no register survives a loop's clobbers records nothing for it,
+    and a function whose loops have no such bank is not walked at all.
     """
     assert ctx.flow is not None
     loops = ctx.flow.loops
@@ -170,6 +172,24 @@ def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> No
             while loop is not None and loop.depth:
                 indirect.add(loop)
                 loop = loop.parent
+    # A bank in which no register survives the loop's clobbers has no
+    # unread live-in to turn out: no demand is recorded for it.
+    surviving: dict[Loop[Block], tuple[int, ...]] = {}
+    for loop in ctx.loop_members:
+        if loop is loops.root or loop in indirect or loop not in ctx.calling_loops:
+            continue
+        avoid_units = ctx.loop_clobbers[loop] | ctx.unallocatable_units
+        kept = tuple(
+            index
+            for index, bank in enumerate(ctx.pressure_banks)
+            if any(
+                not register.register_units & avoid_units for register in bank.registers
+            )
+        )
+        if kept:
+            surviving[loop] = kept
+    if not surviving:
+        return
     roles: dict[Value, dict[Loop[Block], int]] = {}
     banks: dict[Value, tuple[int, ...]] = {}
     for block in ctx.loop_members[loops.root]:
@@ -178,12 +198,12 @@ def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> No
             continue
         chain: list[Loop[Block]] = []
         while loop is not None and loop.depth:
-            if loop not in indirect:
+            if loop in surviving:
                 chain.append(loop)
             loop = loop.parent
         if not chain:
             continue
-        walk = _DemandWalk(ctx, chain, roles, banks)
+        walk = _DemandWalk(ctx, chain, surviving, roles, banks)
         for value in ctx.liveness[block].live_out:
             walk.add(value)
         for edge in block.outs:
@@ -214,12 +234,16 @@ class _DemandWalk:
 
     ctx: RegAllocContext
     chain: list[Loop[Block]]
+    # The pressure banks with a surviving register, per loop.
+    surviving: dict[Loop[Block], tuple[int, ...]]
     # Shared by the blocks of a function: each value's role per loop and
     # the indices of its pressure banks.
     roles: dict[Value, dict[Loop[Block], int]]
     banks: dict[Value, tuple[int, ...]]
     demands: list[CallDemand] = field(init=False)
     counts: list[int] = field(init=False)
+    # Per loop of `chain`, each surviving bank's slot in `demands`.
+    slots: list[dict[int, int]] = field(init=False)
     # Each live value's slots in `demands` where it is defined inside, and
     # those where it enters, with the number of calls recorded before it
     # became live.
@@ -228,14 +252,19 @@ class _DemandWalk:
     )
 
     def __post_init__(self) -> None:
-        names = [bank.name for bank in self.ctx.pressure_banks]
-        self.demands = [
-            self.ctx.loop_call_demand.setdefault(loop, {}).setdefault(
-                name, CallDemand()
-            )
-            for loop in self.chain
-            for name in names
-        ]
+        self.demands = []
+        self.slots = []
+        for loop in self.chain:
+            per_loop = self.ctx.loop_call_demand.setdefault(loop, {})
+            slots: dict[int, int] = {}
+            for index in self.surviving[loop]:
+                slots[index] = len(self.demands)
+                self.demands.append(
+                    per_loop.setdefault(
+                        self.ctx.pressure_banks[index].name, CallDemand()
+                    )
+                )
+            self.slots.append(slots)
         self.counts = [0] * len(self.demands)
 
     def _role(self, value: Value, loop: Loop[Block]) -> int:
@@ -272,11 +301,13 @@ class _DemandWalk:
             self.banks[value] = banks
         if not banks:
             return
-        width = len(self.ctx.pressure_banks)
         for depth, loop in enumerate(self.chain):
             role = self._role(value, loop)
+            slots = self.slots[depth]
             for bank in banks:
-                slot = depth * width + bank
+                slot = slots.get(bank)
+                if slot is None:
+                    continue
                 if role == _DEFINED_INSIDE:
                     self.counts[slot] += 1
                     inside.append(slot)
