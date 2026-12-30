@@ -724,6 +724,77 @@ def expand_minmax(value: Operation) -> Value | None:
     return result
 
 
+def expand_shift_saturating(value: Operation) -> Value | None:
+    """`llvm.ushl.sat` and `llvm.sshl.sat` of a scalar integer, as LLVM's
+    expandShlSat(): the left shift, and where shifting it back does not give
+    the first operand, the bound, all ones unsigned and the minimum or the
+    maximum by the first operand's sign signed. A count of at least the
+    width is poison, as for `shl`. Both operands are read more than once,
+    so a non-constant one is frozen; wider integers go on to wide integer
+    lowering."""
+    name = value.props(BuiltinCallProperties).callee_name
+    signed = name.startswith("llvm.sshl.sat.")
+    typ = g.call_properties(value).function_type.return_type
+    arguments = g.call_arguments(value)
+    if (
+        not isinstance(typ, IntegerType)
+        or name != f"llvm.{'s' if signed else 'u'}shl.sat.i{typ.bits}"
+        or len(arguments) != 2
+    ):
+        return None
+    block = value.block
+    function = function_of(block)
+    first, count = (
+        argument
+        if g.int_constant(argument) is not None
+        else build_value(
+            block, generic_ops.I_Freeze, typ, (argument,), MIOperationProperties()
+        )
+        for argument in arguments
+    )
+    shifted = build_value(
+        block, generic_ops.I_Shl, typ, (first, count), BinOpProperties()
+    )
+    back = build_value(
+        block,
+        generic_ops.I_AShr if signed else generic_ops.I_LShr,
+        typ,
+        (shifted, count),
+        BinOpProperties(),
+    )
+    kept = build_value(
+        block,
+        generic_ops.I_ICmp,
+        boolean_type(typ),
+        (back, first),
+        CompareProperties(pred=Predicate.EQ),
+    )
+    if signed:
+        negative = build_value(
+            block,
+            generic_ops.I_ICmp,
+            boolean_type(typ),
+            (first, build_iconst(function, typ, 0)),
+            CompareProperties(pred=Predicate.SLT),
+        )
+        bound = build_value(
+            block,
+            generic_ops.I_Select,
+            typ,
+            (
+                negative,
+                build_iconst(function, typ, -(1 << (typ.bits - 1))),
+                build_iconst(function, typ, (1 << (typ.bits - 1)) - 1),
+            ),
+            SelectProperties(),
+        )
+    else:
+        bound = build_iconst(function, typ, -1)
+    return build_value(
+        block, generic_ops.I_Select, typ, (kept, shifted, bound), SelectProperties()
+    )
+
+
 def expand_three_way_compare(value: Operation) -> Value | None:
     """Expand scalar `llvm.scmp`/`llvm.ucmp` to `zext(a > b) - zext(a < b)`:
     1, 0 or -1 in the result type, as LLVM's expandCMP() does.

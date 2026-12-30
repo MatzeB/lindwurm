@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.aggregates import split_aggregates
@@ -15,6 +17,8 @@ from isel.expand import (
     expand_funnel_shift,
     expand_integer_intrinsic,
     expand_minmax,
+    expand_shift_saturating,
+    expand_three_way_compare,
 )
 from isel.generic_build import build_constant
 from isel.generic_rewrite import R_ABS, R_GEP, R_RELATIVE_LOAD, GenericRewriteContext
@@ -185,6 +189,21 @@ def _wide_bit_intrinsic(ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+def _expand(
+    _ctx: GenericRewriteContext,
+    op: Operation,
+    expand: Callable[[Operation], Value | None],
+) -> bool:
+    """A builtin that `expand` replaces by ordinary operations, if it does."""
+    if g.call_properties(op).bundles:
+        return False
+    replacement = expand(op)
+    if replacement is None:
+        return False
+    replace_pure(op, replacement)
+    return True
+
+
 def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
     """`__divti3` and its siblings, as llc calls them; the call is made
     after the boundaries were split, and splits its own."""
@@ -197,6 +216,14 @@ def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,
     RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),
+    RewriteRule(
+        partial(_expand, expand=expand_three_way_compare),
+        callee_prefixes=("llvm.scmp.", "llvm.ucmp."),
+    ),
+    RewriteRule(
+        partial(_expand, expand=expand_shift_saturating),
+        callee_prefixes=("llvm.ushl.sat.", "llvm.sshl.sat."),
+    ),
     RewriteRule(
         _wide_bit_intrinsic,
         callee_prefixes=(

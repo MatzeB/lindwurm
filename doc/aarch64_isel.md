@@ -281,6 +281,10 @@ expansions, absolute values as a compare, a negation and a select
 is made after the boundaries were split and splits its own i128 values
 (`split_aarch64_call()`).
 
+Three-way compares and saturating left shifts take the shared expansions
+(`expand_three_way_compare()`, `expand_shift_saturating()`), at every
+width.
+
 Compute signed saturation from operand and result signs, and unsigned
 saturation from a comparison. Later selection can use flag-setting
 ADDS or SUBS with CSINV or CSEL for saturation.

@@ -171,3 +171,10 @@ def test_wide_bits(tmp_path: Path) -> None:
     """i128 division through the runtime helpers, counts, reversals,
     absolute values, saturation and funnel shifts give llc's values."""
     _against_llc(tmp_path, "wide_bits")
+
+
+@needs_tools
+def test_compare_shift(tmp_path: Path) -> None:
+    """Three-way compares and saturating left shifts, up to i128, give
+    llc's values."""
+    _against_llc(tmp_path, "compare_shift")
