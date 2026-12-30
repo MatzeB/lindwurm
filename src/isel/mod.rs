@@ -98,4 +98,5 @@ impl std::error::Error for Error {}
 pub mod call_signature;
 #[allow(clippy::module_inception)] // Keep the path of Python's isel/isel.py.
 pub mod isel;
+pub mod overflow;
 pub mod runtime_calls;
