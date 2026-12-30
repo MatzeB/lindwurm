@@ -14,6 +14,14 @@ data {
 @g = thread_local global i64 0, section "__DATA,__xt,thread_local_zerofill"
 @h = thread_local global i64 23, section "__DATA,__xtd,thread_local_regular"
 @llvm.global_ctors = appending global [1 x {i32,ptr,ptr}] [{i32,ptr,ptr} {i32 22,ptr @fn,ptr null}]
+@string = private unnamed_addr constant [3 x i8] c"ab\00"
+@interior = private unnamed_addr constant [3 x i8] c"a\00\00"
+@aligned = private unnamed_addr constant [3 x i8] c"ab\00", align 32
+@missing = external hidden global i32
+@defined = hidden global i32 1
+@llvm.used = appending global [2 x ptr] [ptr @fn, ptr @local], section "llvm.metadata"
+@llvm.compiler.used = appending global [1 x ptr] [ptr @defined], section "llvm.metadata"
+declare hidden void @external()
 declare internal void @fn() section "__TEXT,__StaticInit,regular,pure_instructions" align 32
 declare void @x() section "__CUSTOM,__things"
 declare void @y()
@@ -123,5 +131,23 @@ func @y {
 // .section	__DATA,__mod_init_func,mod_init_funcs
 // .p2align	3
 // 	.quad	_fn
+// .section	__TEXT,__cstring,cstring_literals
+// lstring:
+// 	.asciz	"ab"
+// .section	__TEXT,__const
+// linterior:
+// 	.ascii	"a\000\000"
+// .section	__TEXT,__const
+// .p2align	5
+// laligned:
+// 	.asciz	"ab"
+// .data
+// .p2align	2
+// .globl	_defined
+// .private_extern	_defined
+// _defined:
+// 	.long	1
+// .no_dead_strip	_fn
+// .no_dead_strip	_local
 // .subsections_via_symbols
 // ```

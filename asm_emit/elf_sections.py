@@ -10,16 +10,16 @@ from graph.loops import compute_loopinfo
 from ir.ir import predecessor_blocks, successor_blocks
 from llvm_analysis.branch_probability import function_entry_count
 from llvm_analysis.profile_summary import profile_thresholds, sampled_calls
-from llvm_ir.constants import ConstantArray, ConstantExpr
 from llvm_ir.function import Function
 from llvm_ir.globals import Comdat, ComdatSelectionKind, GlobalValue
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.metadata_kinds import MD_SECTION_PREFIX
 from llvm_ir.module import Module
-from llvm_ir.values import Value
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
+
+from .format import retained_symbols
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
@@ -79,20 +79,7 @@ def section_symbol(value: GlobalValue) -> str:
 
 def retained_names(module: Module) -> frozenset[str]:
     """The symbols in llvm.used, which remain roots for linker GC."""
-    used = module.symbols.get("llvm.used")
-    if used is None or not used.operands:
-        return frozenset()
-    initializer = used.operands[0]
-    if not isinstance(initializer, ConstantArray):
-        return frozenset()
-    names: set[str] = set()
-    for operand in initializer.operands:
-        value: Value = operand
-        while isinstance(value, ConstantExpr) and value.operands:
-            value = value.operands[0]
-        if isinstance(value, GlobalValue):
-            names.add(value.name)
-    return frozenset(names)
+    return frozenset(value.name for value in retained_symbols(module))
 
 
 @dataclass(slots=True, frozen=True)

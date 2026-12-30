@@ -13,16 +13,18 @@ doc/asm_emit.md.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import TextIO
 
+from llvm_ir.constants import ConstantArray, ConstantExpr
 from llvm_ir.function import Function
 from llvm_ir.globals import ComdatSelectionKind, GlobalValue, is_local_linkage
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat
+from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 from mir.block_address import split_block_address_symbol
 from passes.version import IDENT
@@ -222,6 +224,22 @@ ASSEMBLY_FORMATS = {
 
 ELF = ASSEMBLY_FORMATS[ObjectFormat.ELF]
 MACHO = ASSEMBLY_FORMATS[ObjectFormat.MACHO]
+
+
+def retained_symbols(module: Module) -> Iterator[GlobalValue]:
+    """The symbols in llvm.used in initializer order, including functions."""
+    used = module.symbols.get("llvm.used")
+    if used is None or not used.operands:
+        return
+    initializer = used.operands[0]
+    if not isinstance(initializer, ConstantArray):
+        return
+    for operand in initializer.operands:
+        value: Value = operand
+        while isinstance(value, ConstantExpr) and value.operands:
+            value = value.operands[0]
+        if isinstance(value, GlobalValue):
+            yield value
 
 
 def global_symbol_names(

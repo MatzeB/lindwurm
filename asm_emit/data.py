@@ -24,8 +24,9 @@ the same directives as functions (`symbol_directives()`).
 `.fini_array` entries, which the C runtime runs before and after `main`,
 one with a comdat key in a section of the key's group, or left out where
 another object defines the key (`_emit_structors()`); `llvm.used`,
-`llvm.compiler.used` and globals in the `llvm.metadata` section only tell
-LLVM what to keep and emit nothing.
+`llvm.compiler.used` and the `llvm.metadata` section have no storage.
+On targets with native Mach-O sections, `llvm.used` keeps symbols
+alive through linker dead stripping.
 
 Thread-local variables hold the initial image of each thread's copy: in
 `.tdata`, or `.tbss` when all zeros (ELF); on Mach-O the image goes to
@@ -115,6 +116,7 @@ from .format import (
     emit_module_footer,
     global_symbol_names,
     quoted,
+    retained_symbols,
     symbol_directives,
 )
 from .macho import macho_section
@@ -579,6 +581,16 @@ def _section(global_variable: GlobalVariable, format: AssemblyFormat) -> str:
         if not format.comdat_groups:
             return f".section\t{name}"
         flags, type = ("a", "progbits") if kind == "constant" else ("aw", "progbits")
+    elif (
+        format.syntax.macho_sections
+        and kind == "constant"
+        and global_variable.linkage
+        in (Linkage.EXTERNAL, Linkage.INTERNAL, Linkage.PRIVATE)
+        and global_variable.unnamed_addr is UnnamedAddr.GLOBAL
+        and global_variable.alignment < 32
+        and _string_entry_size(initializer) == 1
+    ):
+        return ".section\t__TEXT,__cstring,cstring_literals"
     elif group is not None:
         name, flags, type = _ELF_SECTIONS[kind]
     else:
@@ -988,7 +1000,7 @@ def _declaration_directives(
 ) -> str:
     """The visibility and weak reference of a symbol defined elsewhere."""
     directives = ""
-    if declaration.visibility is Visibility.HIDDEN:
+    if declaration.visibility is Visibility.HIDDEN and not format.syntax.macho_sections:
         directives += format.hidden.format(name=symbol)
     elif (
         declaration.visibility is Visibility.PROTECTED and format.protected is not None
@@ -1257,6 +1269,10 @@ def emit_globals(
         out.write(_declaration_directives(format, symbol, function))
 
     if footer:
+        if module is not None and format.syntax.macho_sections:
+            for value in retained_symbols(module):
+                symbol = format.symbol_name(value.name, value.linkage)
+                out.write(f".no_dead_strip\t{symbol}\n")
         if module is not None and format.object_format is ObjectFormat.ELF:
             out.writelines(probe_descriptors(module, sections))
             out.writelines(call_graph_profile(module, symbol_names, format))

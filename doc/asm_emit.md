@@ -46,7 +46,10 @@ over zero fill. Without one, ordinary mutable zero definitions use
 `.zerofill` in `__DATA,__common` for external linkage or `__DATA,__bss`
 for local linkage. Weak definitions still need their own labels.
 An explicit TLS section names the image. Its descriptor stays in
-`__DATA,__thread_vars`.
+`__DATA,__thread_vars`. Mergeable byte strings with a single trailing
+NUL use `__TEXT,__cstring` when aligned below 32 bytes. Weak or linkonce
+definitions stay in their coalescable section. Only definitions use
+`.private_extern` in this mode.
 
 Names come from `global_symbol_names()`. Only private linkage takes the
 temporary label prefix, which keeps the symbol out of the object's symbol
@@ -181,7 +184,10 @@ leading `\01` means "use as is", and unnamed globals (`@0`) are named
 name. `llvm.global_ctors` and `llvm.global_dtors` become `.init_array` and
 `.fini_array` entries (Mach-O `__mod_init_func`), with a priority other than
 the default in the section name (`.init_array.101`), in the order of their
-priorities; `llvm.used` and the `llvm.metadata` section emit nothing.
+priorities. The `llvm.metadata` section itself has no storage. Targets
+using native Mach-O sections emit `.no_dead_strip` for each symbol in
+`llvm.used`, in initializer order. The linker may discard a symbol kept
+only by `llvm.compiler.used`.
 
 An entry's third field, the comdat key, follows LLVM's
 `emitXXStructorList()`. Clang keys the dynamic initializer of an inline
