@@ -103,6 +103,7 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   lowering can create a private 16-byte pattern in the module. The
   December 30 survey found 72 constant fills of at least 64 bytes and
   34 more with a variable length in the Darwin integer sample.
+- Measure AArch64 loop alignment on ARM hardware before enabling it.
 - Add AArch64 sysreg stack guards for kernel builds if needed.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.

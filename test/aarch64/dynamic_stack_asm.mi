@@ -131,11 +131,10 @@ func @join {
 // 	mov	sp, x1
 // 	mov	x0, sp
 // 	movz	w1, #9
-// 	sub	x2, x29, #16
-// 	str	x1, [x2]
+// 	stur	x1, [x29, #-16]
 // 	movz	w1, #2
 // 	strb	w1, [x0]
-// 	ldr	x0, [x2]
+// 	ldur	x0, [x29, #-16]
 // 	sub	sp, x29, #16
 // 	ldp	x29, x30, [sp, #16]
 // 	.cfi_def_cfa wsp, 32

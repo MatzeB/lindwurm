@@ -862,6 +862,16 @@ alignment of 16. Larger alignments use the dynamic stack below.
 Refuse `inalloca` and `swifterror`. A load or store retains the access alignment
 and volatility in its instruction fields. State edges order the accesses.
 
+At frame lowering, add the slot offset to each immediate displacement
+that uses the address as its base. Use SP for a fixed stack and X29 for
+the fixed part of a dynamic stack. Prefer the scaled form when both
+encodings fit. This preserves the alignment, volatility and state of the
+access. The pairs pass then sees neighbouring slots with the same base.
+Keep the address calculation for other uses, including a call argument,
+an address stored as data or an access outside the immediate range.
+When the address stays, keep it as the base of a possible pair if the
+new displacement is not a multiple of the element size.
+
 Measure pressure in one bank of allocatable X registers. Each W view
 counts against the same slot as its X register. Filter reserved registers
 by the same unit mask as allocation. Use the bank for entry budgets and

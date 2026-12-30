@@ -4,7 +4,8 @@ Use the shared save point decision before removing spills. Paths
 bypassing the region keep the incoming stack and link registers.
 Locals and spill slots take the shared placement of
 regalloc/frame_layout.py: by density, in holes, and sharing storage by
-lifetime regions and spill contents.
+lifetime regions and spill contents. Fold the final slot displacement
+into each memory operand that can reach it from the frame base.
 For a constant SP, as in llc, a frame of 512 bytes or more, or
 one without locals, moves SP with its first save and last restore
 (pre- and post-indexed), the rest of a large one apart. A smaller frame
@@ -36,6 +37,7 @@ from mir.mioperation import (
     IS_CALL,
     FixedRegisterOperand,
     FixedRegisterResult,
+    ReadRegister,
     RegisterClassResult,
     add_mi_operand,
 )
@@ -76,8 +78,8 @@ from .calls import TAIL_JUMPS
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import INLINEASM_BR, AsmProperties
-from .instruction_lists import INLINE_ASM, LOADS, STORES
-from .operands import MemoryProperties
+from .instruction_lists import INLINE_ASM, LOADS, OFFSET_FORMS, PAIRED, STORES
+from .operands import ImmediateOperand, MemoryProperties
 from .policy import AArch64Policy
 from .stack import (
     LIFETIME_END,
@@ -726,11 +728,59 @@ def _scratch(function: MIFunction) -> Register | None:
     return r.R_X16
 
 
+def _fold_address(address: Value, base: Value, offset: int) -> None:
+    """Retarget each direct access independently. Other uses keep the ADD."""
+    folds = []
+    for use in address.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        access = use.owner
+        forms = OFFSET_FORMS.get(access.name)
+        if forms is None:
+            continue
+        rn = forms[0].OP_Rn
+        assert isinstance(rn, ReadRegister)
+        if use.number != rn.operand_index:
+            continue
+        old = access.props(MemoryProperties)
+        field = getattr(old, "offset", None)
+        if not isinstance(field, int):
+            continue
+        displacement = offset + field
+        for name in forms:
+            imm = name.OP_offset
+            assert isinstance(imm, ImmediateOperand)
+            if imm.accepts(displacement):
+                folds.append((use, name, displacement))
+                break
+
+    shared = len(folds) != len(address.uses)
+    for use, name, displacement in folds:
+        access = use.owner
+        # If we need the ADD anyway, keep an aligned base for LDP/STP.
+        pair = PAIRED.get(name)
+        if shared and pair is not None and displacement % pair[1]:
+            continue
+        old = access.props(MemoryProperties)
+        props = name.properties_type(
+            offset=displacement, align=old.align, volatile=old.volatile
+        )
+        props.operand_constraints = old.operand_constraints
+        props.operand_constraints[use.number] = FixedRegisterOperand(_reg(base))
+        access.name = name
+        access.properties = props
+        use.set(base)
+
+
 def _lower(op: Operation, sp: Value, scratch: Register | None, origin: int) -> None:
     block = op.block
     ops: list[Operation] = []
     offset = _offset(op.props(StackProperties).slot) - origin
     if op.name is STACK_ADDRESS:
+        _fold_address(op.results[0], sp, offset)
+        if not op.results[0].uses:
+            invalidate_operation(op)
+            return
         value = _add(ops, block, sp, _reg(op.results[0]), offset)
         replace_uses_with(op.results[0], value)
     else:

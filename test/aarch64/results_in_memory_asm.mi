@@ -182,12 +182,11 @@ func @choose {
 // 	add	x8, sp, #24
 // 	mov	x0, x1
 // 	bl	nine
-// 	add	x0, sp, #24
-// 	ldp	x1, x2, [x0]
-// 	ldp	x3, x4, [x0, #16]
-// 	ldp	x5, x6, [x0, #32]
-// 	ldp	x7, x8, [x0, #48]
-// 	ldr	x0, [x0, #64]
+// 	ldp	x1, x2, [sp, #24]
+// 	ldp	x3, x4, [sp, #40]
+// 	ldp	x5, x6, [sp, #56]
+// 	ldp	x7, x8, [sp, #72]
+// 	ldr	x0, [sp, #88]
 // 	ldr	x9, [sp, #16]
 // 	stp	x1, x2, [x9]
 // 	stp	x3, x4, [x9, #16]
@@ -226,10 +225,9 @@ func @sum_nine {
 // 	mov	x0, x1
 // 	ldr	x1, [sp, #16]
 // 	blr	x1
-// 	add	x0, sp, #24
-// 	ldp	x1, x2, [x0]
-// 	ldr	x3, [x0, #16]
-// 	ldr	x0, [x0, #64]
+// 	ldp	x1, x2, [sp, #24]
+// 	ldr	x3, [sp, #40]
+// 	ldr	x0, [sp, #88]
 // 	add	x1, x1, x2
 // 	add	x1, x1, x3
 // 	add	x0, x1, x0
@@ -264,13 +262,13 @@ func @sum_wide {
 // 	add	x0, sp, #16
 // 	add	x1, x0, #16
 // 	ldr	x1, [x1, #8]
-// 	ldr	x2, [x0, #16]
+// 	ldr	x2, [sp, #32]
 // 	add	x3, x0, #32
 // 	ldr	x3, [x3, #8]
-// 	ldr	x4, [x0, #32]
+// 	ldr	x4, [sp, #48]
 // 	add	x5, x0, #64
 // 	ldr	x5, [x5, #8]
-// 	ldr	x0, [x0, #64]
+// 	ldr	x0, [sp, #80]
 // 	adds	x2, x2, x4
 // 	adcs	x1, x1, x3
 // 	eor	x0, x2, x0
@@ -342,15 +340,14 @@ func @sum_mixed {
 // 	stp	x0, x0, [sp]
 // 	movn	x0, #0
 // 	bl	mixed
-// 	add	x0, sp, #16
-// 	ldrsb	x1, [x0]
-// 	ldrsh	x2, [x0, #2]
-// 	ldrsw	x3, [x0, #4]
-// 	ldrb	w4, [x0, #16]
-// 	ldrsw	x5, [x0, #32]
-// 	ldrh	w6, [x0, #36]
-// 	ldrb	w7, [x0, #38]
-// 	ldr	x0, [x0, #40]
+// 	ldrsb	x1, [sp, #16]
+// 	ldrsh	x2, [sp, #18]
+// 	ldrsw	x3, [sp, #20]
+// 	ldrb	w4, [sp, #32]
+// 	ldrsw	x5, [sp, #48]
+// 	ldrh	w6, [sp, #52]
+// 	ldrb	w7, [sp, #54]
+// 	ldr	x0, [sp, #56]
 // 	add	x1, x1, x2
 // 	add	x1, x1, x3
 // 	add	x1, x1, x4

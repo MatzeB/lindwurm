@@ -22,7 +22,8 @@ assembly prints for a register-indexed form scaled by its width.
 direction and byte width (aarch64/pairs.py); `PLAIN_ACCESS_BYTES` gives the
 bytes of the plain base-plus-immediate accesses a pair may be formed
 across, and `UNORDERED_LOADS` the loads without ordering in every
-addressing form.
+addressing form. `OFFSET_FORMS` gives frame lowering the alternatives
+for the same access with a different byte displacement, scaled first.
 
 ## Frame
 
@@ -363,6 +364,16 @@ PAIRED: Mapping[OperationName, tuple[bool, int, MIOperationName]] = frozendict(
             for bits, pair in ((64, I_STPXi), (32, I_STPWi))
             for name in (STORES[bits].scaled, STORES[bits].unscaled)
         },
+    }
+)
+OFFSET_FORMS: Mapping[OperationName, tuple[MIOperationName, ...]] = frozendict(
+    {
+        **{
+            name: (forms.scaled, forms.unscaled)
+            for forms, _, _ in _SINGLE_WRITEBACK
+            for name in (forms.scaled, forms.unscaled)
+        },
+        **{pair: (pair,) for _, _, pair in PAIRED.values()},
     }
 )
 # Plain accesses whose address is a base and an immediate: what may lie

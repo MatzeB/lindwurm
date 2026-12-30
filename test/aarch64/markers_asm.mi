@@ -35,11 +35,10 @@ func @scoped {
 // 	stp	x29, x30, [sp, #-32]!
 // 	add	x29, sp, #0
 // 	add	x1, sp, #16
-// 	str	w0, [x1]
+// 	str	w0, [sp, #16]
 // 	mov	x0, x1
 // 	bl	use
-// 	add	x0, sp, #16
-// 	ldr	w0, [x0]
+// 	ldr	w0, [sp, #16]
 // 	ldp	x29, x30, [sp], #32
 // 	ret
 // ```
