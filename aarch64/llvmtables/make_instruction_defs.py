@@ -18,7 +18,35 @@ from llvmtables.instructions import (
 
 from .make_register_defs import CLASSES
 
+# Each family has unsigned scaled, signed unscaled and W/X index forms.
+_MEMORY = (
+    "LDRBB",
+    "LDRHH",
+    "LDRW",
+    "LDRX",
+    "LDRSBW",
+    "LDRSBX",
+    "LDRSHW",
+    "LDRSHX",
+    "LDRSW",
+    "STRBB",
+    "STRHH",
+    "STRW",
+    "STRX",
+)
+_MEMORY_OPCODES = tuple(
+    opcode
+    for base in _MEMORY
+    for opcode in (
+        base + "ui",
+        base[:2] + "U" + base[2:] + "i",
+        base + "roW",
+        base + "roX",
+    )
+)
+
 OPCODES = (
+    *_MEMORY_OPCODES,
     "ADDWrs",
     "ADDXrs",
     "ADDWri",
@@ -100,9 +128,10 @@ def write_instruction(
     if early or unknown or record["isPseudo"] or not is_a(record, "AArch64Inst"):
         raise ValueError(f"{name}: unsupported instruction or constraints")
     # RET's exit edge carries state, including LLVM's unmodeled side effects.
+    memory = name in _MEMORY_OPCODES
     if (
-        record["mayLoad"]
-        or record["mayStore"]
+        bool(record["mayLoad"]) != (memory and name.startswith("LD"))
+        or bool(record["mayStore"]) != (memory and name.startswith("ST"))
         or (
             name != "RET"
             and (record["hasSideEffects"] or record["isTerminator"] or record["isCall"])
@@ -116,6 +145,24 @@ def write_instruction(
         kind = operand_def(arg)
         if key is None or (kind not in _SHIFTED and arg["kind"] != "def"):
             raise ValueError(f"{name}: unsupported input {arg}")
+        if kind == "simm9" or kind in ("uimm12s1", "uimm12s2", "uimm12s4", "uimm12s8"):
+            bits = 9 if kind == "simm9" else 12
+            step = 1 if bits == 9 else int(kind[-1])
+            specs.append(
+                f"OP_{key}=ImmediateOperand({key!r},{bits},{step},signed={bits == 9})"
+            )
+            fields.append(key)
+            continue
+        if kind.startswith(("ro_Wextend", "ro_Xextend")):
+            if (
+                data[kind]["MIOperandInfo"]["printable"]
+                != "(ops i32imm:$signed, i32imm:$doshift)"
+            ):
+                raise ValueError(f"{name}: unsupported extension {kind}")
+            for field in ("signed", "doshift"):
+                specs.append(f"OP_{field}=ImmediateOperand({field!r}, 1)")
+                fields.append(field)
+            continue
         if kind in ("logical_imm32", "logical_imm64"):
             width = 32 if kind == "logical_imm32" else 64
             specs.append(f"OP_{key}=LogicalImmediateOperand({key!r}, {width})")
@@ -164,6 +211,9 @@ def write_instruction(
         if reg != "NZCV":
             raise ValueError(f"{name}: unsupported definition {reg}")
         specs.append(f"RES_{reg}=WriteRegister(None, {i}, r.R_{reg})")
+    if memory:
+        specs.append(f"OP_state=ReadState(None,{len(inputs)})")
+        specs.append(f"RES_state=WriteState(None,{len(outputs)})")
     properties = "MIOperationProperties"
     if fields:
         properties = f"{name}Properties"
@@ -193,7 +243,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from ir.ir import TERMINATOR
 from mir.mioperation import (ControlFlowShape, MIOperationProperties,
-    ReadRegister, WriteRegister, mioperation_name)
+    ReadRegister, WriteRegister, ReadState, WriteState, mioperation_name)
 from aarch64.operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
 from aarch64.gen import registers as r
 """)

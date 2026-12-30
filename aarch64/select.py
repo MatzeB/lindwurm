@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.extensions import ExtensionKind
+from isel.generic_ext_ops import I_PtrAdd
 from isel.isel import (
     Forward,
     ISelContext,
@@ -17,7 +19,7 @@ from isel.isel import (
     isel_set_or_enqueue,
 )
 from isel.phases import GenericPhase
-from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.definition_order import definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -31,10 +33,18 @@ from mir.mioperation import (
     add_mi_operand,
     new_mi_operation,
 )
-from mir.mistate import STATE_JOIN
+from mir.mistate import (
+    STATE_JOIN,
+    input_state,
+    join_states,
+    optional_input_state,
+    state_result,
+    type_state,
+)
 from mir.registers import RegisterClass, assigned_register
 from passes.refusal import RefusedInputError
 
+from . import memory
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
@@ -48,8 +58,12 @@ class Context(ISelContext):
     zero: Value = field(init=False, repr=False)
 
 
+def _bits(value: Value) -> int:
+    return 64 if g.pointer_address_space(value) is not None else g.integer_bits(value)
+
+
 def _width(value: Value) -> int:
-    return 32 if g.integer_bits(value) <= 32 else 64
+    return 32 if _bits(value) <= 32 else 64
 
 
 def _container(cls: RegisterClass) -> RegisterClass:
@@ -69,7 +83,19 @@ def _instruction(
     A source value queues its producer, a selected intermediate is ready."""
     op = new_mi_operation(name, ctx.entry, name.properties_type(**fields))
     rd = name.RES_Rd
-    assert isinstance(rd, WriteRegister) and isinstance(rd.constraint, RegisterClass)
+    assert isinstance(rd, WriteRegister)
+    _inputs(ctx, op, inputs, rd)
+    return _result(op, rd)
+
+
+def _inputs(
+    ctx: Context,
+    op: Operation,
+    inputs: tuple[Value | None, ...],
+    rd: WriteRegister | None = None,
+) -> None:
+    name = op.name
+    assert isinstance(name, MIOperationName)
     for spec in name.operands_results:
         if not isinstance(spec, ReadRegister):
             continue
@@ -83,12 +109,16 @@ def _instruction(
         constraint = RegisterClassOperand(_container(cls))
         if cls.size_bits == 32:
             constraint.subregister_index = r.AArch64SubReg.sub_32
-        if rd.tied_to == spec.operand_index:
+        if rd is not None and rd.tied_to == spec.operand_index:
             constraint.tied_to = rd.result_index
         if g.is_selected(value, ctx.function):
             add_mi_operand(op, constraint, value)
             continue
         isel_set_or_enqueue(ctx, add_mi_operand(op, constraint), value)
+
+
+def _result(op: Operation, rd: WriteRegister) -> Value:
+    assert isinstance(rd.constraint, RegisterClass)
     result = RegisterClassResult(_container(rd.constraint), rd.tied_to)
     if rd.constraint.size_bits == 32:
         result.subregister_index = r.AArch64SubReg.sub_32
@@ -99,7 +129,7 @@ def _constant(ctx: Context, op: Operation) -> Value:
     value = op.results[0]
     number = g.int_constant(value)
     assert number is not None
-    if g.integer_bits(value) < 32:
+    if _bits(value) < 32:
         number &= (1 << g.integer_bits(value)) - 1
     return _materialize(ctx, number, _width(value))
 
@@ -228,7 +258,7 @@ def _binary(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
     x = int(width == 64)
-    kind = op.name
+    kind = ops.I_Add if op.name is I_PtrAdd else op.name
     if kind is not ops.I_Sub and g.int_constant(lhs) is not None:
         lhs, rhs = rhs, lhs
     if (number := g.int_constant(rhs)) is not None:
@@ -325,6 +355,7 @@ def _divide(ctx: Context, op: Operation) -> Value:
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     ops.I_IConst: _constant,
+    I_PtrAdd: _binary,
     ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
     **dict.fromkeys(_REG, _binary),
     **dict.fromkeys(_SHIFT, _shift),
@@ -346,16 +377,28 @@ def _check_leaf(function: MIFunction, *, before_legalization: bool) -> None:
             f"@{function.name}: unsupported AArch64 control flow at {term.name.name}"
         )
 
+    check_leaf_types(function)
     for op in reversed(definition_order(function.blocks)[function.entry()]):
         if op.name in (ops.I_Return, STATE_JOIN, ARBITRARY_STATE):
             continue
         if before_legalization and op.name in (ops.I_UndefValue, ops.I_PoisonValue):
             continue
+        if op.name in (ops.I_Load, ops.I_Store):
+            access = op.props(ops.MemoryAccessProperties)
+            data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
+            bits = access.memory_bits or _bits(data)
+            if access.ordering is not None or bits not in memory.LOADS:
+                reason = "atomic" if access.ordering is not None else f"i{bits}"
+                raise RefusedInputError(
+                    f"@{function.name}: unsupported AArch64 {op.name.name} {reason}"
+                )
+            continue
+        if before_legalization and op.name is ops.I_Constant:
+            continue
         if op.name not in _RULES:
             raise RefusedInputError(
                 f"@{function.name}: unsupported AArch64 operation {op.name.name}"
             )
-    check_leaf_types(function)
 
 
 def check_aarch64_leaf(function: MIFunction) -> None:
@@ -363,7 +406,74 @@ def check_aarch64_leaf(function: MIFunction) -> None:
     _check_leaf(function, before_legalization=True)
 
 
-def _return(ctx: Context) -> None:
+def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
+    load = op.name is ops.I_Load
+    data = op.results[0] if load else op.operands[0].value
+    access = op.props(ops.MemoryAccessProperties)
+    bits = access.memory_bits or _bits(data)
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    if "strict-align" in policy.features:
+        alignment = access.align or ctx.source.data_layout.abi_alignment(
+            g.value_type(data)
+        )
+        if alignment < bits // 8:
+            raise RefusedInputError(
+                f"@{ctx.source.name}: unaligned {op.name.name} with strict-align"
+            )
+    # Shared extensions can be part of the legalized load. Fold a
+    # single local user here, without changing the width of the access.
+    dest = data
+    signed = load and op.props(ops.LoadProperties).extension is ExtensionKind.SIGN
+    if load and bits == _bits(data) and len(data.uses) == 1:
+        (use,) = data.uses
+        if isinstance(use, OpOperand) and use.owner.name in (ops.I_SExt, ops.I_ZExt):
+            dest = use.owner.results[0]
+            signed = use.owner.name is ops.I_SExt
+    if signed:
+        forms = memory.SIGNED_LOADS[bits, _width(dest)]
+    else:
+        forms = (memory.LOADS if load else memory.STORES)[bits]
+    pointer = op.operands[0 if load else 1].value
+    name, inputs, fields = memory.address(pointer, forms, bits // 8)
+    selected = new_mi_operation(name, ctx.entry, name.properties_type(**fields))
+    if not load:
+        inputs = (None if g.int_constant(data) == 0 else data, *inputs)
+    _inputs(ctx, selected, inputs)
+    add_mi_operand(selected, type_state, state)
+    if load:
+        rt = name.RES_Rt
+        assert isinstance(rt, WriteRegister)
+        ctx.value_map[dest] = _result(selected, rt)
+        # An indexed address can use the original W index even when
+        # its extension was folded into this load.
+        ctx.value_map[data] = ctx.value_map[dest]
+    return selected.add_result(type_state)
+
+
+def _effects(ctx: Context) -> Value:
+    """Build the leaf's state DAG in definition order. The data inputs of
+    every transfer use the same worklist as the returned value."""
+    entry = ctx.source.entry()
+    states = {entry.arguments[0]: ctx.entry_state}
+    for op in definition_order(ctx.source.blocks)[entry]:
+        if op.name is STATE_JOIN:
+            state = join_states(ctx.entry, (states[o.value] for o in op.operands))
+        elif op.name is ARBITRARY_STATE:
+            state = arbitrary_state(ctx.function)
+        elif op.name in (ops.I_Load, ops.I_Store):
+            state = _transfer(ctx, op, states[input_state(op)])
+        elif (
+            op.name in (ops.I_SDiv, ops.I_UDiv) and optional_input_state(op) is not None
+        ):
+            state = states[input_state(op)]
+        else:
+            continue
+        states[state_result(op)] = state
+    return states[entry.outs[0].operands[0].value]
+
+
+def _return(ctx: Context, state: Value) -> None:
     """Read the incoming LR at RET and keep it through the callee-save edge."""
     lr = next(
         saved.entry
@@ -372,11 +482,11 @@ def _return(ctx: Context) -> None:
     )
     ret = new_mi_operation(i.I_RET, ctx.entry)
     add_mi_operand(ret, FixedRegisterOperand(r.R_LR), lr)
-    edge = ctx.entry.add_successor(ctx.exit, [ctx.entry_state])
+    edge = ctx.entry.add_successor(ctx.exit, [state])
     for operand in ctx.source.entry().outs[0].operands[1:]:
         source = operand.value
         decl = ctx.source.declaration
-        bits = g.integer_bits(source)
+        bits = _bits(source)
         if bits < _width(source) and decl is not None:
             extension = next(
                 (
@@ -398,9 +508,13 @@ def _return(ctx: Context) -> None:
 def aarch64_select_instructions(
     source: MIFunction, policy: AArch64Policy
 ) -> MIFunction:
-    """Only pure arithmetic may precede RET. No instruction consumes state."""
+    """Preserve the incoming dependencies of ordinary integer transfers."""
     GenericPhase.SCALAR_CARRIERS.require(source, "aarch64_select_instructions")
     _check_leaf(source, before_legalization=False)
+    if source.data_layout.index_size_bits() != 64:
+        raise RefusedInputError(
+            f"@{source.name}: AArch64 addresses need 64-bit indices"
+        )
     if policy.frame_pointer == "all":
         raise RefusedInputError(
             f"@{source.name}: unsupported AArch64 frame-pointer=all"
@@ -412,7 +526,7 @@ def aarch64_select_instructions(
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected
-    _return(ctx)
+    _return(ctx, _effects(ctx))
     while ctx.worklist:
         item = ctx.worklist.pop()
         assert isinstance(item, WorklistSSAValue)

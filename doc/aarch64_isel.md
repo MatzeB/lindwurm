@@ -29,7 +29,7 @@ The writers in `aarch64/llvmtables/` emit the following modules in
 
 ## Function attributes
 
-Register-only leaves accept `optnone`, `optsize` and `minsize`
+Frameless leaves accept `optnone`, `optsize` and `minsize`
 without acting on them yet. Clang requests `ssp` even on macOS functions
 without a stack frame. Neither `ssp` nor `sspstrong` needs a guard on
 these leaves. When lowering starts accepting allocas it must refuse any
@@ -127,17 +127,16 @@ opcode descriptions, so the namespace chooses the property syntax.
 
 The pipeline in `aarch64/passes.py` starts with debug and probe detachment
 and transfer. It runs no loop strength reduction. After aggregate splitting
+and GEP expansion
 the leaf check refuses unsupported types and control flow. This establishes
 the vector phase. The ordinary constant, wide-integer and scalar stages
 can then use the same phase checks as other targets.
 
-For now integer arguments occupy W0 through W7 or their X registers,
+Integer and pointer arguments occupy W0 through W7 or their X registers,
 and a result uses W0 or X0. The ABI stage marks the boundary arguments.
-Selection recovers the assignment from a standalone function too. It starts
-at the return edge, requests its operands on the shared worklist and
-selects each demanded value once. Only register arithmetic can precede the
-return, so the entry state goes directly to the exit. Reject any other
-operation even when its result is unused.
+Selection recovers the assignment from a standalone function too. Transfers and the
+return edge request their data operands on one worklist. Select each
+demanded value once. Reject unsupported operations even when unused.
 
 The generic scheduler and allocator run on the selected instructions.
 Copies use ORR with the zero register, available as a fixed entry value.
@@ -179,3 +178,22 @@ For addition and subtraction split the positive magnitude at bit twelve
 and use the high part first. For AND keep the span from lowest to highest
 set bit and then clear the holes. For OR and XOR use the lowest run of
 ones and the disjoint remainder. Both masks must be encodable.
+
+### Integer memory operations
+
+Use the generic GEP rewrite to expose byte offsets. A displacement is
+unsigned in units of the access size when it fits twelve bits, otherwise
+signed in bytes when it fits nine. Larger constants need a separate add.
+A register index can be an X register or a sign or zero extended W
+register. Absorb multiplication by the access size into the scale bit.
+Base register 31 means SP, while an index or stored register 31 means zero.
+
+Select the state graph in definition order. Carry parallel loads, joins
+and volatile ordering through scheduling. Divisions pass state through.
+Accept byte, halfword, word and doubleword transfers, including pointers
+in the default address space. Refuse atomics and unaligned transfers
+under strict alignment. No addressing mode writes back the base yet.
+
+The generic scalar legalizer can form a shared extending load. Fold a
+single extension at selection too. Keep both views of the result, since
+an indexed address can still consume the low word of the loaded value.

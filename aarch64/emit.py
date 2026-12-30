@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TextIO
+from typing import Protocol, TextIO, cast
 
 from asm_emit.format import (
     AssemblyFormat,
@@ -14,13 +14,20 @@ from ir.ir import Operation
 from llvm_ir.linkage import Linkage
 from llvm_ir.visibility import Visibility
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
-from mir.mioperation import MIOperationName, operand_constraints
+from mir.mioperation import (
+    MIOperationName,
+    ReadRegister,
+    WriteRegister,
+    operand_constraints,
+)
 from mir.registers import Register, assigned_register
+from mir.traits import NO_CODE
 from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
 from .gen import instructions as i
 from .gen import registers as r
+from .memory import INDEX_SHIFT
 from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
@@ -36,6 +43,46 @@ def _input(op: Operation, index: int) -> Register:
     return reg
 
 
+class _Index(Protocol):
+    signed: int
+    doshift: int
+
+
+class _Displacement(Protocol):
+    offset: int
+
+
+def _memory(op: Operation, name: MIOperationName, mnemonic: str) -> str:
+    rt = getattr(name, "RES_Rt", None)
+    if isinstance(rt, WriteRegister):
+        data = encoded_register(op.results[0].type, assigned_register(op.results[0]))
+        assert data is not None
+    else:
+        data = _input(op, 0)
+    rn = name.OP_Rn
+    assert isinstance(rn, ReadRegister)
+    base = _input(op, rn.operand_index)
+    args = [base.asmname]
+    props = op.props(name.properties_type)
+    if name in INDEX_SHIFT:
+        props = cast(_Index, props)
+        index = _input(op, rn.operand_index + 1)
+        args.append(index.asmname)
+        word = index.asmname.startswith("w")
+        extend = (
+            ("sxtw" if word else "sxtx")
+            if props.signed
+            else ("uxtw" if word else "lsl")
+        )
+        if props.doshift:
+            args.append(f"{extend} #{INDEX_SHIFT[name]}")
+        elif extend != "lsl":
+            args.append(extend)
+    elif offset := cast(_Displacement, props).offset:
+        args.append(f"#{offset}")
+    return f"{mnemonic}\t{data.asmname}, [{', '.join(args)}]"
+
+
 def instruction_text(op: Operation) -> str:
     """The first result is Rd. MOVK's tied input and NZCV are implicit."""
     name = op.name
@@ -44,6 +91,8 @@ def instruction_text(op: Operation) -> str:
         return "ret" if rn is r.R_LR else f"ret\t{rn.asmname}"
     assert isinstance(name, MIOperationName) and name.asmstring
     mnemonic = name.asmstring.split("\t", 1)[0]
+    if hasattr(name, "OP_state"):
+        return _memory(op, name, mnemonic)
     rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))
     assert rd is not None
     inputs = [_input(op, n) for n in range(len(op.operands))]
@@ -110,7 +159,11 @@ def aarch64_emit_function(
     cfi = unwind_table or function.personality is not None
     if cfi:
         out.write("\t.cfi_startproc\n")
-    out.writelines(f"\t{instruction_text(op)}\n" for op in function.entry().operations)
+    out.writelines(
+        f"\t{instruction_text(op)}\n"
+        for op in function.entry().operations
+        if not op.has_trait(NO_CODE)
+    )
     if format.function_size:
         label = format.private_label(f"func_end{function_number}")
         out.write(f"{label}:\n")

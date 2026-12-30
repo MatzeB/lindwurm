@@ -9,13 +9,17 @@ from mir.mioperation import MIOperandSpec
 
 @dataclass(slots=True, frozen=True)
 class ImmediateOperand(MIOperandSpec):
-    """Unsigned field, in units of step (12 for ADD, 16 for MOVZ/MOVK)."""
+    """Integer field, in units of step (12 for ADD, 16 for MOVZ/MOVK)."""
 
     bits: int
     step: int = 1
+    signed: bool = False
 
     def accepts(self, value: int) -> bool:
-        return 0 <= value < self.step * (1 << self.bits) and value % self.step == 0
+        limit = self.step << (self.bits - self.signed)
+        return (
+            -limit if self.signed else 0
+        ) <= value < limit and value % self.step == 0
 
 
 @dataclass(slots=True, frozen=True)

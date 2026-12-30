@@ -54,7 +54,7 @@ _NO_EFFECT = frozenset(
     }
 )
 
-# Accepted but not yet honored for register-only leaves. Clang emits ssp
+# Accepted but not yet honored for frameless leaves. Clang emits ssp
 # even on macOS leaves without a frame. Once we accept allocas, refuse
 # functions that need a guard until we can emit it. sspreq always needs one.
 _KNOWN_GAPS = frozenset(

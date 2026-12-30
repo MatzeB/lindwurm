@@ -6,9 +6,11 @@ from dataclasses import dataclass
 
 from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
+from isel.generic_rewrite import R_GEP, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.phases import GenericPhase
+from isel.rewrite import apply_rewrites, rewrites_of
 from isel.wide_integers import lower_wide_integers
 from mir.mifunction import MIFunction
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
@@ -42,6 +44,15 @@ def _policy(function: MIFunction) -> AArch64Policy:
     return function.policy
 
 
+_ADDRESSES = rewrites_of(R_GEP)
+
+
+def lower_aarch64_addresses(function: MIFunction) -> None:
+    apply_rewrites(
+        _ADDRESSES, GenericRewriteContext(function, function.data_layout), fixpoint=True
+    )
+
+
 def pipeline_stages() -> tuple[Stage[State], ...]:
     return _PIPELINE
 
@@ -56,6 +67,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda state: state.options.strip_definitions,
         ),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
+        Stage(lower_aarch64_addresses, StageContext.mir),
         Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
         Stage(cse_constants, StageContext.mir),
         Stage(

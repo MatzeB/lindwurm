@@ -7,9 +7,15 @@ from dataclasses import replace
 from ir.ir import OperationName, Value
 from isel import generic_ops as ops
 from isel.calling_convention import CallingConvention
+from isel.extensions import ExtensionKind
 from isel.generic_print import type_text
-from isel.legalize import ScalarLegalizationPolicy
-from llvm_ir.types import FunctionType, IntegerType, typ_void
+from isel.legalize import (
+    R_FORM_EXTENDING_LOAD,
+    SCALAR_LEGALIZATION_RULES,
+    ScalarLegalizationPolicy,
+)
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
 from mir.mistate import type_state
@@ -31,11 +37,25 @@ class IntegerCarriers(ScalarLegalizationPolicy):
     def comparison_bits(self, source_bits: int) -> None:
         return None
 
-    def memory_bits(self, source_bits: int) -> None:
-        return None
+    def memory_bits(self, source_bits: int) -> int | None:
+        return source_bits if source_bits in (8, 16, 32, 64) else None
+
+    def pointer_carrier_bits(
+        self, source_type: PointerType, layout: DataLayout
+    ) -> int | None:
+        return 64 if source_type.address_space_id == 0 else None
 
 
-CARRIERS = IntegerCarriers()
+CARRIERS = IntegerCarriers(
+    (*SCALAR_LEGALIZATION_RULES, R_FORM_EXTENDING_LOAD),
+    extending_load_forms=frozenset(
+        (kind, bits, width)
+        for kind in (ExtensionKind.SIGN, ExtensionKind.ZERO)
+        for bits in (8, 16, 32)
+        for width in (32, 64)
+        if bits < width
+    ),
+)
 
 
 def _width(function: MIFunction, where: str, value: Value) -> int:
@@ -46,6 +66,8 @@ def _width(function: MIFunction, where: str, value: Value) -> int:
         typ = typ.source_type
     else:
         raise RefusedInputError(f"@{function.name}: expected a generic {where}")
+    if isinstance(typ, PointerType) and typ.address_space_id == 0:
+        return 64
     if isinstance(typ, IntegerType) and 1 <= typ.bits <= 64:
         return typ.bits
     raise RefusedInputError(
@@ -100,13 +122,29 @@ def leaf_convention(function: MIFunction) -> CallingConvention:
                 f"@{function.name}: unsupported AArch64 calling convention or varargs"
             )
         for t in (*typ.parameter_types, typ.return_type):
-            if t is not typ_void and not isinstance(t, IntegerType):
+            if t is not typ_void and not isinstance(t, (IntegerType, PointerType)):
                 raise RefusedInputError(
                     f"@{function.name}: unsupported ABI type {type_text(t)}"
                 )
         for arg in decl.arguments:
             for attr in arg.attributes:
-                if attr.name not in ("noundef", "signext", "zeroext", "range"):
+                if attr.name not in (
+                    "noundef",
+                    "signext",
+                    "zeroext",
+                    "range",
+                    "noalias",
+                    "nocapture",
+                    "captures",
+                    "nonnull",
+                    "dereferenceable",
+                    "dereferenceable_or_null",
+                    "readonly",
+                    "writeonly",
+                    "readnone",
+                    "align",
+                    "nofree",
+                ):
                     raise RefusedInputError(
                         f"@{function.name}: unsupported argument attribute {attr.name}"
                     )

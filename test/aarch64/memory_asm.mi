@@ -1,0 +1,191 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @m(ptr, i32, i64)
+declare i32 @o(ptr)
+declare i64 @join(ptr, ptr)
+declare void @st(ptr, i16)
+declare i64 @a(ptr, i32)
+declare i64 @chain(ptr, ptr)
+declare void @store_null(ptr)
+declare i64 @big(ptr)
+declare void @reg(ptr, i64, i32)
+declare i16 @u(ptr)
+}
+g = import generic
+func @m {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>, %x:llvm<i64>):
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %n
+    %v:llvm<i64>, %1:state = g.load %a, %0
+    %2:state = g.store %x, %p, %1
+    %w:llvm<i64>, %3:state = g.load %a, %2
+    %z:llvm<i64> = g.add %w, %v
+    g.return
+    > ^exit %3, %z
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// m:
+// 	.cfi_startproc
+// 	ldr	x3, [x0, w1, sxtw #3]
+// 	str	x2, [x0]
+// 	ldr	x0, [x0, w1, sxtw #3]
+// 	add	x0, x0, x3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @o {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [-2]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %v:llvm<i8>, %2:state = g.load %a, %0
+    %z:llvm<i32> = g.sext %v
+    g.return
+    > ^exit %2, %z
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// o:
+// 	.cfi_startproc
+// 	ldursb	w0, [x0, #-2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @join {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i64>, %1:state = g.load %p, %0
+    %b:llvm<i64>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %sum:llvm<i64> = g.add %a, %b
+    %4:state = g.store %sum, %p, %3
+    g.return
+    > ^exit %4, %sum
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// join:
+// 	.cfi_startproc
+// 	ldr	x2, [x0]
+// 	ldr	x1, [x1]
+// 	add	x2, x2, x1
+// 	str	x2, [x0]
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @st {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
+    %1:llvm<i64> = g.iconst [4095]
+    %addr:llvm<ptr> = g.gep [source_element_type=llvm<i16>] %p, %1
+    %2:state = g.store [volatile=true] %v, %addr, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// st:
+// 	.cfi_startproc
+// 	strh	w1, [x0, #8190]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @a {
+  ^entry(%0:state, %p:llvm<ptr>, %idx:llvm<i32>):
+    %j:llvm<i64> = g.zext %idx
+    %addr:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %j
+    %v:llvm<i32>, %1:state = g.load %addr, %0
+    %z:llvm<i64> = g.sext %v
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// a:
+// 	.cfi_startproc
+// 	ldrsw	x0, [x0, w1, uxtw #2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @chain {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %j:llvm<i32>, %1:state = g.load %q, %0
+    %idx:llvm<i64> = g.sext %j
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %idx
+    %v:llvm<i64>, %2:state = g.load %a, %0
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// chain:
+// 	.cfi_startproc
+// 	ldrsw	x1, [x1]
+// 	ldr	x0, [x0, w1, sxtw #3]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_null {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_null:
+// 	.cfi_startproc
+// 	str	xzr, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @big {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4096]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %1
+    %v:llvm<i64>, %2:state = g.load %a, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// big:
+// 	.cfi_startproc
+// 	add	x0, x0, #8, lsl #12
+// 	ldr	x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @reg {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>, %v:llvm<i32>):
+    %addr:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %i
+    %1:state = g.store %v, %addr, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// reg:
+// 	.cfi_startproc
+// 	str	w2, [x0, x1, lsl #2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @u {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [255]
+    %addr:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %v:llvm<i16>, %2:state = g.load [align=1] %addr, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// u:
+// 	.cfi_startproc
+// 	ldurh	w0, [x0, #255]
+// 	ret
+// 	.cfi_endproc
+// ```
