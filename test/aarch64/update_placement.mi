@@ -1,0 +1,162 @@
+// RUN: --run-pass=aarch64.pairs.place_aarch64_updates
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @walk(ptr, i64)
+declare void @third(ptr, i64)
+declare void @inner(ptr, i64)
+declare void @ordered(ptr, i64)
+}
+a = import aarch64
+func @walk {
+  ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+    a.B
+    > ^loop %s, %p
+  ^loop(%s1:state, %x:a.gpr64):
+    %v:a.gpr64, %s2:state = a.LDRXui [0, align 8] %x:a.gpr64sp, %s1:state
+    a.CBZX %v:a.gpr64
+    > ^done %s2
+    > ^latch %s2
+  ^latch(%s3:state):
+    %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+    a.B
+    > ^loop %s3, %next
+  ^done(%s4:state):
+    a.RET %lr:a.lr
+    > ^exit %s4, %lr
+  ^exit(%s5:state, %saved:a.lr):
+}
+// ```output
+// func @walk {
+//   ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+//     a.B
+//     > ^loop %s, %p
+//   ^loop(%s1:state, %x:a.gpr64):
+//     %v:a.gpr64, %s2:state = a.LDRXui [0, align 8] %x:a.gpr64sp, %s1:state
+//     %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+//     a.CBZX %v:a.gpr64
+//     > ^done %s2
+//     > ^latch %s2
+//   ^latch(%s3:state):
+//     a.B
+//     > ^loop %s3, %next
+//   ^done(%s4:state):
+//     a.RET %lr:a.lr
+//     > ^exit %s4, %lr
+//   ^exit(%s5:state, %saved:a.lr):
+// }
+// ```
+func @third {
+  ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+    a.B
+    > ^loop %s, %p
+  ^loop(%s1:state, %x:a.gpr64):
+    %v:a.gpr64, %s2:state = a.LDRXui [0, align 8] %x:a.gpr64sp, %s1:state
+    a.CBZX %x:a.gpr64
+    > ^done %s2
+    > ^latch %s2
+  ^latch(%s3:state):
+    %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+    a.B
+    > ^loop %s3, %next
+  ^done(%s4:state):
+    a.RET %lr:a.lr
+    > ^exit %s4, %lr
+  ^exit(%s5:state, %saved:a.lr):
+}
+// ```output
+// func @third {
+//   ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+//     a.B
+//     > ^loop %s, %p
+//   ^loop(%s1:state, %x:a.gpr64):
+//     %v:a.gpr64, %s2:state = a.LDRXui [0, align 8] %x:a.gpr64sp, %s1:state
+//     a.CBZX %x:a.gpr64
+//     > ^done %s2
+//     > ^latch %s2
+//   ^latch(%s3:state):
+//     %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+//     a.B
+//     > ^loop %s3, %next
+//   ^done(%s4:state):
+//     a.RET %lr:a.lr
+//     > ^exit %s4, %lr
+//   ^exit(%s5:state, %saved:a.lr):
+// }
+// ```
+func @inner {
+  ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+    a.B
+    > ^loop %s, %p
+  ^loop(%s1:state, %x:a.gpr64):
+    a.B
+    > ^nested %s1
+  ^nested(%sn:state):
+    %v:a.gpr64, %s2:state = a.LDRXui [0, align 8] %x:a.gpr64sp, %sn:state
+    a.CBZX %c:a.gpr64
+    > ^nested %s2
+    > ^latch %s2
+  ^latch(%s3:state):
+    %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+    a.B
+    > ^loop %s3, %next
+  ^exit(%s5:state, %saved:a.lr):
+}
+// ```output
+// func @inner {
+//   ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+//     a.B
+//     > ^loop %s, %p
+//   ^loop(%s1:state, %x:a.gpr64):
+//     a.B
+//     > ^nested %s1
+//   ^nested(%sn:state):
+//     %v:a.gpr64, %s2:state = a.LDRXui [0, align 8] %x:a.gpr64sp, %sn:state
+//     a.CBZX %c:a.gpr64
+//     > ^nested %s2
+//     > ^latch %s2
+//   ^latch(%s3:state):
+//     %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+//     a.B
+//     > ^loop %s3, %next
+//   ^exit(%s5:state, %saved:a.lr):
+// }
+// ```
+func @ordered {
+  ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+    a.B
+    > ^loop %s, %p
+  ^loop(%s1:state, %x:a.gpr64):
+    %v:a.gpr64, %s2:state = a.LDRXui [0, align 8, volatile] %x:a.gpr64sp, %s1:state
+    a.CBZX %v:a.gpr64
+    > ^done %s2
+    > ^latch %s2
+  ^latch(%s3:state):
+    %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+    a.B
+    > ^loop %s3, %next
+  ^done(%s4:state):
+    a.RET %lr:a.lr
+    > ^exit %s4, %lr
+  ^exit(%s5:state, %saved:a.lr):
+}
+// ```output
+// func @ordered {
+//   ^entry(%s:state, %p:a.x0, %c:a.x1, %lr:a.lr):
+//     a.B
+//     > ^loop %s, %p
+//   ^loop(%s1:state, %x:a.gpr64):
+//     %v:a.gpr64, %s2:state = a.LDRXui [0, align 8, volatile] %x:a.gpr64sp, %s1:state
+//     a.CBZX %v:a.gpr64
+//     > ^done %s2
+//     > ^latch %s2
+//   ^latch(%s3:state):
+//     %next:a.gpr64sp = a.ADDXri [8, 0] %x:a.gpr64sp
+//     a.B
+//     > ^loop %s3, %next
+//   ^done(%s4:state):
+//     a.RET %lr:a.lr
+//     > ^exit %s4, %lr
+//   ^exit(%s5:state, %saved:a.lr):
+// }
+// ```

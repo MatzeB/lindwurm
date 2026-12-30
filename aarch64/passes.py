@@ -74,7 +74,12 @@ from .memory_calls import lower_aarch64_memory_calls
 from .merging import merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .overflow import OVERFLOW_REWRITES
-from .pairs import UNORDERED_LOADS, neighbour_key, pair_aarch64_accesses
+from .pairs import (
+    UNORDERED_LOADS,
+    neighbour_key,
+    pair_aarch64_accesses,
+    place_aarch64_updates,
+)
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
@@ -354,6 +359,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         select_stage(aarch64_select_instructions, _policy),
         Stage(aarch64_split_critical_edges, StageContext.mir),
         Stage(aarch64_place_operations, StageContext.mir),
+        Stage(place_aarch64_updates, StageContext.mir),
         Stage(
             schedule_function,
             StageContext.mir,

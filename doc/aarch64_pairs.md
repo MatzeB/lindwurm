@@ -89,6 +89,14 @@ beyond the search distance or across an aliasing access are not formed.
 
 ## Updating the base register
 
+After placement and before scheduling, bring an imm9 pointer update back
+from the loop latch to a dominating block in the same innermost loop.
+The old pointer must feed only that update and a nonvolatile transfer
+at offset zero in the dominating block. The new pointer must feed only
+the back edge for the same argument. This trades the live range of the
+old pointer for that of the new one. Scheduling and allocation still
+decide whether the late pass can fold the update.
+
 After pairing, fold an in-place 64-bit ADD or SUB immediate into a
 single transfer or pair. With an update after it, offset zero means
 post-indexing and an offset equal to the update means pre-indexing.

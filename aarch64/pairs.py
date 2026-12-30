@@ -1,5 +1,8 @@
 """Pair adjacent transfers and fold base updates after frame lowering.
 
+Before scheduling, bring a loop pointer update back to the block of
+its only other reader for a possible post-indexed transfer.
+
 Two LDR or two STR of the same width (W or X), off the same base value at
 adjacent offsets that a pair instruction reaches, become one pair at the
 place of the first or the second; both search directions stop after
@@ -18,8 +21,10 @@ import re
 from collections.abc import Hashable
 from dataclasses import dataclass
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.rewrite_utils import move_operation
+from mir import analyses
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -33,6 +38,8 @@ from mir.mioperation import (
 )
 from mir.mistate import STATE_JOIN, StateType, type_state
 from mir.registers import assigned_register
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 
 from .gen import instructions as i
 from .gen import registers as r
@@ -468,6 +475,64 @@ def _update(op: Operation) -> int | None:
         sub = op.props(i.SUBXriProperties)
         return -(sub.imm << sub.shift)
     return None
+
+
+def _update_access(update: Operation) -> Block | None:
+    """The only other reader of a pointer updated on its own back edge."""
+    amount = _update(update)
+    if not amount or not -256 <= amount <= 255:
+        return None
+    operand = update.operands[0]
+    base = operand.value
+    uses = update.results[0].uses
+    if len(base.uses) != 2 or len(uses) != 1:
+        return None
+    (use,) = uses
+    if (
+        not isinstance(use, BlockEdgeOperand)
+        or use.owner.dest.arguments[use.number] is not base
+    ):
+        return None
+    first, second = base.uses
+    other = first if second is operand else second
+    if not isinstance(other, OpOperand):
+        return None
+    access = other.owner
+    if (
+        access.name not in WRITEBACK_FORMS
+        or _base(access) is not base
+        or _plain_offset(access) != 0
+        or _memory(access).volatile
+    ):
+        return None
+    return access.block
+
+
+@managed_pass
+def place_aarch64_updates(
+    function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
+) -> None:
+    """Keep an in-place update with its access for later post-indexing."""
+    am = am or AnalysisManager(function)
+    analyses.preserve_flow(am)
+    loops = am.get_analysis(analyses.loops)
+    tree = am.get_analysis(analyses.dominators)
+    moves = []
+    for block in function.blocks:
+        loop = loops.node2loop.get(block)
+        if loop is None or loop is loops.root:
+            continue
+        for op in block:
+            target = _update_access(op)
+            if (
+                target is not None
+                and target is not block
+                and loops.node2loop.get(target) is loop
+                and tree.dominates(target, block)
+            ):
+                moves.append((op, target))
+    for op, target in moves:
+        move_operation(op, target)
 
 
 def _fold_update(
