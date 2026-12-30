@@ -12,32 +12,9 @@ use super::registers::{
 use crate::ir::OperationId;
 use crate::mir::{Context, OperationProperties, Type};
 
-/// One comma-separated entry of LLVM's constraint string.
-#[derive(Clone, Debug, Default)]
-pub struct Constraint {
-    pub memory_alternative: bool,
-    pub output: bool,
-    pub indirect: bool,
-    pub early_clobber: bool,
-    /// A digit: the output this input shares a register with.
-    pub tied: Option<usize>,
-    /// `{ax}`, or a letter naming one register such as `a`.
-    pub register: Option<Register>,
-    pub codes: String,
-    /// `^Ws`: a symbol with a constant addend, or a block label.
-    pub symbolic: bool,
-    /// The condition of a flag output, `{@ccz}`.
-    pub condition: Option<CondCode>,
-    /// `!i`: an indirect destination of `callbr`, which takes no argument.
-    pub label: bool,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Constraints {
-    pub memory_clobber: bool,
-    pub operands: Vec<Constraint>,
-    pub clobbers: RegisterUnits,
-}
+pub(crate) use crate::isel::inline_asm::ColumnError;
+pub type Constraint = crate::isel::inline_asm::Constraint<CondCode>;
+pub type Constraints = crate::isel::inline_asm::Constraints<CondCode>;
 
 const LETTER_REGISTERS: [(&str, &str); 6] = [
     ("a", "rax"),
@@ -119,220 +96,84 @@ fn clobber(name: &str) -> Result<RegisterUnits, String> {
     })
 }
 
-fn split_prefix(entry: &str) -> (&str, &str) {
-    let rest = entry.trim_start_matches(['=', '+', '&', '*', '%']);
-    entry.split_at(entry.len() - rest.len())
-}
-
-/// Only inline assembly diagnostics rule out a column. A malformed call or
-/// a representation error must still stop selection.
-pub(crate) enum ColumnError {
-    Reject(String),
-    Fatal(&'static str),
-}
-
-impl From<String> for ColumnError {
-    fn from(reason: String) -> Self {
-        Self::Reject(reason)
+fn codes(
+    result: &mut Constraints,
+    constraint: &mut Constraint,
+    rest: &str,
+    entry: &str,
+) -> Result<(), String> {
+    if rest == "^Ws" && !(constraint.output || constraint.indirect || constraint.early_clobber) {
+        constraint.symbolic = true;
+        return Ok(());
     }
-}
-
-impl From<ColumnError> for String {
-    fn from(error: ColumnError) -> String {
-        match error {
-            ColumnError::Reject(reason) => reason,
-            ColumnError::Fatal(reason) => reason.into(),
+    if rest == "^Yk" {
+        constraint.codes = rest.into();
+        return Ok(());
+    }
+    if rest.contains('|') || rest.starts_with(['^', '!']) {
+        return Err(format!("inline asm constraint {entry}"));
+    }
+    if rest.starts_with("{@cc") && rest.ends_with('}') {
+        let condition = FLAG_CONDITIONS
+            .iter()
+            .find(|(name, _)| *name == &rest[4..rest.len() - 1])
+            .map(|&(_, condition)| condition);
+        if condition.is_none()
+            || !constraint.output
+            || constraint.indirect
+            || constraint.early_clobber
+        {
+            return Err(format!("inline asm flag output constraint {entry}"));
         }
+        constraint.condition = condition;
+        result.clobbers = result.clobbers.union(&R_EFLAGS.units());
+    } else if let Some((_, register)) = LETTER_REGISTERS
+        .iter()
+        .find(|(letter, _)| rest.len() == 1 && *letter == rest)
+    {
+        constraint.register = Some(register_named(register)?);
+    } else if matches!(rest, "p" | "ip" | "pi") {
+        if constraint.output || constraint.indirect {
+            return Err(format!("inline asm address constraint {entry}"));
+        }
+        constraint.codes = rest.to_string();
+    } else if !rest.is_empty()
+        && rest.chars().all(|c| {
+            REGISTER_CODES.contains(c)
+                || MEMORY_CODES.contains(c)
+                || IMMEDIATE_CODES.contains(c)
+                || VECTOR_CODES.contains(c)
+        })
+    {
+        constraint.codes = rest.to_string();
+    } else {
+        return Err(format!("inline asm constraint {entry}"));
     }
+    Ok(())
 }
 
 type Score<'a> = dyn FnMut(&mut Constraints) -> Result<usize, ColumnError> + 'a;
 
-/// Pick a single column before building operands. A naked body has no
-/// selector and takes the first column with only immediate inputs.
 pub(crate) fn parse_constraints(
     text: &str,
     mut score: Option<&mut Score<'_>>,
 ) -> Result<Constraints, String> {
-    if text.is_empty() {
-        return Ok(Constraints::default());
-    }
-    if !text.contains('|') {
-        return parse_column(text.split(','));
-    }
-    let count = text
-        .split(',')
-        .find(|s| s.contains('|'))
-        .unwrap()
-        .split('|')
-        .count();
-    // Only the empty constraint string has no operands. An empty
-    // alternative is still an entry, even in a single-operand column.
-    let mut columns = vec![Vec::new(); count];
-    for entry in text.split(',') {
-        let (prefix, rest) = split_prefix(entry);
-        let shared = rest.starts_with(['~', '!'])
-            || (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
-        let mut codes = rest.split('|');
-        if !shared {
-            let n = codes.clone().count();
-            if n != count {
-                return Err(format!(
-                    "inline asm constraint '{entry}' has {n} alternatives, expected {count} in '{text}'"
-                ));
-            }
-        }
-        for column in &mut columns {
-            let code = if shared { rest } else { codes.next().unwrap() };
-            column.push(format!("{prefix}{code}"));
-        }
-    }
-
-    let mut best = None;
-    let mut errors = Vec::new();
-    for column in &columns {
-        let trial = parse_column(column.iter().map(String::as_str))
-            .map_err(ColumnError::Reject)
-            .and_then(|mut candidate| {
-                let cost = if let Some(score) = &mut score {
-                    score(&mut candidate)?
-                } else if candidate.operands.iter().all(Constraint::allows_immediate) {
-                    0
-                } else {
-                    return Err(ColumnError::Reject(
-                        "naked inline asm requires immediate inputs".into(),
-                    ));
-                };
-                Ok((cost, candidate))
-            });
-        match trial {
-            Ok((_, candidate)) if score.is_none() => return Ok(candidate),
-            Ok((cost, candidate)) => {
-                if best.as_ref().is_none_or(|(old, _, _)| cost < *old) {
-                    best = Some((cost, candidate, column));
-                }
-            }
-            Err(ColumnError::Reject(reason)) => {
-                if !errors.contains(&reason) {
-                    errors.push(reason);
-                }
-            }
-            Err(ColumnError::Fatal(reason)) => return Err(reason.into()),
-        }
-    }
-    let (_, mut chosen, winner) = best.ok_or_else(|| {
-        format!(
-            "inline asm constraint '{text}' has no usable alternative: {}",
-            errors.join("; ")
-        )
-    })?;
-    // A spill can change one binding only if every other row stays legal.
-    // Two independent changes might not have a column together.
-    for column in &columns {
-        let mut changes = column
-            .iter()
-            .zip(winner)
-            .enumerate()
-            .filter(|(_, (a, b))| a != b);
-        if let Some((i, (code, _))) = changes.next()
-            && changes.next().is_none()
-            && code.trim_start_matches('%') == "m"
-        {
-            let operand = column
-                .iter()
-                .take(i)
-                .filter(|row| !row.starts_with('~'))
-                .count();
-            chosen.operands[operand].memory_alternative = true;
-            break;
-        }
-    }
-    Ok(chosen)
-}
-
-fn parse_column<'a>(entries: impl Iterator<Item = &'a str>) -> Result<Constraints, String> {
-    let mut result = Constraints::default();
-    for entry in entries {
-        if entry.starts_with('~') {
-            if !(entry.starts_with("~{") && entry.ends_with('}')) {
-                return Err(format!("inline asm clobber {entry}"));
-            }
-            result.memory_clobber |= entry[2..entry.len() - 1].eq_ignore_ascii_case("memory");
-            result.clobbers = result.clobbers.union(&clobber(&entry[2..entry.len() - 1])?);
-            continue;
-        }
-        let (prefix, rest) = split_prefix(entry);
-        let mut constraint = Constraint {
-            output: prefix.contains(['=', '+']),
-            early_clobber: prefix.contains('&'),
-            indirect: prefix.contains('*'),
-            ..Constraint::default()
-        };
-        if rest == "!i" && !(constraint.output || constraint.indirect || constraint.early_clobber) {
-            constraint.label = true;
-            result.operands.push(constraint);
-            continue;
-        }
-        if rest == "^Ws" && !(constraint.output || constraint.indirect || constraint.early_clobber)
-        {
-            constraint.symbolic = true;
-            result.operands.push(constraint);
-            continue;
-        }
-        if rest == "^Yk" {
-            constraint.codes = rest.into();
-            result.operands.push(constraint);
-            continue;
-        }
-        if rest.contains('|') || rest.starts_with(['^', '!']) {
-            return Err(format!("inline asm constraint {entry}"));
-        }
-        if rest.starts_with("{@cc") && rest.ends_with('}') {
-            let condition = FLAG_CONDITIONS
-                .iter()
-                .find(|(name, _)| *name == &rest[4..rest.len() - 1])
-                .map(|&(_, condition)| condition);
-            if condition.is_none()
-                || !constraint.output
-                || constraint.indirect
-                || constraint.early_clobber
-            {
-                return Err(format!("inline asm flag output constraint {entry}"));
-            }
-            constraint.condition = condition;
-            result.clobbers = result.clobbers.union(&R_EFLAGS.units());
-        } else if rest.starts_with('{') && rest.ends_with('}') {
-            constraint.register = Some(register_named(&rest[1..rest.len() - 1])?);
-        } else if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-            constraint.tied = Some(
-                rest.parse()
-                    .map_err(|_| format!("inline asm constraint {entry}"))?,
-            );
-        } else if let Some((_, register)) = LETTER_REGISTERS
-            .iter()
-            .find(|(letter, _)| rest.len() == 1 && *letter == rest)
-        {
-            constraint.register = Some(register_named(register)?);
-        } else if matches!(rest, "p" | "ip" | "pi") {
-            if constraint.output || constraint.indirect {
-                return Err(format!("inline asm address constraint {entry}"));
-            }
-            constraint.codes = rest.to_string();
-        } else if !rest.is_empty()
-            && rest.chars().all(|c| {
-                REGISTER_CODES.contains(c)
-                    || MEMORY_CODES.contains(c)
-                    || IMMEDIATE_CODES.contains(c)
-                    || VECTOR_CODES.contains(c)
-            })
-        {
-            constraint.codes = rest.to_string();
+    let parser = crate::isel::inline_asm::ConstraintParser {
+        register: register_named,
+        clobber,
+        codes,
+    };
+    parser.parse(text, |candidate| {
+        if let Some(score) = &mut score {
+            score(candidate).map(Some)
+        } else if candidate.operands.iter().all(Constraint::allows_immediate) {
+            Ok(None)
         } else {
-            return Err(format!("inline asm constraint {entry}"));
+            Err(ColumnError::Reject(
+                "naked inline asm requires immediate inputs".into(),
+            ))
         }
-        result.operands.push(constraint);
-    }
-    Ok(result)
+    })
 }
 
 impl Constraint {
@@ -648,6 +489,24 @@ pub fn format_immediate(
 #[cfg(test)]
 mod column_tests {
     use super::*;
+
+    #[test]
+    fn constraint_and_template_examples() {
+        assert_eq!(
+            parse_constraints("=*imr|*m|x,*m,+i|^Yk|i,=*,=t", None).unwrap_err(),
+            "inline asm constraint '*m' has 1 alternatives, expected 3 in '=*imr|*m|x,*m,+i|^Yk|i,=*,=t'"
+        );
+        for (intel, expected) in [(false, "#abc00033"), (true, "#abc00")] {
+            let lines = crate::x86::emit::function::format_inline_asm(
+                b"${:comment}abc$0$0$($0${:uid}    ",
+                &mut |n, _| Ok(n.to_string().into()),
+                33,
+                intel,
+            )
+            .unwrap();
+            assert_eq!(lines[usize::from(intel)].as_bytes(), expected.as_bytes());
+        }
+    }
 
     #[test]
     fn empty_alternative_still_requires_an_operand() {

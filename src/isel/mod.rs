@@ -31,6 +31,7 @@ pub mod half_bits;
 pub mod half_promotion;
 pub mod indirect_dispatch;
 pub mod infinite_loops;
+pub mod inline_asm;
 pub mod legalize;
 pub mod llvm2mir;
 pub mod load_window;

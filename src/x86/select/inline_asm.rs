@@ -1325,68 +1325,8 @@ impl Selector<'_> {
                     .operation(operation)
                     .block
                     .expect("a placed asm goto");
-                self.pass_results(block, &results);
+                crate::isel::inline_asm::pass_results(self.cx, block, &results);
             }
         }
-    }
-
-    fn pass_results(&mut self, block: crate::ir::BlockId, results: &[ValueId]) {
-        let mut construct = crate::ir::ssa_construction::SSAConstruct::new_sealed();
-        let types: Vec<Type> = results
-            .iter()
-            .map(|&r| argument_type(&self.cx.value(r).ty))
-            .collect();
-        for (index, &result) in results.iter().enumerate() {
-            construct.write(block, index, result);
-        }
-        for edge in self.cx.block(block).outgoing().to_vec() {
-            let dest = self.cx.edge(edge).dest;
-            if self.cx.block(dest).incoming().len() != 1 {
-                continue;
-            }
-            for (index, &result) in results.iter().enumerate() {
-                let argument = self.cx.add_argument(dest, types[index].clone());
-                self.cx
-                    .add_operand(crate::ir::OperandOwner::Edge(edge), Some(result));
-                construct.write(dest, index, argument);
-            }
-        }
-        for (index, &result) in results.iter().enumerate() {
-            for use_ in self.cx.value(result).uses().to_vec() {
-                let user_block = match self.cx.operand(use_).owner {
-                    crate::ir::OperandOwner::Edge(edge) => {
-                        let source = self.cx.edge(edge).source;
-                        if source == block {
-                            continue;
-                        }
-                        source
-                    }
-                    crate::ir::OperandOwner::Operation(owner) => {
-                        let user = self.cx.operation(owner).block.expect("a placed user");
-                        assert_ne!(user, block);
-                        user
-                    }
-                };
-                let value = construct.read(self.cx, user_block, index, types[index].clone());
-                self.cx.set_operand(use_, Some(value));
-            }
-        }
-    }
-}
-
-/// The type of an argument that takes a result of type `ty`, without its tie or early clobber.
-fn argument_type(ty: &Type) -> Type {
-    match ty {
-        Type::Register(fixed) => Type::Register(FixedRegister {
-            register: fixed.register,
-            subregister: fixed.subregister,
-            early_clobber: false,
-        }),
-        Type::Class(class) => {
-            let mut argument = ClassConstraint::new(class.class);
-            argument.subregister = class.subregister;
-            Type::Class(argument)
-        }
-        other => other.clone(),
     }
 }

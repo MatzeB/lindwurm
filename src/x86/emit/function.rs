@@ -726,115 +726,15 @@ pub(crate) fn format_inline_asm(
     unique_id: usize,
     intel: bool,
 ) -> Res<Vec<ByteString>> {
-    let bytes = template;
-    // The ASCII text of `bytes[from..to]`, which holds only digits or letters.
-    let ascii = |from: usize, to: usize| std::str::from_utf8(&bytes[from..to]).unwrap_or_default();
-    let mut pieces = ByteString::new();
-    let mut position = 0;
-    let selected = u32::from(intel);
-    // Inside `$(att$|intel$)`: the variant the text belongs to.
-    let mut variant: Option<u32> = None;
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'$' || i + 1 >= bytes.len() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        // What follows the dollar sign: (end, number, braced, modifier, dollar, marker)
-        let next = bytes[i + 1];
-        let mut number: Option<usize> = None;
-        let mut braced: Option<&str> = None;
-        let mut modifier: Option<&str> = None;
-        let mut dollar = false;
-        let mut marker: Option<u8> = None;
-        let end;
-        if next.is_ascii_digit() {
-            let mut j = i + 1;
-            while j < bytes.len() && bytes[j].is_ascii_digit() {
-                j += 1;
-            }
-            number = Some(
-                ascii(i + 1, j)
-                    .parse()
-                    .map_err(|_| "inline asm operand number")?,
-            );
-            end = j;
-        } else if next == b'{' {
-            let mut j = i + 2;
-            while j < bytes.len() && bytes[j].is_ascii_digit() {
-                j += 1;
-            }
-            let digits = ascii(i + 2, j);
-            let mut m = None;
-            let mut k = j;
-            if k < bytes.len() && bytes[k] == b':' {
-                let mut l = k + 1;
-                while l < bytes.len() && bytes[l].is_ascii_alphabetic() {
-                    l += 1;
-                }
-                if l > k + 1 {
-                    m = Some(ascii(k + 1, l));
-                    k = l;
-                }
-            }
-            if k < bytes.len() && bytes[k] == b'}' {
-                braced = Some(digits);
-                modifier = m;
-                end = k + 1;
-            } else {
-                i += 1;
-                continue;
-            }
-        } else if next == b'$' {
-            dollar = true;
-            end = i + 2;
-        } else if matches!(next, b'(' | b'|' | b')') {
-            marker = Some(next);
-            end = i + 2;
-        } else {
-            i += 1;
-            continue;
-        }
-        if variant.is_none_or(|v| v == selected) {
-            pieces.push_bytes(&bytes[position..start]);
-        }
-        position = end;
-        i = end;
-        if let Some(marker) = marker {
-            variant = match marker {
-                b'(' => Some(0),
-                b'|' => Some(variant.unwrap_or(0) + 1),
-                _ => None,
-            };
-            continue;
-        }
-        if variant.is_some_and(|v| v != selected) {
-            continue;
-        }
-        if dollar {
-            if !intel {
-                pieces.push('$');
-            }
-        } else if let Some(number) = number {
-            pieces.push_bytes(&operand(number, None)?);
-        } else if let Some(digits) = braced.filter(|d| !d.is_empty()) {
-            pieces.push_bytes(&operand(
-                digits.parse().map_err(|_| "inline asm operand number")?,
-                modifier,
-            )?);
-        } else {
-            match modifier {
-                Some("uid") => pieces.push_str(&unique_id.to_string()),
-                Some("comment") => pieces.push('#'),
-                Some("private") => pieces.push_str(".L"),
-                other => return Err(format!("inline asm template ${{:{}}}", other.unwrap_or(""))),
-            }
-        }
-    }
-    if variant.is_none_or(|v| v == selected) {
-        pieces.push_bytes(&bytes[position..]);
-    }
+    let pieces = crate::isel::inline_asm::expand_template(
+        template,
+        operand,
+        unique_id,
+        "#",
+        ".L",
+        u32::from(intel),
+        intel,
+    )?;
     let mut lines = Vec::new();
     if intel {
         lines.push(ByteString::from(".intel_syntax noprefix"));
