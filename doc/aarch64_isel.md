@@ -319,7 +319,8 @@ the incoming register assignments.
 
 SUBS, ADDS and ANDS define NZCV as a fixed result. Emit CMP, CMN or TST
 when the arithmetic result is unused. Extend narrow operands according to
-the predicate, extending constants during selection. Try a twelve-bit
+the predicate, extending constants during selection. In particular i1 true
+is stored as 1 but sign-extends to -1 for signed comparisons. Try a twelve-bit
 immediate with shift zero or twelve. A negative constant can use CMN with
 its magnitude. Zero must stay CMP to get the carry right. A single local
 branch or select can consume NZCV directly. A shared or cross-block

@@ -25,6 +25,7 @@ from isel.phases import GenericPhase
 from isel.simplify.predicates import swapped
 from llvm_ir.data_layout import LayoutError
 from llvm_ir.function import Function
+from llvm_ir.gep import signed_index
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
@@ -590,7 +591,10 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
         lhs = _extend(ctx, lhs, bits, width, signed)
         if number is None:
             rhs = _extend(ctx, rhs, bits, width, signed)
-        elif not signed:
+        elif signed:
+            # i1 true is stored as 1 but compares as -1.
+            number = signed_index(number, bits)
+        else:
             number &= (1 << bits) - 1
     if number is not None:
         flags = _compare_imm(ctx, lhs, number, width)

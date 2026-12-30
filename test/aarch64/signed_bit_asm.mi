@@ -1,0 +1,80 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @signed_true(i64)
+declare i32 @swapped(i32, i32, i32)
+declare i32 @unsigned_true(i32)
+}
+g = import generic
+func @signed_true {
+  ^entry(%0:state, %a:llvm<i64>):
+    %x:llvm<i1> = g.trunc %a
+    %1:llvm<i1> = g.iconst [1]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %x, %1
+    %v:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// signed_true:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #0
+// 	cmn	w0, #1
+// 	cset	w0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @swapped {
+  ^entry(%0:state, %x:llvm<i32>, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i1> = g.iconst [1]
+    %bit:llvm<i1> = g.trunc %x
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %1, %bit
+    %r:llvm<i32> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// swapped:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #0
+// 	cmn	w0, #1
+// 	csel	w0, w1, w2, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @unsigned_true {
+  ^entry(%0:state, %x:llvm<i32>):
+    %bit:llvm<i1> = g.trunc %x
+    %1:llvm<i1> = g.iconst [1]
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %bit, %1
+    %2:llvm<i32> = g.iconst [11]
+    %3:llvm<i32> = g.iconst [22]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^f(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// unsigned_true:
+// 	.cfi_startproc
+// 	movz	w1, #11
+// 	movz	w2, #22
+// 	and	w0, w0, #0x1
+// 	cmp	w0, #1
+// 	b.lo	.LBB2_2
+// 	mov	w0, w2
+// 	ret
+// .LBB2_2:
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
