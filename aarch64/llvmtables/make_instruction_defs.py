@@ -247,11 +247,9 @@ def write_instruction(
         specs.append(f"RES_state=WriteState(None,{len(outputs)})")
     properties = "MIOperationProperties"
     if fields:
+        base = "MemoryProperties" if memory else "MIOperationProperties"
         properties = f"{name}Properties"
-        print(
-            f"@dataclass(slots=True, unsafe_hash=True)\n"
-            f"class {properties}(MIOperationProperties):"
-        )
+        print(f"@dataclass(slots=True, unsafe_hash=True)\nclass {properties}({base}):")
         for field in fields:
             print(f"    {field}: {types.get(field, 'int')}")
     print(
@@ -276,7 +274,7 @@ from ir.ir import TERMINATOR
 from mir.mioperation import (ControlFlowShape, MIOperationProperties,
     ReadRegister, WriteRegister, ReadState, WriteState, mioperation_name)
 from aarch64.operands import (ImmediateOperand, LogicalImmediateOperand, ShiftOperand,
-    PageOperand,LowOperand,PageReference)
+    PageOperand,LowOperand,PageReference,MemoryProperties)
 from aarch64.gen import registers as r
 """)
     for name in OPCODES:

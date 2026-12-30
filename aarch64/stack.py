@@ -1,0 +1,99 @@
+"""Symbolic integer spills after scheduling, before frame layout.
+
+Keep the whole X register even for a W use. Scheduled order fixes a reload
+after the store that reaches it. Both depend on the frame-ready state.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from ir.ir import Operation, Value
+from mir.mifunction import MIFunction, get_stack_object_name
+from mir.mioperation import (
+    MIOperationProperties,
+    ReadRegister,
+    ReadState,
+    RegisterClassOperand,
+    RegisterClassResult,
+    WriteRegister,
+    WriteState,
+    add_mi_operand,
+    mioperation_name,
+)
+from mir.mistack import StackObject, frame_setup
+from mir.mistate import type_state
+from mir.stack_model import StackModel
+
+from .gen import registers as r
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class StackProperties(MIOperationProperties):
+    slot: StackObject = field(init=False)
+
+    def frame_objects(self) -> tuple[StackObject]:
+        return (self.slot,)
+
+
+STACK_ADDRESS = mioperation_name(
+    "stack_address",
+    None,
+    StackProperties,
+    (),
+    namespace="aarch64",
+    RES_Rd=WriteRegister("Rd", 0, r.CLS_GPR64),
+    OP_state=ReadState(None, 0),
+)
+STACK_STORE = mioperation_name(
+    "stack_store",
+    None,
+    StackProperties,
+    (),
+    namespace="aarch64",
+    OP_Rt=ReadRegister("Rt", 0, r.CLS_GPR64),
+    OP_state=ReadState(None, 1),
+    RES_state=WriteState(None, 0),
+)
+STACK_LOAD = mioperation_name(
+    "stack_load",
+    None,
+    StackProperties,
+    (),
+    namespace="aarch64",
+    RES_Rt=WriteRegister("Rt", 0, r.CLS_GPR64),
+    OP_state=ReadState(None, 0),
+    RES_state=WriteState(None, 1),
+)
+
+
+def make_spill_slot(_: Value) -> StackObject:
+    return StackObject(8, 8, does_not_escape=True, model=StackModel.DIRECT_ACCESSES)
+
+
+def _access(before: Operation, slot: StackObject, value: Value | None) -> Value:
+    block = before.block
+    function = block.parent
+    assert isinstance(function, MIFunction)
+    get_stack_object_name(function, slot)
+    state = frame_setup(function)
+    op = Operation(
+        STACK_LOAD if value is None else STACK_STORE, block, StackProperties()
+    )
+    op.props(StackProperties).slot = slot
+    if value is None:
+        op.add_result(RegisterClassResult(r.CLS_GPR64))
+    else:
+        add_mi_operand(op, RegisterClassOperand(r.CLS_GPR64), value)
+    add_mi_operand(op, type_state, state)
+    op.add_result(type_state)
+    block.operations.insert(block.operations.index(before), op)
+    return op.results[0]
+
+
+def spill(before: Operation, value: Value, slot: StackObject) -> Value:
+    return _access(before, slot, value)
+
+
+def reload(before: Operation, slot: StackObject) -> Value:
+    return _access(before, slot, None)

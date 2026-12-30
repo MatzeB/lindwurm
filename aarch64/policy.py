@@ -13,6 +13,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_ir.target import is_darwin
+from llvm_transform.stack_protector import requires_stack_protector
 from passes.refusal import RefusedInputError
 
 from .gen import registers as r
@@ -56,8 +57,8 @@ _NO_EFFECT = frozenset(
 )
 
 # Accepted but not yet honored for frameless leaves. Clang emits ssp
-# even on macOS leaves without a frame. Once we accept allocas, refuse
-# functions that need a guard until we can emit it. sspreq always needs one.
+# even on macOS leaves without a frame. Refuse functions needing a guard
+# before transfer, while all uses of their allocations are still available.
 _KNOWN_GAPS = frozenset(
     {
         "ssp",
@@ -160,7 +161,7 @@ def aarch64_policy(function: Function) -> AArch64Policy:
     """Read group attributes before those on the definition itself."""
     module = function._parent
     check_module_flags(module)
-    return policy_from_attributes(
+    policy = policy_from_attributes(
         (
             *(a for group in function.attribute_groups for a in group.attributes),
             *function.attributes,
@@ -168,3 +169,8 @@ def aarch64_policy(function: Function) -> AArch64Policy:
         name=function.name,
         triple=module.target_triple if module else b"",
     )
+    if module and requires_stack_protector(function, module.data_layout):
+        raise RefusedInputError(
+            f"@{function.name}: unsupported AArch64 stack protector"
+        )
+    return policy

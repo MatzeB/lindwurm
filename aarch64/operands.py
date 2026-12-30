@@ -5,8 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import OperationName
-from mir.mioperation import MIOperandSpec
+from mir.mioperation import MIOperandSpec, MIOperationProperties
 from mir.symbol import SymbolName
+
+
+@dataclass(slots=True, unsafe_hash=True, kw_only=True)
+class MemoryProperties(MIOperationProperties):
+    align: int = 0
+    volatile: bool = False
 
 
 @dataclass(slots=True, frozen=True)

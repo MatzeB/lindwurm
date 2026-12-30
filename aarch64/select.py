@@ -27,7 +27,11 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.definition_order import definition_order
-from mir.mifunction import MIFunction, copy_successor_probabilities
+from mir.mifunction import (
+    MIFunction,
+    copy_successor_probabilities,
+    get_stack_object_name,
+)
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -39,6 +43,7 @@ from mir.mioperation import (
     add_mi_operand,
     new_mi_operation,
 )
+from mir.mistack import StackObject, frame_setup
 from mir.mistate import (
     STATE_JOIN,
     input_state,
@@ -58,6 +63,7 @@ from .gen import registers as r
 from .leaf import boundary, check_leaf_types, leaf_convention
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
+from .stack import STACK_ADDRESS, StackProperties
 
 
 @dataclass(slots=True)
@@ -178,7 +184,7 @@ def _global(ctx: Context, source: Operation) -> Value:
     if not ref.got:
         return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
     # A GOT entry is invariant throughout the function.
-    load = new_mi_operation(i.I_LDRXui, ctx.block, i.LDRXuiProperties(ref))
+    load = new_mi_operation(i.I_LDRXui, ctx.block, i.LDRXuiProperties(ref, align=8))
     _inputs(ctx, load, (page,))
     add_mi_operand(load, type_state, arbitrary_state(ctx.function))
     rt = i.I_LDRXui.RES_Rt
@@ -547,7 +553,43 @@ def _select(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, name, lhs, rhs, flags, cond=cond)
 
 
+def _fixed_slot(function: MIFunction, op: Operation) -> StackObject:
+    props = op.props(ops.AllocaProperties)
+    count = op.operands[0].value
+    n = g.int_constant(count)
+    if props.align > 16:
+        raise RefusedInputError(
+            f"@{function.name}: unsupported alloca alignment {props.align}"
+        )
+    if (
+        op.block is not function.entry()
+        or n is None
+        or optional_input_state(op) is not None
+        or props.inalloca
+        or props.swifterror
+    ):
+        raise RefusedInputError(f"@{function.name}: unsupported AArch64 alloca")
+    layout = function.data_layout
+    size = layout.alloc_size(props.allocated_type) * (n & ((1 << _bits(count)) - 1))
+    align = props.align or layout.abi_alignment(props.allocated_type)
+    if size >= 1 << 31 or align > 16:
+        raise RefusedInputError(
+            f"@{function.name}: unsupported alloca size {size}, alignment {align}"
+        )
+    return StackObject(max(1, size), align)
+
+
+def _alloca(ctx: Context, op: Operation) -> Value:
+    props = StackProperties()
+    props.slot = _fixed_slot(ctx.source, op)
+    get_stack_object_name(ctx.function, props.slot)
+    address = new_mi_operation(STACK_ADDRESS, ctx.entry, props)
+    add_mi_operand(address, type_state, frame_setup(ctx.function))
+    return address.add_result(RegisterClassResult(r.CLS_GPR64))
+
+
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
+    ops.I_Alloca: _alloca,
     ops.I_ICmp: _boolean,
     ops.I_Select: _select,
     ops.I_IConst: _constant,
@@ -592,6 +634,9 @@ def _check_operation(
                 f"@{function.name}: unsupported AArch64 {op.name.name} {reason}"
             )
         return
+    if op.name is ops.I_Alloca:
+        _fixed_slot(function, op)
+        return
     if before_legalization and op.name is ops.I_Constant:
         return
     if op.name not in _RULES:
@@ -612,14 +657,11 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     bits = access.memory_bits or _bits(data)
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
-    if "strict-align" in policy.features:
-        alignment = access.align or ctx.source.data_layout.abi_alignment(
-            g.value_type(data)
+    alignment = access.align or ctx.source.data_layout.abi_alignment(g.value_type(data))
+    if "strict-align" in policy.features and alignment < bits // 8:
+        raise RefusedInputError(
+            f"@{ctx.source.name}: unaligned {op.name.name} with strict-align"
         )
-        if alignment < bits // 8:
-            raise RefusedInputError(
-                f"@{ctx.source.name}: unaligned {op.name.name} with strict-align"
-            )
     # Shared extensions can be part of the legalized load. Fold a
     # single local user here, without changing the width of the access.
     dest = data
@@ -637,10 +679,14 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     if ref := _direct_page(ctx, pointer, bits // 8):
         name = forms.scaled
         inputs = (_instruction(ctx, i.I_ADRP, label=ref),)
-        props = name.properties_type(offset=ref)
+        props = name.properties_type(
+            offset=ref, align=alignment, volatile=access.volatile
+        )
     else:
         name, inputs, fields = memory.address(pointer, forms, bits // 8)
-        props = name.properties_type(**fields)
+        props = name.properties_type(
+            **fields, align=alignment, volatile=access.volatile
+        )
     selected = new_mi_operation(name, ctx.block, props)
     if not load:
         inputs = (None if g.int_constant(data) == 0 else data, *inputs)

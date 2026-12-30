@@ -17,6 +17,7 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
+from mir.mistack import FRAME_SETUP
 from mir.mistate import STATE_JOIN, type_state
 from mir.registers import Register, RegisterClass
 from mir.symbol import SymbolName
@@ -29,10 +30,12 @@ from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
     LowOperand,
+    MemoryProperties,
     PageOperand,
     PageReference,
     ShiftOperand,
 )
+from .stack import STACK_ADDRESS, STACK_LOAD, STACK_STORE, StackProperties
 
 _REGISTERS = {
     v.name.lower(): v for v in vars(registers).values() if isinstance(v, Register)
@@ -87,10 +90,26 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type:
     return result
 
 
+def _resolve_slot(
+    parse: Parser, props: StackProperties, key: str, address: bool
+) -> None:
+    slot = parse.stack_object_named(key)
+    if slot is None or (not address and slot.size_bytes != 8):
+        raise parse.fail(f"invalid stack slot {key}")
+    props.slot = slot
+
+
 def parse_properties(parse: Parser, name: OperationName, block: Block) -> object:
     if name.namespace != AARCH64_DIALECT.name:
         return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
+    if name.properties_type is StackProperties:
+        parse.expect(LBRACKET)
+        key = parse.expect_name("stack slot")
+        parse.expect(RBRACKET)
+        props = StackProperties()
+        parse.defer(lambda: _resolve_slot(parse, props, key, name is STACK_ADDRESS))
+        return props
     values: dict[str, int | PageReference] = {}
     for spec in name.operands_results:
         if isinstance(
@@ -124,6 +143,17 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
                 raise parse.fail(f"{name.name}: cannot shift a page offset")
             values[spec.name] = value
     if values:
+        if issubclass(name.properties_type, MemoryProperties):
+            while parse.maybe(COMMA):
+                if parse.maybe_name("align") and "align" not in values:
+                    n = parse.expect_number("alignment")
+                    if n <= 0 or n & (n - 1):
+                        raise parse.fail("expected a power-of-two alignment")
+                    values["align"] = n
+                elif parse.maybe_name("volatile") and "volatile" not in values:
+                    values["volatile"] = True
+                else:
+                    raise parse.fail("expected alignment or volatile")
         parse.expect(RBRACKET)
     return name.properties_type(**values)
 
@@ -164,10 +194,16 @@ def parse_context() -> ParseContext:
             "generic": {
                 **generic_parse.OPERATIONS,
                 STATE_JOIN.name: STATE_JOIN,
+                FRAME_SETUP.name: FRAME_SETUP,
                 ARBITRARY.name: ARBITRARY,
                 ARBITRARY_STATE.name: ARBITRARY_STATE,
             },
-            "aarch64": _OPERATIONS,
+            "aarch64": {
+                **_OPERATIONS,
+                STACK_LOAD.name: STACK_LOAD,
+                STACK_ADDRESS.name: STACK_ADDRESS,
+                STACK_STORE.name: STACK_STORE,
+            },
         },
         parse_constraint=parse_constraint,
         lookup_register=_REGISTERS.get,

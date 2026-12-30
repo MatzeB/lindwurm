@@ -1,0 +1,34 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --stop-after=aarch64_allocate_registers --check-regalloc --verify-each
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @f(i64) uwtable
+}
+g = import generic
+func @f {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %1
+    %2:state = g.store [volatile=true] %x, %p, %0
+    %r:llvm<i64>, %3:state = g.load [volatile=true] %p, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// func @f scheduled registers_assigned {
+//   attributes uwtable
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:state = g.frame_setup %0:state
+//     %17:a.gpr64[a.x1] = a.stack_address [stack] %16:state
+//     %18:state = a.STRXui [0, align 8, volatile] %1:a.gpr64, %17:a.gpr64sp, %0:state
+//     %19:a.gpr64[a.x0], %20:state = a.LDRXui [0, align 8, volatile] %17:a.gpr64sp, %18:state
+//     a.RET %13:a.lr
+//     > ^exit %20, %19, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14
+//   ^exit(%21:state, %22:a.x0, %23:a.x19, %24:a.x20, %25:a.x21, %26:a.x22, %27:a.x23, %28:a.x24, %29:a.x25, %30:a.x26, %31:a.x27, %32:a.x28, %33:a.fp, %34:a.lr, %35:a.sp):
+//   frame {
+//     stack: size=8, align=16
+//   }
+// }
+// ```

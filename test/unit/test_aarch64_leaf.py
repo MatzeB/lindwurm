@@ -154,3 +154,20 @@ def test_protection_flag(flag: str) -> None:
     for value in ("1", "2"):
         with pytest.raises(RefusedInputError, match=f"module flag {flag}"):
             compile_leaf(body.replace("VALUE", value))
+
+
+@pytest.mark.parametrize(
+    ("allocation", "attrs", "reason"),
+    [
+        ("[16 x i8]", "ssp", "stack protector"),
+        ("[4 x i32]", "sspstrong", "stack protector"),
+        ("i64, align 32", "", "alignment 32"),
+        ("i64, i64 %n", "", "alloca"),
+    ],
+)
+def test_unsupported_frame(allocation: str, attrs: str, reason: str) -> None:
+    with pytest.raises(RefusedInputError, match=reason):
+        compile_leaf(f"""define ptr @slot(i64 %n) {attrs} {{
+          %p = alloca {allocation}
+          ret ptr %p
+        }}""")

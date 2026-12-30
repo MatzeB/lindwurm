@@ -29,11 +29,12 @@ The writers in `aarch64/llvmtables/` emit the following modules in
 
 ## Function attributes
 
-Frameless leaves accept `optnone`, `optsize` and `minsize`
+Integer functions accept `optnone`, `optsize` and `minsize`
 without acting on them yet. Clang requests `ssp` even on macOS functions
-without a stack frame. Neither `ssp` nor `sspstrong` needs a guard on
-these leaves. When lowering starts accepting allocas it must refuse any
-function that needs a guard until it can emit one. The unconditional
+without a stack frame. Before transfer check whether `ssp` or `sspstrong`
+requires a guard and refuse such a function. On MIR input with one of
+these attributes and an alloca, refuse when the LLVM uses are no longer
+available to prove that the function needs no guard. The unconditional
 request `sspreq`, stack probing (`probe-stack`) and register clearing
 (`zero-call-used-regs`) are refused by name.
 
@@ -140,7 +141,7 @@ demanded value once. Reject unsupported operations even when unused.
 
 The generic scheduler and allocator run on the selected instructions.
 Copies use ORR with the zero register, available as a fixed entry value.
-Allocation that would spill is refused until frames are supported. The
+Frame slots remain symbolic until frame lowering. The
 emitter writes the allocated instructions between the common function
 header and the object format's size and footer directives.
 
@@ -266,3 +267,17 @@ allocation, with no internal padding or pools. Measure displacements from
 the branch itself in four-byte units. If a signed 19-bit offset overflows,
 invert the condition over a B. Recompute positions until no branch grows.
 Refuse a B outside signed 26-bit reach until there is a long jump sequence.
+
+## Stack objects and spills
+
+Select fixed entry allocas as `a.stack_address` of a symbolic frame object.
+Reserve at least one byte and honor alignments up to the ABI stack
+alignment of 16. A variable count, realignment, `inalloca` and
+`swifterror` are unsupported. A load or store retains the access alignment
+and volatility in its instruction fields. State edges order the accesses.
+
+Allocation spills the complete X register, including for a W value.
+`a.stack_store` and `a.stack_load` refer to the same eight-byte object
+as the value checker. Both depend on `g.frame_setup`. Scheduled order
+keeps the reload after the reaching spill. Rematerialization can recreate
+a constant, a page or a frame-relative address with no register inputs.

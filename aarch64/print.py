@@ -7,18 +7,21 @@ from typing import TextIO
 from ir.ir import Operation
 from ir.print import PrintContext, format_name
 from isel import generic_print
+from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName
-from mir_print.print import MIPrintContext
+from mir_print.print import MIPrintContext, format_stack_object_name
 from mir_print.print import print_context as mir_print_context
 
 from .dialect import AARCH64_DIALECT
 from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
+    MemoryProperties,
     PageOperand,
     PageReference,
     ShiftOperand,
 )
+from .stack import StackProperties
 
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
@@ -41,6 +44,15 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
                 values.append(f"{prefix}@{format_name(value.symbol)}{suffix}")
             else:
                 values.append(str(value))
+    if isinstance(props, MemoryProperties):
+        if props.align:
+            values.append(f"align {props.align}")
+        if props.volatile:
+            values.append("volatile")
+    if isinstance(props, StackProperties):
+        values.append(
+            format_stack_object_name(operation_function(operation), props.slot)
+        )
     if values:
         out.write(f" [{', '.join(values)}]")
 

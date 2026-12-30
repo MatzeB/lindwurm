@@ -1,21 +1,32 @@
-"""Integer register allocation for scheduled leaves without stack slots."""
+"""Register allocation for scheduled functions with whole-register spills."""
 
 from __future__ import annotations
 
-from typing import Never
+from copy import copy
 
 from ir.ir import Operation, Value
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction, operation_function
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperationProperties,
     RegisterClassOperand,
     RegisterClassResult,
     add_mi_operand,
+    stand_in_type,
 )
+from mir.mistate import type_state
 from mir.registers import RegisterClass, assigned_register
 from passes.refusal import RefusedInputError
-from regalloc.check import Move, ValueFlowHooks, check_value_flow, snapshot_value_flow
+from regalloc.check import (
+    Move,
+    SlotLoad,
+    SlotStore,
+    Transfer,
+    ValueFlowHooks,
+    check_value_flow,
+    snapshot_value_flow,
+)
 from regalloc.context import NoRegisterError, RegAllocContext
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import allocate_registers
@@ -23,6 +34,14 @@ from regalloc.regalloc import allocate_registers
 from .gen import instructions as i
 from .gen import registers as r
 from .policy import RESERVED
+from .stack import (
+    STACK_LOAD,
+    STACK_STORE,
+    StackProperties,
+    make_spill_slot,
+    reload,
+    spill,
+)
 
 
 def _copy_class(value: Value) -> RegisterClass | None:
@@ -79,7 +98,11 @@ def _copy(before: Operation, value: Value, cls: RegisterClass | None) -> Value:
     return op.add_result(result)
 
 
-def _transfer(op: Operation) -> Move | None:
+def _transfer(op: Operation) -> Transfer | None:
+    if op.name is STACK_STORE:
+        return SlotStore(op.props(StackProperties).slot, 0)
+    if op.name is STACK_LOAD:
+        return SlotLoad(op.props(StackProperties).slot, 0)
     if (
         op.name in (i.I_ORRWrs, i.I_ORRXrs)
         and op.props(
@@ -95,12 +118,18 @@ def _transfer(op: Operation) -> Move | None:
 VALUE_FLOW = ValueFlowHooks(classify=_transfer)
 
 
-class _SpillRequiredError(Exception):
-    pass
-
-
-def _no_spill(*_args: object) -> Never:
-    raise _SpillRequiredError
+def _rematerialize(before: Operation, value: Value) -> Value:
+    """Only constants, pages and fixed addresses have no register inputs."""
+    source = value.owner
+    assert isinstance(source, Operation) and isinstance(value.type, RegisterClassResult)
+    props = copy(source.props(MIOperationProperties))
+    props.operand_constraints = []
+    op = Operation(source.name, before.block, props)
+    for operand in source.operands:
+        assert operand.value.type is type_state
+        add_mi_operand(op, type_state, operand.value)
+    before.block.operations.insert(before.block.operations.index(before), op)
+    return op.add_result(stand_in_type(value, value.type.register_class))
 
 
 def aarch64_allocate_registers(function: MIFunction, *, check: bool = False) -> None:
@@ -117,20 +146,16 @@ def aarch64_allocate_registers(function: MIFunction, *, check: bool = False) -> 
         copy_register_class=_copy_class,
         classify=_transfer,
         can_commute=lambda _: (),
-        make_spill_slot=_no_spill,
-        spill=_no_spill,
-        reload=_no_spill,
-        rematerialize=_no_spill,
+        make_spill_slot=make_spill_slot,
+        spill=spill,
+        reload=reload,
+        rematerialize=_rematerialize,
     )
     try:
         allocate_registers(ctx, function)
     except NoRegisterError as error:
         raise RefusedInputError(
             f"@{function.name}: {error.operation.name.name}: {error}"
-        ) from None
-    except _SpillRequiredError:
-        raise RefusedInputError(
-            f"@{function.name}: unsupported AArch64 spill"
         ) from None
     function.add_property(REGISTERS_ASSIGNED)
     if snapshot is not None and (

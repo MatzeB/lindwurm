@@ -180,6 +180,8 @@ def aarch64_emit_function(
     footer: bool = True,
 ) -> None:
     """Write one allocated leaf with the module's symbol and section syntax."""
+    if function.stack_objects:
+        raise RefusedInputError(f"@{function.name}: AArch64 stack frame needs lowering")
     decl = function.declaration
     if not function.has_property(REGISTERS_ASSIGNED) or not function.has_property(
         BLOCKS_LAYOUTED

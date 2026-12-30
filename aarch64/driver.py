@@ -13,11 +13,13 @@ from asm_emit.format import (
     TargetSyntax,
     global_symbol_names,
 )
+from isel import generic_ops as ops
 from llvm_ir.target import is_darwin
 from mir.mifunction import MIFunction
 from mir.mitarget import MITarget
 from mir.verify import MIVerifyContext
 from passes.driver import CGContext, TargetDriver, mark_output
+from passes.refusal import RefusedInputError
 from passes.stages import AnyStageContext
 
 from .dialect import AARCH64_DIALECT
@@ -56,6 +58,13 @@ def _module_target(module: Module) -> MITarget:
 def _mir_policy(_ctx: CGContext, function: MIFunction) -> AArch64Policy:
     assert function.module is not None
     check_module_flags(function.module.data)
+    # A capture lacks the LLVM uses needed by requires_stack_protector().
+    if any(a.name in ("ssp", "sspstrong") for a in function.attributes) and any(
+        op.name is ops.I_Alloca for block in function.blocks for op in block.operations
+    ):
+        raise RefusedInputError(
+            f"@{function.name}: cannot prove stack protector unnecessary on MIR input"
+        )
     return policy_from_attributes(
         function.attributes,
         name=function.name,
