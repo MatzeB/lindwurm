@@ -95,9 +95,17 @@ def subtarget_features(cpu: str, flags: str) -> frozenset[str]:
     return frozenset(features)
 
 
-def check_code_model(module: Module | None) -> None:
+def check_module_flags(module: Module | None) -> None:
     if module is None:
         return
+    for flag in (
+        "branch-target-enforcement",
+        "sign-return-address",
+        "sign-return-address-all",
+        "guarded-control-stack",
+    ):
+        if module.module_flag(flag):
+            raise RefusedInputError(f"unsupported AArch64 module flag {flag}")
     model = module.module_flag("Code Model")
     if model not in (None, 1):
         name = {0: "tiny", 2: "kernel", 3: "medium", 4: "large"}.get(model, str(model))
@@ -151,7 +159,7 @@ def policy_from_attributes(
 def aarch64_policy(function: Function) -> AArch64Policy:
     """Read group attributes before those on the definition itself."""
     module = function._parent
-    check_code_model(module)
+    check_module_flags(module)
     return policy_from_attributes(
         (
             *(a for group in function.attribute_groups for a in group.attributes),

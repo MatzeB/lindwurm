@@ -29,7 +29,7 @@ from .passes import AArch64Options, pipeline_stages
 from .policy import (
     AArch64Policy,
     aarch64_policy,
-    check_code_model,
+    check_module_flags,
     policy_from_attributes,
 )
 from .print import print_context
@@ -55,7 +55,7 @@ def _module_target(module: Module) -> MITarget:
 
 def _mir_policy(_ctx: CGContext, function: MIFunction) -> AArch64Policy:
     assert function.module is not None
-    check_code_model(function.module.data)
+    check_module_flags(function.module.data)
     return policy_from_attributes(
         function.attributes,
         name=function.name,
@@ -92,7 +92,7 @@ def _emit_module(
     defined: Collection[str],
     globals_: list[GlobalValue] | None = None,
 ) -> None:
-    check_code_model(module)
+    check_module_flags(module)
     mark_output(ctx, None)
     format = MACHO if is_darwin(module.target_triple) else ELF
     emit_globals(

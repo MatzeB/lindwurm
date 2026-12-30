@@ -135,3 +135,22 @@ def test_code_model(model: str) -> None:
     else:
         with pytest.raises(RefusedInputError, match=f"Code Model: {model}"):
             compile_leaf(body)
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "branch-target-enforcement",
+        "sign-return-address",
+        "sign-return-address-all",
+        "guarded-control-stack",
+    ],
+)
+def test_protection_flag(flag: str) -> None:
+    body = f"""define void @f() {{ ret void }}
+!llvm.module.flags = !{{!0}}
+!0 = !{{i32 8, !"{flag}", i32 VALUE}}"""
+    assert "\tret\n" in compile_leaf(body.replace("VALUE", "0"))
+    for value in ("1", "2"):
+        with pytest.raises(RefusedInputError, match=f"module flag {flag}"):
+            compile_leaf(body.replace("VALUE", value))

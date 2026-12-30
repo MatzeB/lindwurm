@@ -209,6 +209,9 @@ object alignment guarantees the low bits discarded by its scale are zero.
 Otherwise materialize the address before the access. A GOT access instead
 loads the pointer from its entry, which is invariant during the function.
 
+Refuse nonzero module flags for branch target enforcement, return address
+signing and the guarded control stack. Zero leaves these protections off.
+
 Only the small code model is supported. Check the module flag in LLVM
 input and the data of a MIR capture. Always use the GOT for `extern_weak`
 symbols, even with `dso_local`. An unresolved weak symbol has address
