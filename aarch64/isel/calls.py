@@ -31,8 +31,17 @@ from mir.registers import assigned_register
 from mir.symbol import SymbolName
 
 from ..calls import BL, BLR, CallProperties
-from ..gen import instructions as i
 from ..gen import registers as r
+from ..gen.instructions import (
+    I_RET,
+    I_ADDXri,
+    I_LDRXui,
+    I_STRWui,
+    I_STRXui,
+    LDRXuiProperties,
+    STRWuiProperties,
+    STRXuiProperties,
+)
 from ..policy import AArch64Policy
 from ..stack import (
     SAVE_VARARG_Q,
@@ -182,13 +191,9 @@ def _va_store(
     word: bool = False,
 ) -> Value:
     if word:
-        store = new_mi_operation(
-            i.I_STRWui, ctx.block, i.STRWuiProperties(offset, align=4)
-        )
+        store = new_mi_operation(I_STRWui, ctx.block, STRWuiProperties(offset, align=4))
     else:
-        store = new_mi_operation(
-            i.I_STRXui, ctx.block, i.STRXuiProperties(offset, align=8)
-        )
+        store = new_mi_operation(I_STRXui, ctx.block, STRXuiProperties(offset, align=8))
     _inputs(ctx, store, (value, base))
     add_mi_operand(store, type_state, state)
     return store.add_result(type_state)
@@ -219,7 +224,7 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
         for index, reg in enumerate(registers):
             arg = ctx.entry.add_argument(FixedRegisterResult(reg))
             state = _va_store(ctx, state, base, index * 8, arg)
-        gp_top = _instruction(ctx, i.I_ADDXri, base, imm=gp_size, shift=0)
+        gp_top = _instruction(ctx, I_ADDXri, base, imm=gp_size, shift=0)
     fp_size = 128 if "fp-armv8" in policy.features else 0
     if fp_size:
         base = _va_area(ctx, fp_size, 16)
@@ -227,7 +232,7 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
         _inputs(ctx, save, (base,))
         add_mi_operand(save, type_state, state)
         state = save.add_result(type_state)
-        fp_top = _instruction(ctx, i.I_ADDXri, base, imm=fp_size, shift=0)
+        fp_top = _instruction(ctx, I_ADDXri, base, imm=fp_size, shift=0)
     ctx.varargs = ((gp_top, -gp_size), (fp_top, -fp_size))
     ctx.after_saves = state
 
@@ -254,9 +259,7 @@ def _va_copy(ctx: Context, op: Operation, state: Value) -> Value:
     dest, source = g.call_arguments(op)
     words = []
     for offset in range(0, 8 if policy.darwin else 32, 8):
-        load = new_mi_operation(
-            i.I_LDRXui, ctx.block, i.LDRXuiProperties(offset, align=8)
-        )
+        load = new_mi_operation(I_LDRXui, ctx.block, LDRXuiProperties(offset, align=8))
         _inputs(ctx, load, (source,))
         add_mi_operand(load, type_state, state)
         words.append(load.add_result(RegisterClassResult(r.CLS_GPR64)))
@@ -280,7 +283,7 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
         add_mi_operand(load, type_state, state)
         lr = load.add_result(FixedRegisterResult(r.R_LR))
         state = load.add_result(type_state)
-    ret = new_mi_operation(i.I_RET, ctx.block)
+    ret = new_mi_operation(I_RET, ctx.block)
     add_mi_operand(ret, FixedRegisterOperand(r.R_LR), lr)
     edge = ctx.block.add_successor(ctx.exit, [state])
     for operand in source_block.outs[0].operands[1:]:

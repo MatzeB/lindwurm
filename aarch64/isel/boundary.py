@@ -33,7 +33,6 @@ from enum import Enum, auto
 
 from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.aggregates import leaves
 from isel.generic_build import (
@@ -46,9 +45,18 @@ from isel.generic_build import (
 )
 from isel.generic_ext_ops import I_JoinIntegers
 from isel.generic_ops import (
+    SPECIAL_CALLS,
     AllocaProperties,
     BinOpProperties,
     CastProperties,
+    I_Alloca,
+    I_Call,
+    I_ExtractValue,
+    I_InsertValue,
+    I_Load,
+    I_LShr,
+    I_Store,
+    I_Trunc,
     IndicesProperties,
     LLVMValueType,
     LoadProperties,
@@ -156,12 +164,10 @@ def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
     """The parts of `value`, built in `block`."""
     typ = g.value_type(value)
     if typ == _I128:
-        low = build_value(block, ops.I_Trunc, _I64, (value,), CastProperties())
+        low = build_value(block, I_Trunc, _I64, (value,), CastProperties())
         shift = build_iconst(function_of(block), _I128, 64)
-        high_wide = build_value(
-            block, ops.I_LShr, _I128, (value, shift), BinOpProperties()
-        )
-        high = build_value(block, ops.I_Trunc, _I64, (high_wide,), CastProperties())
+        high_wide = build_value(block, I_LShr, _I128, (value, shift), BinOpProperties())
+        high = build_value(block, I_Trunc, _I64, (high_wide,), CastProperties())
         return [low, high]
     if not _splits(typ):
         return [value]
@@ -169,7 +175,7 @@ def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
     for leaf in leaves(typ, layout):
         member = build_value(
             block,
-            ops.I_ExtractValue,
+            I_ExtractValue,
             leaf.typ,
             (value,),
             IndicesProperties(indices=leaf.path),
@@ -195,7 +201,7 @@ def _put_together(
         member = _put_together(block, leaf.typ, parts, layout)
         whole = build_value(
             block,
-            ops.I_InsertValue,
+            I_InsertValue,
             typ,
             (whole, member),
             IndicesProperties(indices=leaf.path),
@@ -262,7 +268,7 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
     block = call.block
     assert isinstance(call.name, MIOperationName)
     flat = [part for v in arguments for part in _take_apart(block, v, layout)]
-    target = [] if call.name in ops.SPECIAL_CALLS else [call.operands[0].value]
+    target = [] if call.name in SPECIAL_CALLS else [call.operands[0].value]
     rest = [o.value for o in call.operands[len(target) + len(arguments) :]]
     new = build(
         block,
@@ -310,7 +316,7 @@ def _demote_result(function: MIFunction, layout: DataLayout) -> None:
         state, value = edge.operands[0], edge.operands[1]
         (stored,) = build_values(
             edge.source,
-            ops.I_Store,
+            I_Store,
             (type_state,),
             (value.value, pointer, state.value),
             StoreProperties(align=align),
@@ -329,14 +335,14 @@ def _demote_call(function: MIFunction, call: Operation, layout: DataLayout) -> N
     align = layout.abi_alignment(result)
     slot = build_value(
         function.entry(),
-        ops.I_Alloca,
+        I_Alloca,
         PointerType(0),
         (build_iconst(function, IntegerType(32), 1),),
         AllocaProperties(allocated_type=result, align=align),
     )
     block = call.block
     assert isinstance(call.name, MIOperationName)
-    target = [] if call.name in ops.SPECIAL_CALLS else [call.operands[0].value]
+    target = [] if call.name in SPECIAL_CALLS else [call.operands[0].value]
     arguments = g.call_arguments(call)
     rest = [o.value for o in call.operands[len(target) + len(arguments) :]]
     new = build(
@@ -349,7 +355,7 @@ def _demote_call(function: MIFunction, call: Operation, layout: DataLayout) -> N
     (data,) = [r for r in call.results if r.type is not type_state]
     value, after = build_values(
         block,
-        ops.I_Load,
+        I_Load,
         (LLVMValueType(result), type_state),
         (slot, state),
         LoadProperties(align=align),
@@ -380,9 +386,9 @@ def split_aarch64_boundaries(function: MIFunction) -> None:
     _split_exit(function, layout)
     for block in function.blocks:
         for operation in list(block.operations):
-            if operation.name is ops.I_Call:
+            if operation.name is I_Call:
                 _demote_call(function, operation, layout)
     for block in function.blocks:
         for operation in list(block.operations):
-            if operation.name is ops.I_Call:
+            if operation.name is I_Call:
                 _split_call(function, operation, layout)

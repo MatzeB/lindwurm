@@ -50,7 +50,196 @@ from ir.frozendict_compat import frozendict
 from ir.ir import OperationName
 from mir.mioperation import MIOperationName
 
-from .gen import instructions as i
+from .gen import instructions
+from .gen.instructions import (
+    I_ADRP,
+    I_CBNZW,
+    I_CBNZX,
+    I_CBZW,
+    I_CBZX,
+    I_TBNZW,
+    I_TBNZX,
+    I_TBZW,
+    I_TBZX,
+    I_ADDSWri,
+    I_ADDSWrs,
+    I_ADDSWrx,
+    I_ADDSXri,
+    I_ADDSXrs,
+    I_ADDSXrx,
+    I_ADDWri,
+    I_ADDWrs,
+    I_ADDWrx,
+    I_ADDXri,
+    I_ADDXrs,
+    I_ADDXrx,
+    I_ANDSWri,
+    I_ANDSWrs,
+    I_ANDSXri,
+    I_ANDSXrs,
+    I_ANDWri,
+    I_ANDWrs,
+    I_ANDXri,
+    I_ANDXrs,
+    I_ASRVWr,
+    I_ASRVXr,
+    I_BICWrs,
+    I_BICXrs,
+    I_CLZWr,
+    I_CLZXr,
+    I_EONWrs,
+    I_EONXrs,
+    I_EORWri,
+    I_EORWrs,
+    I_EORXri,
+    I_EORXrs,
+    I_EXTRWrri,
+    I_EXTRXrri,
+    I_LDPSWi,
+    I_LDPSWpost,
+    I_LDPSWpre,
+    I_LDPWi,
+    I_LDPWpost,
+    I_LDPWpre,
+    I_LDPXi,
+    I_LDPXpost,
+    I_LDPXpre,
+    I_LDRBBpost,
+    I_LDRBBpre,
+    I_LDRBBroW,
+    I_LDRBBroX,
+    I_LDRBBui,
+    I_LDRHHpost,
+    I_LDRHHpre,
+    I_LDRHHroW,
+    I_LDRHHroX,
+    I_LDRHHui,
+    I_LDRSBWpost,
+    I_LDRSBWpre,
+    I_LDRSBWroW,
+    I_LDRSBWroX,
+    I_LDRSBWui,
+    I_LDRSBXpost,
+    I_LDRSBXpre,
+    I_LDRSBXroW,
+    I_LDRSBXroX,
+    I_LDRSBXui,
+    I_LDRSHWpost,
+    I_LDRSHWpre,
+    I_LDRSHWroW,
+    I_LDRSHWroX,
+    I_LDRSHWui,
+    I_LDRSHXpost,
+    I_LDRSHXpre,
+    I_LDRSHXroW,
+    I_LDRSHXroX,
+    I_LDRSHXui,
+    I_LDRSWpost,
+    I_LDRSWpre,
+    I_LDRSWroW,
+    I_LDRSWroX,
+    I_LDRSWui,
+    I_LDRWpost,
+    I_LDRWpre,
+    I_LDRWroW,
+    I_LDRWroX,
+    I_LDRWui,
+    I_LDRXpost,
+    I_LDRXpre,
+    I_LDRXroW,
+    I_LDRXroX,
+    I_LDRXui,
+    I_LDURBBi,
+    I_LDURHHi,
+    I_LDURSBWi,
+    I_LDURSBXi,
+    I_LDURSHWi,
+    I_LDURSHXi,
+    I_LDURSWi,
+    I_LDURWi,
+    I_LDURXi,
+    I_LSLVWr,
+    I_LSLVXr,
+    I_LSRVWr,
+    I_LSRVXr,
+    I_MADDWrrr,
+    I_MADDXrrr,
+    I_MOVKWi,
+    I_MOVKXi,
+    I_MOVNWi,
+    I_MOVNXi,
+    I_MOVZWi,
+    I_MOVZXi,
+    I_MSUBWrrr,
+    I_MSUBXrrr,
+    I_ORNWrs,
+    I_ORNXrs,
+    I_ORRWri,
+    I_ORRWrs,
+    I_ORRXri,
+    I_ORRXrs,
+    I_RBITWr,
+    I_RBITXr,
+    I_REV16Wr,
+    I_REVWr,
+    I_REVXr,
+    I_RORVWr,
+    I_RORVXr,
+    I_SBFMWri,
+    I_SBFMXri,
+    I_SDIVWr,
+    I_SDIVXr,
+    I_SMADDLrrr,
+    I_SMULHrr,
+    I_STPWi,
+    I_STPWpost,
+    I_STPWpre,
+    I_STPXi,
+    I_STPXpost,
+    I_STPXpre,
+    I_STRBBpost,
+    I_STRBBpre,
+    I_STRBBroW,
+    I_STRBBroX,
+    I_STRBBui,
+    I_STRHHpost,
+    I_STRHHpre,
+    I_STRHHroW,
+    I_STRHHroX,
+    I_STRHHui,
+    I_STRWpost,
+    I_STRWpre,
+    I_STRWroW,
+    I_STRWroX,
+    I_STRWui,
+    I_STRXpost,
+    I_STRXpre,
+    I_STRXroW,
+    I_STRXroX,
+    I_STRXui,
+    I_STURBBi,
+    I_STURHHi,
+    I_STURWi,
+    I_STURXi,
+    I_SUBSWri,
+    I_SUBSWrs,
+    I_SUBSWrx,
+    I_SUBSXri,
+    I_SUBSXrs,
+    I_SUBSXrx,
+    I_SUBWri,
+    I_SUBWrs,
+    I_SUBWrx,
+    I_SUBXri,
+    I_SUBXrs,
+    I_SUBXrx,
+    I_UBFMWri,
+    I_UBFMXri,
+    I_UDIVWr,
+    I_UDIVXr,
+    I_UMADDLrrr,
+    I_UMULHrr,
+)
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 
 
@@ -64,46 +253,46 @@ class Forms:
 
 LOADS: Mapping[int, Forms] = frozendict(
     {
-        8: Forms(i.I_LDRBBui, i.I_LDURBBi, i.I_LDRBBroW, i.I_LDRBBroX),
-        16: Forms(i.I_LDRHHui, i.I_LDURHHi, i.I_LDRHHroW, i.I_LDRHHroX),
-        32: Forms(i.I_LDRWui, i.I_LDURWi, i.I_LDRWroW, i.I_LDRWroX),
-        64: Forms(i.I_LDRXui, i.I_LDURXi, i.I_LDRXroW, i.I_LDRXroX),
+        8: Forms(I_LDRBBui, I_LDURBBi, I_LDRBBroW, I_LDRBBroX),
+        16: Forms(I_LDRHHui, I_LDURHHi, I_LDRHHroW, I_LDRHHroX),
+        32: Forms(I_LDRWui, I_LDURWi, I_LDRWroW, I_LDRWroX),
+        64: Forms(I_LDRXui, I_LDURXi, I_LDRXroW, I_LDRXroX),
     }
 )
 STORES: Mapping[int, Forms] = frozendict(
     {
-        8: Forms(i.I_STRBBui, i.I_STURBBi, i.I_STRBBroW, i.I_STRBBroX),
-        16: Forms(i.I_STRHHui, i.I_STURHHi, i.I_STRHHroW, i.I_STRHHroX),
-        32: Forms(i.I_STRWui, i.I_STURWi, i.I_STRWroW, i.I_STRWroX),
-        64: Forms(i.I_STRXui, i.I_STURXi, i.I_STRXroW, i.I_STRXroX),
+        8: Forms(I_STRBBui, I_STURBBi, I_STRBBroW, I_STRBBroX),
+        16: Forms(I_STRHHui, I_STURHHi, I_STRHHroW, I_STRHHroX),
+        32: Forms(I_STRWui, I_STURWi, I_STRWroW, I_STRWroX),
+        64: Forms(I_STRXui, I_STURXi, I_STRXroW, I_STRXroX),
     }
 )
 SIGNED_LOADS: Mapping[tuple[int, int], Forms] = frozendict(
     {
-        (8, 32): Forms(i.I_LDRSBWui, i.I_LDURSBWi, i.I_LDRSBWroW, i.I_LDRSBWroX),
-        (8, 64): Forms(i.I_LDRSBXui, i.I_LDURSBXi, i.I_LDRSBXroW, i.I_LDRSBXroX),
-        (16, 32): Forms(i.I_LDRSHWui, i.I_LDURSHWi, i.I_LDRSHWroW, i.I_LDRSHWroX),
-        (16, 64): Forms(i.I_LDRSHXui, i.I_LDURSHXi, i.I_LDRSHXroW, i.I_LDRSHXroX),
-        (32, 64): Forms(i.I_LDRSWui, i.I_LDURSWi, i.I_LDRSWroW, i.I_LDRSWroX),
+        (8, 32): Forms(I_LDRSBWui, I_LDURSBWi, I_LDRSBWroW, I_LDRSBWroX),
+        (8, 64): Forms(I_LDRSBXui, I_LDURSBXi, I_LDRSBXroW, I_LDRSBXroX),
+        (16, 32): Forms(I_LDRSHWui, I_LDURSHWi, I_LDRSHWroW, I_LDRSHWroX),
+        (16, 64): Forms(I_LDRSHXui, I_LDURSHXi, I_LDRSHXroW, I_LDRSHXroX),
+        (32, 64): Forms(I_LDRSWui, I_LDURSWi, I_LDRSWroW, I_LDRSWroX),
     }
 )
 
 # The scaled and unscaled base-plus-immediate forms share the same
 # pre/post-indexed variants.
 _SINGLE_WRITEBACK = (
-    (LOADS[8], i.I_LDRBBpre, i.I_LDRBBpost),
-    (LOADS[16], i.I_LDRHHpre, i.I_LDRHHpost),
-    (LOADS[32], i.I_LDRWpre, i.I_LDRWpost),
-    (LOADS[64], i.I_LDRXpre, i.I_LDRXpost),
-    (STORES[8], i.I_STRBBpre, i.I_STRBBpost),
-    (STORES[16], i.I_STRHHpre, i.I_STRHHpost),
-    (STORES[32], i.I_STRWpre, i.I_STRWpost),
-    (STORES[64], i.I_STRXpre, i.I_STRXpost),
-    (SIGNED_LOADS[8, 32], i.I_LDRSBWpre, i.I_LDRSBWpost),
-    (SIGNED_LOADS[8, 64], i.I_LDRSBXpre, i.I_LDRSBXpost),
-    (SIGNED_LOADS[16, 32], i.I_LDRSHWpre, i.I_LDRSHWpost),
-    (SIGNED_LOADS[16, 64], i.I_LDRSHXpre, i.I_LDRSHXpost),
-    (SIGNED_LOADS[32, 64], i.I_LDRSWpre, i.I_LDRSWpost),
+    (LOADS[8], I_LDRBBpre, I_LDRBBpost),
+    (LOADS[16], I_LDRHHpre, I_LDRHHpost),
+    (LOADS[32], I_LDRWpre, I_LDRWpost),
+    (LOADS[64], I_LDRXpre, I_LDRXpost),
+    (STORES[8], I_STRBBpre, I_STRBBpost),
+    (STORES[16], I_STRHHpre, I_STRHHpost),
+    (STORES[32], I_STRWpre, I_STRWpost),
+    (STORES[64], I_STRXpre, I_STRXpost),
+    (SIGNED_LOADS[8, 32], I_LDRSBWpre, I_LDRSBWpost),
+    (SIGNED_LOADS[8, 64], I_LDRSBXpre, I_LDRSBXpost),
+    (SIGNED_LOADS[16, 32], I_LDRSHWpre, I_LDRSHWpost),
+    (SIGNED_LOADS[16, 64], I_LDRSHXpre, I_LDRSHXpost),
+    (SIGNED_LOADS[32, 64], I_LDRSWpre, I_LDRSWpost),
 )
 WRITEBACK_FORMS: Mapping[OperationName, tuple[MIOperationName, MIOperationName]] = (
     frozendict(
@@ -113,11 +302,11 @@ WRITEBACK_FORMS: Mapping[OperationName, tuple[MIOperationName, MIOperationName]]
                 for forms, pre, post in _SINGLE_WRITEBACK
                 for name in (forms.scaled, forms.unscaled)
             },
-            i.I_LDPXi: (i.I_LDPXpre, i.I_LDPXpost),
-            i.I_STPXi: (i.I_STPXpre, i.I_STPXpost),
-            i.I_LDPWi: (i.I_LDPWpre, i.I_LDPWpost),
-            i.I_LDPSWi: (i.I_LDPSWpre, i.I_LDPSWpost),
-            i.I_STPWi: (i.I_STPWpre, i.I_STPWpost),
+            I_LDPXi: (I_LDPXpre, I_LDPXpost),
+            I_STPXi: (I_STPXpre, I_STPXpost),
+            I_LDPWi: (I_LDPWpre, I_LDPWpost),
+            I_LDPSWi: (I_LDPSWpre, I_LDPSWpost),
+            I_STPWi: (I_STPWpre, I_STPWpost),
         }
     )
 )
@@ -141,16 +330,16 @@ PAIRED: Mapping[OperationName, tuple[bool, int, MIOperationName]] = frozendict(
     {
         **{
             name: (True, bits // 8, pair)
-            for bits, pair in ((64, i.I_LDPXi), (32, i.I_LDPWi))
+            for bits, pair in ((64, I_LDPXi), (32, I_LDPWi))
             for name in (LOADS[bits].scaled, LOADS[bits].unscaled)
         },
         **dict.fromkeys(
             (SIGNED_LOADS[32, 64].scaled, SIGNED_LOADS[32, 64].unscaled),
-            (True, 4, i.I_LDPSWi),
+            (True, 4, I_LDPSWi),
         ),
         **{
             name: (False, bits // 8, pair)
-            for bits, pair in ((64, i.I_STPXi), (32, i.I_STPWi))
+            for bits, pair in ((64, I_STPXi), (32, I_STPWi))
             for name in (STORES[bits].scaled, STORES[bits].unscaled)
         },
     }
@@ -171,18 +360,18 @@ PLAIN_ACCESS_BYTES: Mapping[OperationName, int] = frozendict(
             for (memory, _), forms in SIGNED_LOADS.items()
             for name in (forms.scaled, forms.unscaled)
         },
-        i.I_LDPXi: 16,
-        i.I_STPXi: 16,
-        i.I_LDPWi: 8,
-        i.I_LDPSWi: 8,
-        i.I_STPWi: 8,
+        I_LDPXi: 16,
+        I_STPXi: 16,
+        I_LDPWi: 8,
+        I_LDPSWi: 8,
+        I_STPWi: 8,
     }
 )
 # Loads without ordering of every addressing form: what may lie between
 # two paired loads unless volatile or chained in state to one of them.
 UNORDERED_LOADS = frozenset(
     name
-    for name in vars(i).values()
+    for name in vars(instructions).values()
     if isinstance(name, MIOperationName)
     and re.fullmatch(r"LD(R|UR|P)[A-Z]*(ui|i|roW|roX)", name.name)
 )
@@ -190,8 +379,8 @@ UNORDERED_LOADS = frozenset(
 # Write-back forms the prologue and epilogue move SP with: the base moves
 # by the offset, before the access (pre-indexed) or after it
 # (post-indexed, which reads the base itself).
-FRAME_PUSHES = (i.I_STPXpre, i.I_STRXpre)
-FRAME_POPS = (i.I_LDPXpost, i.I_LDRXpost)
+FRAME_PUSHES = (I_STPXpre, I_STRXpre)
+FRAME_POPS = (I_LDPXpost, I_LDRXpost)
 FRAME_WRITEBACK = (*FRAME_PUSHES, *FRAME_POPS)
 # The bytes each store writes at its address. Stores with a register
 # offset go into arrays and never reach a tracked slot. Atomic stores and
@@ -200,10 +389,10 @@ FRAME_WRITEBACK = (*FRAME_PUSHES, *FRAME_POPS)
 # through any other pointer they write no tracked location.
 FRAME_STORES: Mapping[OperationName, int] = frozendict(
     {
-        i.I_STPXi: 16,
-        i.I_STPWi: 8,
-        i.I_STPXpre: 16,
-        i.I_STRXpre: 8,
+        I_STPXi: 16,
+        I_STPWi: 8,
+        I_STPXpre: 16,
+        I_STRXpre: 8,
         **{
             name: bits // 8
             for bits in (64, 32, 16, 8)
@@ -212,120 +401,120 @@ FRAME_STORES: Mapping[OperationName, int] = frozendict(
     }
 )
 # Transfers of whole X registers, to a slot and back.
-WHOLE_STORES = (STORES[64].scaled, STORES[64].unscaled, i.I_STPXi, *FRAME_PUSHES)
-WHOLE_LOADS = (LOADS[64].scaled, LOADS[64].unscaled, i.I_LDPXi, *FRAME_POPS)
-WHOLE_PAIRS = (i.I_STPXi, i.I_STPXpre, i.I_LDPXi, i.I_LDPXpost)
+WHOLE_STORES = (STORES[64].scaled, STORES[64].unscaled, I_STPXi, *FRAME_PUSHES)
+WHOLE_LOADS = (LOADS[64].scaled, LOADS[64].unscaled, I_LDPXi, *FRAME_POPS)
+WHOLE_PAIRS = (I_STPXi, I_STPXpre, I_LDPXi, I_LDPXpost)
 
-DIVISIONS = (i.I_SDIVWr, i.I_SDIVXr, i.I_UDIVWr, i.I_UDIVXr)
+DIVISIONS = (I_SDIVWr, I_SDIVXr, I_UDIVWr, I_UDIVXr)
 # No loads (even invariant ones), stores, calls, or implicit flag traffic.
 PURE = frozenset(
     (
-        i.I_ADRP,
+        I_ADRP,
         MOVaddr,
         MOVi32imm,
         MOVi64imm,
-        i.I_ADDWrs,
-        i.I_ADDXrs,
-        i.I_ADDWrx,
-        i.I_ADDXrx,
-        i.I_ADDWri,
-        i.I_ADDXri,
-        i.I_SUBWrs,
-        i.I_SUBXrs,
-        i.I_SUBWrx,
-        i.I_SUBXrx,
-        i.I_SUBWri,
-        i.I_SUBXri,
-        i.I_ANDWrs,
-        i.I_ANDXrs,
-        i.I_ANDWri,
-        i.I_ANDXri,
-        i.I_ORRWrs,
-        i.I_ORRXrs,
-        i.I_ORRWri,
-        i.I_ORRXri,
-        i.I_EORWrs,
-        i.I_EORXrs,
-        i.I_EORWri,
-        i.I_EORXri,
-        i.I_ORNWrs,
-        i.I_ORNXrs,
-        i.I_BICWrs,
-        i.I_BICXrs,
-        i.I_EONWrs,
-        i.I_EONXrs,
-        i.I_UBFMWri,
-        i.I_UBFMXri,
-        i.I_SBFMWri,
-        i.I_SBFMXri,
-        i.I_EXTRWrri,
-        i.I_EXTRXrri,
-        i.I_LSLVWr,
-        i.I_LSLVXr,
-        i.I_LSRVWr,
-        i.I_LSRVXr,
-        i.I_ASRVWr,
-        i.I_ASRVXr,
-        i.I_RORVWr,
-        i.I_RORVXr,
-        i.I_RBITWr,
-        i.I_RBITXr,
-        i.I_CLZWr,
-        i.I_CLZXr,
-        i.I_REV16Wr,
-        i.I_REVWr,
-        i.I_REVXr,
-        i.I_MADDWrrr,
-        i.I_MADDXrrr,
-        i.I_MSUBWrrr,
-        i.I_MSUBXrrr,
-        i.I_UMULHrr,
-        i.I_SMULHrr,
-        i.I_UMADDLrrr,
-        i.I_SMADDLrrr,
+        I_ADDWrs,
+        I_ADDXrs,
+        I_ADDWrx,
+        I_ADDXrx,
+        I_ADDWri,
+        I_ADDXri,
+        I_SUBWrs,
+        I_SUBXrs,
+        I_SUBWrx,
+        I_SUBXrx,
+        I_SUBWri,
+        I_SUBXri,
+        I_ANDWrs,
+        I_ANDXrs,
+        I_ANDWri,
+        I_ANDXri,
+        I_ORRWrs,
+        I_ORRXrs,
+        I_ORRWri,
+        I_ORRXri,
+        I_EORWrs,
+        I_EORXrs,
+        I_EORWri,
+        I_EORXri,
+        I_ORNWrs,
+        I_ORNXrs,
+        I_BICWrs,
+        I_BICXrs,
+        I_EONWrs,
+        I_EONXrs,
+        I_UBFMWri,
+        I_UBFMXri,
+        I_SBFMWri,
+        I_SBFMXri,
+        I_EXTRWrri,
+        I_EXTRXrri,
+        I_LSLVWr,
+        I_LSLVXr,
+        I_LSRVWr,
+        I_LSRVXr,
+        I_ASRVWr,
+        I_ASRVXr,
+        I_RORVWr,
+        I_RORVXr,
+        I_RBITWr,
+        I_RBITXr,
+        I_CLZWr,
+        I_CLZXr,
+        I_REV16Wr,
+        I_REVWr,
+        I_REVXr,
+        I_MADDWrrr,
+        I_MADDXrrr,
+        I_MSUBWrrr,
+        I_MSUBXrrr,
+        I_UMULHrr,
+        I_SMULHrr,
+        I_UMADDLrrr,
+        I_SMADDLrrr,
         *DIVISIONS,
-        i.I_MOVNWi,
-        i.I_MOVNXi,
-        i.I_MOVZWi,
-        i.I_MOVZXi,
-        i.I_MOVKWi,
-        i.I_MOVKXi,
+        I_MOVNWi,
+        I_MOVNXi,
+        I_MOVZWi,
+        I_MOVZXi,
+        I_MOVKWi,
+        I_MOVKXi,
     )
 )
 
 FLAG_SETTING_FORMS: Mapping[OperationName, MIOperationName] = frozendict(
     {
-        i.I_ADDWri: i.I_ADDSWri,
-        i.I_ADDXri: i.I_ADDSXri,
-        i.I_ADDWrs: i.I_ADDSWrs,
-        i.I_ADDXrs: i.I_ADDSXrs,
-        i.I_ADDWrx: i.I_ADDSWrx,
-        i.I_ADDXrx: i.I_ADDSXrx,
-        i.I_SUBWri: i.I_SUBSWri,
-        i.I_SUBXri: i.I_SUBSXri,
-        i.I_SUBWrs: i.I_SUBSWrs,
-        i.I_SUBXrs: i.I_SUBSXrs,
-        i.I_SUBWrx: i.I_SUBSWrx,
-        i.I_SUBXrx: i.I_SUBSXrx,
-        i.I_ANDWri: i.I_ANDSWri,
-        i.I_ANDXri: i.I_ANDSXri,
-        i.I_ANDWrs: i.I_ANDSWrs,
-        i.I_ANDXrs: i.I_ANDSXrs,
+        I_ADDWri: I_ADDSWri,
+        I_ADDXri: I_ADDSXri,
+        I_ADDWrs: I_ADDSWrs,
+        I_ADDXrs: I_ADDSXrs,
+        I_ADDWrx: I_ADDSWrx,
+        I_ADDXrx: I_ADDSXrx,
+        I_SUBWri: I_SUBSWri,
+        I_SUBXri: I_SUBSXri,
+        I_SUBWrs: I_SUBSWrs,
+        I_SUBXrs: I_SUBSXrs,
+        I_SUBWrx: I_SUBSWrx,
+        I_SUBXrx: I_SUBSXrx,
+        I_ANDWri: I_ANDSWri,
+        I_ANDXri: I_ANDSXri,
+        I_ANDWrs: I_ANDSWrs,
+        I_ANDXrs: I_ANDSXrs,
     }
 )
 
 # Use EQ and NE for the zero and nonzero forms. Inversion then toggles
 # the same bit as it does for Bcc.
-BIT_TESTS = (i.I_TBZW, i.I_TBZX, i.I_TBNZW, i.I_TBNZX)
+BIT_TESTS = (I_TBZW, I_TBZX, I_TBNZW, I_TBNZX)
 REGISTER_CONDITIONS: Mapping[OperationName, int] = frozendict(
     {
-        i.I_CBZW: 0,
-        i.I_CBZX: 0,
-        i.I_CBNZW: 1,
-        i.I_CBNZX: 1,
-        i.I_TBZW: 0,
-        i.I_TBZX: 0,
-        i.I_TBNZW: 1,
-        i.I_TBNZX: 1,
+        I_CBZW: 0,
+        I_CBZX: 0,
+        I_CBNZW: 1,
+        I_CBNZX: 1,
+        I_TBZW: 0,
+        I_TBZX: 0,
+        I_TBNZW: 1,
+        I_TBNZX: 1,
     }
 )

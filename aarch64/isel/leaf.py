@@ -5,12 +5,18 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ir.ir import Operation, OperationName, OpOperand, Value
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic
 from isel.extensions import ExtensionKind
+from isel.generic_ops import (
+    BuiltinCallProperties,
+    I_AtomicCmpXchg,
+    I_BuiltinCall,
+    LegalizedScalarType,
+    LLVMValueType,
+)
 from isel.generic_print import type_text
 from isel.legalize import (
     R_FORM_EXTENDING_LOAD,
@@ -81,9 +87,9 @@ def _width(
     function: MIFunction, where: str, value: Value, *, wide: bool = False
 ) -> int:
     typ = value.type
-    if isinstance(typ, ops.LLVMValueType):
+    if isinstance(typ, LLVMValueType):
         typ = typ.llvm_type
-    elif isinstance(typ, ops.LegalizedScalarType):
+    elif isinstance(typ, LegalizedScalarType):
         typ = typ.source_type
     else:
         raise RefusedInputError(f"@{function.name}: expected a generic {where}")
@@ -106,7 +112,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> None:
             if arg.type is not type_state:
                 _width(function, "block argument", arg, wide=wide)
         for op in block.operations:
-            if op.name is ops.I_AtomicCmpXchg:
+            if op.name is I_AtomicCmpXchg:
                 # Its old value and success, which selection takes apart.
                 _width(function, op.name.name, op.operands[1].value, wide=wide)
                 continue
@@ -121,10 +127,8 @@ def only_without_code(value: Value) -> bool:
     selected."""
     return bool(value.uses) and all(
         isinstance(use, OpOperand)
-        and use.owner.name is ops.I_BuiltinCall
-        and is_discarded_intrinsic(
-            use.owner.props(ops.BuiltinCallProperties).callee_name
-        )
+        and use.owner.name is I_BuiltinCall
+        and is_discarded_intrinsic(use.owner.props(BuiltinCallProperties).callee_name)
         for use in value.uses
     )
 
@@ -350,7 +354,7 @@ def plan_aarch64_abi(function: MIFunction) -> None:
             if not isinstance(reg, Register):
                 continue
             typ = value.type
-            if not isinstance(typ, (ops.LLVMValueType, ops.LegalizedScalarType)):
+            if not isinstance(typ, (LLVMValueType, LegalizedScalarType)):
                 raise RefusedInputError(
                     f"@{function.name}: expected a generic ABI value"
                 )

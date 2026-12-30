@@ -7,12 +7,24 @@ from functools import partial
 
 from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.alloca_lifetime import reachable_states, scoped_lifetime
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import (
     I_PtrAdd,
+)
+from isel.generic_ops import (
+    AllocaProperties,
+    AtomicCmpXchgProperties,
+    AtomicRMWProperties,
+    BuiltinCallProperties,
+    FenceProperties,
+    I_Alloca,
+    I_Load,
+    I_SExt,
+    I_ZExt,
+    LoadProperties,
+    MemoryAccessProperties,
 )
 from llvm_ir.instructions import AtomicOrdering
 from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
@@ -34,8 +46,17 @@ from mir.mistate import (
 from passes.refusal import RefusedInputError
 
 from .. import memory
-from ..gen import instructions as i
 from ..gen import registers as r
+from ..gen.instructions import (
+    I_ADRP,
+    I_BR,
+    I_DMB,
+    DMBProperties,
+    I_ORNWrs,
+    I_ORNXrs,
+    I_SUBWrs,
+    I_SUBXrs,
+)
 from ..instruction_lists import LOADS, SIGNED_LOADS, STORES
 from ..policy import AArch64Policy
 from ..stack import (
@@ -61,7 +82,7 @@ from .matchers import _bits, _width
 
 
 def _fixed_slot(function: MIFunction, op: Operation) -> StackObject:
-    props = op.props(ops.AllocaProperties)
+    props = op.props(AllocaProperties)
     count = op.operands[0].value
     n = g.int_constant(count)
     if props.align > 16:
@@ -109,13 +130,13 @@ def _lifetime(ctx: Context, op: Operation, state: Value) -> Value:
     and partial extents stay opaque."""
     args = g.call_arguments(op)
     pointer = args[-1]
-    if not g.matches(pointer, ops.I_Alloca):
+    if not g.matches(pointer, I_Alloca):
         return state
     slot = _alloca_slot(ctx, g.operation(pointer))
     size = g.int_constant(args[0]) if len(args) == 2 else -1
     if size not in (-1, slot.size_bytes):
         return state
-    name = op.props(ops.BuiltinCallProperties).callee_name
+    name = op.props(BuiltinCallProperties).callee_name
     opcode = LIFETIME_START if name.startswith("llvm.lifetime.start") else LIFETIME_END
     props = StackProperties()
     props.slot = slot
@@ -159,7 +180,7 @@ def _ordered_transfer(
     acquire load takes LDAPR where the processor has it, as llc."""
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
-    if op.name is ops.I_Load:
+    if op.name is I_Load:
         family = "LDAR"
         if ordering is AtomicOrdering.ACQUIRE and "rcpc" in policy.features:
             family = "LDAPR"
@@ -200,7 +221,7 @@ def _signed_offset(pointer: Value) -> tuple[Value, int] | None:
 def _atomic_rmw(ctx: Context, op: Operation, state: Value) -> Value:
     """One LSE instruction; `sub` adds the negated value, `and` clears its
     complement."""
-    props = op.props(ops.AtomicRMWProperties)
+    props = op.props(AtomicRMWProperties)
     bits = atomic_bits(g.value_type(op.results[0]))
     assert bits is not None
     pointer, value = op.operands[0].value, op.operands[1].value
@@ -217,11 +238,11 @@ def _atomic_rmw(ctx: Context, op: Operation, state: Value) -> Value:
         )
     elif props.operation == "sub" and operand is not None:
         operand = _instruction(
-            ctx, i.I_SUBXrs if wide else i.I_SUBWrs, None, operand, shift=0
+            ctx, I_SUBXrs if wide else I_SUBWrs, None, operand, shift=0
         )
     elif props.operation == "and":
         operand = _instruction(
-            ctx, i.I_ORNXrs if wide else i.I_ORNWrs, None, operand, shift=0
+            ctx, I_ORNXrs if wide else I_ORNWrs, None, operand, shift=0
         )
     name = atomic_opcode(
         RMW_FAMILIES[props.operation],
@@ -242,7 +263,7 @@ def _cmpxchg(ctx: Context, op: Operation, state: Value) -> Value:
     """CAS; its result is the old value, which `extractvalue 0` reads. The
     orderings merge as llc's: acquire if either acquires, release if the
     success releases or the failure is sequentially consistent."""
-    props = op.props(ops.AtomicCmpXchgProperties)
+    props = op.props(AtomicCmpXchgProperties)
     pointer, expected, new = (o.value for o in op.operands[:3])
     bits = atomic_bits(g.value_type(expected))
     assert bits is not None
@@ -271,11 +292,11 @@ def _cmpxchg(ctx: Context, op: Operation, state: Value) -> Value:
 def _fence(ctx: Context, op: Operation, state: Value) -> Value:
     """DMB ISHLD orders earlier loads, DMB ISH all accesses, as llc. A fence
     within one thread makes no code: the state chain orders it."""
-    props = op.props(ops.FenceProperties)
+    props = op.props(FenceProperties)
     if props.sync_scope == b"singlethread":
         return state
     option = DMB_ISHLD if props.ordering is AtomicOrdering.ACQUIRE else DMB_ISH
-    barrier = new_mi_operation(i.I_DMB, ctx.block, i.DMBProperties(CRm=option))
+    barrier = new_mi_operation(I_DMB, ctx.block, DMBProperties(CRm=option))
     add_mi_operand(barrier, type_state, state)
     return barrier.add_result(type_state)
 
@@ -294,13 +315,13 @@ def _jump_table(ctx: Context, source: Block, term: Operation) -> None:
     assert isinstance(dst, WriteRegister) and isinstance(scratch, WriteRegister)
     target = _result(dest, dst)
     _result(dest, scratch)
-    _inputs(ctx, new_mi_operation(i.I_BR, ctx.block), (target,))
+    _inputs(ctx, new_mi_operation(I_BR, ctx.block), (target,))
 
 
 def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
-    load = op.name is ops.I_Load
+    load = op.name is I_Load
     data = op.results[0] if load else op.operands[0].value
-    access = op.props(ops.MemoryAccessProperties)
+    access = op.props(MemoryAccessProperties)
     bits = access.memory_bits or _bits(data)
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
@@ -320,12 +341,12 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     # Shared extensions can be part of the legalized load. Fold a
     # single local user here, without changing the width of the access.
     dest = data
-    signed = load and op.props(ops.LoadProperties).extension is ExtensionKind.SIGN
+    signed = load and op.props(LoadProperties).extension is ExtensionKind.SIGN
     if load and bits == _bits(data) and len(data.uses) == 1:
         (use,) = data.uses
-        if isinstance(use, OpOperand) and use.owner.name in (ops.I_SExt, ops.I_ZExt):
+        if isinstance(use, OpOperand) and use.owner.name in (I_SExt, I_ZExt):
             dest = use.owner.results[0]
-            signed = use.owner.name is ops.I_SExt
+            signed = use.owner.name is I_SExt
     if signed:
         forms = SIGNED_LOADS[bits, _width(dest)]
     else:
@@ -333,7 +354,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     pointer = op.operands[0 if load else 1].value
     if ref := _direct_page(ctx, pointer, bits // 8):
         name = forms.scaled
-        inputs = (_instruction(ctx, i.I_ADRP, label=ref),)
+        inputs = (_instruction(ctx, I_ADRP, label=ref),)
         props = name.properties_type(
             offset=ref, align=alignment, volatile=access.volatile
         )

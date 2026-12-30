@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calling_convention import StackBlock
 from isel.carry_chain import CARRY_OPERATIONS
@@ -21,6 +20,41 @@ from isel.generic_ext_ops import (
     I_SubBorrow,
     I_UMulHigh,
     I_WideCompare,
+)
+from isel.generic_ops import (
+    AtomicCmpXchgProperties,
+    AtomicRMWProperties,
+    BuiltinCallProperties,
+    I_Alloca,
+    I_AtomicCmpXchg,
+    I_AtomicRMW,
+    I_Br,
+    I_BuiltinCall,
+    I_Call,
+    I_Constant,
+    I_ExtractValue,
+    I_Fence,
+    I_Freeze,
+    I_Global,
+    I_ICmp,
+    I_IConst,
+    I_IndirectBr,
+    I_IntToPtr,
+    I_Load,
+    I_Mul,
+    I_PoisonValue,
+    I_PtrToInt,
+    I_Return,
+    I_Select,
+    I_SExt,
+    I_Store,
+    I_Trunc,
+    I_UndefValue,
+    I_Unreachable,
+    I_ZExt,
+    IndicesProperties,
+    MemoryAccessProperties,
+    is_noreturn_call,
 )
 from isel.generic_print import type_text
 from isel.isel import (
@@ -56,8 +90,13 @@ from mir.mistate import (
 from passes.refusal import RefusedInputError
 
 from ..calls import TRAP, UNREACHABLE
-from ..gen import instructions as i
 from ..gen import registers as r
+from ..gen.instructions import (
+    I_B,
+    I_BR,
+    I_SMULHrr,
+    I_UMULHrr,
+)
 from ..instruction_lists import LOADS
 from ..policy import AArch64Policy
 from .arithmetic import (
@@ -116,33 +155,33 @@ from .memory import (
 from .overflow import OVERFLOW_BIT
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
-    ops.I_BuiltinCall: _builtin,
-    ops.I_Alloca: _alloca,
-    ops.I_ICmp: _boolean,
+    I_BuiltinCall: _builtin,
+    I_Alloca: _alloca,
+    I_ICmp: _boolean,
     I_WideCompare: _wide_boolean,
     I_AddCarry: lambda ctx, op: _select_link(ctx, op)[0],
     I_SubBorrow: lambda ctx, op: _select_link(ctx, op)[0],
-    ops.I_Select: _select,
-    ops.I_IConst: _constant,
-    ops.I_Global: _global,
-    ops.I_Constant: _block_address,
+    I_Select: _select,
+    I_IConst: _constant,
+    I_Global: _global,
+    I_Constant: _block_address,
     # The old value of a compare-exchange, which `_cmpxchg()` maps.
-    ops.I_ExtractValue: lambda _ctx, op: Forward(op.operands[0].value),
+    I_ExtractValue: lambda _ctx, op: Forward(op.operands[0].value),
     I_PtrAdd: _binary,
     I_BitTest: _bit_test,
     ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
     **dict.fromkeys(_REG, _binary),
     **dict.fromkeys(_SHIFT, _shift),
-    ops.I_Mul: _multiply,
-    I_UMulHigh: lambda ctx, op: _instruction(ctx, i.I_UMULHrr, *g.data_inputs(op)),
-    I_SMulHigh: lambda ctx, op: _instruction(ctx, i.I_SMULHrr, *g.data_inputs(op)),
+    I_Mul: _multiply,
+    I_UMulHigh: lambda ctx, op: _instruction(ctx, I_UMULHrr, *g.data_inputs(op)),
+    I_SMulHigh: lambda ctx, op: _instruction(ctx, I_SMULHrr, *g.data_inputs(op)),
     **dict.fromkeys(_DIVISION, _divide),
-    ops.I_Freeze: lambda _ctx, op: Forward(op.operands[0].value),
-    ops.I_PtrToInt: _cast,
-    ops.I_IntToPtr: _cast,
-    ops.I_Trunc: _cast,
-    ops.I_SExt: _cast,
-    ops.I_ZExt: _cast,
+    I_Freeze: lambda _ctx, op: Forward(op.operands[0].value),
+    I_PtrToInt: _cast,
+    I_IntToPtr: _cast,
+    I_Trunc: _cast,
+    I_SExt: _cast,
+    I_ZExt: _cast,
 }
 
 
@@ -169,16 +208,16 @@ def _check_operation(
     function: MIFunction, op: Operation, before_legalization: bool
 ) -> None:
     if op.name in (
-        ops.I_Return,
-        ops.I_Unreachable,
-        ops.I_Br,
-        ops.I_IndirectBr,
+        I_Return,
+        I_Unreachable,
+        I_Br,
+        I_IndirectBr,
         I_JumpTable,
         STATE_JOIN,
         ARBITRARY_STATE,
     ):
         return
-    if before_legalization and op.name in (ops.I_UndefValue, ops.I_PoisonValue):
+    if before_legalization and op.name in (I_UndefValue, I_PoisonValue):
         return
     if op.results and all(only_without_code(v) for v in op.results):
         return
@@ -188,9 +227,9 @@ def _check_operation(
         # The parts of an i128 that arrives in registers, which wide integer
         # lowering passes to its users.
         return
-    if op.name in (ops.I_Load, ops.I_Store):
-        access = op.props(ops.MemoryAccessProperties)
-        data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
+    if op.name in (I_Load, I_Store):
+        access = op.props(MemoryAccessProperties)
+        data = op.results[0] if op.name is I_Load else op.operands[0].value
         bits = access.memory_bits or _bits(data)
         width = CARRIERS.memory_bits(bits) if before_legalization else bits
         if before_legalization and 64 < bits <= MAX_WIDE_BITS:
@@ -203,19 +242,19 @@ def _check_operation(
         if access.ordering is not None:
             _check_atomic_alignment(function, op, access.align, bits)
         return
-    if op.name is ops.I_Fence:
+    if op.name is I_Fence:
         return
-    if op.name in (ops.I_AtomicRMW, ops.I_AtomicCmpXchg):
+    if op.name in (I_AtomicRMW, I_AtomicCmpXchg):
         _check_lse(function, op)
         return
     if (
-        op.name is ops.I_ExtractValue
-        and g.matches(op.operands[0].value, ops.I_AtomicCmpXchg)
-        and op.props(ops.IndicesProperties).indices == (0,)
+        op.name is I_ExtractValue
+        and g.matches(op.operands[0].value, I_AtomicCmpXchg)
+        and op.props(IndicesProperties).indices == (0,)
     ):
         return
-    if op.name is ops.I_BuiltinCall:
-        name = op.props(ops.BuiltinCallProperties).callee_name
+    if op.name is I_BuiltinCall:
+        name = op.props(BuiltinCallProperties).callee_name
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
         if native_funnel(op) is not None or name.startswith(OVERFLOW_BIT):
             return
@@ -248,15 +287,15 @@ def _check_operation(
             ):
                 return
         raise RefusedInputError(f"@{function.name}: unsupported AArch64 call @{name}")
-    if op.name is ops.I_Call:
+    if op.name is I_Call:
         call_locations(function, op)
         return
-    if op.name is ops.I_Alloca:
+    if op.name is I_Alloca:
         _fixed_slot(function, op)
         return
-    if op.name is ops.I_Constant and (before_legalization or _is_block_address(op)):
+    if op.name is I_Constant and (before_legalization or _is_block_address(op)):
         return
-    if op.name not in _RULES or op.name is ops.I_Constant:
+    if op.name not in _RULES or op.name is I_Constant:
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 operation {op.name.name}"
         )
@@ -278,18 +317,18 @@ def _check_lse(function: MIFunction, op: Operation) -> None:
     the library's helpers without LSE, which are not done here."""
     policy = function.policy
     assert isinstance(policy, AArch64Policy)
-    if op.name is ops.I_AtomicRMW:
-        props = op.props(ops.AtomicRMWProperties)
+    if op.name is I_AtomicRMW:
+        props = op.props(AtomicRMWProperties)
         typ = g.value_type(op.results[0])
         what = f"atomicrmw {props.operation} {type_text(typ)}"
         native = native_atomic_rmw(props.operation, typ, True)
         align = props.align
     else:
-        cmpxchg = op.props(ops.AtomicCmpXchgProperties)
+        cmpxchg = op.props(AtomicCmpXchgProperties)
         typ = g.value_type(op.operands[1].value)
         what = f"cmpxchg {type_text(typ)}"
         native = atomic_bits(typ) is not None and all(
-            isinstance(use, OpOperand) and use.owner.name is ops.I_ExtractValue
+            isinstance(use, OpOperand) and use.owner.name is I_ExtractValue
             for use in op.results[0].uses
         )
         align = cmpxchg.align
@@ -316,21 +355,21 @@ def _effects(
         states[entry.arguments[0]] = ctx.after_saves
     initial = previous_call = states[entry.arguments[0]]
     for op in order:
-        if op.name is ops.I_BuiltinCall:
+        if op.name is I_BuiltinCall:
             # Intrinsics without code pass their state on; some have none
             # (isel/call_state.py).
             source = optional_input_state(op)
             if source is None or not any(v.type is type_state for v in op.results):
                 continue
             state = states[source]
-            callee = op.props(ops.BuiltinCallProperties).callee_name
+            callee = op.props(BuiltinCallProperties).callee_name
             if callee.split(".")[:2] == ["llvm", "va_start"]:
                 state = _va_start(ctx, op, state)
             elif callee.split(".")[:2] == ["llvm", "va_copy"]:
                 state = _va_copy(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
-        elif op.name is ops.I_Call:
+        elif op.name is I_Call:
             # Otherwise independent calls can reuse the same outgoing slots.
             source = optional_input_state(op)
             dependency = (
@@ -345,13 +384,13 @@ def _effects(
             state = join_states(ctx.block, (states[o.value] for o in op.operands))
         elif op.name is ARBITRARY_STATE:
             state = arbitrary_state(ctx.function)
-        elif op.name in (ops.I_Load, ops.I_Store):
+        elif op.name in (I_Load, I_Store):
             state = _transfer(ctx, op, states[input_state(op)])
-        elif op.name is ops.I_Fence:
+        elif op.name is I_Fence:
             state = _fence(ctx, op, states[input_state(op)])
-        elif op.name is ops.I_AtomicRMW:
+        elif op.name is I_AtomicRMW:
             state = _atomic_rmw(ctx, op, states[input_state(op)])
-        elif op.name is ops.I_AtomicCmpXchg:
+        elif op.name is I_AtomicCmpXchg:
             state = _cmpxchg(ctx, op, states[input_state(op)])
         elif op.name in _DIVISION and len(op.results) == 2:
             state = states[input_state(op)]
@@ -378,19 +417,17 @@ def _control_flow(ctx: Context) -> None:
         ctx.block = isel_block(ctx, source)
         last_call = _effects(ctx, source, order[source], states)
         term = source.terminator()
-        if term.name is ops.I_Return:
+        if term.name is I_Return:
             state = states[source.outs[0].operands[0].value]
             # Even a call outside the memory chain overwrites LR.
             if last_call is not None:
                 state = join_states(ctx.block, (state, last_call))
             _return(ctx, source, state)
             continue
-        if term.name is ops.I_Unreachable:
+        if term.name is I_Unreachable:
             dependency = input_state(term)
             producer = dependency.owner
-            noreturn = isinstance(producer, Operation) and ops.is_noreturn_call(
-                producer
-            )
+            noreturn = isinstance(producer, Operation) and is_noreturn_call(producer)
             policy = ctx.function.policy
             assert isinstance(policy, AArch64Policy)
             name = TRAP if policy.darwin and not noreturn else UNREACHABLE
@@ -398,12 +435,12 @@ def _control_flow(ctx: Context) -> None:
             add_mi_operand(stop, type_state, states[dependency])
             stop.add_result(type_state)
             continue
-        if term.name is ops.I_IndirectBr:
-            _inputs(ctx, new_mi_operation(i.I_BR, ctx.block), (term.operands[0].value,))
+        if term.name is I_IndirectBr:
+            _inputs(ctx, new_mi_operation(I_BR, ctx.block), (term.operands[0].value,))
         elif term.name is I_JumpTable:
             _jump_table(ctx, source, term)
         elif len(source.outs) == 1:
-            new_mi_operation(i.I_B, ctx.block)
+            new_mi_operation(I_B, ctx.block)
         else:
             _branch(ctx, term.operands[0].value, source)
         for old in source.outs:
@@ -441,14 +478,14 @@ def aarch64_select_instructions(
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected
-    if any(op.name is ops.I_Call for b in source.blocks for op in b):
+    if any(op.name is I_Call for b in source.blocks for op in b):
         _save_link(ctx)
     if (
         not policy.darwin
         and _variadic(source)
         and any(
-            op.name is ops.I_BuiltinCall
-            and op.props(ops.BuiltinCallProperties).callee_name.split(".")[:2]
+            op.name is I_BuiltinCall
+            and op.props(BuiltinCallProperties).callee_name.split(".")[:2]
             == ["llvm", "va_start"]
             for b in source.blocks
             for op in b

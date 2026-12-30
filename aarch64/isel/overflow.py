@@ -12,7 +12,6 @@ integer, and those of 65 to 128 bits in i128 limbs (isel/overflow.py).
 from __future__ import annotations
 
 from ir.ir import Block, Operation, Value
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import callee_name
@@ -22,6 +21,13 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
+    I_And,
+    I_BuiltinCall,
+    I_ICmp,
+    I_Mul,
+    I_SExt,
+    I_Trunc,
+    I_ZExt,
     IndicesProperties,
 )
 from isel.overflow import (
@@ -87,25 +93,23 @@ def _long_product(
     if extending that low half does not give the whole, or, unsigned, if
     the high half is not zero (TST)."""
     signed = kind == "smul"
-    extend = ops.I_SExt if signed else ops.I_ZExt
+    extend = I_SExt if signed else I_ZExt
     wide, word, flag = IntegerType(64), IntegerType(32), IntegerType(1)
     factors = [
         build_value(block, extend, wide, (value,), CastProperties())
         for value in (first, second)
     ]
-    product = build_value(block, ops.I_Mul, wide, factors, BinOpProperties())
-    low = build_value(block, ops.I_Trunc, word, (product,), CastProperties())
+    product = build_value(block, I_Mul, wide, factors, BinOpProperties())
+    low = build_value(block, I_Trunc, word, (product,), CastProperties())
     if signed:
-        whole = build_value(block, ops.I_SExt, wide, (low,), CastProperties())
+        whole = build_value(block, I_SExt, wide, (low,), CastProperties())
     else:
         mask = build_iconst(function_of(block), wide, -(1 << 32))
-        product = build_value(
-            block, ops.I_And, wide, (product, mask), BinOpProperties()
-        )
+        product = build_value(block, I_And, wide, (product, mask), BinOpProperties())
         whole = build_iconst(function_of(block), wide, 0)
     overflow = build_value(
         block,
-        ops.I_ICmp,
+        I_ICmp,
         flag,
         (product, whole),
         CompareProperties(pred=Predicate.NE),
@@ -142,7 +146,7 @@ def _native_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
             flag = IntegerType(1)
             value = build_value(
                 block,
-                ops.I_BuiltinCall,
+                I_BuiltinCall,
                 flag,
                 (first, second),
                 BuiltinCallProperties(

@@ -8,7 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.carrier_extensions import carrier_extensions
 from isel.carry_chain import CARRY_OPERATIONS
@@ -16,6 +15,19 @@ from isel.extensions import Extension, ExtensionKind
 from isel.generic_ext_ops import (
     I_PtrAdd,
     I_WideCompare,
+)
+from isel.generic_ops import (
+    I_And,
+    I_AShr,
+    I_Global,
+    I_ICmp,
+    I_IConst,
+    I_Load,
+    I_LShr,
+    I_SExt,
+    I_Shl,
+    LLVMSourceProperties,
+    LoadProperties,
 )
 from isel.isel import (
     ISelContext,
@@ -43,8 +55,30 @@ from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from ..constants import materialize
-from ..gen import instructions as i
 from ..gen import registers as r
+from ..gen.instructions import (
+    I_ADRP,
+    I_ADDSWri,
+    I_ADDSXri,
+    I_ANDWri,
+    I_ANDXri,
+    I_ASRVWr,
+    I_ASRVXr,
+    I_EONXrs,
+    I_EORXrs,
+    I_LSLVWr,
+    I_LSLVXr,
+    I_LSRVWr,
+    I_LSRVXr,
+    I_ORRWrs,
+    I_ORRXrs,
+    I_SBFMWri,
+    I_SBFMXri,
+    I_SUBSWri,
+    I_SUBSXri,
+    I_UBFMWri,
+    I_UBFMXri,
+)
 from ..moves import MOVi32imm, MOVi64imm
 from ..operands import LogicalImmediateOperand, PageReference, encode_logical
 from ..policy import AArch64Policy
@@ -87,10 +121,10 @@ class Context(ISelContext):
 def _produced(op: Operation) -> Extension | None:
     """What the selected instruction of `op` leaves above the source bits of
     its narrow result (isel/carrier_extensions.py)."""
-    if op.name is ops.I_Load:
+    if op.name is I_Load:
         return _load_extension(op)
     value = op.results[0]
-    if op.name is ops.I_IConst and _bits(value) < 32:
+    if op.name is I_IConst and _bits(value) < 32:
         # `_constant` masks a constant narrower than a word to its source
         # bits, where `value_extension()` assumes the signed value.
         bits = g.integer_bits(value)
@@ -109,7 +143,7 @@ def _load_extension(op: Operation) -> Extension | None:
     selects it: LDRB or LDRH clear the register, unless the load is ordered,
     rounded (i7 in a byte), declared signed, or its only reader is a sext
     that LDRSB or LDRSH takes in."""
-    access = op.props(ops.LoadProperties)
+    access = op.props(LoadProperties)
     data = op.results[0]
     bits = g.integer_bits(data)
     if (
@@ -122,7 +156,7 @@ def _load_extension(op: Operation) -> Extension | None:
         return None
     if len(data.uses) == 1:
         (use,) = data.uses
-        if isinstance(use, OpOperand) and use.owner.name is ops.I_SExt:
+        if isinstance(use, OpOperand) and use.owner.name is I_SExt:
             return None
     return Extension(ExtensionKind.ZERO, bits, _width(data))
 
@@ -153,7 +187,7 @@ def _instruction(
     """Use the instruction's declared classes and tie. None denotes ZR.
     A source value queues its producer, a selected intermediate is ready."""
     op = new_mi_operation(name, ctx.block, name.properties_type(**fields))
-    rd = name.RES_Xd if name is i.I_ADRP else name.RES_Rd
+    rd = name.RES_Xd if name is I_ADRP else name.RES_Rd
     assert isinstance(rd, WriteRegister)
     _inputs(ctx, op, inputs, rd)
     return _result(op, rd)
@@ -204,7 +238,7 @@ def _result(op: Operation, rd: WriteRegister) -> Value:
 
 
 def _reference(ctx: Context, source: Operation) -> PageReference:
-    symbol = source.props(ops.LLVMSourceProperties).value
+    symbol = source.props(LLVMSourceProperties).value
     assert isinstance(symbol, GlobalValue)
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
@@ -244,11 +278,11 @@ def _direct_page(ctx: Context, pointer: Value, size: int) -> PageReference | Non
         if constant is None or not 0 < constant < 1 << 20 or constant % size:
             return None
         offset = constant
-    if not g.matches(pointer, ops.I_Global) or len(pointer.uses) != 1:
+    if not g.matches(pointer, I_Global) or len(pointer.uses) != 1:
         return None
     source = g.operation(pointer)
     ref = _reference(ctx, source)
-    symbol = source.props(ops.LLVMSourceProperties).value
+    symbol = source.props(LLVMSourceProperties).value
     if ref.got or not isinstance(symbol, GlobalVariable):
         return None
     # Like performGlobalAddressCombine, stay within the object's allocation
@@ -274,7 +308,7 @@ def _move_width(number: int, width: int) -> int:
 def _materialize(ctx: Context, number: int, width: int) -> Value:
     if not number:
         return _instruction(
-            ctx, i.I_ORRWrs if width == 32 else i.I_ORRXrs, None, None, shift=0
+            ctx, I_ORRWrs if width == 32 else I_ORRXrs, None, None, shift=0
         )
     move_width = _move_width(number, width)
     moves = materialize(number, move_width)
@@ -285,7 +319,7 @@ def _materialize(ctx: Context, number: int, width: int) -> Value:
     prev = None
     for move in moves:
         name = move.opcode
-        if name in (i.I_ORRXrs, i.I_EORXrs, i.I_EONXrs):
+        if name in (I_ORRXrs, I_EORXrs, I_EONXrs):
             prev = _instruction(ctx, name, prev, prev, shift=move.shift)
         elif isinstance(name.OP_imm, LogicalImmediateOperand):
             prev = _instruction(ctx, name, prev, imm=move.imm)
@@ -296,9 +330,9 @@ def _materialize(ctx: Context, number: int, width: int) -> Value:
 
 
 _SHIFT: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
-    ops.I_Shl: (i.I_LSLVWr, i.I_LSLVXr),
-    ops.I_LShr: (i.I_LSRVWr, i.I_LSRVXr),
-    ops.I_AShr: (i.I_ASRVWr, i.I_ASRVXr),
+    I_Shl: (I_LSLVWr, I_LSLVXr),
+    I_LShr: (I_LSRVWr, I_LSRVXr),
+    I_AShr: (I_ASRVWr, I_ASRVXr),
 }
 
 
@@ -319,11 +353,11 @@ def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) ->
     if _holds_extension(ctx, source, bits, width, signed):
         return source
     if signed:
-        name = i.I_SBFMWri if width == 32 else i.I_SBFMXri
+        name = I_SBFMWri if width == 32 else I_SBFMXri
         return _instruction(ctx, name, source, immr=0, imms=bits - 1)
     imm = encode_logical((1 << bits) - 1, width)
     assert imm is not None
-    return _instruction(ctx, i.I_ANDWri if width == 32 else i.I_ANDXri, source, imm=imm)
+    return _instruction(ctx, I_ANDWri if width == 32 else I_ANDXri, source, imm=imm)
 
 
 def _clears_high_bits(ctx: Context, value: Value) -> bool:
@@ -337,7 +371,7 @@ def _clears_high_bits(ctx: Context, value: Value) -> bool:
 def _selection_clears(value: Value) -> bool:
     """Whether the instruction selected for `value` itself clears the bits
     above its logical width."""
-    if value.owner.name in (ops.I_ICmp, ops.I_LShr):
+    if value.owner.name in (I_ICmp, I_LShr):
         # A constant shift extracts up to the logical high bit. A variable
         # shift clears padding on its input before shifting.
         return True
@@ -347,7 +381,7 @@ def _selection_clears(value: Value) -> bool:
         value.owner.name in CARRY_OPERATIONS and value.number == 1
     ):
         return True
-    if value.owner.name is ops.I_And:
+    if value.owner.name is I_And:
         for operand in g.data_inputs(g.operation(value)):
             mask = g.int_constant(operand)
             if mask is not None and 0 <= mask < 1 << _bits(value):
@@ -362,7 +396,7 @@ def _selection_clears(value: Value) -> bool:
 
 
 def _lsl(ctx: Context, value: Value, width: int, amount: int) -> Value:
-    name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+    name = I_UBFMWri if width == 32 else I_UBFMXri
     return _instruction(ctx, name, value, immr=-amount % width, imms=width - 1 - amount)
 
 
@@ -378,7 +412,7 @@ def _compare_imm(ctx: Context, lhs: Value, number: int, width: int) -> Value | N
     # Adding the opposite gives the same NZCV for a nonzero encodable
     # magnitude. Zero needs SUBS for the carry flag.
     if number < 0:
-        name = i.I_ADDSWri if width == 32 else i.I_ADDSXri
+        name = I_ADDSWri if width == 32 else I_ADDSXri
     else:
-        name = i.I_SUBSWri if width == 32 else i.I_SUBSXri
+        name = I_SUBSWri if width == 32 else I_SUBSXri
     return _flags(_instruction(ctx, name, lhs, imm=magnitude >> shift, shift=shift))

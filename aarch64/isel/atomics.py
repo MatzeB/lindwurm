@@ -20,19 +20,28 @@ from dataclasses import replace
 
 from ir.ir import Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.atomic_expand import atomic_rmw_rule
 from isel.extensions import Extension, ExtensionKind
 from isel.generic_build import build_value
-from isel.generic_ops import CompareProperties, IndicesProperties, LegalizedScalarType
+from isel.generic_ops import (
+    CompareProperties,
+    I_AtomicCmpXchg,
+    I_AtomicRMW,
+    I_ExtractValue,
+    I_ICmp,
+    I_Load,
+    IndicesProperties,
+    LegalizedScalarType,
+    MemoryAccessProperties,
+)
 from isel.legalize import R_LEGALIZE_LOAD, ScalarLegalizationContext
 from isel.rewrite import RewriteContext, RewriteRule
 from llvm_ir.instructions import AtomicOrdering, Predicate
 from llvm_ir.types import IntegerType, PointerType, Type, typ_i1
 from mir.mioperation import MIOperationName
 
-from ..gen import instructions as i
+from ..gen import instructions
 
 _SIZES = {8: "B", 16: "H", 32: "W", 64: "X"}
 _ORDERED = ("LDAR", "LDAPR", "STLR")
@@ -72,17 +81,23 @@ def atomic_opcode(
     """The instruction of `family` (an LSE one, LDAR, LDAPR or STLR) for
     `bits`, with the A and L forms the orderings ask for."""
     suffix = ("A" if acquire else "") + ("L" if release else "")
-    name = getattr(i, f"I_{family}{suffix}{_SIZES[bits]}")
+    name = getattr(instructions, f"I_{family}{suffix}{_SIZES[bits]}")
     assert isinstance(name, MIOperationName)
     return name
 
 
 # A releasing store with a signed byte offset, with RCPC-IMMO.
-STLUR = {bits: getattr(i, f"I_STLUR{size}i") for bits, size in _SIZES.items()}
+STLUR = {
+    bits: getattr(instructions, f"I_STLUR{size}i") for bits, size in _SIZES.items()
+}
 
 ATOMIC_OPCODES = frozenset(
     (
-        *(getattr(i, f"I_{f}{s}") for f in _ORDERED for s in _SIZES.values()),
+        *(
+            getattr(instructions, f"I_{f}{s}")
+            for f in _ORDERED
+            for s in _SIZES.values()
+        ),
         *STLUR.values(),
         *(
             atomic_opcode(f, bits, acquire=a, release=rel)
@@ -135,7 +150,7 @@ def _cmpxchg_success(_ctx: RewriteContext, op: Operation) -> bool:
     parts = [
         (use.owner, use.owner.props(IndicesProperties).indices)
         for use in op.results[0].uses
-        if isinstance(use, OpOperand) and use.owner.name is ops.I_ExtractValue
+        if isinstance(use, OpOperand) and use.owner.name is I_ExtractValue
     ]
     successes = [part for part, indices in parts if indices == (1,)]
     if not successes:
@@ -145,13 +160,13 @@ def _cmpxchg_success(_ctx: RewriteContext, op: Operation) -> bool:
     block = op.block
     typ = g.value_type(op.operands[1].value)
     old = build_value(
-        block, ops.I_ExtractValue, typ, (op.results[0],), IndicesProperties((0,))
+        block, I_ExtractValue, typ, (op.results[0],), IndicesProperties((0,))
     )
     expected = op.operands[1].value
     for success in successes:
         equal = build_value(
             block,
-            ops.I_ICmp,
+            I_ICmp,
             typ_i1,
             (old, expected),
             CompareProperties(pred=Predicate.EQ),
@@ -186,14 +201,14 @@ def _declare_zero_extended(
 
 # For the scalar legalization of aarch64/isel/leaf.py.
 R_DECLARE_ATOMIC_EXTENSION = RewriteRule(
-    _declare_zero_extended, operations=(ops.I_AtomicRMW,)
+    _declare_zero_extended, operations=(I_AtomicRMW,)
 )
 
 
 def _acquiring_load(ctx: ScalarLegalizationContext, operation: Operation) -> bool:
     """An acquiring load declares its value zero-extended, then is
     legalized as any load: the first rule that succeeds is the only one."""
-    ordering = operation.props(ops.MemoryAccessProperties).ordering
+    ordering = operation.props(MemoryAccessProperties).ordering
     if ordering is None or not acquires(ordering):
         return False
     declared = _declare_zero_extended(ctx, operation)
@@ -201,9 +216,9 @@ def _acquiring_load(ctx: ScalarLegalizationContext, operation: Operation) -> boo
 
 
 # Before the shared load rule.
-R_DECLARE_ACQUIRING_LOAD = RewriteRule(_acquiring_load, operations=(ops.I_Load,))
+R_DECLARE_ACQUIRING_LOAD = RewriteRule(_acquiring_load, operations=(I_Load,))
 
 ATOMIC_REWRITES = (
     atomic_rmw_rule(native_atomic_rmw, frozenset(_SIZES), load_bits=64),
-    RewriteRule(_cmpxchg_success, operations=(ops.I_AtomicCmpXchg,)),
+    RewriteRule(_cmpxchg_success, operations=(I_AtomicCmpXchg,)),
 )

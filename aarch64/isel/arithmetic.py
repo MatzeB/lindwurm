@@ -5,12 +5,36 @@ carry chains, intrinsics, and the constants and addresses of operands."""
 from __future__ import annotations
 
 from ir.ir import Operation, OperationName, Value
-from isel import generic_ops as ops
 from isel import matchers as g
 from isel.carry_chain import chained_carry
 from isel.generic_ext_ops import (
     I_PtrAdd,
     I_SubBorrow,
+)
+from isel.generic_ops import (
+    BuiltinCallProperties,
+    CompareProperties,
+    I_Add,
+    I_And,
+    I_AShr,
+    I_BuiltinCall,
+    I_Constant,
+    I_ICmp,
+    I_IntToPtr,
+    I_LShr,
+    I_Mul,
+    I_Or,
+    I_PtrToInt,
+    I_SDiv,
+    I_SExt,
+    I_Shl,
+    I_SRem,
+    I_Sub,
+    I_Trunc,
+    I_UDiv,
+    I_URem,
+    I_Xor,
+    I_ZExt,
 )
 from isel.isel import (
     Forward,
@@ -31,7 +55,78 @@ from mir.mistate import (
 )
 
 from ..constants import materialize
-from ..gen import instructions as i
+from ..gen.instructions import (
+    I_ADRP,
+    I_ADCSWr,
+    I_ADCSXr,
+    I_ADDSWrs,
+    I_ADDSXrs,
+    I_ADDWri,
+    I_ADDWrs,
+    I_ADDWrx,
+    I_ADDXri,
+    I_ADDXrs,
+    I_ADDXrx,
+    I_ANDWri,
+    I_ANDWrs,
+    I_ANDXri,
+    I_ANDXrs,
+    I_BICWrs,
+    I_BICXrs,
+    I_CLZWr,
+    I_CLZXr,
+    I_CSINCWr,
+    I_CSINCXr,
+    I_CSNEGWr,
+    I_CSNEGXr,
+    I_EONWrs,
+    I_EONXrs,
+    I_EORWri,
+    I_EORWrs,
+    I_EORXri,
+    I_EORXrs,
+    I_EXTRWrri,
+    I_EXTRXrri,
+    I_LDRXui,
+    I_MADDWrrr,
+    I_MADDXrrr,
+    I_MSUBWrrr,
+    I_MSUBXrrr,
+    I_ORNWrs,
+    I_ORNXrs,
+    I_ORRWri,
+    I_ORRWrs,
+    I_ORRXri,
+    I_ORRXrs,
+    I_RBITWr,
+    I_RBITXr,
+    I_REV16Wr,
+    I_REVWr,
+    I_REVXr,
+    I_RORVWr,
+    I_RORVXr,
+    I_SBCSWr,
+    I_SBCSXr,
+    I_SBFMWri,
+    I_SBFMXri,
+    I_SDIVWr,
+    I_SDIVXr,
+    I_SMADDLrrr,
+    I_SUBSWrs,
+    I_SUBSXrs,
+    I_SUBWri,
+    I_SUBWrs,
+    I_SUBWrx,
+    I_SUBXri,
+    I_SUBXrs,
+    I_SUBXrx,
+    I_UBFMWri,
+    I_UBFMXri,
+    I_UDIVWr,
+    I_UDIVXr,
+    I_UMADDLrrr,
+    LDRXuiProperties,
+)
 from ..moves import MOVaddr
 from ..operands import PageReference, encode_logical
 from .conditions import (
@@ -76,12 +171,12 @@ def _global(ctx: Context, source: Operation) -> Value:
     ref = _reference(ctx, source)
     if not ref.got:
         return _instruction(ctx, MOVaddr, label=ref)
-    page = _instruction(ctx, i.I_ADRP, label=ref)
+    page = _instruction(ctx, I_ADRP, label=ref)
     # A GOT entry is invariant throughout the function.
-    load = new_mi_operation(i.I_LDRXui, ctx.block, i.LDRXuiProperties(ref, align=8))
+    load = new_mi_operation(I_LDRXui, ctx.block, LDRXuiProperties(ref, align=8))
     _inputs(ctx, load, (page,))
     add_mi_operand(load, type_state, arbitrary_state(ctx.function))
-    rt = i.I_LDRXui.RES_Rt
+    rt = I_LDRXui.RES_Rt
     assert isinstance(rt, WriteRegister)
     address = _result(load, rt)
     load.add_result(type_state)
@@ -99,9 +194,7 @@ def _block_address(ctx: Context, source: Operation) -> Value:
 
 
 def _is_block_address(op: Operation) -> bool:
-    return op.name is ops.I_Constant and isinstance(
-        g.payload(op.results[0]), BlockAddress
-    )
+    return op.name is I_Constant and isinstance(g.payload(op.results[0]), BlockAddress)
 
 
 def _constant(ctx: Context, op: Operation) -> Value:
@@ -114,39 +207,39 @@ def _constant(ctx: Context, op: Operation) -> Value:
 
 
 _REG: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
-    ops.I_Add: (i.I_ADDWrs, i.I_ADDXrs),
-    ops.I_Sub: (i.I_SUBWrs, i.I_SUBXrs),
-    ops.I_And: (i.I_ANDWrs, i.I_ANDXrs),
-    ops.I_Or: (i.I_ORRWrs, i.I_ORRXrs),
-    ops.I_Xor: (i.I_EORWrs, i.I_EORXrs),
+    I_Add: (I_ADDWrs, I_ADDXrs),
+    I_Sub: (I_SUBWrs, I_SUBXrs),
+    I_And: (I_ANDWrs, I_ANDXrs),
+    I_Or: (I_ORRWrs, I_ORRXrs),
+    I_Xor: (I_EORWrs, I_EORXrs),
 }
 _IMM: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
-    ops.I_Add: (i.I_ADDWri, i.I_ADDXri),
-    ops.I_Sub: (i.I_SUBWri, i.I_SUBXri),
-    ops.I_And: (i.I_ANDWri, i.I_ANDXri),
-    ops.I_Or: (i.I_ORRWri, i.I_ORRXri),
-    ops.I_Xor: (i.I_EORWri, i.I_EORXri),
+    I_Add: (I_ADDWri, I_ADDXri),
+    I_Sub: (I_SUBWri, I_SUBXri),
+    I_And: (I_ANDWri, I_ANDXri),
+    I_Or: (I_ORRWri, I_ORRXri),
+    I_Xor: (I_EORWri, I_EORXri),
 }
 
 
 _INVERTED: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
-    ops.I_And: (i.I_BICWrs, i.I_BICXrs),
-    ops.I_Or: (i.I_ORNWrs, i.I_ORNXrs),
-    ops.I_Xor: (i.I_EONWrs, i.I_EONXrs),
+    I_And: (I_BICWrs, I_BICXrs),
+    I_Or: (I_ORNWrs, I_ORNXrs),
+    I_Xor: (I_EONWrs, I_EONXrs),
 }
 
 
 def _rotated(ctx: Context, kind: OperationName, lhs: Value, rhs: Value) -> Value | None:
     """Logical operands alone can encode ROR, optionally inverted."""
     forms = _REG
-    if g.matches(rhs, ops.I_Xor) and len(rhs.uses) == 1:
+    if g.matches(rhs, I_Xor) and len(rhs.uses) == 1:
         a, b = g.data_inputs(g.operation(rhs))
         if g.int_constant(a) == -1:
             a, b = b, a
         if g.int_constant(b) == -1:
             rhs = a
             forms = _INVERTED
-    if not g.matches(rhs, ops.I_BuiltinCall) or len(rhs.uses) != 1:
+    if not g.matches(rhs, I_BuiltinCall) or len(rhs.uses) != 1:
         return None
     funnel = native_funnel(g.operation(rhs))
     if funnel is None or funnel[0] is not funnel[1]:
@@ -164,8 +257,8 @@ def _arithmetic(
     width = _width(lhs)
     x = int(width == 64)
     magnitude = abs(number)
-    add = (kind is ops.I_Add) == (number >= 0)
-    name = _IMM[ops.I_Add if add else ops.I_Sub][x]
+    add = (kind is I_Add) == (number >= 0)
+    name = _IMM[I_Add if add else I_Sub][x]
     if magnitude < 4096:
         return _instruction(ctx, name, lhs, imm=magnitude, shift=0)
     if magnitude < 1 << 24 and not magnitude & 4095:
@@ -181,8 +274,8 @@ def _arithmetic(
     # materialization if negating changes its length.
     cost = len(materialize(number, _move_width(number, width)))
     inverse = len(materialize(-number, _move_width(-number, width)))
-    if inverse < cost or (inverse == cost and kind is ops.I_Sub):
-        other = ops.I_Add if kind is ops.I_Sub else ops.I_Sub
+    if inverse < cost or (inverse == cost and kind is I_Sub):
+        other = I_Add if kind is I_Sub else I_Sub
         return _instruction(
             ctx, _REG[other][x], lhs, _materialize(ctx, -number, width), shift=0
         )
@@ -194,33 +287,33 @@ def _logical(
 ) -> Value | None:
     width = _width(lhs)
     x = int(width == 64)
-    if kind is ops.I_Xor and number == -1:
-        return _instruction(ctx, i.I_ORNXrs if x else i.I_ORNWrs, None, lhs, shift=0)
+    if kind is I_Xor and number == -1:
+        return _instruction(ctx, I_ORNXrs if x else I_ORNWrs, None, lhs, shift=0)
     name = _IMM[kind][x]
     mask = (1 << width) - 1
     bits = number & mask
-    if kind is ops.I_And and len(lhs.uses) == 1 and (pair := left_shift(lhs)):
+    if kind is I_And and len(lhs.uses) == 1 and (pair := left_shift(lhs)):
         source, left = pair
         # UBFIZ wraps the low field up by left. The bits below it were
         # already zero, so the mask there does not matter.
         field = (number & ((1 << _bits(lhs)) - 1)) >> left
         if field and not field & (field + 1):
-            name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+            name = I_UBFMWri if width == 32 else I_UBFMXri
             return _instruction(
                 ctx, name, source, immr=(-left) % width, imms=field.bit_length() - 1
             )
     if (
-        kind is ops.I_And
+        kind is I_And
         and bits
         and not bits & (bits + 1)
-        and lhs.owner.name in (ops.I_LShr, ops.I_AShr)
+        and lhs.owner.name in (I_LShr, I_AShr)
         and len(lhs.uses) == 1
     ):
         source, amount = g.data_inputs(g.operation(lhs))
         start = g.int_constant(amount)
         # Do not include sign fill in an unsigned field.
         if start is not None and 0 <= start <= _bits(lhs) - bits.bit_length():
-            name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+            name = I_UBFMWri if width == 32 else I_UBFMXri
             return _instruction(
                 ctx, name, source, immr=start, imms=start + bits.bit_length() - 1
             )
@@ -232,7 +325,7 @@ def _logical(
     # keeps the entire span, then clears its holes. OR and XOR first
     # take the lowest run of ones, then the remaining disjoint bits.
     low = bits & -bits
-    if kind is ops.I_And:
+    if kind is I_And:
         first = (1 << bits.bit_length()) - low
         second = bits | (mask ^ first)
     else:
@@ -249,7 +342,7 @@ def _logical(
 def _accumulate(
     ctx: Context, accumulator: Value, product: Value, subtract: bool
 ) -> Value | None:
-    if not g.matches(product, ops.I_Mul) or len(product.uses) != 1:
+    if not g.matches(product, I_Mul) or len(product.uses) != 1:
         return None
     lhs, rhs = g.data_inputs(g.operation(product))
     if g.int_constant(lhs) is not None:
@@ -270,7 +363,7 @@ def _accumulate(
             ):
                 shift = number.bit_length()
                 x = int(_width(product) == 64)
-                sub, add = _REG[ops.I_Sub][x], _REG[ops.I_Add][x]
+                sub, add = _REG[I_Sub][x], _REG[I_Add][x]
                 if subtract:
                     neg = _instruction(ctx, sub, lhs, lhs, shift=shift)
                     return _instruction(ctx, add, accumulator, neg, shift=0)
@@ -281,9 +374,9 @@ def _accumulate(
             if _fast_product(number) is not None:
                 return None
     if subtract:
-        name = i.I_MSUBWrrr if _width(product) == 32 else i.I_MSUBXrrr
+        name = I_MSUBWrrr if _width(product) == 32 else I_MSUBXrrr
     else:
-        name = i.I_MADDWrrr if _width(product) == 32 else i.I_MADDXrrr
+        name = I_MADDWrrr if _width(product) == 32 else I_MADDXrrr
     addend = None if g.int_constant(accumulator) == 0 else accumulator
     return _instruction(ctx, name, lhs, rhs, addend)
 
@@ -291,8 +384,8 @@ def _accumulate(
 def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | None:
     # A true comparison adds one as a zero extension, or subtracts
     # minus one as a sign extension. CSINC increments its false arm.
-    extension = ops.I_SExt if op.name is ops.I_Sub else ops.I_ZExt
-    if extension is ops.I_ZExt and not g.matches(rhs, extension):
+    extension = I_SExt if op.name is I_Sub else I_ZExt
+    if extension is I_ZExt and not g.matches(rhs, extension):
         lhs, rhs = rhs, lhs
     if not g.matches(rhs, extension) or len(rhs.uses) != 1:
         return None
@@ -301,50 +394,46 @@ def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | N
     if condition is None:
         return None
     flags, cond = condition
-    name = i.I_CSINCWr if _width(lhs) == 32 else i.I_CSINCXr
+    name = I_CSINCWr if _width(lhs) == 32 else I_CSINCXr
     return _instruction(ctx, name, lhs, lhs, flags, cond=cond ^ 1)
 
 
 def _binary(ctx: Context, op: Operation) -> Value:
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair
-        return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+        return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
     if op.name is I_PtrAdd and (ref := _direct_page(ctx, op.results[0], 1)):
-        page = _instruction(ctx, i.I_ADRP, label=ref)
-        return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
+        page = _instruction(ctx, I_ADRP, label=ref)
+        return _instruction(ctx, I_ADDXri, page, imm=ref, shift=0)
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
     x = int(width == 64)
-    kind = ops.I_Add if op.name is I_PtrAdd else op.name
-    if op.name in (ops.I_Add, ops.I_Sub) and (bit := _sibling_overflow_bit(op)):
+    kind = I_Add if op.name is I_PtrAdd else op.name
+    if op.name in (I_Add, I_Sub) and (bit := _sibling_overflow_bit(op)):
         return _overflow_result(ctx, bit)
-    if kind in (ops.I_Add, ops.I_Sub):
-        combined = _accumulate(ctx, lhs, rhs, kind is ops.I_Sub)
-        if combined is None and kind is ops.I_Add:
+    if kind in (I_Add, I_Sub):
+        combined = _accumulate(ctx, lhs, rhs, kind is I_Sub)
+        if combined is None and kind is I_Add:
             combined = _accumulate(ctx, rhs, lhs, False)
         if combined is not None:
             return combined
         if increment := _increment(ctx, op, lhs, rhs):
             return increment
-    if kind is not ops.I_Sub and g.int_constant(lhs) is not None:
+    if kind is not I_Sub and g.int_constant(lhs) is not None:
         lhs, rhs = rhs, lhs
     if (number := g.int_constant(rhs)) is not None:
-        immediate = _arithmetic if kind in (ops.I_Add, ops.I_Sub) else _logical
+        immediate = _arithmetic if kind in (I_Add, I_Sub) else _logical
         if (result := immediate(ctx, kind, lhs, rhs, number)) is not None:
             return result
-    elif kind in (ops.I_Add, ops.I_Sub) and g.int_constant(lhs) is None:
+    elif kind in (I_Add, I_Sub) and g.int_constant(lhs) is None:
         extended = _extended(rhs)
-        if extended is None and kind is ops.I_Add:
+        if extended is None and kind is I_Add:
             extended = _extended(lhs)
             if extended is not None:
                 lhs = rhs
         if extended is not None:
             source, extend = extended
-            forms = (
-                (i.I_ADDWrx, i.I_ADDXrx)
-                if kind is ops.I_Add
-                else (i.I_SUBWrx, i.I_SUBXrx)
-            )
+            forms = (I_ADDWrx, I_ADDXrx) if kind is I_Add else (I_SUBWrx, I_SUBXrx)
             return _instruction(ctx, forms[x], lhs, source, extend=extend)
     if kind in _INVERTED:
         rotated = _rotated(ctx, kind, lhs, rhs) or _rotated(ctx, kind, rhs, lhs)
@@ -354,13 +443,13 @@ def _binary(ctx: Context, op: Operation) -> Value:
     shift = 0
     if folded := _shifted(rhs):
         rhs, shift = folded
-    elif kind is not ops.I_Sub and (folded := _shifted(lhs)):
+    elif kind is not I_Sub and (folded := _shifted(lhs)):
         lhs = rhs
         rhs, shift = folded
     return _instruction(
         ctx,
         name,
-        None if kind is ops.I_Sub and g.int_constant(lhs) == 0 else lhs,
+        None if kind is I_Sub and g.int_constant(lhs) == 0 else lhs,
         rhs,
         shift=shift,
     )
@@ -369,20 +458,20 @@ def _binary(ctx: Context, op: Operation) -> Value:
 def _cast(ctx: Context, op: Operation) -> Value | Forward:
     (source,) = g.data_inputs(op)
     dest = op.results[0]
-    if op.name is ops.I_ZExt and _clears_high_bits(ctx, source):
+    if op.name is I_ZExt and _clears_high_bits(ctx, source):
         return Forward(source)
-    if op.name in (ops.I_Trunc, ops.I_PtrToInt):
+    if op.name in (I_Trunc, I_PtrToInt):
         return Forward(source)
-    if op.name is ops.I_IntToPtr and _bits(source) == 64:
+    if op.name is I_IntToPtr and _bits(source) == 64:
         return Forward(source)
     # Truncation does not write W. Incoming arguments and call results have
     # unspecified high bits. Every other i32 definition writes W.
-    if op.name in (ops.I_ZExt, ops.I_IntToPtr) and g.integer_bits(source) == 32:
+    if op.name in (I_ZExt, I_IntToPtr) and g.integer_bits(source) == 32:
         if _writes_w(source):
             return Forward(source)
-        return _instruction(ctx, i.I_ORRWrs, None, source, shift=0)
+        return _instruction(ctx, I_ORRWrs, None, source, shift=0)
     bits = g.integer_bits(source)
-    signed = op.name is ops.I_SExt
+    signed = op.name is I_SExt
     if _holds_extension(ctx, source, bits, _width(dest), signed):
         return Forward(source)
     return _extend(ctx, source, bits, _width(dest), signed)
@@ -392,7 +481,7 @@ def _bit_test(ctx: Context, op: Operation) -> Value:
     """Put the indexed bit in bit zero of the i1 carrier for TBZ or TBNZ."""
     mask, index = g.data_inputs(op)
     width = _width(mask)
-    shift = _SHIFT[ops.I_LShr][int(width == 64)]
+    shift = _SHIFT[I_LShr][int(width == 64)]
     return _instruction(ctx, shift, mask, _shift_count(index, width))
 
 
@@ -400,7 +489,7 @@ def _shift(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
     bits = g.integer_bits(lhs)
-    signed = op.name is ops.I_AShr
+    signed = op.name is I_AShr
     n = g.int_constant(rhs)
     if n is None:
         # W shifts read five bits. Above a narrower logical amount the
@@ -409,15 +498,15 @@ def _shift(ctx: Context, op: Operation) -> Value:
             rhs = _extend(ctx, rhs, bits, width, False)
         else:
             rhs = _shift_count(rhs, width)
-        if bits < width and op.name is not ops.I_Shl:
+        if bits < width and op.name is not I_Shl:
             lhs = _extend(ctx, lhs, bits, width, signed)
         return _instruction(ctx, _SHIFT[op.name][int(width == 64)], lhs, rhs)
     n %= width
     if signed:
-        name = i.I_SBFMWri if width == 32 else i.I_SBFMXri
+        name = I_SBFMWri if width == 32 else I_SBFMXri
     else:
-        name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
-    if op.name is ops.I_Shl:
+        name = I_UBFMWri if width == 32 else I_UBFMXri
+    if op.name is I_Shl:
         return _lsl(ctx, lhs, width, n)
     if len(lhs.uses) == 1 and n < bits and (pair := left_shift(lhs)):
         source, left = pair
@@ -443,34 +532,32 @@ def _variable_funnel(
     x = int(width == 64)
     if high is low:
         if left:
-            count = _instruction(ctx, _REG[ops.I_Sub][x], None, count, shift=0)
-        return _instruction(ctx, i.I_RORVXr if x else i.I_RORVWr, high, count)
-    inverse = _instruction(ctx, i.I_ORNWrs, None, count, shift=0)
+            count = _instruction(ctx, _REG[I_Sub][x], None, count, shift=0)
+        return _instruction(ctx, I_RORVXr if x else I_RORVWr, high, count)
+    inverse = _instruction(ctx, I_ORNWrs, None, count, shift=0)
     if left:
         low = _instruction(
-            ctx, i.I_UBFMXri if x else i.I_UBFMWri, low, immr=1, imms=width - 1
+            ctx, I_UBFMXri if x else I_UBFMWri, low, immr=1, imms=width - 1
         )
     else:
         high = _lsl(ctx, high, width, 1)
-    upper = _instruction(ctx, _SHIFT[ops.I_Shl][x], high, count if left else inverse)
-    lower = _instruction(ctx, _SHIFT[ops.I_LShr][x], low, inverse if left else count)
-    return _instruction(ctx, _REG[ops.I_Or][x], upper, lower, shift=0)
+    upper = _instruction(ctx, _SHIFT[I_Shl][x], high, count if left else inverse)
+    lower = _instruction(ctx, _SHIFT[I_LShr][x], low, inverse if left else count)
+    return _instruction(ctx, _REG[I_Or][x], upper, lower, shift=0)
 
 
 def _builtin(ctx: Context, op: Operation) -> Value:
     if _overflow_bit(op.results[0]) is not None:
         flags, cond = _overflow_flags(ctx, op)
-        return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+        return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
     if funnel := native_funnel(op):
         high, low, n = funnel
         if isinstance(n, Value):
-            left = op.props(ops.BuiltinCallProperties).callee_name.startswith(
-                "llvm.fshl."
-            )
+            left = op.props(BuiltinCallProperties).callee_name.startswith("llvm.fshl.")
             return _variable_funnel(ctx, high, low, n, left)
-        name = i.I_EXTRWrri if _width(high) == 32 else i.I_EXTRXrri
+        name = I_EXTRWrri if _width(high) == 32 else I_EXTRXrri
         return _instruction(ctx, name, high, low, imm=n)
-    kind = op.props(ops.BuiltinCallProperties).callee_name.split(".")[1]
+    kind = op.props(BuiltinCallProperties).callee_name.split(".")[1]
     arg = g.call_arguments(op)[0]
     width = _width(arg)
     bits = _bits(arg)
@@ -482,7 +569,7 @@ def _builtin(ctx: Context, op: Operation) -> Value:
         assert flags is not None
         return _instruction(
             ctx,
-            i.I_CSNEGWr if word else i.I_CSNEGXr,
+            I_CSNEGWr if word else I_CSNEGXr,
             arg,
             arg,
             flags,
@@ -492,26 +579,26 @@ def _builtin(ctx: Context, op: Operation) -> Value:
         if bits < width:
             # A sentinel just past the field caps the count even for zero.
             if kind == "ctlz":
-                shift = i.I_UBFMWri if word else i.I_UBFMXri
+                shift = I_UBFMWri if word else I_UBFMXri
                 arg = _instruction(ctx, shift, arg, immr=bits, imms=bits - 1)
             sentinel = bits if kind == "cttz" else width - bits - 1
             imm = encode_logical(1 << sentinel, width)
             assert imm is not None
-            arg = _instruction(ctx, i.I_ORRWri if word else i.I_ORRXri, arg, imm=imm)
+            arg = _instruction(ctx, I_ORRWri if word else I_ORRXri, arg, imm=imm)
         if kind == "cttz":
-            arg = _instruction(ctx, i.I_RBITWr if word else i.I_RBITXr, arg)
-        return _instruction(ctx, i.I_CLZWr if word else i.I_CLZXr, arg)
+            arg = _instruction(ctx, I_RBITWr if word else I_RBITXr, arg)
+        return _instruction(ctx, I_CLZWr if word else I_CLZXr, arg)
     if kind == "bswap":
         if bits == 16:
-            return _instruction(ctx, i.I_REV16Wr, arg)
-        name = i.I_REVWr if word else i.I_REVXr
+            return _instruction(ctx, I_REV16Wr, arg)
+        name = I_REVWr if word else I_REVXr
     else:
-        name = i.I_RBITWr if word else i.I_RBITXr
+        name = I_RBITWr if word else I_RBITXr
     result = _instruction(ctx, name, arg)
     if bits == width:
         return result
     # Only the high bits came from the declared low bits of the source.
-    shift = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+    shift = I_UBFMWri if width == 32 else I_UBFMXri
     return _instruction(ctx, shift, result, immr=width - bits, imms=width - 1)
 
 
@@ -527,13 +614,13 @@ def _fast_product(number: int) -> tuple[OperationName, int, int, bool] | None:
     for m in range(1, 5):
         factor, rest = divmod(number, (1 << m) + 1)
         if rest == 0 and 3 <= factor <= 17 and (factor - 1).bit_count() == 1:
-            return ops.I_Add, m, factor.bit_length() - 1, True
+            return I_Add, m, factor.bit_length() - 1, True
     # 1 + (1 + 2^m) * 2^n or 1 - (1 - 2^m) * 2^n.
     delta = number - 1
     n = (delta & -delta).bit_length() - 1
     if n <= 4:
         factor = delta >> n
-        for kind, power in ((ops.I_Add, factor - 1), (ops.I_Sub, factor + 1)):
+        for kind, power in ((I_Add, factor - 1), (I_Sub, factor + 1)):
             if power <= 16 and power.bit_count() == 1:
                 return kind, power.bit_length() - 1, n, False
     return None
@@ -542,8 +629,8 @@ def _fast_product(number: int) -> tuple[OperationName, int, int, bool] | None:
 def _constant_product(ctx: Context, value: Value, number: int) -> Value | None:
     """Decompose a scalar multiply as in AArch64 performMulCombine."""
     width = _width(value)
-    add = _REG[ops.I_Add][int(width == 64)]
-    sub = _REG[ops.I_Sub][int(width == 64)]
+    add = _REG[I_Add][int(width == 64)]
+    sub = _REG[I_Sub][int(width == 64)]
     if number == 0:
         return _materialize(ctx, 0, width)
     magnitude = abs(number)
@@ -584,14 +671,14 @@ def _multiply(ctx: Context, op: Operation) -> Value:
         lhs, rhs = rhs, lhs
     number = g.int_constant(rhs)
     if number is not None and number < 0 and number.bit_count() == 1:
-        sub = i.I_SUBWrs if width == 32 else i.I_SUBXrs
+        sub = I_SUBWrs if width == 32 else I_SUBXrs
         return _instruction(ctx, sub, None, lhs, shift=number.bit_length() - 1)
     if number is not None and (product := _constant_product(ctx, lhs, number)):
         return product
     if width == 64 and (long := _long_factors(lhs, rhs)):
         return _instruction(ctx, *long, None)
     return _instruction(
-        ctx, i.I_MADDWrrr if _width(lhs) == 32 else i.I_MADDXrrr, lhs, rhs, None
+        ctx, I_MADDWrrr if _width(lhs) == 32 else I_MADDXrrr, lhs, rhs, None
     )
 
 
@@ -600,7 +687,7 @@ def _long_factors(
 ) -> tuple[MIOperationName, Value, Value] | None:
     """SMULL or UMULL with the 32-bit sources of two factors extended the
     same way to 64 bits."""
-    for extend, name in ((ops.I_SExt, i.I_SMADDLrrr), (ops.I_ZExt, i.I_UMADDLrrr)):
+    for extend, name in ((I_SExt, I_SMADDLrrr), (I_ZExt, I_UMADDLrrr)):
         if g.matches(lhs, extend) and g.matches(rhs, extend):
             (a,) = g.data_inputs(g.operation(lhs))
             (b,) = g.data_inputs(g.operation(rhs))
@@ -609,7 +696,7 @@ def _long_factors(
     return None
 
 
-_DIVISION = (ops.I_SDiv, ops.I_UDiv, ops.I_SRem, ops.I_URem)
+_DIVISION = (I_SDiv, I_UDiv, I_SRem, I_URem)
 
 
 def _divide(ctx: Context, op: Operation) -> Value:
@@ -617,17 +704,17 @@ def _divide(ctx: Context, op: Operation) -> Value:
     # a division where zero or overflow traps on the target.
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
-    signed = op.name in (ops.I_SDiv, ops.I_SRem)
+    signed = op.name in (I_SDiv, I_SRem)
     if (bits := g.integer_bits(lhs)) < width:
         lhs = _extend(ctx, lhs, bits, width, signed)
         rhs = _extend(ctx, rhs, bits, width, signed)
     if signed:
-        name = i.I_SDIVWr if width == 32 else i.I_SDIVXr
+        name = I_SDIVWr if width == 32 else I_SDIVXr
     else:
-        name = i.I_UDIVWr if width == 32 else i.I_UDIVXr
+        name = I_UDIVWr if width == 32 else I_UDIVXr
     quotient = _instruction(ctx, name, lhs, rhs)
-    if op.name in (ops.I_SRem, ops.I_URem):
-        msub = i.I_MSUBWrrr if width == 32 else i.I_MSUBXrrr
+    if op.name in (I_SRem, I_URem):
+        msub = I_MSUBWrrr if width == 32 else I_MSUBXrrr
         return _instruction(ctx, msub, quotient, rhs, lhs)
     return quotient
 
@@ -665,20 +752,20 @@ def _carry_in(ctx: Context, link: Operation, carry: Value) -> Value | None:
     if (
         subtract
         and compare is not None
-        and compare.name is ops.I_ICmp
-        and compare.props(ops.CompareProperties).pred is Predicate.ULT
+        and compare.name is I_ICmp
+        and compare.props(CompareProperties).pred is Predicate.ULT
         and compare.block is link.block
         and len(carry.uses) == 1
         and _width(compare.operands[0].value) == 64
     ):
         lhs, rhs = g.data_inputs(compare)
-        return _flags(_instruction(ctx, i.I_SUBSXrs, lhs, rhs, shift=0))
+        return _flags(_instruction(ctx, I_SUBSXrs, lhs, rhs, shift=0))
     if not _clears_high_bits(ctx, carry):
         # N:immr:imms = 0 encodes the mask 1 at word width.
-        carry = _instruction(ctx, i.I_ANDWri, carry, imm=0)
+        carry = _instruction(ctx, I_ANDWri, carry, imm=0)
     if subtract:
         # 0 - b leaves C set exactly when b is zero.
-        return _flags(_instruction(ctx, i.I_SUBSWrs, None, carry, shift=0))
+        return _flags(_instruction(ctx, I_SUBSWrs, None, carry, shift=0))
     flags = _compare_imm(ctx, carry, 1, 32)
     assert flags is not None
     return flags
@@ -699,7 +786,7 @@ def _carry_increment(ctx: Context, link: Operation) -> Value | None:
     cond = _carry_condition(producer)
     # CSINC takes lhs + 1 where its condition fails: without the carry for
     # a sum, without the borrow for a difference.
-    name = i.I_CSINCWr if _width(lhs) == 32 else i.I_CSINCXr
+    name = I_CSINCWr if _width(lhs) == 32 else I_CSINCXr
     return _instruction(ctx, name, lhs, lhs, flags, cond=cond if subtract else cond ^ 1)
 
 
@@ -725,7 +812,7 @@ def _select_link(ctx: Context, link: Operation) -> tuple[Value, Value]:
         if combined is None and not subtract:
             combined = _accumulate(ctx, rhs, lhs, False)
         if combined is None:
-            name = (i.I_SUBWrs, i.I_SUBXrs) if subtract else (i.I_ADDWrs, i.I_ADDXrs)
+            name = (I_SUBWrs, I_SUBXrs) if subtract else (I_ADDWrs, I_ADDXrs)
             left = None if g.int_constant(lhs) == 0 else lhs
             right = None if g.int_constant(rhs) == 0 else rhs
             if left is None and not subtract:
@@ -737,17 +824,17 @@ def _select_link(ctx: Context, link: Operation) -> tuple[Value, Value]:
         return selected
     if flags is None:
         if subtract:
-            name = i.I_SUBSWrs if word else i.I_SUBSXrs
+            name = I_SUBSWrs if word else I_SUBSXrs
         else:
-            name = i.I_ADDSWrs if word else i.I_ADDSXrs
+            name = I_ADDSWrs if word else I_ADDSXrs
         if left is None and not subtract:
             left, right = right, left
         result = _instruction(ctx, name, left, right, shift=0)
     else:
         if subtract:
-            name = i.I_SBCSWr if word else i.I_SBCSXr
+            name = I_SBCSWr if word else I_SBCSXr
         else:
-            name = i.I_ADCSWr if word else i.I_ADCSXr
+            name = I_ADCSWr if word else I_ADCSXr
         result = _instruction(ctx, name, left, right, flags)
     selected = result, _flags(result)
     ctx.carry_links[link] = selected
@@ -762,4 +849,4 @@ def _carry_value(ctx: Context, value: Value) -> Value:
     if value.number == 0:
         return result
     cond = _carry_condition(link)
-    return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+    return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
