@@ -1035,3 +1035,41 @@ fn tls_alias_uses_its_own_linkage_for_direct_and_intrinsic_references() {
     assert!(assembly.contains("local_name@TPOFF"), "{assembly}");
     assert!(assembly.contains("%fs:"), "{assembly}");
 }
+
+const TLS_ALIAS_MIR: &str = r#"
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+@counter = thread_local global i32 3
+@other = thread_local alias i32, ptr @counter
+declare ptr @address()
+}
+g = import generic
+func @address {
+  ^entry(%0:state):
+    %address:llvm<ptr> = g.thread_local [@other]
+    g.return
+    > ^exit %0, %address
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+"#;
+
+#[test]
+fn thread_local_checks_the_alias_itself_in_mir_data() {
+    let source = TLS_ALIAS_MIR;
+    llparse::mir_parse::parse_file(source).unwrap();
+    let ordinary = source.replace("thread_local alias", "alias");
+    let err = llparse::mir_parse::parse_file(ordinary).err().unwrap();
+    assert_eq!(err.message, "@other is not thread-local");
+}
+
+#[test]
+fn thread_local_rejects_an_ordinary_local_definition_in_mir_data() {
+    let source = TLS_ALIAS_MIR.replace(
+        "@other = thread_local alias i32, ptr @counter",
+        "@other = dso_local global i32 3",
+    );
+    let err = llparse::mir_parse::parse_file(source).err().unwrap();
+    assert_eq!(err.line, 13);
+    assert_eq!(err.message, "@other is not thread-local");
+}

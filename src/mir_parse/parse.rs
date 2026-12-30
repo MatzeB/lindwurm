@@ -825,6 +825,47 @@ impl<'a> Parser<'a> {
             }
         }
         let fail = |message: String| Self::at(&start, message);
+        if op == GenericOp::ThreadLocal
+            && !self.module.data_blocks.is_empty()
+            && let Some(DataValue::Symbol(name) | DataValue::TypedSymbol(_, name)) = &payload
+        {
+            // Read data lazily for TLS validation. The driver reuses it.
+            if self.module.data.is_none() {
+                self.module.data = Some(
+                    self.module
+                        .read_data_blocks()
+                        .map_err(|err| fail(err.message))?,
+                );
+            }
+            let data = self.module.data.as_ref().unwrap();
+            if let Some(symbol) = data.named_global(name.as_bytes()) {
+                // Python diagnoses the symbol at the token following the payload.
+                let symbol_error = |message: String| {
+                    let next = self.tokens[self.pos..]
+                        .iter()
+                        .find(|t| t.kind != Kind::Newline)
+                        .unwrap_or(&start);
+                    Self::at(next, message)
+                };
+                if !map.is_empty() {
+                    return Err(symbol_error(format!(
+                        "the attributes of @{} are in the data block",
+                        name.escaped()
+                    )));
+                }
+                if data
+                    .value(symbol)
+                    .ok()
+                    .and_then(|v| crate::isel::thread_local::tls_properties(data, v.kind))
+                    .is_none()
+                {
+                    return Err(symbol_error(format!(
+                        "@{} is not thread-local",
+                        name.escaped()
+                    )));
+                }
+            }
+        }
         let generic = match op.info().props {
             PropsKind::IConst => match payload {
                 Some(DataValue::Number(text)) if map.is_empty() => text
@@ -1525,6 +1566,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 let line = self.tokens[self.pos - 1].line + 1;
                 let text = self.raw_block()?;
+                self.module.data = None;
                 self.module.data_blocks.push(DataBlock { line, text });
                 self.end_line()?;
             } else {
@@ -1545,6 +1587,10 @@ impl<'a> Parser<'a> {
                 }
                 self.end_line()?;
             }
+        }
+        // Standalone parsing preserves the original data blocks for printing.
+        if !select_target {
+            self.module.data = None;
         }
         Ok(self.module)
     }

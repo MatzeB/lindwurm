@@ -935,6 +935,12 @@ impl Module {
         if self.data_blocks.is_empty() {
             return None;
         }
+        self.read_data_blocks().ok()
+    }
+
+    pub(crate) fn read_data_blocks(
+        &self,
+    ) -> Result<crate::llvm_ir::Module, crate::llvm_parse::ParseError> {
         let source: String = self.data_blocks.iter().map(|b| b.text.as_str()).collect();
         crate::llvm_parse::parse_module_unverified_with_options(
             &source,
@@ -945,7 +951,6 @@ impl Module {
                 ..Default::default()
             },
         )
-        .ok()
     }
 }
 impl Module {

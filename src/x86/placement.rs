@@ -1868,6 +1868,22 @@ fn is_sign_extension(cx: &Context, operation: OperationId) -> bool {
         .is_some_and(|(_, signed, _)| signed)
 }
 
+fn placement_frequencies(
+    cx: &Context,
+    function: &MIFunction,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> std::rc::Rc<BlockFrequencyInfo<BlockId>> {
+    let mut frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
+    if let Some(dispatch) = crate::mir::returns_twice::dispatch_block(cx, function) {
+        // Nothing is emitted for it, so it is never the place for code, as rare as it is
+        // (doc/returns_twice.md).
+        std::rc::Rc::make_mut(&mut frequencies)
+            .frequencies
+            .insert(dispatch, f64::INFINITY);
+    }
+    frequencies
+}
+
 /// Put every operation that is free to move into the block that suits it.
 /// Move each uncommitted `arbitrary` with a reader to the start block, and pin it there: its reader
 /// may then move as if it read nothing, as it does (Python `_park_uncommitted`).
@@ -1935,14 +1951,7 @@ pub fn place_operations(
     let tree = am.get_analysis((cx, function), crate::mir::analyses::dominators);
     hoist(cx, function, &tree, &registers, &parked);
     let loops = am.get_analysis((cx, function), crate::mir::analyses::loops);
-    let mut frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
-    if let Some(dispatch) = crate::mir::returns_twice::dispatch_block(cx, function) {
-        // Nothing is emitted for it, so it is never the place for code, as rare as it is
-        // (doc/returns_twice.md).
-        std::rc::Rc::make_mut(&mut frequencies)
-            .frequencies
-            .insert(dispatch, f64::INFINITY);
-    }
+    let frequencies = placement_frequencies(cx, function, am);
     let path_minimum = DominatorPathMinimum::new(&tree, &frequencies);
     let mut rounds = 0;
     loop {

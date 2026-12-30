@@ -2637,17 +2637,10 @@ fn run_mir_marked(
         }
     }
     if !module.data_blocks.is_empty() {
-        let source: String = module.data_blocks.iter().map(|b| b.text.as_str()).collect();
-        let data = llvm_parse::parse_module_unverified_with_options(
-            &source,
-            llvm_parse::ParseOptions {
-                llvm_intrinsic_attributes: false,
-                python_declarations: true,
-                detached_block_labels: true,
-                ..Default::default()
-            },
-        )
-        .ctx()?;
+        let data = match module.data.take() {
+            Some(data) => data,
+            None => module.read_data_blocks().ctx()?,
+        };
         // A function's debug nodes, named by number, are nodes of the data.
         for function in &mut module.functions {
             let Some(debug) = &mut function.debug else {
