@@ -1,0 +1,118 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// A sext whose carrier holds it already forwards its source: of a block
+// argument and of a select, and as a signext call argument and return.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @take(i16 signext)
+declare i32 @argument_held(ptr, i1)
+declare i32 @select_held(ptr, ptr, i1)
+declare void @call_held(ptr, ptr, i1)
+declare signext i16 @return_held(ptr, ptr, i1)
+}
+g = import generic
+func @argument_held {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i16> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^load %0
+    > ^join %0, %1
+  ^load(%2:state):
+    %a:llvm<i8>, %3:state = g.load %p, %2
+    %s:llvm<i16> = g.sext %a
+    g.br
+    > ^join %3, %s
+  ^join(%4:state, %v:llvm<i16>):
+    %w:llvm<i32> = g.sext %v
+    g.return
+    > ^exit %4, %w
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// argument_held:
+// 	.cfi_startproc
+// 	tbz	w1, #0, .LBB0_2
+// 	ldrsb	w0, [x0]
+// 	ret
+// .LBB0_2:
+// 	mov	w0, wzr
+// .LBB0_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @select_held {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %b:llvm<i8>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %sa:llvm<i16> = g.sext %a
+    %sb:llvm<i16> = g.sext %b
+    %v:llvm<i16> = g.select %c, %sa, %sb
+    %w:llvm<i32> = g.sext %v
+    g.return
+    > ^exit %3, %w
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// select_held:
+// 	.cfi_startproc
+// 	ldrsb	w0, [x0]
+// 	ldrsb	w1, [x1]
+// 	tst	w2, #0x1
+// 	csel	w0, w0, w1, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @call_held {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %b:llvm<i8>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %take:llvm<ptr> = g.global [@take]
+    %sa:llvm<i16> = g.sext %a
+    %sb:llvm<i16> = g.sext %b
+    %v:llvm<i16> = g.select %c, %sa, %sb
+    %4:state = g.call [argument_attributes=((Attribute(name="signext", argument=null, is_string=false))), function_type=llvm<"void (i16)">] %take, %v, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// call_held:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	ldrsb	w0, [x0]
+// 	ldrsb	w1, [x1]
+// 	tst	w2, #0x1
+// 	csel	w0, w0, w1, ne
+// 	bl	take
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @return_held {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %b:llvm<i8>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %sa:llvm<i16> = g.sext %a
+    %sb:llvm<i16> = g.sext %b
+    %v:llvm<i16> = g.select %c, %sa, %sb
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// return_held:
+// 	.cfi_startproc
+// 	ldrsb	w0, [x0]
+// 	ldrsb	w1, [x1]
+// 	tst	w2, #0x1
+// 	csel	w0, w0, w1, ne
+// 	ret
+// 	.cfi_endproc
+// ```

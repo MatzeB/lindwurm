@@ -83,6 +83,10 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   (its selection extends compare operands again, and its carrier
   analysis asks the target), but a block argument fed by a negative
   constant declares SIGN there. Materialize signed or let the target say.
+- AArch64 could answer carrier extensions on selected instructions with
+  x86's `KnownExtensions` (x86/extension_analysis.py, its core moved to
+  mir/) and an AArch64 rule, in place of isel/carrier_extensions.py, so
+  the answer follows folds selection decides after the question.
 
 ## Backend coverage and next steps
 

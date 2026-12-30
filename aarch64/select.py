@@ -750,10 +750,21 @@ def _binary(ctx: Context, op: Operation) -> Value:
     )
 
 
-def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) -> Value:
+def _holds_extension(
+    ctx: Context, source: Value, bits: int, width: int, signed: bool
+) -> bool:
+    """Whether the carrier of `source` already holds it extended from `bits`
+    to `width` (isel/carrier_extensions.py)."""
     held = _carrier(ctx, source)
     kind = ExtensionKind.SIGN if signed else ExtensionKind.ZERO
-    if held is not None and held.source_bits == bits and held.covers(kind, width):
+    return held is not None and held.source_bits == bits and held.covers(kind, width)
+
+
+def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) -> Value:
+    """`source` extended, for an operand of `_instruction`: the generic
+    value itself where its carrier holds the extension already. A caller
+    that takes the result as a selected value asks `_holds_extension()`."""
+    if _holds_extension(ctx, source, bits, width, signed):
         return source
     if signed:
         name = i.I_SBFMWri if width == 32 else i.I_SBFMXri
@@ -823,9 +834,11 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
         if _writes_w(source):
             return Forward(source)
         return _instruction(ctx, i.I_ORRWrs, None, source, shift=0)
-    return _extend(
-        ctx, source, g.integer_bits(source), _width(dest), op.name is ops.I_SExt
-    )
+    bits = g.integer_bits(source)
+    signed = op.name is ops.I_SExt
+    if _holds_extension(ctx, source, bits, _width(dest), signed):
+        return Forward(source)
+    return _extend(ctx, source, bits, _width(dest), signed)
 
 
 def _lsl(ctx: Context, value: Value, width: int, amount: int) -> Value:
@@ -2416,7 +2429,11 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
         operand = add_mi_operand(
             call, FixedRegisterOperand(reg, constraint.subregister_index)
         )
-        if bits < width and ext:
+        if (
+            bits < width
+            and ext
+            and not _holds_extension(ctx, arg, bits, width, ext == "signext")
+        ):
             operand.set(_extend(ctx, arg, bits, width, ext == "signext"))
         else:
             isel_set_or_enqueue(ctx, operand, arg)
@@ -2537,10 +2554,11 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
                 ),
                 None,
             )
-            if extension is not None:
-                edge.add_operand(
-                    _extend(ctx, source, bits, _width(source), extension == "signext")
-                )
+            signed = extension == "signext"
+            if extension is not None and not _holds_extension(
+                ctx, source, bits, _width(source), signed
+            ):
+                edge.add_operand(_extend(ctx, source, bits, _width(source), signed))
                 continue
         isel_set_or_enqueue(ctx, edge.add_operand(), source)
     for saved in ctx.callee_saves:
