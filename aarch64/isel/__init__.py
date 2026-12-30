@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir_transform.placement import sink_definitions
 from isel import matchers as g
 from isel.calling_convention import StackBlock
 from isel.carry_chain import CARRY_OPERATIONS
@@ -557,11 +558,17 @@ def aarch64_select_instructions(
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected
-    if any(
-        op.name in (I_Call, I_Invoke)
-        or (op.name is I_ThreadLocal and _tls_call(op, policy))
-        for b in source.blocks
-        for op in b
+    # Only generic addresses are still free to move. The resolver call
+    # itself must be ordered with the local calls and the LR restore.
+    resolvers = [
+        op
+        for block in source.blocks
+        for op in block
+        if op.name is I_ThreadLocal and _tls_call(op, policy)
+    ]
+    sink_definitions(source, resolvers)
+    if resolvers or any(
+        op.name in (I_Call, I_Invoke) for b in source.blocks for op in b
     ):
         _save_link(ctx)
     if (

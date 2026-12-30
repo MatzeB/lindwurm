@@ -1155,8 +1155,12 @@ return.
 
 LLVM transfer gives direct references and `llvm.threadlocal.address`
 the same `g.thread_local` in the entry block. Generic CSE shares equal
-references before a resolver call acquires state. Thus a loop can use
-one address per variable throughout. Refuse an `extern_weak` reference
+references. Before the resolver joins the call chain, selection uses
+`sink_definitions` (doc/placement.md) on the generic addresses that need
+a call. This keeps a common lookup outside a hot loop and off an early
+return. A lookup used only in a rare arm of a loop can stay there if
+the arm runs less often than the preheader. The local state walk then
+orders resolvers by MIR definition order. Refuse an `extern_weak` reference
 since an absent symbol need not have a TLS block. The module writer
 handles private symbols, aliases, aligned data and zero initialization.
 Emulated TLS is unsupported.
