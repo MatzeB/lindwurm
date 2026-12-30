@@ -389,6 +389,25 @@ class Parser:
         self.expect(RPAREN)
         return tuple(numerators)
 
+    def probabilities_property(self) -> tuple[tuple[int, ...], bool]:
+        """A terminator's `probabilities=(...)`, then optionally
+        `, profiled=true`, as `format_successor_probabilities()` of
+        mir_print/print.py writes them: the numerators and whether they come
+        from profile weights."""
+        if not self.maybe_name("probabilities"):
+            raise self.fail("expected 'probabilities=(...)' after the properties")
+        self.expect(EQUAL)
+        probabilities = self.successor_probabilities()
+        profiled = False
+        if self.maybe(COMMA):
+            if not self.maybe_name("profiled"):
+                raise self.fail("expected 'profiled=true' after the probabilities")
+            self.expect(EQUAL)
+            if not self.maybe_name("true"):
+                raise self.fail("expected 'profiled=true' after the probabilities")
+            profiled = True
+        return probabilities, profiled
+
     def maybe_name(self, text: str) -> bool:
         """Consume the identifier `text` if that is what comes next."""
         token = self.token

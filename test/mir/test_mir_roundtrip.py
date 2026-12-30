@@ -91,6 +91,7 @@ SHARDS = 4
 # leave out; these few cover frames, calls, flags, wide values and the
 # constants expanded after allocation, in a few seconds.
 AARCH64_INPUTS = (
+    "early_return",
     "constants",
     "frame_sharing",
     "results_in_memory",

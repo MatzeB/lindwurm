@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TextIO
 
-from ir.ir import Block, Operation, OperationName, Type
+from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from isel import generic_parse
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
+from mir.mifunction import set_successor_probabilities
 from mir.mimodule import MIModule
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -182,6 +183,12 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
             ):
                 raise parse.fail(f"{name.name}: cannot shift a page offset")
             values[spec.name] = value
+    if name.has_trait(TERMINATOR) and (
+        parse.maybe(COMMA) if values else parse.maybe(LBRACKET)
+    ):
+        set_successor_probabilities(block, *parse.probabilities_property())
+        parse.expect(RBRACKET)
+        return name.properties_type(**values)
     if values:
         if issubclass(name.properties_type, MemoryProperties):
             while parse.maybe(COMMA):

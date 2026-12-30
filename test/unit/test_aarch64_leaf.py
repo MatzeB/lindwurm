@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from io import StringIO
@@ -303,7 +304,8 @@ b:
 
 def test_loop_with_more_case_constants_than_registers() -> None:
     # Each case needs its own MOVZ only on one round in thirty. Keeping
-    # the constants in header registers would spill the accumulator.
+    # the constants in header registers would spill the accumulator: no
+    # block of the loop touches the stack, whatever the prologue saves.
     cases = range(30)
     targets = " ".join(f"i32 {n}, label %c{n}" for n in cases)
     arms = "\n".join(
@@ -329,7 +331,10 @@ back:
 exit:
   ret i64 %sum
 }}""")
-    assert "[sp" not in text
+    blocks = re.split(r"^\.LBB\w*:$", text, flags=re.MULTILINE)
+    loop = [block for block in blocks[1:] if "\tret" not in block]
+    assert len(loop) > 30
+    assert not any("[sp" in block for block in loop)
 
 
 def test_returns_twice_multipart_result() -> None:

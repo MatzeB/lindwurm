@@ -481,29 +481,12 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             raise parse.fail(f"no parser for property type '{field.type}'")
 
 
-def _parse_probabilities(parse: Parser) -> tuple[tuple[int, ...], bool]:
-    """`probabilities=(...)`, then optionally `, profiled=true`."""
-    if not parse.maybe_name("probabilities"):
-        raise parse.fail("expected 'probabilities=(...)' after the properties")
-    parse.expect(EQUAL)
-    probabilities = parse.successor_probabilities()
-    profiled = False
-    if parse.maybe(COMMA):
-        if not parse.maybe_name("profiled"):
-            raise parse.fail("expected 'profiled=true' after the probabilities")
-        parse.expect(EQUAL)
-        if not parse.maybe_name("true"):
-            raise parse.fail("expected 'profiled=true' after the probabilities")
-        profiled = True
-    return probabilities, profiled
-
-
 def _parse_successor_probabilities(
     parse: Parser, name: OperationName, block: Block
 ) -> None:
     if not name.has_trait(TERMINATOR):
         raise parse.fail("successor probabilities require a terminator")
-    set_successor_probabilities(block, *_parse_probabilities(parse))
+    set_successor_probabilities(block, *parse.probabilities_property())
 
 
 def _parse_select_hints(parse: Parser, properties: object) -> None:

@@ -1,4 +1,5 @@
-"""Print integer instruction fields in TableGen order before the operands."""
+"""Print integer instruction fields in TableGen order before the operands,
+and a branch's successor probabilities after them."""
 
 from __future__ import annotations
 
@@ -10,7 +11,11 @@ from isel import generic_print
 from mir.arbitrary import ArbitraryProperties
 from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName
-from mir_print.print import MIPrintContext, format_stack_object_name
+from mir_print.print import (
+    MIPrintContext,
+    format_stack_object_name,
+    format_successor_probabilities,
+)
 from mir_print.print import print_context as mir_print_context
 
 from .calls import CallProperties
@@ -64,6 +69,9 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         values.append(
             format_stack_object_name(operation_function(operation), props.slot)
         )
+    probabilities = format_successor_probabilities(operation)
+    if probabilities is not None:
+        values.append(probabilities)
     if values:
         out.write(f" [{', '.join(values)}]")
 
