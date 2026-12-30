@@ -1134,32 +1134,7 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
     removed
 }
 
-/// How often each block runs per call of `function` by the static frequencies: at most once
-/// outside loops, and unknown in them, where the estimate may be off by a trip count (Python's
-/// `_block_visits`).
-fn block_visits(cx: &Context, function: &MIFunction) -> HashMap<BlockId, f64> {
-    let entry = function.entry(cx).expect("an entry block");
-    let loops = crate::graph::loops::compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
-    let probabilities =
-        crate::mir::branch_probability::mir_branch_probabilities(cx, function, &loops);
-    let frequencies =
-        crate::graph::block_frequency::compute_block_frequencies(&loops, &probabilities);
-    function
-        .blocks(cx)
-        .iter()
-        .map(|&block| {
-            let visits = match loops.node_to_loop.get(&block) {
-                Some(&loop_) if loops.loops[loop_.0].depth == 0 => frequencies.frequency(block),
-                _ => f64::INFINITY,
-            };
-            (block, visits)
-        })
-        .collect()
-}
+use crate::scheduler::block_merging::block_visits;
 
 /// Python's `make_jump` of `x86/mutate.py`: a `JMP_1` at the end of `block`.
 pub fn make_jump(cx: &mut Context, block: BlockId) {
