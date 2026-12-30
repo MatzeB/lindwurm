@@ -1549,3 +1549,9 @@ low byte of each count. A defined right shift therefore needs just NEG
 on the count vector before the shift, since even the widest lane's
 count is at most 63. LLVM's V2 model gives a 32-bit lane multiply four
 cycles and the adds, logical instructions and shifts two.
+
+REV16, REV32 and REV64 reverse bytes within each integer lane. ABS
+has the wrapping result for the most negative lane, which is also a
+valid choice when the intrinsic permits poison. Signed and unsigned
+min/max use their native 8-, 16- and 32-bit forms. LLVM models these
+operations at two cycles on Neoverse V2.

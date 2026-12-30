@@ -685,14 +685,14 @@ declare <vscale x 16 x i8> @llvm.aarch64.sve.and.u.nxv16i8(
 
 
 def test_vector_minmax_skips_scalar_expansion() -> None:
-    with pytest.raises(RefusedInputError, match=r"@minimum: .*<2 x i32>"):
-        compile_leaf("""define void @minimum(ptr %p) {
+    asm = compile_leaf("""define void @minimum(ptr %p) {
   %a = load <2 x i32>, ptr %p
   %v = call <2 x i32> @llvm.smin.v2i32(<2 x i32> %a, <2 x i32> zeroinitializer)
   store <2 x i32> %v, ptr %p
   ret void
 }
 declare <2 x i32> @llvm.smin.v2i32(<2 x i32>, <2 x i32>)""")
+    assert "smin\t" in asm
 
 
 @pytest.mark.parametrize(

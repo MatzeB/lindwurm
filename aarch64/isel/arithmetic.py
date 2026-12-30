@@ -183,7 +183,7 @@ from .matchers import (
     native_funnel,
 )
 from .pages import direct_page
-from .vectors import vector_width
+from .vectors import vector_builtin, vector_width
 
 
 def _global(ctx: Context, source: Operation) -> Value:
@@ -610,6 +610,13 @@ def _variable_funnel(
 
 
 def _builtin(ctx: Context, op: Operation) -> Value:
+    if instruction := vector_builtin(op):
+        # ABS chooses the wrapping result for INT_MIN even where the
+        # intrinsic permits poison. Its second argument is an immarg.
+        args = g.call_arguments(op)
+        if op.props(BuiltinCallProperties).callee_name.startswith("llvm.abs."):
+            args = args[:1]
+        return _instruction(ctx, instruction, *args)
     if crc := CRC32.get(op.props(BuiltinCallProperties).callee_name):
         return _instruction(ctx, crc, *g.call_arguments(op))
     if _overflow_bit(op.results[0]) is not None:

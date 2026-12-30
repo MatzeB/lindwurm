@@ -198,7 +198,7 @@ from .memory import (
 from .overflow import OVERFLOW_BIT
 from .tail_calls import find_tail_calls
 from .vector_legalize import VECTOR_BINARY
-from .vectors import binary, pool_vector, vector_constant, vector_width
+from .vectors import binary, pool_vector, vector_builtin, vector_constant, vector_width
 
 
 def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
@@ -364,6 +364,8 @@ def _check_operation(
         name = op.props(BuiltinCallProperties).callee_name
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
         if native_funnel(op) is not None or name.startswith(OVERFLOW_BIT):
+            return
+        if vector_builtin(op) is not None:
             return
         if name in CRC32:
             policy = function.policy

@@ -50,7 +50,7 @@ from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
 from .lanes import shuffle_mask
 from .vector_legalize import VECTOR_BINARY, VECTOR_TRANSFERS
-from .vectors import pack_short_store, vector_width
+from .vectors import pack_short_store, vector_builtin, vector_width
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -142,6 +142,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                     (
                         op.name in VECTOR_TRANSFERS
                         or op.name in VECTOR_BINARY
+                        or vector_builtin(op) is not None
                         or op.name in (I_Constant, I_UndefValue, I_PoisonValue)
                     )
                     and vector_width(op.results[0])

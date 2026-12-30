@@ -8,7 +8,9 @@ from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_build import build_constant
 from isel.generic_ops import (
+    BuiltinCallProperties,
     I_AShr,
+    I_BuiltinCall,
     I_Constant,
     I_IConst,
     I_Load,
@@ -223,3 +225,27 @@ def binary(ctx: Context, op: Operation) -> Value | Forward:
     elif mnemonic == "mul" and bits == 64:
         raise RefusedInputError("unsupported AArch64 multiply of 64-bit lanes")
     return _instruction(ctx, VECTOR_ALU[mnemonic, size, bits], lhs, rhs)
+
+
+def vector_builtin(op: Operation) -> MIOperationName | None:
+    """A single REV, ABS or min/max on native integer lanes."""
+    if op.name is not I_BuiltinCall or not op.results:
+        return None
+    result = op.results[0]
+    size = vector_width(result)
+    if not size or g.call_properties(op).bundles:
+        return None
+    typ = g.value_type(result)
+    assert isinstance(typ, VectorType)
+    if not isinstance(typ.element_type, IntegerType):
+        return None
+    bits = typ.element_type.bits
+    name = op.props(BuiltinCallProperties).callee_name
+    kind = name.split(".")[1] if name.startswith("llvm.") else ""
+    if name != f"llvm.{kind}.v{typ.num_elements}i{bits}":
+        return None
+    if kind == "bswap":
+        return VECTOR_ALU.get((f"rev{bits}", size, 8))
+    if kind in ("abs", "smin", "smax", "umin", "umax"):
+        return VECTOR_ALU.get((kind, size, bits))
+    return None

@@ -123,13 +123,29 @@ OPCODES = (
     "FMOVSWr",
     "FMOVDXr",
     "MOVID",
-    *(f"{op}v{lanes}i8" for op in ("AND", "ORR", "EOR") for lanes in (8, 16)),
+    *(
+        f"{op}v{lanes}i8"
+        for op in ("AND", "ORR", "EOR", "REV16", "REV32", "REV64")
+        for lanes in (8, 16)
+    ),
     *(
         f"{op}v{size // bits}i{bits}"
-        for op in ("ADD", "SUB", "MUL", "NEG", "USHL", "SSHL")
+        for op in (
+            "ADD",
+            "SUB",
+            "MUL",
+            "NEG",
+            "USHL",
+            "SSHL",
+            "ABS",
+            "SMAX",
+            "SMIN",
+            "UMAX",
+            "UMIN",
+        )
         for size in (64, 128)
         for bits in (8, 16, 32, 64)
-        if bits != 64 or op != "MUL"
+        if bits != 64 or op not in ("MUL", "SMAX", "SMIN", "UMAX", "UMIN")
     ),
     *(
         f"{op}v{size // bits}i{bits}_shift"
