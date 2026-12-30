@@ -36,6 +36,7 @@ from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import matchers as g
 from isel.aggregates import leaves
+from isel.exceptions import R_LOWER_RESUME, R_LOWER_TYPE_ID
 from isel.generic_build import (
     build,
     build_iconst,
@@ -49,8 +50,10 @@ from isel.generic_ops import (
     SPECIAL_CALLS,
     AllocaProperties,
     BinOpProperties,
+    BranchProperties,
     CastProperties,
     I_Alloca,
+    I_Br,
     I_Call,
     I_ExtractValue,
     I_InsertValue,
@@ -66,6 +69,7 @@ from isel.generic_ops import (
 )
 from isel.generic_print import type_text
 from isel.returns_twice import returns_twice
+from isel.rewrite import RewriteContext, apply_rewrites, rewrites_of
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
     ArrayType,
@@ -75,11 +79,14 @@ from llvm_ir.types import (
     Type,
     typ_void,
 )
-from mir.mifunction import MIFunction, inherit_value_name
+from mir.arbitrary import ARBITRARY, ArbitraryProperties
+from mir.critical_edges import split_edges
+from mir.mifunction import MIFunction, inherit_value_name, is_landing_pad
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
-from mir.returns_twice import is_dispatch
 from passes.refusal import RefusedInputError
+
+from ..policy import AArch64Policy
 
 _I64 = IntegerType(64)
 _I128 = IntegerType(128)
@@ -293,6 +300,10 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
         (*target, *flat, *rest),
         replace(props, num_arguments=len(flat)),
     )
+    # Rebuilding a result can insert poison in the entry block. Keep just
+    # the old terminator there until the replacement is complete.
+    if new.name is I_Invoke:
+        block.operations.remove(new)
     for result in call.results:
         if result.type is type_state:
             replace_uses_with(result, new.add_result(type_state))
@@ -310,6 +321,8 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
             result, _put_together(_result_block(function, call), typ, parts, layout)
         )
     invalidate_operation(call)
+    if new.name is I_Invoke:
+        block.operations.append(new)
 
 
 def _demote_result(function: MIFunction, layout: DataLayout) -> None:
@@ -401,22 +414,78 @@ def split_aarch64_call(call: Operation) -> None:
     _split_call(function, call, function.data_layout)
 
 
+_EH_RULES = rewrites_of(R_LOWER_RESUME, R_LOWER_TYPE_ID)
+
+
+def _split_pad(function: MIFunction, pad: Block) -> None:
+    """Expose the two registers the unwinder supplies. The dispatch to
+    the shared handler then splits like any other aggregate transfer."""
+    if len(pad.arguments) == 1:
+        return
+    value = pad.arguments[1]
+    typ = g.value_type(value)
+    if not isinstance(typ, StructType) or tuple(typ.contained_types) != (
+        PointerType(0),
+        IntegerType(32),
+    ):
+        raise RefusedInputError(
+            f"@{function.name}: unsupported landing pad {type_text(typ)}"
+        )
+    (edge,) = pad.ins
+    parts = []
+    for member in typ.contained_types:
+        part = LLVMValueType(member)
+        parts.append(pad.add_argument(part))
+        (placeholder,) = build_values(
+            edge.source, ARBITRARY, (part,), (), ArbitraryProperties()
+        )
+        edge.add_operand(placeholder)
+    replace_uses_with(value, _put_together(pad, typ, parts, function.data_layout))
+    old = g.operation(edge.operands[1].value)
+    remove_block_argument(value)
+    if not old.results[0].uses:
+        invalidate_operation(old)
+
+
+def _prepare_pads(function: MIFunction) -> None:
+    """Rebuild aggregate results only after a successful invoke. Its
+    normal edge can also pass the result to a phi in a shared successor."""
+    policy = function.policy
+    assert isinstance(policy, AArch64Policy)
+    if policy.darwin:
+        raise RefusedInputError(f"@{function.name}: unsupported Darwin landing pad")
+    apply_rewrites(_EH_RULES, RewriteContext(function), fixpoint=False)
+    normal = []
+    for pad in function.blocks:
+        if not is_landing_pad(pad):
+            continue
+        _split_pad(function, pad)
+        block = pad.ins[0].source
+        typ = g.call_properties(block.terminator()).function_type.return_type
+        edge = block.outs[0]
+        if _splits(typ) and (len(edge.dest.ins) != 1 or len(edge.operands) != 1):
+            normal.append(edge)
+    for continuation in split_edges(function, normal):
+        operand = continuation.outs[0].operands[0]
+        continuation.ins[0].add_operand(operand.value)
+        operand.set(continuation.add_argument(type_state))
+        build(continuation, I_Br, (), BranchProperties())
+
+
 def split_aarch64_boundaries(function: MIFunction) -> None:
     """Give the entry, the exit and the calls of `function` one value for
     each register or stack slot of a value AAPCS64 passes in several; a
     result for which X0 through X7 do not suffice goes through memory
     (`returns_in_memory()`)."""
     layout = function.data_layout
+    if any(is_landing_pad(block) for block in function.blocks):
+        _prepare_pads(function)
     _demote_result(function, layout)
     _split_entry(function, layout)
     _split_exit(function, layout)
     for block in function.blocks:
         for operation in list(block.operations):
             if operation.name is I_Invoke:
-                if len(block.outs) != 2 or not is_dispatch(block.outs[1].dest):
-                    raise RefusedInputError(
-                        f"@{function.name}: unsupported AArch64 invoke with landing pad"
-                    )
                 typ = g.call_properties(operation).function_type.return_type
                 if returns_twice(operation) and _splits(typ):
                     raise RefusedInputError(

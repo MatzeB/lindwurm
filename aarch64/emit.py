@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from functools import partial
 from typing import Protocol, TextIO, cast
 
 from asm_emit.format import (
@@ -9,14 +11,30 @@ from asm_emit.format import (
     AssemblyFormat,
     begin_function,
     block_address_assembly_label,
+    comdat_sections,
     emit_module_footer,
     function_alignment,
+    function_comdat_group,
+    quoted,
 )
-from ir.ir import Operation
+from asm_emit.lsda import (
+    CallSite,
+    LSDAFormat,
+    LSDAPlan,
+    ModuleExceptions,
+    add_call_site,
+    is_invoke,
+    lsda_plan,
+    personality_reference,
+    write_lsda,
+    write_module_exception_data,
+)
+from ir.ir import Block, Operation
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.block_address import block_address_symbol
+from mir.emitted_blocks import landing_block
 from mir.jump_table import jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -26,6 +44,7 @@ from mir.mifunction import (
     block_address,
 )
 from mir.mioperation import (
+    IS_CALL,
     MIOperationName,
     ReadRegister,
     WriteRegister,
@@ -320,6 +339,36 @@ def _conditional(term: Operation, cond: int, target: str) -> str:
     return f"{mnemonic}\t{register}, {target}"
 
 
+_ELF_LSDA = LSDAFormat(
+    '.section\t.gcc_except_table,"a",@progbits',
+    encoding=0x1C,
+    stubs=True,
+    indirect=0x9C,
+)
+
+
+def eh_symbol(symbols: Mapping[str, str], name: str) -> str:
+    return symbols.get(name, name)
+
+
+def _call_site(
+    sites: list[CallSite],
+    plan: LSDAPlan,
+    op: Operation,
+    labels: dict[Block, str],
+    begin: str,
+    end: str,
+) -> None:
+    """Include ordinary calls too. A throw through a missing range
+    terminates unwinding instead of propagating past this frame."""
+    pad = op.block.outs[1].dest if is_invoke(op) else None
+    if pad is None or pad not in plan.action:
+        site = CallSite(begin, end, None, 0)
+    else:
+        site = CallSite(begin, end, labels[landing_block(pad)], plan.action[pad])
+    add_call_site(sites, site)
+
+
 def aarch64_emit_function(
     out: TextIO,
     function: MIFunction,
@@ -327,6 +376,8 @@ def aarch64_emit_function(
     function_number: int = 0,
     *,
     unwind_table: bool,
+    module: ModuleExceptions,
+    symbols: Mapping[str, str],
     footer: bool = True,
 ) -> None:
     """Write one allocated function with the module's symbol and section syntax."""
@@ -339,12 +390,24 @@ def aarch64_emit_function(
         raise RefusedInputError(
             f"@{function.name}: AArch64 emission needs allocation and layout"
         )
-    if decl is not None and (decl.section or decl.comdat):
+    if decl is not None and (
+        decl.section or (decl.comdat and not format.comdat_groups)
+    ):
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 section or comdat"
         )
+    plan = lsda_plan(function)
+    if plan is not None and format.object_format is not ObjectFormat.ELF:
+        raise RefusedInputError(f"@{function.name}: unsupported Darwin landing pad")
     linkage = decl.linkage if decl else Linkage.EXTERNAL
     name = format.symbol_name(function.name, linkage)
+    text_section = ".text"
+    table_section = format.constant_section
+    lsda_section = _ELF_LSDA.section
+    if decl is not None and (group := function_comdat_group(decl)) is not None:
+        text_section, table_section, lsda_section = comdat_sections(
+            function.name, f"{quoted(group)},comdat"
+        )
     begin_function(
         out,
         name,
@@ -352,12 +415,20 @@ def aarch64_emit_function(
         function_alignment(decl, 4) if decl else 4,
         format,
         decl.visibility if decl else Visibility.DEFAULT,
+        text_section,
     )
-    cfi = unwind_table or function.personality is not None
+    cfi = unwind_table or function.personality is not None or plan is not None
     branches = plan_branches(function)
     rows = cfi_rows(function, list(branches)) if cfi else None
     if cfi:
         out.write("\t.cfi_startproc\n")
+    sites: list[CallSite] = []
+    if plan is not None:
+        module.personalities.add(plan.exceptions.personality)
+        ref = personality_reference(eh_symbol(symbols, plan.exceptions.personality))
+        table_label = format.private_label(f"exception{function_number}")
+        out.write(f"\t.cfi_personality {_ELF_LSDA.indirect}, {ref}\n")
+        out.write(f"\t.cfi_lsda {_ELF_LSDA.encoding}, {table_label}\n")
     labels = {
         block: format.private_label(f"BB{function_number}_{index}")
         for index, block in enumerate(branches)
@@ -376,6 +447,8 @@ def aarch64_emit_function(
         block: (format.private_label(f"JTI{function_number}_{n}"), table)
         for n, (block, table) in enumerate(jump_tables(function))
     }
+    if plan is not None:
+        targets.update(landing_block(pad) for pad in plan.pads)
     for block in tables:
         targets.update(edge.dest for edge in block.outs)
     for block, group in branches.items():
@@ -388,9 +461,14 @@ def aarch64_emit_function(
                 f"\t{directive.assembly(register_name)}\n"
                 for directive in rows.at_top.get(block, ())
             )
-        for op in block:
+        for index, op in enumerate(block):
             if is_jump_table_dest(op):
                 out.write(_jump_table_dest(op, format, tables[block][0]))
+            elif plan is not None and op.has_trait(IS_CALL):
+                begin = labels[block] + f"_call{index}"
+                end = begin + "_end"
+                _call_site(sites, plan, op, labels, begin, end)
+                out.write(f"{begin}:\n\t{instruction_text(op, format)}\n{end}:\n")
             elif emits_instruction(op):
                 out.write(f"\t{instruction_text(op, format)}\n")
             if rows is not None:
@@ -425,8 +503,28 @@ def aarch64_emit_function(
         out.write(format.function_size.format(name=name, end_label=label))
     if cfi:
         out.write("\t.cfi_endproc\n")
+    if plan is not None:
+        write_lsda(
+            out,
+            plan,
+            sites,
+            number=function_number,
+            function_begin=name,
+            symbol=partial(eh_symbol, symbols),
+            private_label=format.private_label,
+            section=lsda_section,
+            module=module,
+            format=_ELF_LSDA,
+        )
+        if footer:
+            write_module_exception_data(
+                out,
+                module,
+                symbol=partial(eh_symbol, symbols),
+                private_label=format.private_label,
+            )
     if tables:
-        out.write(f"{format.constant_section}\n")
+        out.write(f"{table_section}\n")
     for block, (label, table) in tables.items():
         # Each entry is its target's distance from the anchor of the ADR.
         anchor = _anchor(label)

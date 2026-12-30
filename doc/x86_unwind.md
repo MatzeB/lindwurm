@@ -474,8 +474,8 @@ functions with landing pads, and `cg.unwind_frames.t` and `cg.call_sites.t`
 
 The rows are the same, and the emitter writes the same directives, with
 the encodings, symbol names and section of "What LLVM does", which the
-assembly format descriptor in x86/emit.py holds (`lsda_section`,
-`lsda_encoding`, `eh_stubs`): `.cfi_personality 155` names the personality
+`LSDA_FORMATS` table in x86/emit.py holds. `.cfi_personality 155` names the
+personality
 itself and the assembler makes its GOT entry, `.cfi_lsda 16`, type infos
 as `@GOTPCREL+4` references, the table in `__TEXT,__gcc_except_tab`, and
 no DW.ref or stubs. llvm-mc assembles it into compact unwind entries where

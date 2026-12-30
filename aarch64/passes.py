@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 
+from asm_emit.lsda import ModuleExceptions
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -45,8 +46,8 @@ from isel.wide_integers import (
 )
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr, PtrAddConstantExpr
 from llvm_ir.types import IntegerType
-from mir.critical_edges import split_critical_edges
-from mir.mifunction import MIFunction
+from mir.critical_edges import split_critical_edges, split_edges
+from mir.mifunction import MIFunction, is_landing_pad
 from mir.mioperation import MIOperationProperties, new_mi_operation
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
 from passes.refusal import RefusedInputError
@@ -88,6 +89,7 @@ from .strength_reduction import aarch64_strength_reduce
 class AArch64Options:
     check_regalloc: bool = False
     strip_definitions: bool = False
+    module_exceptions: ModuleExceptions = field(default_factory=ModuleExceptions)
     value_flow: ValueFlowSnapshot | None = field(default=None, repr=False)
 
 
@@ -286,7 +288,17 @@ _SWITCH_POLICY = SwitchLoweringPolicy(
 
 
 def aarch64_split_critical_edges(function: MIFunction) -> None:
-    for block in split_critical_edges(function):
+    blocks = split_critical_edges(function)
+    # Transfers to a normal successor must follow the call clobbers.
+    normal = [
+        block.outs[0]
+        for block in function.blocks
+        if len(block.outs) >= 2
+        and is_landing_pad(block.outs[1].dest)
+        and block.outs[0].operands
+    ]
+    blocks.extend(split_edges(function, normal))
+    for block in blocks:
         new_mi_operation(i.I_B, block)
 
 

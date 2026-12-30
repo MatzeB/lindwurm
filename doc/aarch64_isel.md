@@ -919,13 +919,32 @@ the frame record takes over, remove both transfers, including the old
 reload's state dependency. A tail hint still emits a call and a return.
 Refuse `musttail` and unsupported conventions.
 
+## Linux exception handling
+
+An invoke with a landing pad has a normal continuation and an exceptional
+edge. Split a multipart result in the continuation, creating a private
+one if necessary. Only the normal path can read the result. The unwinder
+supplies the exception pointer in X0 and selector in W1. Split the pad
+argument before aggregate lowering so each part gets its own register
+constraint. The arbitrary edge operands are placeholders. The shared
+rules lower `resume` to `_Unwind_Resume` and assign type IDs in the order
+used by the exception table.
+
+The shared LSDA writer describes the calls that can unwind, including
+gaps where an exception must propagate. Mark the call instruction itself,
+before any normal-edge copies or branch. On ELF the personality reference
+is indirect through a DW.ref cell (encoding 0x9c), the LSDA pointer is
+direct (0x1c), and both use signed eight-byte PC-relative displacements.
+Group the code and its table together for COMDAT functions. Darwin landing
+pads remain unsupported.
+
 ## Calls that return twice
 
 The shared [abnormal edges](returns_twice.md) model handles `setjmp`.
 A call with a dispatch successor becomes `BL_INVOKE` or `BLR_INVOKE`.
 Both define LR like ordinary calls. Only the normal edge needs a branch
 or fallthrough in assembly. The dispatch emits no code and requires no
-exception table. An invoke with a landing pad is still unsupported.
+exception table.
 
 The second return supplies the scalar result in W0 or X0, fixed on the
 arrival block argument. The dispatch edge carries a placeholder for it.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from functools import partial
 from typing import TYPE_CHECKING
 
 from asm_emit.data import emit_globals
@@ -13,6 +14,7 @@ from asm_emit.format import (
     TargetSyntax,
     global_symbol_names,
 )
+from asm_emit.lsda import exception_table_notes, write_module_exception_data
 from isel import generic_ops as ops
 from llvm_ir.target import is_darwin
 from mir.mifunction import MIFunction
@@ -25,7 +27,7 @@ from regalloc.check import observe_value_flow
 from scheduler.edge_moves import hoist_edge_moves
 
 from .dialect import AARCH64_DIALECT
-from .emit import aarch64_emit_function
+from .emit import aarch64_emit_function, eh_symbol
 from .gen import registers as r
 from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .parse import parse_mir
@@ -87,6 +89,7 @@ def _verify_context(_function: MIFunction, _full: bool, final: bool) -> MIVerify
 def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
     assert isinstance(state.policy, AArch64Policy)
     mark_output(ctx, state.mir().name)
+    assert isinstance(ctx.options, AArch64Options)
     aarch64_emit_function(
         ctx.asm_out,
         state.mir(),
@@ -94,6 +97,8 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
         state.function_number,
         unwind_table=state.policy.unwind_table,
         footer=state.footer,
+        module=ctx.options.module_exceptions,
+        symbols=ctx.symbol_names,
     )
     state.emitted = ctx.emitted = True
 
@@ -107,6 +112,13 @@ def _emit_module(
     check_module_flags(module)
     mark_output(ctx, None)
     format = MACHO if is_darwin(module.target_triple) else ELF
+    assert isinstance(ctx.options, AArch64Options)
+    write_module_exception_data(
+        ctx.asm_out,
+        ctx.options.module_exceptions,
+        symbol=partial(eh_symbol, ctx.symbol_names),
+        private_label=format.private_label,
+    )
     emit_globals(
         ctx.asm_out,
         module.globals if globals_ is None else globals_,
@@ -154,5 +166,5 @@ AARCH64_DRIVER = TargetDriver(
     emit_module=_emit_module,
     capture_arguments=lambda _: [],
     pass_aliases={},
-    analyses={},
+    analyses={"aarch64.lsda.exception_table": exception_table_notes},
 )

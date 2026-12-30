@@ -204,7 +204,7 @@ def write_lsda(
     if not has_types:
         return
     out.write("\t.p2align\t2, 0x0\n")
-    directive = ".quad" if format.indirect == 0x9C else ".long"
+    directive = {0xB: ".long", 0xC: ".quad"}[format.indirect & 0xF]
     for info in reversed(infos):
         if info is None:
             out.write(f"\t{directive}\t0\n")

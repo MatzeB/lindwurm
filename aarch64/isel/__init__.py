@@ -9,6 +9,7 @@ from isel import matchers as g
 from isel.calling_convention import StackBlock
 from isel.carry_chain import CARRY_OPERATIONS
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
+from isel.exceptions import function_exceptions
 from isel.generic_ext_ops import (
     I_AddCarry,
     I_BitTest,
@@ -74,6 +75,7 @@ from mir.definition_order import definition_order
 from mir.mifunction import (
     MIFunction,
     copy_successor_probabilities,
+    is_landing_pad,
 )
 from mir.mioperation import (
     FixedRegisterResult,
@@ -89,7 +91,7 @@ from mir.mistate import (
     state_result,
     type_state,
 )
-from mir.returns_twice import ABNORMAL_DISPATCH, is_dispatch
+from mir.returns_twice import ABNORMAL_DISPATCH
 from passes.refusal import RefusedInputError
 
 from ..calls import TRAP, UNREACHABLE
@@ -291,11 +293,7 @@ def _check_operation(
             ):
                 return
         raise RefusedInputError(f"@{function.name}: unsupported AArch64 call @{name}")
-    if op.name is I_Call or (
-        op.name is I_Invoke
-        and len(op.block.outs) == 2
-        and is_dispatch(op.block.outs[1].dest)
-    ):
+    if op.name in (I_Call, I_Invoke):
         call_locations(function, op)
         return
     if op.name is I_Alloca:
@@ -415,6 +413,11 @@ def _control_flow(ctx: Context) -> None:
         block.add_argument(type_state)
         call = arrival_call(source)
         for arg in source.arguments[1:]:
+            if is_landing_pad(source):
+                # The selector can be the only remaining argument.
+                reg = r.R_X1 if _width(arg) == 32 else r.R_X0
+                ctx.value_map[arg] = block.add_argument(boundary(ctx.source, arg, reg))
+                continue
             if call is not None and g.incoming_value(arg, call.block).owner is call:
                 ctx.value_map[arg] = block.add_argument(
                     boundary(ctx.source, arg, r.R_X0)
@@ -467,9 +470,8 @@ def _control_flow(ctx: Context) -> None:
             edge = ctx.block.add_successor(dest, [states[old.operands[0].value]])
             for operand in old.operands[1:]:
                 if (
-                    term.name is ABNORMAL_DISPATCH
-                    and operand.value.owner.name is ARBITRARY
-                ):
+                    term.name is ABNORMAL_DISPATCH or is_landing_pad(old.dest)
+                ) and operand.value.owner.name is ARBITRARY:
                     edge.add_operand(new_arbitrary(ctx.block, r.CLS_GPR64))
                 else:
                     isel_set_or_enqueue(ctx, edge.add_operand(), operand.value)
@@ -488,6 +490,11 @@ def aarch64_select_instructions(
         )
     ctx = isel_begin_function(Context, leaf_convention(source), source)
     ctx.function.policy = policy
+    ctx.function.exceptions = function_exceptions(source)
+    if ctx.function.exceptions is None and any(
+        is_landing_pad(b) for b in source.blocks
+    ):
+        raise RefusedInputError(f"@{source.name}: unsupported landing pad personality")
     ctx.zero = ctx.entry.add_argument(FixedRegisterResult(r.R_XZR))
     arguments = iter(ctx.arguments)
     for arg, loc in zip(

@@ -219,3 +219,37 @@ def test_setjmp(tmp_path: Path, level: str) -> None:
     aarch64_run.link(TOOLS, [caller, _ours(source, tmp_path / "setjmp.s")], program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+@pytest.mark.parametrize("level", ["-O0", "-O2"])
+def test_exceptions(tmp_path: Path, level: str) -> None:
+    """Swap the throwing, cleanup and catching modules independently."""
+    assert TOOLS.llc is not None
+    sources = [INPUTS / f"eh_{part}.ll" for part in ("throw", "cleanup", "check")]
+    ours = [_ours(s, tmp_path / s.with_suffix(".s").name) for s in sources]
+    refs = []
+    for source in sources:
+        obj = tmp_path / source.with_suffix(".o").name
+        subprocess.run(
+            [
+                TOOLS.llc,
+                *aarch64_run.LLC_OPTIONS,
+                level,
+                "-relocation-model=pic",
+                str(source),
+                "-o",
+                str(obj),
+            ],
+            check=True,
+        )
+        refs.append(obj)
+    program = tmp_path / "eh"
+    for inputs in (
+        refs,
+        *[[*refs[:i], obj, *refs[i + 1 :]] for i, obj in enumerate(ours)],
+        ours,
+    ):
+        aarch64_run.link(TOOLS, inputs, program, cxx=True)
+        result = aarch64_run.run(TOOLS, program)
+        assert result.returncode == 0, (inputs, result.stdout, result.stderr)

@@ -292,7 +292,9 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     # A non-returning path has no exit edge keeping the caller's values
     # live. An unwinder can still need them at any call on that path.
     written = set(slots)
-    if policy.unwind_table and any(not b.outs for b in function.blocks[:-1]):
+    if (policy.unwind_table or function.exceptions is not None) and any(
+        not b.outs for b in function.blocks[:-1]
+    ):
         for block in function.blocks[:-1]:
             for op in block:
                 for result in op.results:
