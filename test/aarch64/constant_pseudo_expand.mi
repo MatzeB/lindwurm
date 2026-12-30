@@ -52,22 +52,22 @@ func @at_calls scheduled registers_assigned {
 //     %18:a.gpr64<sub_32>[a.x0] = a.ORRWrs [0] %14:a.xzr<sub_32>, %14:a.xzr<sub_32>
 //     %19:state = a.stack_store [stack] %12:a.lr, %15:state
 //     %20:state, %21:a.lr = a.BL [@fill] %19:state, %18:a.x0<sub_32>
-//     %22:a.x0 = a.MOVZXi [57072, 0]
-//     %23:a.x0 = a.MOVKXi [39612, 16] %22:a.x0
-//     %24:a.x0 = a.MOVKXi [22136, 32] %23:a.x0
-//     %25:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %24:a.x0
+//     %22:a.gpr64[a.x0] = a.MOVZXi [57072, 0]
+//     %23:a.gpr64[a.x0] = a.MOVKXi [39612, 16] %22:a.gpr64
+//     %24:a.gpr64[a.x0] = a.MOVKXi [22136, 32] %23:a.gpr64
+//     %25:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %24:a.gpr64
 //     %26:state, %27:a.lr = a.BL [@f64] %20:state, %25:a.x0
 //     %28:a.gpr64<sub_32>[a.x0] = a.MOVZWi [1, 0]
 //     %29:state, %30:a.lr = a.BL [@fill] %26:state, %28:a.x0<sub_32>
-//     %31:a.x0 = a.MOVZXi [12816, 0]
-//     %32:a.x0 = a.MOVKXi [30292, 16] %31:a.x0
-//     %33:a.x0 = a.MOVKXi [47768, 32] %32:a.x0
-//     %34:a.gpr64[a.x0] = a.MOVKXi [65244, 48] %33:a.x0
+//     %31:a.gpr64[a.x0] = a.MOVZXi [12816, 0]
+//     %32:a.gpr64[a.x0] = a.MOVKXi [30292, 16] %31:a.gpr64
+//     %33:a.gpr64[a.x0] = a.MOVKXi [47768, 32] %32:a.gpr64
+//     %34:a.gpr64[a.x0] = a.MOVKXi [65244, 48] %33:a.gpr64
 //     %35:state, %36:a.lr = a.BL [@f64] %29:state, %34:a.x0
 //     %37:a.gpr64<sub_32>[a.x0] = a.MOVZWi [2, 0]
 //     %38:state, %39:a.lr = a.BL [@fill] %35:state, %37:a.x0<sub_32>
-//     %40:a.x0<sub_32> = a.MOVZWi [22136, 0]
-//     %41:a.gpr64<sub_32>[a.x0] = a.MOVKWi [4660, 16] %40:a.x0<sub_32>
+//     %40:a.gpr64<sub_32>[a.x0] = a.MOVZWi [22136, 0]
+//     %41:a.gpr64<sub_32>[a.x0] = a.MOVKWi [4660, 16] %40:a.gpr64<sub_32>
 //     %42:state, %43:a.lr = a.BL [@f32] %38:state, %41:a.x0<sub_32>
 //     %44:a.gpr64<sub_32>[a.x0] = a.MOVZWi [3, 0]
 //     %45:state, %46:a.lr = a.BL [@fill] %42:state, %44:a.x0<sub_32>
@@ -110,20 +110,20 @@ func @twice scheduled registers_assigned {
 // func @twice scheduled registers_assigned {
 //   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
 //     %16:state = g.frame_setup %0:state
-//     %17:a.x0 = a.MOVZXi [57072, 0]
-//     %18:a.x0 = a.MOVKXi [39612, 16] %17:a.x0
-//     %19:a.x0 = a.MOVKXi [22136, 32] %18:a.x0
-//     %20:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %19:a.x0
+//     %17:a.gpr64[a.x0] = a.MOVZXi [57072, 0]
+//     %18:a.gpr64[a.x0] = a.MOVKXi [39612, 16] %17:a.gpr64
+//     %19:a.gpr64[a.x0] = a.MOVKXi [22136, 32] %18:a.gpr64
+//     %20:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %19:a.gpr64
 //     %21:state = a.stack_store [stack.0] %2:a.gpr64, %16:state
 //     %22:a.gpr64<sub_32>[a.x19] = a.ORRWrs [0] %15:a.xzr<sub_32>, %15:a.xzr<sub_32>
 //     %23:state = a.stack_store [stack] %13:a.lr, %16:state
 //     %24:state, %25:a.lr = a.BL [@f64] %23:state, %20:a.x0
 //     %26:a.gpr64<sub_32>[a.x0] = a.ORRWrs [0] %15:a.xzr<sub_32>, %22:a.gpr64<sub_32>
 //     %27:state, %28:a.lr = a.BL [@fill] %24:state, %26:a.x0<sub_32>
-//     %29:a.x0 = a.MOVZXi [57072, 0]
-//     %30:a.x0 = a.MOVKXi [39612, 16] %29:a.x0
-//     %31:a.x0 = a.MOVKXi [22136, 32] %30:a.x0
-//     %32:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %31:a.x0
+//     %29:a.gpr64[a.x0] = a.MOVZXi [57072, 0]
+//     %30:a.gpr64[a.x0] = a.MOVKXi [39612, 16] %29:a.gpr64
+//     %31:a.gpr64[a.x0] = a.MOVKXi [22136, 32] %30:a.gpr64
+//     %32:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %31:a.gpr64
 //     %33:state, %34:a.lr = a.BL [@f64] %27:state, %32:a.x0
 //     %35:a.lr, %36:state = a.stack_load [stack] %33:state
 //     %37:a.gpr64[a.x19], %38:state = a.stack_load [stack.0] %16:state
@@ -146,10 +146,10 @@ func @single scheduled registers_assigned {
 // ```output
 // func @single scheduled registers_assigned {
 //   ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
-//     %15:a.x0 = a.MOVZXi [52719, 0]
-//     %16:a.x0 = a.MOVKXi [35243, 16] %15:a.x0
-//     %17:a.x0 = a.MOVKXi [17767, 32] %16:a.x0
-//     %18:a.gpr64[a.x0] = a.MOVKXi [291, 48] %17:a.x0
+//     %15:a.gpr64[a.x0] = a.MOVZXi [52719, 0]
+//     %16:a.gpr64[a.x0] = a.MOVKXi [35243, 16] %15:a.gpr64
+//     %17:a.gpr64[a.x0] = a.MOVKXi [17767, 32] %16:a.gpr64
+//     %18:a.gpr64[a.x0] = a.MOVKXi [291, 48] %17:a.gpr64
 //     a.RET %12:a.lr
 //     > ^exit %0, %18, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13
 //   ^exit(%19:state, %20:a.x0, %21:a.x19, %22:a.x20, %23:a.x21, %24:a.x22, %25:a.x23, %26:a.x24, %27:a.x25, %28:a.x26, %29:a.x27, %30:a.x28, %31:a.fp, %32:a.lr, %33:a.sp):

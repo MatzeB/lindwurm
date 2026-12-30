@@ -21,11 +21,13 @@ from mir.mioperation import (
     MIOperationName,
     MIOperationProperties,
     ReadRegister,
+    RegisterClassOperand,
+    RegisterClassResult,
     WriteRegister,
     add_mi_operand,
     mioperation_name,
 )
-from mir.registers import Register, assigned_register
+from mir.registers import RegisterClass, assigned_register
 
 from .constants import materialize
 from .gen import instructions as i
@@ -102,11 +104,12 @@ def _expand_immediate(
     function: MIFunction, block: Block, op: Operation
 ) -> list[Operation]:
     """The instructions of a MOVi32imm or MOVi64imm, the last of them the
-    original operation with its result."""
+    original operation with its result. Each is built as selection builds
+    it, with its declared classes and tie, and holds the register allocation
+    gave the pseudo, as an allocated instruction does."""
     reg = assigned_register(op.results[0])
     assert reg is not None
     width = 32 if op.name is MOVi32imm else 64
-    sub = r.AArch64SubReg.sub_32 if width == 32 else None
     zero = next(
         arg for arg in function.entry().arguments if assigned_register(arg) is r.R_XZR
     )
@@ -121,36 +124,59 @@ def _expand_immediate(
             props = name.properties_type(imm=move.imm)
         else:
             props = name.properties_type(imm=move.imm, shift=move.shift)
-        last = k == len(moves) - 1
-        step = op if last else Operation(name, block, props)
         rd = name.RES_Rd
         assert isinstance(rd, WriteRegister)
+        assert isinstance(rd.constraint, RegisterClass)
+        last = k == len(moves) - 1
         if last:
+            step = op
             step.name = name
             step.properties = props
-        _read_registers(step, name, reg, sub, previous, zero)
+            result_type = step.results[0].type
+            assert isinstance(result_type, RegisterClassResult)
+            result_type.tied_to = rd.tied_to
+        else:
+            step = Operation(name, block, props)
+        _read_registers(step, name, rd, previous, zero)
         if not last:
-            previous = step.add_result(
-                FixedRegisterResult(reg, sub, tied_to=rd.tied_to)
-            )
+            result_type = RegisterClassResult(_container(rd.constraint), rd.tied_to)
+            if rd.constraint.size_bits == 32:
+                result_type.subregister_index = r.AArch64SubReg.sub_32
+            result_type._register = reg
+            previous = step.add_result(result_type)
         out.append(step)
     return out
+
+
+def _container(cls: RegisterClass) -> RegisterClass:
+    """The class allocation takes a register of: the X class for a W one."""
+    if cls is r.CLS_GPR32:
+        return r.CLS_GPR64
+    if cls is r.CLS_GPR32sp:
+        return r.CLS_GPR64sp
+    return cls
 
 
 def _read_registers(
     op: Operation,
     name: MIOperationName,
-    reg: Register,
-    sub: r.AArch64SubReg | None,
+    rd: WriteRegister,
     previous: Value | None,
     zero: Value,
 ) -> None:
-    """The previous instruction's result for each register input, the zero
-    register for the first one."""
+    """The previous instruction's result for each register input, tied as
+    declared, the zero register for the first instruction's."""
     for spec in name.operands_results:
         if not isinstance(spec, ReadRegister):
             continue
+        cls = spec.constraint
+        assert isinstance(cls, RegisterClass)
+        sub = r.AArch64SubReg.sub_32 if cls.size_bits == 32 else None
         if previous is None:
             add_mi_operand(op, FixedRegisterOperand(r.R_XZR, sub), zero)
-        else:
-            add_mi_operand(op, FixedRegisterOperand(reg, sub), previous)
+            continue
+        constraint = RegisterClassOperand(_container(cls))
+        constraint.subregister_index = sub
+        if rd.tied_to == spec.operand_index:
+            constraint.tied_to = rd.result_index
+        add_mi_operand(op, constraint, previous)

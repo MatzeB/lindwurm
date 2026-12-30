@@ -19,9 +19,11 @@ from typing import Any
 
 import pytest
 
+from aarch64.driver import AARCH64_DRIVER
+from aarch64.passes import AArch64Options
 from asm_emit.format import global_symbol_names
 from llvm_parse.parser import parse
-from passes.driver import cg_function
+from passes.driver import CGContext, cg_function
 from x86.driver import context as x86_context
 
 TEST_DIR = Path(__file__).parents[1]
@@ -85,6 +87,19 @@ def _is_variant(path: Path) -> bool:
 SHARDS = 4
 
 
+# AArch64 inputs live with the run tests in test/unit/, which the x86 cases
+# leave out; these few cover frames, calls, flags, wide values and the
+# constants expanded after allocation, in a few seconds.
+AARCH64_INPUTS = (
+    "constants",
+    "frame_sharing",
+    "results_in_memory",
+    "wide_carry",
+    "compare_shift",
+    "strength_reduction",
+)
+
+
 def _compile(path: Path, shard: int, shards: int, **options: Any) -> str:
     """The assembly of the functions of `path` whose number leaves `shard`
     divided by `shards`."""
@@ -141,5 +156,37 @@ def test_roundtrip(path: Path, shard: int, shards: int) -> None:
         reparse_after=("all",),
         check_reparse=True,
         strip_definitions=True,
+    )
+    assert reparsed == reference
+
+
+def _compile_aarch64(path: Path, **options: Any) -> str:
+    with path.open(encoding="utf-8") as fp:
+        module = parse(fp)
+    assert module is not None, f"{path} did not parse"
+    module.name_unnamed_globals()
+    assembly = StringIO()
+    strip = bool(options.pop("strip_definitions", False))
+    context = CGContext(
+        assembly,
+        global_symbol_names(module.globals),
+        target=AARCH64_DRIVER,
+        options=AArch64Options(strip_definitions=strip),
+        **options,
+    )
+    functions = [function for function in module.functions if function]
+    for number, llvm_function in enumerate(functions):
+        cg_function(context, llvm_function, number)
+    return assembly.getvalue()
+
+
+@pytest.mark.parametrize("name", AARCH64_INPUTS)
+def test_roundtrip_aarch64(name: str) -> None:
+    """The same for AArch64: a different instruction set and its own MIR
+    forms, such as the instructions expanded after allocation."""
+    path = TEST_DIR / "unit" / "aarch64_run" / f"{name}.ll"
+    reference = _compile_aarch64(path, verify=False)
+    reparsed = _compile_aarch64(
+        path, reparse_after=("all",), check_reparse=True, strip_definitions=True
     )
     assert reparsed == reference
