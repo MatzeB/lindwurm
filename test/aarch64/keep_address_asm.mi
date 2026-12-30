@@ -7,6 +7,7 @@ declare void @send(ptr)
 declare void @repeat()
 declare void @twice()
 declare void @many(i64)
+declare void @few(i64)
 }
 g = import generic
 func @repeat {
@@ -116,6 +117,53 @@ func @many {
 // 	bl	send
 // 	sub	x28, x28, #1
 // 	cbnz	x28, .LBB2_1
+// 	ldp	x19, x28, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+// The estimate is low enough to start @msg in a volatile register.
+// At the header take X19 from the caller and save it with the counter.
+func @few {
+  ^entry(%0:state, %n:llvm<i64>):
+    %send:llvm<ptr> = g.global [@send]
+    %msg:llvm<ptr> = g.global [@msg]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    g.br
+    > ^loop %0, %n
+  ^loop(%3:state, %x:llvm<i64>):
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %send, %msg, %3
+    %next:llvm<i64> = g.sub %x, %1
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %2
+    g.br [probabilities=(0x28000000, 0x58000000)] %done
+    > ^exit %4
+    > ^loop %4, %next
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5
+  ^abi_exit(%6:state):
+}
+// ```output
+// few:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	stp	x19, x28, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w28, -8
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	adrp	x1, msg
+// 	add	x1, x1, :lo12:msg
+// 	mov	x19, x1
+// 	mov	x28, x0
+// .LBB3_1:
+// 	mov	x0, x19
+// 	bl	send
+// 	sub	x28, x28, #1
+// 	cbnz	x28, .LBB3_1
 // 	ldp	x19, x28, [sp, #16]
 // 	ldp	x29, x30, [sp], #32
 // 	ret

@@ -1634,6 +1634,14 @@ next use for one class of values, those already in a register; arguments
 and memory values keep the shared next-use order among themselves, and an
 argument may still turn out a resident value needed later than itself.
 
+With `keep_long_recreations`, an expensive recipe that the loop wants
+in a register can take the home of a caller value needed only at return
+(`_waits_for_return()`). This applies when the recipe faces a clobber
+in the loop and the bank has room for its peak demand (`_has_room()`).
+Saving the caller value once can avoid moving the recipe out of a
+clobbered register and back on every round. Under pressure the new
+register can displace a working value, so keep the usual reservations.
+
 A loop value claims a register it wants on most rounds: that of a
 fixed-register use at least half as frequent as the header, or one a back
 edge delivers its next value in (`_loop_entry_claims()`). A register the

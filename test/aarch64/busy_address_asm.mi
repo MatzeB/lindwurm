@@ -1,0 +1,140 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@msg = hidden global i8 0
+@src = hidden global i64 0
+declare void @send(ptr, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
+declare void @busy(i64)
+}
+g = import generic
+// Same loop as @few in keep_address_asm.mi, but the volatile loads
+// fill the bank before the call. Leave @msg to be rebuilt at its use.
+func @busy {
+  ^entry(%0:state, %n:llvm<i64>):
+    %send:llvm<ptr> = g.global [@send]
+    %src:llvm<ptr> = g.global [@src]
+    %msg:llvm<ptr> = g.global [@msg]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    g.br
+    > ^loop %0, %n
+  ^loop(%3:state, %x:llvm<i64>):
+    %v0:llvm<i64>, %s0:state = g.load [volatile=true] %src, %3
+    %v1:llvm<i64>, %s1:state = g.load [volatile=true] %src, %s0
+    %v2:llvm<i64>, %s2:state = g.load [volatile=true] %src, %s1
+    %v3:llvm<i64>, %s3:state = g.load [volatile=true] %src, %s2
+    %v4:llvm<i64>, %s4:state = g.load [volatile=true] %src, %s3
+    %v5:llvm<i64>, %s5:state = g.load [volatile=true] %src, %s4
+    %v6:llvm<i64>, %s6:state = g.load [volatile=true] %src, %s5
+    %v7:llvm<i64>, %s7:state = g.load [volatile=true] %src, %s6
+    %v8:llvm<i64>, %s8:state = g.load [volatile=true] %src, %s7
+    %v9:llvm<i64>, %s9:state = g.load [volatile=true] %src, %s8
+    %v10:llvm<i64>, %s10:state = g.load [volatile=true] %src, %s9
+    %v11:llvm<i64>, %s11:state = g.load [volatile=true] %src, %s10
+    %v12:llvm<i64>, %s12:state = g.load [volatile=true] %src, %s11
+    %v13:llvm<i64>, %s13:state = g.load [volatile=true] %src, %s12
+    %v14:llvm<i64>, %s14:state = g.load [volatile=true] %src, %s13
+    %v15:llvm<i64>, %s15:state = g.load [volatile=true] %src, %s14
+    %v16:llvm<i64>, %s16:state = g.load [volatile=true] %src, %s15
+    %v17:llvm<i64>, %s17:state = g.load [volatile=true] %src, %s16
+    %v18:llvm<i64>, %s18:state = g.load [volatile=true] %src, %s17
+    %v19:llvm<i64>, %s19:state = g.load [volatile=true] %src, %s18
+    %v20:llvm<i64>, %s20:state = g.load [volatile=true] %src, %s19
+    %v21:llvm<i64>, %s21:state = g.load [volatile=true] %src, %s20
+    %v22:llvm<i64>, %s22:state = g.load [volatile=true] %src, %s21
+    %v23:llvm<i64>, %s23:state = g.load [volatile=true] %src, %s22
+    %v24:llvm<i64>, %s24:state = g.load [volatile=true] %src, %s23
+    %v25:llvm<i64>, %s25:state = g.load [volatile=true] %src, %s24
+    %v26:llvm<i64>, %s26:state = g.load [volatile=true] %src, %s25
+    %4:state = g.call [function_type=llvm<"void (ptr, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)">] %send, %msg, %v0, %v1, %v2, %v3, %v4, %v5, %v6, %v7, %v8, %v9, %v10, %v11, %v12, %v13, %v14, %v15, %v16, %v17, %v18, %v19, %v20, %v21, %v22, %v23, %v24, %v25, %v26, %s26
+    %next:llvm<i64> = g.sub %x, %1
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %2
+    g.br [probabilities=(0x28000000, 0x58000000)] %done
+    > ^exit %4
+    > ^loop %4, %next
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5
+  ^abi_exit(%6:state):
+}
+// ```output
+// busy:
+// 	.cfi_startproc
+// 	sub	sp, sp, #256
+// 	stp	x29, x30, [sp, #160]
+// 	stp	x19, x20, [sp, #176]
+// 	stp	x21, x22, [sp, #192]
+// 	stp	x23, x24, [sp, #208]
+// 	stp	x25, x26, [sp, #224]
+// 	stp	x27, x28, [sp, #240]
+// 	add	x29, sp, #160
+// 	.cfi_def_cfa w29, 96
+// 	.cfi_offset w28, -8
+// 	.cfi_offset w27, -16
+// 	.cfi_offset w26, -24
+// 	.cfi_offset w25, -32
+// 	.cfi_offset w24, -40
+// 	.cfi_offset w23, -48
+// 	.cfi_offset w22, -56
+// 	.cfi_offset w21, -64
+// 	.cfi_offset w20, -72
+// 	.cfi_offset w19, -80
+// 	.cfi_offset w30, -88
+// 	.cfi_offset w29, -96
+// 	adrp	x19, src
+// 	add	x19, x19, :lo12:src
+// 	mov	x28, x0
+// .LBB0_1:
+// 	ldr	x1, [x19]
+// 	ldr	x2, [x19]
+// 	ldr	x3, [x19]
+// 	ldr	x4, [x19]
+// 	ldr	x5, [x19]
+// 	ldr	x6, [x19]
+// 	ldr	x7, [x19]
+// 	ldr	x0, [x19]
+// 	ldr	x8, [x19]
+// 	ldr	x9, [x19]
+// 	ldr	x10, [x19]
+// 	ldr	x11, [x19]
+// 	ldr	x12, [x19]
+// 	ldr	x13, [x19]
+// 	ldr	x14, [x19]
+// 	ldr	x15, [x19]
+// 	ldr	x16, [x19]
+// 	ldr	x17, [x19]
+// 	ldr	x18, [x19]
+// 	ldr	x20, [x19]
+// 	ldr	x21, [x19]
+// 	ldr	x22, [x19]
+// 	ldr	x23, [x19]
+// 	ldr	x24, [x19]
+// 	ldr	x25, [x19]
+// 	ldr	x26, [x19]
+// 	ldr	x27, [x19]
+// 	stp	x0, x8, [sp]
+// 	stp	x9, x10, [sp, #16]
+// 	stp	x11, x12, [sp, #32]
+// 	stp	x13, x14, [sp, #48]
+// 	stp	x15, x16, [sp, #64]
+// 	stp	x17, x18, [sp, #80]
+// 	stp	x20, x21, [sp, #96]
+// 	stp	x22, x23, [sp, #112]
+// 	stp	x24, x25, [sp, #128]
+// 	stp	x26, x27, [sp, #144]
+// 	adrp	x0, msg
+// 	add	x0, x0, :lo12:msg
+// 	bl	send
+// 	sub	x28, x28, #1
+// 	cbnz	x28, .LBB0_1
+// 	ldp	x27, x28, [sp, #240]
+// 	ldp	x25, x26, [sp, #224]
+// 	ldp	x23, x24, [sp, #208]
+// 	ldp	x21, x22, [sp, #192]
+// 	ldp	x19, x20, [sp, #176]
+// 	ldp	x29, x30, [sp, #160]
+// 	add	sp, sp, #256
+// 	ret
+// 	.cfi_endproc
+// ```

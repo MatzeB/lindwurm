@@ -75,6 +75,7 @@ from .context import (
 )
 from .costs import (
     _edge_weight,
+    _has_room,
     _loop_reads,
     _reads_in_place,
     _waits_for_return,
@@ -485,12 +486,25 @@ def _entry_state(
             for other, units in claims.items():
                 if other is not argument:
                     claimed_units |= units
-            # A resident value that cannot keep its own register does not
-            # take another resident value's: that would only move the cost.
+            # Taking another resident's home usually only moves the cost.
+            # An untouched caller value can instead be saved once, avoiding
+            # a shuffle on every round for a recipe kept across a call.
+            take_caller = (
+                ctx.keep_long_recreations
+                and ctx.long_recreation(argument)
+                and loop in ctx.loop_rematerialization.get(argument, {})
+                and _loop_entry_clobbers(
+                    ctx, block, next_uses.lookahead(argument).may_clobber
+                )
+                and _has_room(ctx, argument, loop)
+            )
             reserved_homes = 0
             for other, home in homes.items():
-                if other is not argument and home is not None:
-                    reserved_homes |= home.register_units
+                if other is argument or home is None:
+                    continue
+                if take_caller and _waits_for_return(other):
+                    continue
+                reserved_homes |= home.register_units
             _place_loop_live_in(
                 ctx,
                 block,
@@ -1535,9 +1549,10 @@ def _place_loop_live_in(
     A value keeps the register it arrives in when that one is free, survives
     the loop's clobbers and no other loop value claims it; otherwise it
     chooses like an argument among the unclaimed registers, leaving those
-    other resident values arrive in (`reserved_homes`) alone: with none
-    left, a resident value goes to memory rather than displacing another,
-    except in a loop of this block alone (and jump-only blocks), where a
+    other resident values arrive in (`reserved_homes`) alone. For a long
+    recipe the caller may have left a return-only home unreserved. With
+    no register left, a resident value goes to memory rather than displacing
+    another, except in a loop of this block alone (and jump-only blocks), where a
     value read in the loop turns out one needed only after it
     (`_displaced_live_in()`).
     """
