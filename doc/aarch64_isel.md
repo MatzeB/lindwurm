@@ -1087,3 +1087,12 @@ one global, schedule it at different places among their other
 instructions, so their ends differ and nothing is shared. llc puts the
 store last in each case and shares it with the address load and the
 return.
+
+## Code generation options
+
+The driver accepts `--relocation-model=static` and still generates
+position-independent addresses, which also work in a static executable.
+The ELF writer honors `-addrsig`, including the default request from
+Clang. A forced object format must agree with the triple. Refuse
+`-trap-unreachable`, `-stack-size-section`, `-stack-usage-file`,
+`-use-ctors` and `-align-loops` until their effects are implemented.

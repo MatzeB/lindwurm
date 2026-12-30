@@ -359,3 +359,32 @@ def test_darwin_landing_pad() -> None:
             declare i32 @personality(...)""",
             "arm64-apple-macosx14.0.0",
         )
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "-trap-unreachable",
+        "-stack-size-section",
+        "-stack-usage-file=missing.su",
+        "-use-ctors",
+        "-align-loops=16",
+        "--object-format=macho",
+    ],
+)
+def test_refuse_codegen_option(option: str, tmp_path: Path) -> None:
+    source = tmp_path / "input.ll"
+    source.write_text(
+        'target triple = "aarch64-linux-gnu"\ndefine void @f() { ret void }\n'
+    )
+    driver = Path(__file__).resolve().parents[2] / "cg_test.py"
+    result = subprocess.run(
+        [sys.executable, driver, option, source],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert option.split("=")[0] in result.stderr
+    assert not result.stdout
+    assert not (tmp_path / "missing.su").exists()

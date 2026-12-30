@@ -15,3 +15,12 @@ and jump tables follow their functions. Global data gets separate sections.
   $ grep '^\.section' tables.s | grep ten_cases
   .section\t.text.ten_cases,"ax",@progbits (esc)
   .section\t.rodata.ten_cases,"a",@progbits (esc)
+
+Clang normally requests address significance on ELF. Static relocation
+also accepts position-independent addressing.
+
+  $ llpc_backend.py -mrelocation-model=static -addrsig cold.ll -o static.s
+  $ grep 'addrsig' static.s | grep -E 'addrsig$| (input|seen)$'
+  \t.addrsig (esc)
+  \t.addrsig_sym input (esc)
+  \t.addrsig_sym seen (esc)

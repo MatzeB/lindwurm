@@ -6,6 +6,7 @@ from collections.abc import Collection
 from functools import partial
 from typing import TYPE_CHECKING
 
+from asm_emit.addrsig import emit_addrsig
 from asm_emit.data import emit_globals
 from asm_emit.format import (
     ASSEMBLY_FORMATS,
@@ -43,6 +44,9 @@ from .regalloc import VALUE_FLOW, aarch64_allocate_registers
 from .target import resolve_target
 
 if TYPE_CHECKING:
+    from argparse import Namespace
+
+    from asm_emit.elf_sections import SectionOptions
     from llvm_ir.globals import GlobalValue
     from llvm_ir.module import Module
 
@@ -130,6 +134,8 @@ def _emit_module(
         module=module,
         declarations=(f for f in module.functions if f.name not in defined),
     )
+    if ctx.addrsig is not None:
+        emit_addrsig(ctx.asm_out, ctx.addrsig, ctx.symbol_names)
 
 
 def _observe(ctx: CGContext) -> None:
@@ -145,13 +151,26 @@ def _observe(ctx: CGContext) -> None:
         )
 
 
-AARCH64_DRIVER = TargetDriver(
-    name="aarch64",
-    options=lambda args, sections: AArch64Options(
+def _options(args: Namespace, sections: SectionOptions) -> AArch64Options:
+    for option, requested in (
+        ("-trap-unreachable", args.trap_unreachable),
+        ("-stack-size-section", args.stack_size_section),
+        ("-stack-usage-file", args.stack_usage_file is not None),
+        ("-use-ctors", args.use_ctors),
+        ("-align-loops", args.align_loops is not None),
+    ):
+        if requested:
+            raise RefusedInputError(f"unsupported AArch64 option {option}")
+    return AArch64Options(
         check_regalloc=args.check_regalloc,
         strip_definitions=True,
         section_layout=sections.enabled,
-    ),
+    )
+
+
+AARCH64_DRIVER = TargetDriver(
+    name="aarch64",
+    options=_options,
     symbol_names=lambda globals_, fmt: global_symbol_names(
         globals_, MACHO if fmt is ObjectFormat.MACHO else ELF
     ),

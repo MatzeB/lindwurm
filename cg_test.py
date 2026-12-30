@@ -853,6 +853,13 @@ def main(argv: list[str] | None = None) -> None:
             if args.object_format == "auto"
             else ObjectFormat(args.object_format)
         )
+        if driver.name == "aarch64" and object_format is not recommended_object_format(
+            triple
+        ):
+            parser.error(
+                f"--object-format={args.object_format} conflicts with "
+                f"'{triple.decode(errors='backslashreplace')}'"
+            )
         section_options = SectionOptions(
             functions=args.function_sections,
             data=args.data_sections,
