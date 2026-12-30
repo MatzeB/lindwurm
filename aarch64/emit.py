@@ -210,7 +210,7 @@ def _memory(
     registers = data.asmname
     if name in (i.I_STPXi, i.I_STPWi):
         registers += f", {_input(op, 1).asmname}"
-    elif name in (i.I_LDPXi, i.I_LDPWi):
+    elif name in (i.I_LDPXi, i.I_LDPWi, i.I_LDPSWi):
         second = encoded_register(op.results[1].type, assigned_register(op.results[1]))
         assert second is not None
         registers += f", {second.asmname}"

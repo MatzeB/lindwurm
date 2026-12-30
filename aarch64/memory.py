@@ -69,6 +69,7 @@ WRITEBACK_FORMS.update(
         i.I_LDPXi: (i.I_LDPXpre, i.I_LDPXpost),
         i.I_STPXi: (i.I_STPXpre, i.I_STPXpost),
         i.I_LDPWi: (i.I_LDPWpre, i.I_LDPWpost),
+        i.I_LDPSWi: (i.I_LDPSWpre, i.I_LDPSWpost),
         i.I_STPWi: (i.I_STPWpre, i.I_STPWpost),
     }
 )

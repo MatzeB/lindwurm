@@ -1,0 +1,90 @@
+// RUN: --start-before=aarch64.pairs.pair_aarch64_accesses --asm=body --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @signed_words(ptr)
+declare void @signed_pre(ptr)
+declare void @signed_post(ptr)
+declare void @mixed_words(ptr)
+declare void @signed_far(ptr)
+}
+a = import aarch64
+func @signed_words scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %lr:a.lr):
+    %v0:a.gpr64[a.x1], %s1:state = a.LDURSWi [-4, align 4] %p:a.gpr64sp, %s:state
+    %v1:a.gpr64[a.x2], %s2:state = a.LDRSWui [0, align 4] %p:a.gpr64sp, %s1:state
+    a.RET %lr:a.lr
+    > ^exit %s2, %lr
+  ^exit(%end:state, %ra:a.lr):
+}
+// ```output
+// signed_words:
+// 	.cfi_startproc
+// 	ldpsw	x1, x2, [x0, #-4]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_pre scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %lr:a.lr):
+    %next:a.x0 = a.SUBXri [256, 0] %p:a.x0
+    %v0:a.gpr64[a.x1], %s1:state = a.LDRSWui [0, align 4] %next:a.gpr64sp, %s:state
+    %v1:a.gpr64[a.x2], %s2:state = a.LDRSWui [4, align 4] %next:a.gpr64sp, %s1:state
+    a.RET %lr:a.lr
+    > ^exit %s2, %lr
+  ^exit(%end:state, %ra:a.lr):
+}
+// ```output
+// signed_pre:
+// 	.cfi_startproc
+// 	ldpsw	x1, x2, [x0, #-256]!
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_post scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %lr:a.lr):
+    %v0:a.gpr64[a.x1], %s1:state = a.LDRSWui [0, align 4] %p:a.gpr64sp, %s:state
+    %v1:a.gpr64[a.x2], %s2:state = a.LDRSWui [4, align 4] %p:a.gpr64sp, %s1:state
+    %next:a.x0 = a.ADDXri [252, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %s2, %lr
+  ^exit(%end:state, %ra:a.lr):
+}
+// ```output
+// signed_post:
+// 	.cfi_startproc
+// 	ldpsw	x1, x2, [x0], #252
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed_words scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %lr:a.lr):
+    %v0:a.gpr64[a.x1], %s1:state = a.LDRSWui [0, align 4] %p:a.gpr64sp, %s:state
+    %v1:a.gpr64<sub_32>[a.x2], %s2:state = a.LDRWui [4, align 4] %p:a.gpr64sp, %s1:state
+    a.RET %lr:a.lr
+    > ^exit %s2, %lr
+  ^exit(%end:state, %ra:a.lr):
+}
+// ```output
+// mixed_words:
+// 	.cfi_startproc
+// 	ldrsw	x1, [x0]
+// 	ldr	w2, [x0, #4]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_far scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %lr:a.lr):
+    %v0:a.gpr64[a.x1], %s1:state = a.LDRSWui [256, align 4] %p:a.gpr64sp, %s:state
+    %v1:a.gpr64[a.x2], %s2:state = a.LDRSWui [260, align 4] %p:a.gpr64sp, %s1:state
+    a.RET %lr:a.lr
+    > ^exit %s2, %lr
+  ^exit(%end:state, %ra:a.lr):
+}
+// ```output
+// signed_far:
+// 	.cfi_startproc
+// 	ldrsw	x1, [x0, #256]
+// 	ldrsw	x2, [x0, #260]
+// 	ret
+// 	.cfi_endproc
+// ```

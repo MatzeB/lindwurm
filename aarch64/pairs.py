@@ -3,7 +3,7 @@
 Before scheduling, bring a loop pointer update back to the block of
 its only other reader for a possible post-indexed transfer.
 
-Two LDR or two STR of the same width (W or X), off the same base value at
+Two loads or stores of the same kind off the same base value at
 adjacent offsets that a pair instruction reaches, become one pair at the
 place of the first or the second; both search directions stop after
 `SEARCH_LIMIT` instructions, as llc's. Neither may be volatile. A load
@@ -49,27 +49,23 @@ from .operands import ImmediateOperand, MemoryProperties
 # llc's aarch64-load-store-scan-limit.
 SEARCH_LIMIT = 20
 
-# name: (is a load, bytes)
+# Single transfer: direction, byte width in memory and matching pair.
 _SINGLES = {
-    i.I_LDRXui: (True, 8),
-    i.I_LDURXi: (True, 8),
-    i.I_LDRWui: (True, 4),
-    i.I_LDURWi: (True, 4),
-    i.I_STRXui: (False, 8),
-    i.I_STURXi: (False, 8),
-    i.I_STRWui: (False, 4),
-    i.I_STURWi: (False, 4),
-}
-_PAIRS = {
-    (True, 8): i.I_LDPXi,
-    (True, 4): i.I_LDPWi,
-    (False, 8): i.I_STPXi,
-    (False, 4): i.I_STPWi,
+    i.I_LDRXui: (True, 8, i.I_LDPXi),
+    i.I_LDURXi: (True, 8, i.I_LDPXi),
+    i.I_LDRWui: (True, 4, i.I_LDPWi),
+    i.I_LDURWi: (True, 4, i.I_LDPWi),
+    i.I_LDRSWui: (True, 4, i.I_LDPSWi),
+    i.I_LDURSWi: (True, 4, i.I_LDPSWi),
+    i.I_STRXui: (False, 8, i.I_STPXi),
+    i.I_STURXi: (False, 8, i.I_STPXi),
+    i.I_STRWui: (False, 4, i.I_STPWi),
+    i.I_STURWi: (False, 4, i.I_STPWi),
 }
 # Plain accesses whose address is a base and an immediate: what may lie
 # between two paired ones when the base is the same and the bytes differ.
 _PLAIN = {
-    **{name: size for name, (_, size) in _SINGLES.items()},
+    **{name: size for name, (_, size, _) in _SINGLES.items()},
     i.I_LDRHHui: 2,
     i.I_LDURHHi: 2,
     i.I_LDRBBui: 1,
@@ -81,6 +77,7 @@ _PLAIN = {
     i.I_LDPXi: 16,
     i.I_STPXi: 16,
     i.I_LDPWi: 8,
+    i.I_LDPSWi: 8,
     i.I_STPWi: 8,
 }
 # Loads without ordering of every addressing form: what may lie between
@@ -98,6 +95,7 @@ class _Access:
     op: Operation
     load: bool
     size: int
+    pair: MIOperationName
     base: Value
     offset: int
     data: Value
@@ -138,7 +136,7 @@ def _access(op: Operation, saves: set[tuple[int, int]]) -> _Access | None:
     offset = _plain_offset(op)
     if _memory(op).volatile or offset is None:
         return None
-    load, size = kind
+    load, size, pair = kind
     base = _base(op)
     if assigned_register(base) is r.R_SP and any(
         offset < end and start < offset + size for start, end in saves
@@ -146,7 +144,7 @@ def _access(op: Operation, saves: set[tuple[int, int]]) -> _Access | None:
         return None
     data = op.results[0] if load else op.operands[0].value
     return _Access(
-        op, load, size, base, offset, data, _state_operand(op), _state_result(op)
+        op, load, size, pair, base, offset, data, _state_operand(op), _state_result(op)
     )
 
 
@@ -341,13 +339,13 @@ def _pair(
     at: _Access,
 ) -> Operation:
     low, high = (first, second) if first.offset < second.offset else (second, first)
-    name = _PAIRS[first.load, first.size]
+    name = first.pair
     pair = Operation(
         name,
         block,
         name.properties_type(offset=low.offset, align=_memory(low.op).align),
     )
-    sub = r.AArch64SubReg.sub_32 if first.size == 4 else None
+    sub = r.AArch64SubReg.sub_32 if name in (i.I_LDPWi, i.I_STPWi) else None
     if not first.load:
         for access in (low, high):
             register = assigned_register(access.data)
@@ -395,7 +393,7 @@ def _pair(
 
 
 def _in_reach(first: _Access, second: _Access) -> bool:
-    if first.load != second.load or first.size != second.size:
+    if first.pair is not second.pair:
         return False
     if first.base is not second.base:
         return False
@@ -452,7 +450,7 @@ def _save_slots(function: MIFunction) -> set[tuple[int, int]]:
 
 def neighbour_key(op: Operation) -> tuple[Hashable, int, int] | None:
     """For a load that may pair once next to another: its base value, state
-    and width as group, its offset and width (`NeighbourKey`)."""
+    and pair opcode as group, its offset and width (`NeighbourKey`)."""
     if op.name not in UNORDERED_LOADS:
         return None
     access = _access(op, set())
@@ -462,7 +460,7 @@ def neighbour_key(op: Operation) -> tuple[Hashable, int, int] | None:
     # Either partner of a pair whose lower offset the pair reaches.
     if offset % size or not -64 * size <= offset <= 64 * size:
         return None
-    return (access.base, access.state_in), offset, size
+    return (access.base, access.state_in, access.pair), offset, size
 
 
 def _update(op: Operation) -> int | None:

@@ -21,7 +21,10 @@ shared code and a separate decision.
 Two loads or two stores of four or eight bytes (LDR, LDUR, STR, STUR of W
 or X), off the same base value, at adjacent offsets whose lower one the
 pair reaches: a signed seven-bit multiple of the width, -512 to 504 bytes
-for X, -256 to 252 for W. The same base value means the base register is
+for X, -256 to 252 for W. Two sign-extending word loads (LDRSW or
+LDURSW) take LDPSW with X results and the W displacement range, also
+with writeback. Never pair one with a zero-extending load.
+The same base value means the base register is
 not written between them. Neither may be volatile. Acquire and
 release operations have their own opcodes and never pair. A pair of
 loads needs two different registers. The search from each access looks
