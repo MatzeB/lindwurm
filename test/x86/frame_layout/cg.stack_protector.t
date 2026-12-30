@@ -202,10 +202,9 @@ protected buffer.
   \tcmpq\t32(%rsp), %rax (esc)
   \tjne\t.LBB7_5 (esc)
   \txorl\t%edi, %edi (esc)
-  \tcallq\tuse@PLT (esc)
   \taddq\t$40, %rsp (esc)
   \t.cfi_def_cfa_offset 8 (esc)
-  \tretq (esc)
+  \tjmp\tuse@PLT (esc)
   .LBB7_5:
   \t.cfi_def_cfa_offset 48 (esc)
   \tcallq\t__stack_chk_fail@PLT (esc)

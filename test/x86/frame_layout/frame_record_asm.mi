@@ -376,12 +376,11 @@ func @record_dynamic_tail {
 // 	movq	(%rbx), %rdi
 // 	addq	%rax, %rdi
 // 	movl	$5, %esi
-// 	callq	record_sum@PLT
 // 	leaq	-8(%rbp), %rsp
 // 	popq	%rbx
 // 	popq	%rbp
 // 	.cfi_def_cfa %rsp, 8
-// 	retq
+// 	jmp	record_sum@PLT
 // 	.cfi_endproc
 // ```
 func @record_wrapped {
