@@ -4,10 +4,19 @@ otherwise load an aligned, private constant before scalar legalization.
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_build import build_constant
-from isel.generic_ops import I_Constant, I_Load, LLVMValueType, LoadProperties
+from isel.generic_ops import (
+    I_AShr,
+    I_Constant,
+    I_Load,
+    I_LShr,
+    I_Shl,
+    LLVMValueType,
+    LoadProperties,
+)
+from isel.isel import Forward
 from isel.pool_entries import vector_pool_entry
 from isel.rewrite_utils import append_operation
 from isel.vector_constants import constant_number
@@ -23,10 +32,10 @@ from mir.mistate import type_state
 from passes.refusal import RefusedInputError
 
 from ..gen.instructions import I_MOVID, I_FMOVDi
-from ..instruction_lists import VECTOR_MOVE
+from ..instruction_lists import VECTOR_ALU, VECTOR_MOVE
 from ..operands import encode_fp_immediate
 from .context import Context, _instruction
-from .vector_legalize import native_integer_vector, pointer_pair
+from .vector_legalize import VECTOR_BINARY, native_integer_vector, pointer_pair
 
 
 def vector_width(value: Value) -> int:
@@ -106,10 +115,30 @@ def _immediate(bits: int, size: int) -> Immediate | None:
     return None
 
 
+def _splat(raw: int, size: int, bits: int) -> int | None:
+    mask = (1 << bits) - 1
+    lane = raw & mask
+    return lane if raw == lane * (((1 << size) - 1) // mask) else None
+
+
 def pool_vector(function: MIFunction, op: Operation, size: int) -> None:
     value = op.results[0]
     bits = _bits(function, value)
     if _immediate(bits, size) is not None:
+        return
+    # A repeated 64-bit shift count need not be a MOVI immediate.
+    # The reader encodes it directly, even for SHL by 63.
+    if (
+        size == 128
+        and g.value_type(value) == VectorType(IntegerType(64), 2)
+        and _splat(bits, 128, 64) is not None
+        and all(
+            isinstance(u, OpOperand)
+            and u.number == 1
+            and u.owner.name in (I_Shl, I_AShr, I_LShr)
+            for u in value.uses
+        )
+    ):
         return
     entry = vector_pool_entry(function, bits, size)
     pointer = build_constant(function, entry)
@@ -132,3 +161,36 @@ def vector_constant(ctx: Context, value: Value) -> Value:
     if shift is None:
         return _instruction(ctx, name, imm8=byte)
     return _instruction(ctx, name, imm8=byte, shift=shift)
+
+
+def binary(ctx: Context, op: Operation) -> Value | Forward:
+    result = op.results[0]
+    typ = g.value_type(result)
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    lhs, rhs = g.data_inputs(op)
+    size = vector_width(result)
+    bits = typ.element_type.bits
+    mnemonic = VECTOR_BINARY[op.name]
+    if mnemonic in ("and", "orr", "eor"):
+        bits = 8
+    elif mnemonic in ("shl", "ushr", "sshr"):
+        if rhs.owner.name is I_Constant:
+            raw = _bits(ctx.source, rhs)
+            if (count := _splat(raw, size, bits)) is not None:
+                if count == 0 or count >= bits:
+                    return Forward(lhs)
+                if size != bits:
+                    return _instruction(
+                        ctx,
+                        VECTOR_ALU[mnemonic, size, bits],
+                        lhs,
+                        imm=count - (mnemonic != "shl"),
+                    )
+        # Variable NEON shifts read a signed byte from each lane. Defined
+        # LLVM counts are below 64, so negation gives a right shift.
+        if mnemonic != "shl":
+            rhs = _instruction(ctx, VECTOR_ALU["neg", size, bits], rhs)
+        mnemonic = "sshl" if mnemonic == "sshr" else "ushl"
+    elif mnemonic == "mul" and bits == 64:
+        raise RefusedInputError("unsupported AArch64 multiply of 64-bit lanes")
+    return _instruction(ctx, VECTOR_ALU[mnemonic, size, bits], lhs, rhs)

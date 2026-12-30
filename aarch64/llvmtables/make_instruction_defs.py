@@ -123,7 +123,21 @@ OPCODES = (
     "FMOVSWr",
     "FMOVDXr",
     "MOVID",
-    "ORRv16i8",
+    *(f"{op}v{lanes}i8" for op in ("AND", "ORR", "EOR") for lanes in (8, 16)),
+    *(
+        f"{op}v{size // bits}i{bits}"
+        for op in ("ADD", "SUB", "MUL", "NEG", "USHL", "SSHL")
+        for size in (64, 128)
+        for bits in (8, 16, 32, 64)
+        if bits != 64 or op != "MUL"
+    ),
+    *(
+        f"{op}v{size // bits}i{bits}_shift"
+        for op in ("SHL", "SSHR", "USHR")
+        for size in (64, 128)
+        for bits in (8, 16, 32, 64)
+        if bits != size
+    ),
     "MOVIv16b_ns",
     "MOVIv8b_ns",
     "MOVIv2d_ns",
@@ -436,6 +450,13 @@ def write_instruction(
         if kind == "move_vec_shift":
             # MSL admits 8 and 16 only. Encode the choice as a single bit.
             specs.append(f"OP_{key}=ImmediateOperand({key!r}, 1)")
+            fields.append(key)
+            continue
+        if kind.startswith(("vecshiftL", "vecshiftR")):
+            width = int(kind[9:])
+            bits = width.bit_length() - 1
+            # Right shift counts 1..width use 0..width-1 in MIR.
+            specs.append(f"OP_{key}=ImmediateOperand({key!r}, {bits})")
             fields.append(key)
             continue
         if kind.startswith("VectorIndex"):

@@ -8,8 +8,28 @@ before asking the shared pass to split a graph.
 
 from __future__ import annotations
 
-from ir.ir import Operation
-from isel.generic_ops import I_BitCast, I_Freeze, I_Load, I_Store
+from ir.ir import Operation, OperationName
+from isel.generic_ops import (
+    I_Add,
+    I_And,
+    I_AShr,
+    I_BitCast,
+    I_ExtractElement,
+    I_Freeze,
+    I_InsertElement,
+    I_IntToPtr,
+    I_Load,
+    I_LShr,
+    I_Mul,
+    I_Or,
+    I_PtrToAddr,
+    I_PtrToInt,
+    I_Shl,
+    I_ShuffleVector,
+    I_Store,
+    I_Sub,
+    I_Xor,
+)
 from isel.vector_legalize import (
     OperationAction,
     TypeAction,
@@ -17,6 +37,32 @@ from isel.vector_legalize import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, VectorType
+
+VECTOR_BINARY: dict[OperationName, str] = {
+    I_Add: "add",
+    I_Sub: "sub",
+    I_Mul: "mul",
+    I_And: "and",
+    I_Or: "orr",
+    I_Xor: "eor",
+    I_Shl: "shl",
+    I_LShr: "ushr",
+    I_AShr: "sshr",
+}
+VECTOR_TRANSFERS = frozenset(
+    (
+        I_BitCast,
+        I_Freeze,
+        I_Load,
+        I_Store,
+        I_ShuffleVector,
+        I_InsertElement,
+        I_ExtractElement,
+        I_PtrToAddr,
+        I_PtrToInt,
+        I_IntToPtr,
+    )
+)
 
 
 def native_integer_vector(typ: VectorType) -> bool:
@@ -74,7 +120,7 @@ class NeonPolicy(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
-        if operation.name in (I_Load, I_Store, I_BitCast, I_Freeze):
+        if operation.name in VECTOR_TRANSFERS or operation.name in VECTOR_BINARY:
             return OperationAction.LEGAL
         return OperationAction.UNROLL
 

@@ -13,19 +13,11 @@ from isel.extensions import ExtensionKind
 from isel.generic_ops import (
     BuiltinCallProperties,
     I_AtomicCmpXchg,
-    I_BitCast,
     I_BuiltinCall,
     I_Constant,
-    I_Freeze,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
-    I_InsertElement,
-    I_IntToPtr,
-    I_Load,
     I_PoisonValue,
-    I_PtrToAddr,
-    I_PtrToInt,
-    I_ShuffleVector,
     I_UndefValue,
     LegalizedScalarType,
     LLVMValueType,
@@ -57,6 +49,7 @@ from ..thread_local import fast_tls
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
 from .lanes import shuffle_mask
+from .vector_legalize import VECTOR_BINARY, VECTOR_TRANSFERS
 from .vectors import vector_width
 
 
@@ -144,19 +137,10 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
             if neon and (
                 (op.name is I_Constant and shuffle_mask(op.results[0]))
                 or (
-                    op.name
-                    in (
-                        I_Load,
-                        I_Constant,
-                        I_UndefValue,
-                        I_PoisonValue,
-                        I_Freeze,
-                        I_InsertElement,
-                        I_PtrToAddr,
-                        I_PtrToInt,
-                        I_IntToPtr,
-                        I_ShuffleVector,
-                        I_BitCast,
+                    (
+                        op.name in VECTOR_TRANSFERS
+                        or op.name in VECTOR_BINARY
+                        or op.name in (I_Constant, I_UndefValue, I_PoisonValue)
                     )
                     and vector_width(op.results[0])
                 )

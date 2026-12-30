@@ -1541,3 +1541,11 @@ A pair of address-space-zero pointers uses the same Q layout as two
 64-bit integers. Each conversion between those two representations
 forwards the register. Different integer widths need a separate lane
 conversion. Keep symbolic addresses out of numeric literal pools.
+
+NEON integer ADD, SUB, AND, ORR and EOR work at both register sizes.
+MUL takes 8-, 16- or 32-bit lanes. Encode a constant splat shift count
+directly where the arrangement permits. USHL and SSHL read the signed
+low byte of each count. A defined right shift therefore needs just NEG
+on the count vector before the shift, since even the widest lane's
+count is at most 63. LLVM's V2 model gives a 32-bit lane multiply four
+cycles and the adds, logical instructions and shifts two.

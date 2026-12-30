@@ -1,0 +1,84 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @arithmetic(ptr, ptr)
+declare void @signed(ptr, ptr)
+declare void @unsigned(ptr, ptr)
+}
+g = import generic
+func @arithmetic {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %l:llvm<<4 x i32>>, %1:state = g.load %a, %0
+    %r:llvm<<4 x i32>>, %2:state = g.load %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %s:llvm<<4 x i32>> = g.add %l, %r
+    %p:llvm<<4 x i32>> = g.mul %s, %r
+    %x:llvm<<4 x i32>> = g.xor %p, %l
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 31, i32 31, i32 31, i32 31>"]
+    %z:llvm<<4 x i32>> = g.lshr %x, %4
+    %5:state = g.store %z, %a, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// arithmetic:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	add	v2.4s, v0.4s, v1.4s
+// 	mul	v2.4s, v2.4s, v1.4s
+// 	eor	v2.16b, v2.16b, v0.16b
+// 	ushr	v2.4s, v2.4s, #31
+// 	str	q2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<8 x i8>>, %1:state = g.load %p, %0
+    %y:llvm<<8 x i8>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %z:llvm<<8 x i8>> = g.ashr %x, %y
+    %4:state = g.store %z, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// signed:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	neg	v1.8b, v1.8b
+// 	sshl	v0.8b, v0.8b, v1.8b
+// 	str	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @unsigned {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<2 x i64>>, %1:state = g.load %p, %0
+    %y:llvm<<2 x i64>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 63, i64 63>"]
+    %r:llvm<<2 x i64>> = g.shl %x, %4
+    %z:llvm<<2 x i64>> = g.lshr %r, %y
+    %5:state = g.store %z, %p, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// unsigned:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	shl	v0.2d, v0.2d, #63
+// 	ldr	q1, [x1]
+// 	neg	v1.2d, v1.2d
+// 	ushl	v0.2d, v0.2d, v1.2d
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

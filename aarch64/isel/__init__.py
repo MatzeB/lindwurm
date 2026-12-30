@@ -197,7 +197,8 @@ from .memory import (
 )
 from .overflow import OVERFLOW_BIT
 from .tail_calls import find_tail_calls
-from .vectors import pool_vector, vector_constant, vector_width
+from .vector_legalize import VECTOR_BINARY
+from .vectors import binary, pool_vector, vector_constant, vector_width
 
 
 def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
@@ -805,6 +806,8 @@ def aarch64_select_instructions(
                 value
             ):
                 selected_value = vector_constant(ctx, value)
+            elif op.name in VECTOR_BINARY and vector_width(value):
+                selected_value = binary(ctx, op)
             elif op.name in CARRY_OPERATIONS:
                 selected_value = _carry_value(ctx, value)
             else:

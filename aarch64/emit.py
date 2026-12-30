@@ -84,6 +84,7 @@ from .instruction_lists import (
     LANE_OPERATIONS,
     POST_INDEXED,
     TLS_LENGTHS,
+    VECTOR_FORMS,
     VECTOR_IMMEDIATES,
 )
 from .isel.atomics import ATOMIC_OPCODES, BARRIERS
@@ -202,6 +203,10 @@ def _jump_table_dest(op: Operation, format: AssemblyFormat, table: str) -> str:
         f"\tadr\t{d}, {anchor}\n"
         f"\tadd\t{d}, {d}, {x}\n"
     )
+
+
+class _VectorShift(Protocol):
+    imm: int
 
 
 class _Lane(Protocol):
@@ -425,15 +430,21 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         if mnemonic == "dup":
             dst = f"v{dst[1:]}.{size // lane}{elem}"
         return f"{mnemonic}\t{dst}, v{source[1:]}.{elem}[{idx}]"
-    if name is i.I_ORRv16i8:
-        dst, left, right = (
+    if isinstance(name, MIOperationName) and name in VECTOR_FORMS:
+        mnemonic, size, bits = VECTOR_FORMS[name]
+        suffix = {8: "b", 16: "h", 32: "s", 64: "d"}[bits]
+        regs = [
             _destination(op),
-            _input(op, 0).asmname,
-            _input(op, 1).asmname,
-        )
-        if left == right:
-            return f"mov\tv{dst[1:]}.16b, v{left[1:]}.16b"
-        return f"orr\tv{dst[1:]}.16b, v{left[1:]}.16b, v{right[1:]}.16b"
+            *(_input(op, k).asmname for k in range(len(op.operands))),
+        ]
+        if size != bits:
+            regs = [f"v{reg[1:]}.{size // bits}{suffix}" for reg in regs]
+        if mnemonic == "orr" and regs[1] == regs[2]:
+            return f"mov\t{regs[0]}, {regs[1]}"
+        if mnemonic in ("shl", "sshr", "ushr"):
+            count = cast(_VectorShift, op.props(name.properties_type)).imm
+            regs.append(f"#{count + (mnemonic != 'shl')}")
+        return f"{mnemonic}\t{', '.join(regs)}"
     if name is SAVE_VARARG_Q:
         base = _input(op, 0).asmname
         return "\n\t".join(
