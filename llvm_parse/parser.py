@@ -4356,6 +4356,40 @@ class Parser:
             )
         self._check_module_flags()
         self._check_alias_targets()
+        for function in self._module.functions:
+            self._check_allocsize(function, function.attributes)
+            for group in function.attribute_groups:
+                self._check_allocsize(function, group.attributes)
+
+    def _check_allocsize(
+        self, function: Function, attributes: tuple[Attribute, ...]
+    ) -> None:
+        """An allocsize index must name an integer parameter of this function.
+        A group may be defined later and shared by different signatures."""
+        for attr in attributes:
+            if attr.name != "allocsize" or attr.is_string:
+                continue
+            parts = attr.argument.split(",") if isinstance(attr.argument, str) else []
+            if not 1 <= len(parts) <= 2 or not all(
+                x.strip().isdecimal() for x in parts
+            ):
+                self._error(f"Invalid allocsize on @{function.name}", at_token=False)
+                continue
+            for field, part in zip(
+                ("element size", "number of elements"), parts, strict=False
+            ):
+                index = int(part)
+                if index >= len(function.arguments):
+                    reason = "is out of bounds"
+                elif not isinstance(function.arguments[index].type, IntegerType):
+                    reason = "must refer to an integer parameter"
+                else:
+                    continue
+                self._error(
+                    f"@{function.name}: 'allocsize' {field} argument {reason}",
+                    at_token=False,
+                )
+                break
 
     def _check_alias_targets(self) -> None:
         """Check direct alias targets after resolving forward references and
@@ -4598,8 +4632,8 @@ def parse(
     1.0 to i32)` to `i32 1065353216` while reading), and the attributes of
     ATTRIBUTE_WORDS keep their arguments as written. A word LLVM 23 knows as
     no attribute is rejected, as LLVM rejects it. Not all that LLVM's parser
-    checks is checked. The reader also checks module flag keys and direct
-    alias targets. Other verifier checks are incomplete. An attribute is not
+    checks is checked. The reader also checks module flag keys, direct
+    alias targets and allocsize parameters. In general an attribute is not
     checked to apply where it stands, `uselistorder` compares its indexes
     with the uses of function-local values only, and a phi below a landing
     pad, or one naming a block that is not a predecessor, is read without

@@ -285,3 +285,22 @@ def test_interposable_alias_target(
     assert errors == (
         ["Alias cannot point to an interposable alias: @c"] if rejected else []
     )
+
+
+def test_allocsize_arguments(capsys: pytest.CaptureFixture[str]) -> None:
+    assert _errors("define void @f() allocsize(0) { ret void }", capsys) == [
+        "@f: 'allocsize' element size argument is out of bounds"
+    ]
+    assert _errors(
+        """
+        declare ptr @ok(i32, i64) #0
+        declare ptr @short(i32) #0
+        declare ptr @pointer(i32, ptr) #0
+        attributes #0 = { allocsize(0, 1) }
+    """,
+        capsys,
+    ) == [
+        "@short: 'allocsize' number of elements argument is out of bounds",
+        "@pointer: 'allocsize' number of elements argument must refer to an "
+        "integer parameter",
+    ]
