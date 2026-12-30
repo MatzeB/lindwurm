@@ -19,9 +19,11 @@ from isel.generic_build import build_constant
 from isel.generic_rewrite import R_GEP, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
+from isel.lower_switch import lower_switches
 from isel.phases import GenericPhase
 from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
+from isel.switch import SwitchLoweringPolicy
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr
 from mir.critical_edges import split_critical_edges
@@ -128,6 +130,16 @@ def lower_aarch64_intrinsics(function: MIFunction) -> None:
     )
 
 
+_SWITCH_POLICY = SwitchLoweringPolicy(
+    allow_jump_tables=False,
+    allow_bit_tests=False,
+    allow_value_tables=False,
+    allow_packed_values=False,
+    allow_affine_values=False,
+    allow_constant_results=False,
+)
+
+
 def aarch64_split_critical_edges(function: MIFunction) -> None:
     for block in split_critical_edges(function):
         new_mi_operation(i.I_B, block)
@@ -149,6 +161,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
         Stage(lower_aarch64_addresses, StageContext.mir),
         Stage(lower_aarch64_intrinsics, StageContext.mir),
+        Stage(lower_switches, StageContext.mir, lambda _: (_SWITCH_POLICY,)),
         Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
         Stage(cse_constants, StageContext.mir),
         Stage(

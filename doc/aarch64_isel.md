@@ -167,6 +167,10 @@ amount bits. Mask the count for i1 through i4 because the higher bits
 of an argument or a truncated value can be arbitrary. Explicit return
 attributes can also require an extension.
 
+The shared switch planner builds comparisons and branches before the
+target check. Leave jump tables, bit tests and computed results disabled
+until their target lowering and costs are available.
+
 ### Integer intrinsics
 
 Expand signed and unsigned minimum and maximum to a comparison and a
