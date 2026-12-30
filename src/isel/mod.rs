@@ -98,6 +98,7 @@ impl std::error::Error for Error {}
 pub mod call_signature;
 pub mod carry_chain;
 pub mod discarded_intrinsics;
+pub mod exceptions;
 #[allow(clippy::module_inception)] // Keep the path of Python's isel/isel.py.
 pub mod isel;
 pub mod odd_memory;

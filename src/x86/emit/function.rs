@@ -10,15 +10,15 @@ use smallvec::SmallVec;
 
 use super::assembly_format;
 use super::fp80::{RegionPlan, plan as fp80_plan};
-use super::lsda::{
-    CallSite, LsdaPlan, ModuleExceptions, add_call_site, is_invoke, lsda_plan,
-    personality_reference, write_lsda,
-};
+use super::lsda::{personality_reference, write_lsda};
 use super::unwind::{cfi_rows, has_unwind_table, register_name};
 use crate::asm_emit::cfi::{CfiDirective, CfiRows};
 use crate::asm_emit::format::{
     AssemblyFormat, SymbolNames, begin_function, block_address_assembly_label, fill_function_size,
     function_comdat_group, jump_table_label, quoted,
+};
+use crate::asm_emit::lsda::{
+    CallSite, LsdaPlan, ModuleExceptions, add_call_site, is_invoke, lsda_plan,
 };
 use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId};
 use crate::llvm_ir::{Linkage, Visibility};

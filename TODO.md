@@ -107,7 +107,7 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `8c5b09198`, `b8e75d2d2`, `bfac93ace`, `6a3b562f4` separate the common pass driver, pipeline, stages and copy inventory from x86 driver options and debug target selection. Split `src/driver.rs` and the binaries along those lines, and connect `src/mir/targets.rs` and `src/debuginfo`.
 - Step 4 needs target hooks for the x86 imports in `src/regalloc`, `src/scheduler` and `src/asm_emit`.
   These cover register classes and units, instruction tables and target rewrites, spill and copy
-  recognition, unwind registers and constant-pool pruning. Use arrays padded to the maximum over
+  recognition, unwind registers, invoke detection and constant-pool pruning. Use arrays padded to the maximum over
   targets, with each target's own counts for iteration and validation. Check IDs against those
   counts in debug builds and the verifier, and count register-unit limbs for both targets.
   Three mixed modules stay in `src/x86` until the hooks exist. `false_dependencies.rs` chooses

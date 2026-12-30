@@ -4,7 +4,7 @@
 //! * `asm_emit::format`: the object formats (ELF, Mach-O, COFF), symbol names, directives.
 //! * `function`: one function's assembly.
 //! * `asm_emit::data`: globals, constants and the exception data of the module.
-//! * `unwind`, `lsda`: CFI rows and exception tables.
+//! * `unwind`, `lsda`: CFI rows and the writer for tables planned in `asm_emit::lsda`.
 
 use crate::asm_emit::data;
 use crate::asm_emit::format::emit_module_footer;
@@ -32,7 +32,7 @@ pub struct AsmWriter {
     /// The assembly symbols of the module's globals; a function's constant pool adds its own.
     pub global_names: data::GlobalNames,
     /// What the exception tables of the functions so far refer to through indirections.
-    pub exceptions: lsda::ModuleExceptions,
+    pub exceptions: crate::asm_emit::lsda::ModuleExceptions,
     /// `--asm=body`: leave out the lines that frame a function's assembly.
     pub asm_body: bool,
     /// The module's data parsed from its `data` blocks, for a module without `data`.

@@ -1104,39 +1104,6 @@ fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
 
 use crate::isel::runtime_calls::{emit_runtime_call, reads_no_order};
 
-/// `resume` calls the unwinder's `_Unwind_Resume` with the exception pointer.
-fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let value = matchers::operand_value(cx.context, cx.context.operation(operation).operands()[0]);
-    let pointer = LlvmType::Pointer { address_space: 0 };
-    let block = cx.block_of(operation);
-    let exception = cx.build_value(
-        block,
-        GenericOp::ExtractValue,
-        &pointer,
-        &[value],
-        Indices::new(vec![0]),
-    );
-    let input = crate::mir::state::input_state(cx.context, operation);
-    let call = emit_runtime_call(
-        cx,
-        operation,
-        "_Unwind_Resume",
-        &LlvmType::Void,
-        &[exception],
-        Some(input),
-        false,
-    );
-    let state = *cx.context.operation(call).results().last().unwrap();
-    // A fresh terminator rather than the parsed one, whose operand constraints no longer fit.
-    build(cx.context, block, GenericOp::Unreachable, &[state], Plain);
-    cx.context.invalidate_operation(operation);
-    true
-}
-
-fn rule_lower_resume() -> RewriteRule<GenericExtra> {
-    RewriteRule::new("R_LOWER_RESUME", lower_resume).on_operations(&[GenericOp::Resume])
-}
-
 /// A scalar `frem` calls libm's `fmod` (`fmodf` for float), which computes the same remainder,
 /// truncated toward zero with the sign of the dividend. Like LLVM's libcall from the entry chain,
 /// the call takes the arbitrary state: `frem` is pure, and `fmod` at most sets `errno`, which LLVM
@@ -2046,56 +2013,6 @@ fn thread_pointer(
     )
 }
 
-/// The type ID of each type info the landing pads of the function catch or filter: its position,
-/// from 1, in their first appearance, the pads in the order of the blocks and each one's clauses
-/// from the last, as LLVM's addLandingPadInfo() and MachineFunction::getTypeIDFor() number them
-/// (Python's `exception_type_ids()` in mir/exceptions.py). `llvm.eh.typeid.for` is that number,
-/// and the type table of the LSDA follows it. A catch-all clause catches null, which takes a
-/// number too.
-fn exception_type_ids(
-    cx: &RewriteContext<'_, GenericExtra>,
-) -> Vec<Option<crate::bytes::ByteString>> {
-    exception_type_ids_of(cx.context, &cx.blocks())
-}
-
-/// [`exception_type_ids`] of the function with `blocks`.
-pub(crate) fn exception_type_ids_of(
-    context: &crate::mir::Context,
-    blocks: &[crate::ir::BlockId],
-) -> Vec<Option<crate::bytes::ByteString>> {
-    let mut ids: Vec<Option<crate::bytes::ByteString>> = Vec::new();
-    for &block in blocks {
-        let Some(actions) = &context.block(block).properties.landing_pad_actions else {
-            continue;
-        };
-        let clauses = crate::x86::emit::lsda::clause_type_infos(actions).unwrap_or_default();
-        for infos in clauses.into_iter().rev() {
-            for info in infos {
-                if !ids.contains(&info) {
-                    ids.push(info);
-                }
-            }
-        }
-    }
-    ids
-}
-
-/// `llvm.eh.typeid.for` is the constant type ID of its type info, the selector value a landing
-/// pad compares the unwinder's against.
-fn lower_type_id(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let argument = cx.call_arguments(operation)[0];
-    let info = matchers::global_symbol(cx.context, argument).cloned();
-    let ids = exception_type_ids(cx);
-    // A type info no landing pad names gets the next number, as in LLVM.
-    let number = ids
-        .iter()
-        .position(|i| *i == info)
-        .map_or(ids.len() + 1, |p| p + 1);
-    let id = build_iconst(cx.context, cx.function, LlvmType::Integer(32), number);
-    replace_pure(cx.context, operation, id);
-    true
-}
-
 /// The registry of one function's lowering and generic rewrites: the lowering rules first where
 /// both have rules for a key, then the generic rules.
 pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
@@ -2255,9 +2172,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         crate::x86::atomic_rewrites::rule_lower_atomic_bit_test_values(),
         rule_lower_i128_runtime(),
         rule_lower_float_helpers(),
-        RewriteRule::new("R_LOWER_TYPE_ID", lower_type_id)
-            .on_callee_prefixes(&["llvm.eh.typeid.for"]),
-        rule_lower_resume(),
+        crate::isel::exceptions::rule_lower_type_id(),
+        crate::isel::exceptions::rule_lower_resume(),
         rule_lower_float_pair(),
         rule_widen_overflow_arithmetic(),
         rule_lower_frem(),

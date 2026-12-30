@@ -1432,7 +1432,7 @@ fn one_analysis(
                 notes
             }),
         "x86.lsda.exception_table" => {
-            crate::x86::emit::lsda::exception_table_notes(context, function)
+            crate::asm_emit::lsda::exception_table_notes(context, function)
         }
         "regalloc.liveness" => liveness_notes(context, function),
         "regalloc.pressure" => x86_pressure_notes(context, function, policy).map_err(Message)?,

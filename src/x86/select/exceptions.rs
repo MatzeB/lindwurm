@@ -126,7 +126,7 @@ impl Selector<'_> {
         if !has_pad || !personality.trim_start().starts_with("ptr @") {
             return None;
         }
-        Some(crate::x86::lower_generic::exception_type_ids_of(
+        Some(crate::isel::exceptions::exception_type_ids_of(
             self.cx, &blocks,
         ))
     }
