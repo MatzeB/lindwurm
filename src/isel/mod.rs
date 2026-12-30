@@ -99,5 +99,6 @@ pub mod call_signature;
 pub mod carry_chain;
 #[allow(clippy::module_inception)] // Keep the path of Python's isel/isel.py.
 pub mod isel;
+pub mod odd_memory;
 pub mod overflow;
 pub mod runtime_calls;
