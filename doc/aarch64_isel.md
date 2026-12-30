@@ -337,6 +337,10 @@ TBNZ. Computed results stay disabled.
 
 ### Integer intrinsics
 
+With the crc feature, select the eight llvm.aarch64.crc32 intrinsics
+directly. The accumulator and result use W. Only the two doubleword
+forms read the data from X.
+
 Expand signed and unsigned minimum and maximum to a comparison and a
 select. Use the shared integer population count until the floating-point
 and vector registers are available for CNT. A freeze forwards its input

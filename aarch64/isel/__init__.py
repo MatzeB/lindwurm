@@ -117,7 +117,7 @@ from ..gen.instructions import (
     I_SMULHrr,
     I_UMULHrr,
 )
-from ..instruction_lists import LOADS
+from ..instruction_lists import CRC32, LOADS
 from ..policy import AArch64Policy
 from ..thread_local import check_tls_calls
 from .arithmetic import (
@@ -310,6 +310,18 @@ def _check_operation(
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
         if native_funnel(op) is not None or name.startswith(OVERFLOW_BIT):
             return
+        if name in CRC32:
+            policy = function.policy
+            assert isinstance(policy, AArch64Policy)
+            props = g.call_properties(op)
+            word = IntegerType(32)
+            source = IntegerType(64) if name.endswith("x") else word
+            if (
+                "crc" in policy.features
+                and props.function_type == FunctionType(word, (word, source), False)
+                and not props.bundles
+            ):
+                return
         if kind in _UNARY:
             props = g.call_properties(op)
             typ = props.function_type.return_type

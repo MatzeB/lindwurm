@@ -621,3 +621,12 @@ def test_return_address_without_pauth() -> None:
           ret ptr %v
         }
         declare ptr @llvm.returnaddress(i32 immarg)""")
+
+
+def test_crc_disabled() -> None:
+    with pytest.raises(RefusedInputError, match=r"@f: .*llvm.aarch64.crc32cw"):
+        compile_leaf("""define i32 @f(i32 %a, i32 %b) "target-features"="-crc" {
+  %c = call i32 @llvm.aarch64.crc32cw(i32 %a, i32 %b)
+  ret i32 %c
+}
+declare i32 @llvm.aarch64.crc32cw(i32, i32)""")

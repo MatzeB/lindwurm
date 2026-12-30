@@ -142,6 +142,7 @@ from ..gen.instructions import (
     I_UMULHrr,
     LDRXuiProperties,
 )
+from ..instruction_lists import CRC32
 from ..moves import MOVaddr
 from ..operands import PageReference, encode_logical
 from ..policy import AArch64Policy
@@ -604,6 +605,8 @@ def _variable_funnel(
 
 
 def _builtin(ctx: Context, op: Operation) -> Value:
+    if crc := CRC32.get(op.props(BuiltinCallProperties).callee_name):
+        return _instruction(ctx, crc, *g.call_arguments(op))
     if _overflow_bit(op.results[0]) is not None:
         flags, cond = _overflow_flags(ctx, op)
         return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)

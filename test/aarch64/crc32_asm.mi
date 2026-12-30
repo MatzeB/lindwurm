@@ -1,0 +1,43 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @llvm.aarch64.crc32b(i32, i32)
+declare i32 @llvm.aarch64.crc32h(i32, i32)
+declare i32 @llvm.aarch64.crc32w(i32, i32)
+declare i32 @llvm.aarch64.crc32x(i32, i64)
+declare i32 @llvm.aarch64.crc32cb(i32, i32)
+declare i32 @llvm.aarch64.crc32ch(i32, i32)
+declare i32 @llvm.aarch64.crc32cw(i32, i32)
+declare i32 @llvm.aarch64.crc32cx(i32, i64)
+declare i32 @all(i32, i32, i64)
+}
+g = import generic
+func @all {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %x:llvm<i64>):
+    %CRC32B:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.aarch64.crc32b", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    %CRC32H:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.aarch64.crc32h", function_type=llvm<"i32 (i32, i32)">] %CRC32B, %b, %1
+    %CRC32W:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.aarch64.crc32w", function_type=llvm<"i32 (i32, i32)">] %CRC32H, %b, %2
+    %CRC32X:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.aarch64.crc32x", function_type=llvm<"i32 (i32, i64)">] %CRC32W, %x, %3
+    %CRC32CB:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.aarch64.crc32cb", function_type=llvm<"i32 (i32, i32)">] %CRC32X, %b, %4
+    %CRC32CH:llvm<i32>, %6:state = g.builtin_call [callee_name="llvm.aarch64.crc32ch", function_type=llvm<"i32 (i32, i32)">] %CRC32CB, %b, %5
+    %CRC32CW:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.aarch64.crc32cw", function_type=llvm<"i32 (i32, i32)">] %CRC32CH, %b, %6
+    %CRC32CX:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.aarch64.crc32cx", function_type=llvm<"i32 (i32, i64)">] %CRC32CW, %x, %7
+    g.return
+    > ^exit %8, %CRC32CX
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// all:
+// 	.cfi_startproc
+// 	crc32b	w0, w0, w1
+// 	crc32h	w0, w0, w1
+// 	crc32w	w0, w0, w1
+// 	crc32x	w0, w0, x2
+// 	crc32cb	w0, w0, w1
+// 	crc32ch	w0, w0, w1
+// 	crc32cw	w0, w0, w1
+// 	crc32cx	w0, w0, x2
+// 	ret
+// 	.cfi_endproc
+// ```

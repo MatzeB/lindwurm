@@ -88,6 +88,14 @@ from .gen.instructions import (
     I_BICXrs,
     I_CLZWr,
     I_CLZXr,
+    I_CRC32Brr,
+    I_CRC32CBrr,
+    I_CRC32CHrr,
+    I_CRC32CWrr,
+    I_CRC32CXrr,
+    I_CRC32Hrr,
+    I_CRC32Wrr,
+    I_CRC32Xrr,
     I_EONWrs,
     I_EONXrs,
     I_EORWri,
@@ -424,10 +432,24 @@ TLS_LENGTHS: Mapping[OperationName, int] = frozendict(
     {THREAD_POINTER: 1, TLS_IE: 2, TLS_LE: 2, TLSDESC_CALLSEQ: 4, TLV_CALL: 4}
 )
 
+CRC32: Mapping[str, MIOperationName] = frozendict(
+    {
+        "llvm.aarch64.crc32b": I_CRC32Brr,
+        "llvm.aarch64.crc32h": I_CRC32Hrr,
+        "llvm.aarch64.crc32w": I_CRC32Wrr,
+        "llvm.aarch64.crc32x": I_CRC32Xrr,
+        "llvm.aarch64.crc32cb": I_CRC32CBrr,
+        "llvm.aarch64.crc32ch": I_CRC32CHrr,
+        "llvm.aarch64.crc32cw": I_CRC32CWrr,
+        "llvm.aarch64.crc32cx": I_CRC32CXrr,
+    }
+)
+
 # No ordinary loads, stores, calls or implicit flag traffic. TLS_IE
 # reads only a fixed offset in the GOT.
 PURE = frozenset(
     (
+        *CRC32.values(),
         I_ADRP,
         THREAD_POINTER,
         TLS_IE,
