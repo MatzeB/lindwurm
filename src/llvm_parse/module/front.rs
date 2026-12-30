@@ -253,6 +253,17 @@ fn optional_alignment(p: &mut Parser<'_>) -> PResult<(Option<u64>, bool)> {
     Ok((Some(alignment_value(p)?), false))
 }
 
+/// Missing alignment on a read-modify-write defaults to the store
+/// size of the whole value, including all lanes of elementwise operations.
+fn default_atomic_alignment(graph: &Module, ty: TypeRef) -> Option<u64> {
+    let types = graph.types();
+    graph
+        .data_layout()
+        .store_size(types, &types[ty])
+        .ok()
+        .filter(|size| size.is_power_of_two())
+}
+
 /// A `label %name` operand.
 fn label<'a>(p: &mut Parser<'a>, graph: &mut Module, what: &str) -> PResult<TypedOperand<'a>> {
     let operand = typed_value(p, graph)?;
@@ -1270,7 +1281,7 @@ fn operation<'a>(
                 success: orderings[0],
                 failure: orderings[1],
                 sync_scope: None,
-                alignment,
+                alignment: alignment.or_else(|| default_atomic_alignment(graph, new.0)),
             });
             (Some(result), smallvec![pointer, old, new])
         }
@@ -1313,7 +1324,7 @@ fn operation<'a>(
                     sync_scope: None,
                     elementwise,
                 },
-                alignment,
+                alignment: alignment.or_else(|| default_atomic_alignment(graph, value.0)),
             });
             (Some(value.0), smallvec![pointer, value])
         }

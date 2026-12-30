@@ -10,6 +10,6 @@ entry:
 define <2 x float> @elementwise(ptr %p, <2 x float> %v) {
 entry:
   %loaded = load atomic elementwise <2 x float>, ptr %p monotonic, align 4
-  %old = atomicrmw elementwise fadd ptr %p, <2 x float> %v seq_cst
+  %old = atomicrmw elementwise fadd ptr %p, <2 x float> %v seq_cst, align 8
   ret <2 x float> %old
 }

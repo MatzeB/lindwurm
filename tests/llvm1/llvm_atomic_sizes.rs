@@ -208,3 +208,25 @@ fn atomic_size_queries_bind_aliases_and_reject_foreign_or_non_scalar_types() {
         );
     }
 }
+
+#[test]
+fn default_atomic_alignment_uses_the_whole_store_size() {
+    let source = r#"define void @f(ptr %p, ptr %q, <2 x float> %v) {
+        %a = cmpxchg ptr %p, ptr %q, ptr null seq_cst monotonic, !note !0
+        %b = atomicrmw add ptr %p, i32 1 seq_cst
+        %c = atomicrmw elementwise fadd ptr %p, <2 x float> %v seq_cst
+        %d = atomicrmw xchg ptr %p, i32 2 seq_cst, align 8
+        ret void
+    }
+    !0 = !{}"#;
+    let module = llvm_parse::parse_module(source).unwrap();
+    let text = llvm_print::print_module(&module).unwrap();
+    for expected in [
+        "ptr null seq_cst monotonic, align 8, !note",
+        "i32 1 seq_cst, align 4",
+        "<2 x float> %v seq_cst, align 8",
+        "i32 2 seq_cst, align 8",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
