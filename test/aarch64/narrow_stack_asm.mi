@@ -1,0 +1,58 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @sink(i64, i64, i64, i64, i64, i64, i64, i64, i1 zeroext, i7 signext, i12 zeroext, i24 signext, i36 zeroext)
+declare void @narrow_stack(i64) nounwind
+}
+g = import generic
+func @narrow_stack {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [5]
+    %6:llvm<i64> = g.iconst [6]
+    %7:llvm<i64> = g.iconst [7]
+    %8:llvm<i64> = g.iconst [8]
+    %a:llvm<i1> = g.trunc %x
+    %b:llvm<i7> = g.trunc %x
+    %c:llvm<i12> = g.trunc %x
+    %d:llvm<i24> = g.trunc %x
+    %e:llvm<i36> = g.trunc %x
+    %9:state = g.call [argument_attributes=((), (), (), (), (), (), (), (), (Attribute(name="zeroext", argument=null, is_string=false)), (Attribute(name="signext", argument=null, is_string=false)), (Attribute(name="zeroext", argument=null, is_string=false)), (Attribute(name="signext", argument=null, is_string=false)), (Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i64, i64, i64, i64, i64, i64, i64, i64, i1, i7, i12, i24, i36)">] %sink, %1, %2, %3, %4, %5, %6, %7, %8, %a, %b, %c, %d, %e, %0
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// narrow_stack:
+// 	sub	sp, sp, #64
+// 	stp	x29, x30, [sp, #48]
+// 	add	x29, sp, #48
+// 	movz	w1, #2
+// 	movz	w2, #3
+// 	movz	w3, #4
+// 	movz	w4, #5
+// 	movz	w5, #6
+// 	movz	w6, #7
+// 	movz	w7, #8
+// 	and	w8, w0, #0x1
+// 	strb	w8, [sp]
+// 	sbfm	w8, w0, #0, #6
+// 	str	w8, [sp, #8]
+// 	and	w8, w0, #0xfff
+// 	str	w8, [sp, #16]
+// 	sbfm	w8, w0, #0, #23
+// 	str	w8, [sp, #24]
+// 	and	x0, x0, #0xfffffffff
+// 	str	x0, [sp, #32]
+// 	movz	w0, #1
+// 	bl	sink
+// 	ldp	x29, x30, [sp, #48]
+// 	add	sp, sp, #64
+// 	ret
+// ```

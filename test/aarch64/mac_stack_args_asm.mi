@@ -1,0 +1,130 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macosx14.0.0"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @g(i64, i64, i64, i64, i64, i64, i64, i64, i8 signext, i16 zeroext, i8, i32, i1 zeroext, i64, i8 signext, ptr)
+declare i32 @printf(ptr, ...)
+declare i64 @callee(i64, i64, i64, i64, i64, i64, i64, i64, i8 signext, i16 zeroext, i8, i32, i1 zeroext, i64, i8 signext, ptr) nounwind
+declare i64 @caller(i64, ptr) nounwind
+declare i32 @va(ptr, i32, i64) nounwind
+}
+g = import generic
+func @callee {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>, %i:llvm<i8>, %j:llvm<i16>, %k:llvm<i8>, %l:llvm<i32>, %m:llvm<i1>, %n:llvm<i64>, %o:llvm<i8>, %p:llvm<ptr>):
+    %1:llvm<i64>, %2:state = g.load %p, %0
+    %3:llvm<i64> = g.sext %i
+    %4:llvm<i64> = g.zext %j
+    %s1:llvm<i64> = g.add %3, %4
+    %5:llvm<i64> = g.zext %k
+    %s2:llvm<i64> = g.xor %s1, %5
+    %6:llvm<i64> = g.zext %l
+    %s3:llvm<i64> = g.add %s2, %6
+    %7:llvm<i64> = g.zext %m
+    %s4:llvm<i64> = g.xor %s3, %7
+    %s5:llvm<i64> = g.add %s4, %n
+    %8:llvm<i64> = g.sext %o
+    %s6:llvm<i64> = g.xor %s5, %8
+    %s7:llvm<i64> = g.add %s6, %1
+    g.return
+    > ^exit %2, %s7
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// _callee:
+// 	ldrb	w0, [sp]
+// 	sbfm	x0, x0, #0, #7
+// 	ldrh	w1, [sp, #2]
+// 	and	x1, x1, #0xffff
+// 	add	x0, x0, x1
+// 	ldrb	w1, [sp, #4]
+// 	and	x1, x1, #0xff
+// 	eor	x0, x0, x1
+// 	ldr	w1, [sp, #8]
+// 	mov	w1, w1
+// 	add	x0, x0, x1
+// 	ldrb	w1, [sp, #12]
+// 	and	x1, x1, #0x1
+// 	eor	x0, x0, x1
+// 	ldr	x1, [sp, #16]
+// 	add	x0, x0, x1
+// 	ldrb	w1, [sp, #24]
+// 	sbfm	x1, x1, #0, #7
+// 	eor	x0, x0, x1
+// 	ldr	x1, [sp, #32]
+// 	ldr	x1, [x1]
+// 	add	x0, x0, x1
+// 	ret
+// ```
+func @caller {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %q:llvm<ptr>):
+    %g:llvm<ptr> = g.global [@g]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [5]
+    %6:llvm<i64> = g.iconst [6]
+    %7:llvm<i64> = g.iconst [7]
+    %8:llvm<i64> = g.iconst [8]
+    %t:llvm<i8> = g.trunc %x
+    %u:llvm<i16> = g.trunc %x
+    %v:llvm<i32> = g.trunc %x
+    %w:llvm<i1> = g.trunc %x
+    %r:llvm<i64>, %9:state = g.call [argument_attributes=((), (), (), (), (), (), (), (), (Attribute(name="signext", argument=null, is_string=false)), (Attribute(name="zeroext", argument=null, is_string=false)), (), (), (Attribute(name="zeroext", argument=null, is_string=false)), (), (Attribute(name="signext", argument=null, is_string=false)), ()), function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64, i8, i16, i8, i32, i1, i64, i8, ptr)">] %g, %1, %2, %3, %4, %5, %6, %7, %8, %t, %u, %t, %v, %w, %x, %t, %q, %0
+    g.return
+    > ^exit %9, %r
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// _caller:
+// 	sub	sp, sp, #64
+// 	stp	x29, x30, [sp, #48]
+// 	add	x29, sp, #48
+// 	movz	w2, #3
+// 	movz	w3, #4
+// 	movz	w4, #5
+// 	movz	w5, #6
+// 	movz	w6, #7
+// 	movz	w7, #8
+// 	strb	w0, [sp]
+// 	strh	w0, [sp, #2]
+// 	strb	w0, [sp, #4]
+// 	str	w0, [sp, #8]
+// 	and	w8, w0, #0x1
+// 	strb	w8, [sp, #12]
+// 	str	x0, [sp, #16]
+// 	strb	w0, [sp, #24]
+// 	str	x1, [sp, #32]
+// 	movz	w0, #1
+// 	movz	w1, #2
+// 	bl	_g
+// 	ldp	x29, x30, [sp, #48]
+// 	add	sp, sp, #64
+// 	ret
+// ```
+func @va {
+  attributes nounwind
+  ^entry(%0:state, %f:llvm<ptr>, %a:llvm<i32>, %b:llvm<i64>):
+    %printf:llvm<ptr> = g.global [@printf]
+    %1:llvm<i32> = g.iconst [5]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %f, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _va:
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	str	w1, [sp]
+// 	str	x2, [sp, #8]
+// 	movz	w1, #5
+// 	str	w1, [sp, #16]
+// 	bl	_printf
+// 	ldp	x29, x30, [sp, #32]
+// 	add	sp, sp, #48
+// 	ret
+// ```

@@ -771,7 +771,11 @@ def _outgoing(ctx: Context, arg: Value, loc: StackBlock, state: Value) -> Value:
         STACK_STORE, ctx.block, _argument_slot(ctx, loc, incoming=False)
     )
     read = RegisterClassOperand(r.CLS_GPR64)
-    isel_set_or_enqueue(ctx, add_mi_operand(store, read), arg)
+    operand = add_mi_operand(store, read)
+    if g.is_selected(arg, ctx.function):
+        operand.set(arg)
+    else:
+        isel_set_or_enqueue(ctx, operand, arg)
     add_mi_operand(store, type_state, state)
     return store.add_result(type_state)
 
@@ -794,13 +798,6 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
             ctx, add_mi_operand(call, RegisterClassOperand(r.CLS_GPR64)), target
         )
     for index, (arg, reg) in enumerate(zip(g.call_arguments(op), regs, strict=True)):
-        if isinstance(reg, StackBlock):
-            state = _outgoing(ctx, arg, reg, state)
-            continue
-        constraint = boundary(ctx.source, arg, reg)
-        operand = add_mi_operand(
-            call, FixedRegisterOperand(reg, constraint.subregister_index)
-        )
         ext = next(
             (
                 a.name
@@ -809,8 +806,21 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
             ),
             None,
         )
-        if _bits(arg) < 32 and ext:
-            operand.set(_extend(ctx, arg, _bits(arg), 32, ext == "signext"))
+        bits = _bits(arg)
+        width = _width(arg)
+        if isinstance(reg, StackBlock):
+            # Extend over the actual bytes the callee can load, irrespective
+            # of the distance between neighboring argument slots.
+            if bits < reg.size * 8 and (ext or bits == 1):
+                arg = _extend(ctx, arg, bits, width, ext == "signext")
+            state = _outgoing(ctx, arg, reg, state)
+            continue
+        constraint = boundary(ctx.source, arg, reg)
+        operand = add_mi_operand(
+            call, FixedRegisterOperand(reg, constraint.subregister_index)
+        )
+        if bits < width and ext:
+            operand.set(_extend(ctx, arg, bits, width, ext == "signext"))
         else:
             isel_set_or_enqueue(ctx, operand, arg)
     dependency.set(state)

@@ -328,10 +328,16 @@ Refuse `musttail`, unsupported conventions and multi-register returns.
 Linux continues the ordinary argument sequence for unnamed arguments
 and reserves eight bytes per stack argument. Darwin packs named stack
 arguments at natural alignment. Its unnamed arguments always start on
-the stack, each in an eight-byte slot. Transfer the width of the value
-in both cases. A Darwin `va_list` points just beyond the named stack
-arguments rounded up to eight. Refuse Linux `llvm.va_start` until the
-register save area can include Q registers.
+the stack, each in an eight-byte slot. A Darwin `va_list` points just
+beyond the named stack arguments rounded up to eight. Refuse Linux
+`llvm.va_start` until the register save area can include Q registers.
+
+On both systems LLVM transfers i1 and i8 as bytes and i16 as a halfword.
+Other integers up to 32 bits use a word and wider ones a doubleword.
+This width also determines the size and alignment of Darwin named slots.
+Extend a `signext` or `zeroext` argument through the last bit stored.
+Store an unannotated i1 as zero or one. On entry use only the declared
+bits of the integer, even when the load reads a wider slot.
 
 Represent incoming arguments relative to the entry SP. Frame lowering
 adds the frame size to reach them from the body's SP. Reserve the largest

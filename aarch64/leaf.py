@@ -189,7 +189,9 @@ def _locations(
                 continue
             # The slot spacing and the width actually accessed are separate.
             bits = typ.bits if isinstance(typ, IntegerType) else 64
-            size = 1 if bits <= 8 else 2 if bits <= 16 else 4 if bits <= 32 else 8
+            # LLVM preserves i1, i8 and i16 specifically. Other short
+            # integers first legalize to a word, even on the packed ABI.
+            size = 1 if bits in (1, 8) else 2 if bits == 16 else 4 if bits <= 32 else 8
             align = size if darwin and not unnamed else 8
             offset = (offset + align - 1) & -align
             regs.append(StackBlock(offset, size, align))
