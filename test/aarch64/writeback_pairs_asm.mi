@@ -1,0 +1,140 @@
+// RUN: --start-before=aarch64.pairs.pair_aarch64_accesses --asm=body --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @first_word(ptr, i64, i64)
+declare void @last_double(ptr, i64, i64)
+declare void @far_word(ptr, i64, i64)
+declare void @not_scaled(ptr, i64, i64)
+declare void @overlap_first(ptr, i64, i64)
+declare void @overlap_second(ptr, i64, i64)
+declare void @load_first(ptr, i64, i64)
+declare void @load_second(ptr, i64, i64)
+}
+a = import aarch64
+func @first_word scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %next:a.x0 = a.SUBXri [256, 0] %p:a.x0
+    %d1:a.gpr64<sub_32>[a.x1], %d2:a.gpr64<sub_32>[a.x2], %end:state = a.LDPWi [0] %next:a.x0, %s:state
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// first_word:
+// 	.cfi_startproc
+// 	ldp	w1, w2, [x0, #-256]!
+// 	ret
+// 	.cfi_endproc
+// ```
+func @last_double scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %end:state = a.STPXi [0] %v1:a.gpr64, %v2:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [504, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// last_double:
+// 	.cfi_startproc
+// 	stp	x1, x2, [x0], #504
+// 	ret
+// 	.cfi_endproc
+// ```
+func @far_word scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %d1:a.gpr64<sub_32>[a.x1], %d2:a.gpr64<sub_32>[a.x2], %end:state = a.LDPWi [0] %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [256, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// far_word:
+// 	.cfi_startproc
+// 	ldp	w1, w2, [x0]
+// 	add	x0, x0, #256
+// 	ret
+// 	.cfi_endproc
+// ```
+func @not_scaled scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %end:state = a.STPXi [0] %v1:a.gpr64, %v2:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [12, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// not_scaled:
+// 	.cfi_startproc
+// 	stp	x1, x2, [x0]
+// 	add	x0, x0, #12
+// 	ret
+// 	.cfi_endproc
+// ```
+func @overlap_first scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %end:state = a.STPWi [0] %p:a.gpr64<sub_32>, %v2:a.gpr64<sub_32>, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [8, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// overlap_first:
+// 	.cfi_startproc
+// 	stp	w0, w2, [x0]
+// 	add	x0, x0, #8
+// 	ret
+// 	.cfi_endproc
+// ```
+func @overlap_second scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %end:state = a.STPXi [0] %v1:a.gpr64, %p:a.gpr64, %p:a.x0, %s:state
+    %next:a.x0 = a.ADDXri [16, 0] %p:a.x0
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// overlap_second:
+// 	.cfi_startproc
+// 	stp	x1, x0, [x0]
+// 	add	x0, x0, #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_first scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %next:a.x0 = a.SUBXri [8, 0] %p:a.x0
+    %d1:a.gpr64<sub_32>[a.x0], %d2:a.gpr64<sub_32>[a.x2], %end:state = a.LDPWi [0] %next:a.x0, %s:state
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// load_first:
+// 	.cfi_startproc
+// 	sub	x0, x0, #8
+// 	ldp	w0, w2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_second scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %p:a.x0, %v1:a.x1, %v2:a.x2, %lr:a.lr):
+    %next:a.x0 = a.SUBXri [16, 0] %p:a.x0
+    %d1:a.x1, %d2:a.x0, %end:state = a.LDPXi [0] %next:a.x0, %s:state
+    a.RET %lr:a.lr
+    > ^exit %end, %lr
+  ^exit(%s1:state, %ra:a.lr):
+}
+// ```output
+// load_second:
+// 	.cfi_startproc
+// 	sub	x0, x0, #16
+// 	ldp	x1, x0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

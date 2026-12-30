@@ -90,16 +90,18 @@ beyond the search distance or across an aliasing access are not formed.
 ## Updating the base register
 
 After pairing, fold an in-place 64-bit ADD or SUB immediate into a
-single transfer. With an update after the transfer, offset zero means
+single transfer or pair. With an update after it, offset zero means
 post-indexing and an offset equal to the update means pre-indexing.
 An earlier update whose result feeds the transfer at offset zero gives
-pre-indexing too. The signed byte displacement must fit nine bits.
+pre-indexing too. Use the instruction's own displacement check. Singles
+take signed nine-bit byte offsets. Pairs take a signed seven-bit offset
+in units of one register, four or eight bytes.
 Leave symbols, volatile transfers and flag-setting arithmetic alone.
 
 Search up to 20 instructions either way in the block. The first read,
 definition or clobber of the base in each direction ends the search.
 Only an update of that exact SSA value in the same register qualifies.
-The data register must be disjoint from the base even when encoded as W,
+Each data register must be disjoint from the base even when encoded as W,
 since overlap with writeback is unpredictable. Exclude SP, FP and LR
 to keep the frame and return address rules unchanged.
 

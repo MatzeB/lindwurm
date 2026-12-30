@@ -7,7 +7,7 @@ place of the first or the second; both search directions stop after
 pair needs distinct registers. Between the two, no conflicting memory
 access and no write of a moved operand's register or read or write of
 a moved result's register. The state operands order the pair with what
-came before either access. Then fold in-place address updates into single
+came before either access. Then fold in-place updates into single or paired
 transfers without moving the access or changing its state. Frame saves
 and restores stay as they are for unwinding. See doc/aarch64_pairs.md.
 """
@@ -37,7 +37,7 @@ from mir.registers import assigned_register
 from .gen import instructions as i
 from .gen import registers as r
 from .memory import WRITEBACK_FORMS
-from .operands import MemoryProperties
+from .operands import ImmediateOperand, MemoryProperties
 
 # llc's aarch64-load-store-scan-limit.
 SEARCH_LIMIT = 20
@@ -532,7 +532,9 @@ def _writeback(
             if op.block is INVALID_BLOCK or not ((_reads(op) | _writes(op)) & units):
                 continue
             amount = _update(op)
-            if not amount or not -256 <= amount <= 255:
+            displacement = pre.OP_offset
+            assert isinstance(displacement, ImmediateOperand)
+            if not amount or not displacement.accepts(amount):
                 break
             if assigned_register(op.results[0]) is not register:
                 break

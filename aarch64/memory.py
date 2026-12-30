@@ -64,7 +64,15 @@ WRITEBACK_FORMS = {
     for forms, pre, post in _WRITEBACK
     for name in (forms.scaled, forms.unscaled)
 }
-POST_INDEXED = frozenset((i.I_LDPXpost, *(post for _, _, post in _WRITEBACK)))
+WRITEBACK_FORMS.update(
+    {
+        i.I_LDPXi: (i.I_LDPXpre, i.I_LDPXpost),
+        i.I_STPXi: (i.I_STPXpre, i.I_STPXpost),
+        i.I_LDPWi: (i.I_LDPWpre, i.I_LDPWpost),
+        i.I_STPWi: (i.I_STPWpre, i.I_STPWpost),
+    }
+)
+POST_INDEXED = frozenset(post for _, post in WRITEBACK_FORMS.values())
 
 # Assembly prints the shift in bits, the instruction stores one scale bit.
 INDEX_SHIFT = {
