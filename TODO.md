@@ -77,6 +77,12 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   and a destination subregister on the instruction definition. Check
   ties in the verifier and allocator, then replace the special emission
   of `SETCC32r` (doc/mir_syntax.md, doc/false_dependencies.md).
+- `value_extension()` takes a narrow constant's carrier to hold its signed
+  value, as x86 materializes it; AArch64's `_constant` masks it to the
+  source bits. Nothing on AArch64 relies on the generic declarations yet
+  (its selection extends compare operands again, and its carrier
+  analysis asks the target), but a block argument fed by a negative
+  constant declares SIGN there. Materialize signed or let the target say.
 
 ## Backend coverage and next steps
 

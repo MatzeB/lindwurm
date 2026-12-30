@@ -558,14 +558,16 @@ def legalize_scalar_operations(
     )
 
 
-def _meet(first: Extension | None, second: Extension | None) -> Extension | None:
-    """What two extensions of one source width both hold; `_ANY` holds
+def meet_extensions(
+    first: Extension | None, second: Extension | None
+) -> Extension | None:
+    """What two extensions of one source width both hold; `ANY_EXTENSION` holds
     whatever the other does."""
     if first is None or second is None:
         return None
-    if first is _ANY:
+    if first is ANY_EXTENSION:
         return second
-    if second is _ANY:
+    if second is ANY_EXTENSION:
         return first
     if first.kind is second.kind or second.kind is ExtensionKind.BOTH:
         kind = first.kind
@@ -578,7 +580,7 @@ def _meet(first: Extension | None, second: Extension | None) -> Extension | None
     )
 
 
-def _extends(argument: Value) -> bool:
+def may_declare_extension(argument: Value) -> bool:
     """Whether a block argument could declare an extension: a narrow integer
     carrier that its edges set, not the function's interface or what the
     unwinder sets."""
@@ -597,7 +599,7 @@ def _extends(argument: Value) -> bool:
 
 
 # What an argument holds before any edge has said: anything, the top.
-_ANY = Extension(ExtensionKind.BOTH, 0, 1 << 30)
+ANY_EXTENSION = Extension(ExtensionKind.BOTH, 0, 1 << 30)
 
 
 def declare_argument_extensions(function: MIFunction) -> bool:
@@ -610,9 +612,9 @@ def declare_argument_extensions(function: MIFunction) -> bool:
         for block in function.blocks
         if block is not function.exit()  # the function's results
         for argument in block.arguments
-        if _extends(argument)
+        if may_declare_extension(argument)
     ]
-    solved: dict[Value, Extension | None] = dict.fromkeys(arguments, _ANY)
+    solved: dict[Value, Extension | None] = dict.fromkeys(arguments, ANY_EXTENSION)
     pending = list(reversed(arguments))
     while pending:
         argument = pending.pop()
@@ -621,7 +623,7 @@ def declare_argument_extensions(function: MIFunction) -> bool:
         typ = argument.type
         assert isinstance(typ, LegalizedScalarType)
         assert isinstance(typ.source_type, IntegerType)
-        held: Extension | None = _ANY
+        held: Extension | None = ANY_EXTENSION
         for edge in block.ins:
             value = edge.operands[argument.number].value
             extension = solved[value] if value in solved else value_extension(value)
@@ -630,7 +632,7 @@ def declare_argument_extensions(function: MIFunction) -> bool:
                 typ.source_type.bits,
             ):
                 extension = None
-            held = _meet(held, extension)
+            held = meet_extensions(held, extension)
         if held != solved[argument]:
             solved[argument] = held
             pending.extend(
@@ -645,7 +647,7 @@ def declare_argument_extensions(function: MIFunction) -> bool:
         assert isinstance(typ, LegalizedScalarType)
         assert isinstance(typ.source_type, IntegerType)
         extension = solved[argument]
-        if extension is _ANY:
+        if extension is ANY_EXTENSION:
             extension = None  # nothing reaches it
         if extension is not None:
             extension = replace(extension, source_bits=typ.source_type.bits)

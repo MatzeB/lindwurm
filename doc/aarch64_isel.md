@@ -270,6 +270,23 @@ rotate count when it preserves all those bits. Mask the count for i1
 through i4 because the higher bits of an argument or a truncated value
 can be arbitrary. Explicit return attributes can also require an extension.
 
+An extension changes nothing where the carrier already holds the value
+extended. Selection asks `isel/carrier_extensions.py` at its first
+extension of a function: what each narrow carrier holds above its source
+bits, from what the AArch64 instruction of each operation leaves there.
+LDRB and LDRH clear the register unless a sole sext reader turns them into
+LDRSB or LDRSH. Compares and right shifts clear it, and a constant
+narrower than a word is materialized masked to its source bits. Then
+AND, ORR, EOR, CSEL and the extensions follow by their formula on whole
+registers, and block arguments meet their edges, solved from the top.
+An operand constant counts by what both its signed and its masked form
+hold, since CSINV makes -1 and a logical immediate can be encoded from
+the signed value. Nothing is declared in a type, so no generic rewrite has
+anything to keep true; the question comes after the last one. llc keeps
+the same facts in ComputePHILiveOutRegInfo() and the known bits of its
+selection DAG. x86 answers it after selection on machine instructions
+(x86/extension_analysis.py).
+
 The shared switch planner builds comparisons, branches, bit tests and
 jump tables (see "Jump tables") before the target check. Use LLVM's
 default bit-test limits within a 64-bit word. One, two or three targets

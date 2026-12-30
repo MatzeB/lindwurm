@@ -13,9 +13,10 @@ from isel import matchers as g
 from isel.alloca_lifetime import reachable_states, scoped_lifetime
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
+from isel.carrier_extensions import carrier_extensions
 from isel.carry_chain import CARRY_OPERATIONS, chained_carry
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
-from isel.extensions import ExtensionKind
+from isel.extensions import Extension, ExtensionKind
 from isel.generic_ext_ops import (
     I_AddCarry,
     I_BitTest,
@@ -147,6 +148,59 @@ class Context(ISelContext):
     )
     wide_flags: dict[Operation, Value] = field(default_factory=dict, repr=False)
     source_states: set[Value] | None = field(default=None, repr=False)
+    # What narrow carriers of the source hold above their source bits
+    # (isel/carrier_extensions.py), solved at the first question.
+    carriers: dict[Value, Extension] | None = field(default=None, repr=False)
+
+
+def _produced(op: Operation) -> Extension | None:
+    """What the selected instruction of `op` leaves above the source bits of
+    its narrow result (isel/carrier_extensions.py)."""
+    if op.name is ops.I_Load:
+        return _load_extension(op)
+    value = op.results[0]
+    if op.name is ops.I_IConst and _bits(value) < 32:
+        # `_constant` masks a constant narrower than a word to its source
+        # bits, where `value_extension()` assumes the signed value.
+        bits = g.integer_bits(value)
+        number = g.int_constant(value)
+        assert number is not None
+        masked = number & ((1 << bits) - 1)
+        kind = ExtensionKind.ZERO if masked >> (bits - 1) else ExtensionKind.BOTH
+        return Extension(kind, bits, _width(value))
+    if _selection_clears(value):
+        return Extension(ExtensionKind.ZERO, g.integer_bits(value), _width(value))
+    return None
+
+
+def _load_extension(op: Operation) -> Extension | None:
+    """What a narrow load leaves above its source bits, as `_transfer`
+    selects it: LDRB or LDRH clear the register, unless the load is ordered,
+    rounded (i7 in a byte), declared signed, or its only reader is a sext
+    that LDRSB or LDRSH takes in."""
+    access = op.props(ops.LoadProperties)
+    data = op.results[0]
+    bits = g.integer_bits(data)
+    if (
+        bits not in (8, 16)
+        or (access.memory_bits or bits) != bits
+        or access.extension is ExtensionKind.SIGN
+        or access.ordering
+        not in (None, AtomicOrdering.UNORDERED, AtomicOrdering.MONOTONIC)
+    ):
+        return None
+    if len(data.uses) == 1:
+        (use,) = data.uses
+        if isinstance(use, OpOperand) and use.owner.name is ops.I_SExt:
+            return None
+    return Extension(ExtensionKind.ZERO, bits, _width(data))
+
+
+def _carrier(ctx: Context, value: Value) -> Extension | None:
+    """What the carrier of narrow `value` holds above its source bits."""
+    if ctx.carriers is None:
+        ctx.carriers = carrier_extensions(ctx.source, _produced)
+    return ctx.carriers.get(value)
 
 
 def _bits(value: Value) -> int:
@@ -697,6 +751,10 @@ def _binary(ctx: Context, op: Operation) -> Value:
 
 
 def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) -> Value:
+    held = _carrier(ctx, source)
+    kind = ExtensionKind.SIGN if signed else ExtensionKind.ZERO
+    if held is not None and held.source_bits == bits and held.covers(kind, width):
+        return source
     if signed:
         name = i.I_SBFMWri if width == 32 else i.I_SBFMXri
         return _instruction(ctx, name, source, immr=0, imms=bits - 1)
@@ -715,8 +773,17 @@ def _writes_w(source: Value) -> bool:
     )
 
 
-def _clears_high_bits(value: Value) -> bool:
+def _clears_high_bits(ctx: Context, value: Value) -> bool:
     """Whether selection clears all bits above the logical width."""
+    held = _carrier(ctx, value)
+    return (
+        held is not None and held.covers(ExtensionKind.ZERO, _width(value))
+    ) or _selection_clears(value)
+
+
+def _selection_clears(value: Value) -> bool:
+    """Whether the instruction selected for `value` itself clears the bits
+    above its logical width."""
     if value.owner.name in (ops.I_ICmp, ops.I_LShr):
         # A constant shift extracts up to the logical high bit. A variable
         # shift clears padding on its input before shifting.
@@ -744,7 +811,7 @@ def _clears_high_bits(value: Value) -> bool:
 def _cast(ctx: Context, op: Operation) -> Value | Forward:
     (source,) = g.data_inputs(op)
     dest = op.results[0]
-    if op.name is ops.I_ZExt and _clears_high_bits(source):
+    if op.name is ops.I_ZExt and _clears_high_bits(ctx, source):
         return Forward(source)
     if op.name in (ops.I_Trunc, ops.I_PtrToInt):
         return Forward(source)
@@ -1172,7 +1239,7 @@ def _carry_in(ctx: Context, link: Operation, carry: Value) -> Value | None:
     ):
         lhs, rhs = g.data_inputs(compare)
         return _flags(_instruction(ctx, i.I_SUBSXrs, lhs, rhs, shift=0))
-    if not _clears_high_bits(carry):
+    if not _clears_high_bits(ctx, carry):
         # N:immr:imms = 0 encodes the mask 1 at word width.
         carry = _instruction(ctx, i.I_ANDWri, carry, imm=0)
     if subtract:

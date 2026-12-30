@@ -103,11 +103,10 @@ func @guard {
 // 	ldr	w1, [x1]
 // 	cmp	w1, #5
 // 	cset	w0, hi
-// 	b	.LBB3_3
+// 	ret
 // .LBB3_2:
 // 	mov	w0, wzr
 // .LBB3_3:
-// 	and	w0, w0, #0x1
 // 	ret
 // 	.cfi_endproc
 // ```

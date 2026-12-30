@@ -93,7 +93,6 @@ func @two_mixed {
 // 	ccmp	w3, #4, #4, lt
 // 	cset	w1, gt
 // 	orr	w0, w0, w1
-// 	and	w0, w0, #0x1
 // 	ret
 // 	.cfi_endproc
 // ```

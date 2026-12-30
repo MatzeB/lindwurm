@@ -93,7 +93,7 @@ func @edge {
 // 	mov	w0, wzr
 // 	mov	w2, w0
 // .LBB1_4:
-// 	and	w0, w2, #0x1
+// 	mov	w0, w2
 // 	ret
 // 	.cfi_endproc
 // ```
