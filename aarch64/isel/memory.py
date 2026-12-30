@@ -94,6 +94,7 @@ from .jump_tables import (
     JumpTableReference,
 )
 from .matchers import _bits, _width
+from .memory_calls import is_q_copy
 from .pages import direct_page
 
 
@@ -439,7 +440,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     load = op.name is I_Load
     data = op.results[0] if load else op.operands[0].value
     access = op.props(MemoryAccessProperties)
-    bits = access.memory_bits or _bits(data)
+    bits = 128 if is_q_copy(data) else access.memory_bits or _bits(data)
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
     alignment = access.align or ctx.source.data_layout.abi_alignment(g.value_type(data))
@@ -459,7 +460,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     # single local user here, without changing the width of the access.
     dest = data
     signed = load and op.props(LoadProperties).extension is ExtensionKind.SIGN
-    if load and bits == _bits(data) and len(data.uses) == 1:
+    if load and bits != 128 and bits == _bits(data) and len(data.uses) == 1:
         (use,) = data.uses
         if isinstance(use, OpOperand) and use.owner.name in (I_SExt, I_ZExt):
             dest = use.owner.results[0]

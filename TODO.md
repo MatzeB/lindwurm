@@ -90,6 +90,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 
 ## Backend coverage and next steps
 
+- Preserve alias scopes and tbaa.struct on memory builtins and their expanded
+  accesses where valid. Check the resulting code on both targets.
+
 - Try object offset bounds on x86 over the full corpus. The quick sample
   gave identical assembly in 172 compiles (doc/memory_disambiguation.md).
 

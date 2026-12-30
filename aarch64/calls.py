@@ -29,7 +29,7 @@ from .operands import ImmediateOperand
 
 # BL and BLR may clobber all volatile GPRs. LR has an explicit definition.
 # Both ordinary calling conventions preserve only the low units of V8-V15.
-SAVED_D = r.CLS_FPR64.members[8:16]
+SAVED_D = r.D_REGISTERS[8:16]
 _CLOBBERS = r.R_NZCV.register_units | r.FP_UNITS
 for _reg in SAVED_D:
     _CLOBBERS &= ~_reg.register_units

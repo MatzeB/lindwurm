@@ -83,7 +83,7 @@ def _clobber(name: str) -> int:
         index = int(name[1:])
         if index < 32 and name[1:] == str(index):
             # All spellings kill V and its extension through Z.
-            return 0b111 * r.CLS_FPR64.members[index].register_units
+            return 0b111 * r.D_REGISTERS[index].register_units
     reg = _register(name)
     if reg is r.R_SP:
         raise RefusedInputError("inline asm clobber of sp")

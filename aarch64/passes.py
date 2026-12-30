@@ -87,7 +87,7 @@ from .isel.boundary import split_aarch64_boundaries, split_aarch64_call
 from .isel.dynamic_stack import lower_aarch64_allocas
 from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .isel.matchers import native_funnel
-from .isel.memory_calls import lower_aarch64_memory_calls
+from .isel.memory_calls import COPY_TYPE, lower_aarch64_memory_calls
 from .isel.overflow import OVERFLOW_REWRITES
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
@@ -148,6 +148,10 @@ def _constant_expression(ctx: GenericRewriteContext, op: Operation) -> bool:
 def _split_memory(ctx: GenericRewriteContext, op: Operation) -> bool:
     data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
     typ = g.value_type(data)
+    if typ == COPY_TYPE:
+        raise RefusedInputError(
+            f"@{ctx.function.name}: unsupported AArch64 input <16 x i8>"
+        )
     if (
         not isinstance(typ, IntegerType)
         or typ.bits > 64

@@ -16,6 +16,8 @@ from isel.generic_ops import (
     I_BuiltinCall,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
+    I_Load,
+    I_Store,
     LegalizedScalarType,
     LLVMValueType,
 )
@@ -44,6 +46,7 @@ from ..gen import registers as r
 from ..policy import AArch64Policy
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
+from .memory_calls import is_q_copy
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -106,9 +109,10 @@ def _width(
     )
 
 
-def check_leaf_types(function: MIFunction, *, wide: bool = False) -> None:
-    """Leave no vectors or wide values for the scalar stages; `wide`, before
-    wide integer lowering, accepts the integers it lowers."""
+def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
+    """Return whether selection needs the FP bank. Only opaque copies
+    can carry Q values. Before wide integer lowering, allow its inputs."""
+    needs_fp = False
     for block in function.blocks:
         for arg in block.arguments:
             if arg.type is not type_state:
@@ -117,6 +121,13 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> None:
             if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 # Each direct output has its own constraint.
                 continue
+            if op.name is I_Load and is_q_copy(op.results[0]):
+                needs_fp = True
+                assert all(
+                    isinstance(u, OpOperand) and u.owner.name is I_Store
+                    for u in op.results[0].uses
+                )
+                continue
             if op.name is I_AtomicCmpXchg:
                 # Its old value and success, which selection takes apart.
                 _width(function, op.name.name, op.operands[1].value, wide=wide)
@@ -124,6 +135,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> None:
             for value in op.results:
                 if value.type is not type_state and not only_without_code(value):
                     _width(function, op.name.name, value, wide=wide)
+    return needs_fp
 
 
 def only_without_code(value: Value) -> bool:

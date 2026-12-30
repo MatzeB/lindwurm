@@ -18,10 +18,10 @@ shared code and a separate decision.
 
 ## Candidates
 
-Two loads or two stores of four or eight bytes (LDR, LDUR, STR, STUR of W
-or X), off the same base value, at adjacent offsets whose lower one the
+Two loads or two stores of four, eight or sixteen bytes (LDR, LDUR, STR,
+STUR of W, X or Q), off the same base value, at adjacent offsets whose lower one the
 pair reaches: a signed seven-bit multiple of the width, -512 to 504 bytes
-for X, -256 to 252 for W. Two sign-extending word loads (LDRSW or
+for X, -256 to 252 for W and -1024 to 1008 for Q. Two sign-extending word loads (LDRSW or
 LDURSW) take LDPSW with X results and the W displacement range, also
 with writeback. Never pair one with a zero-extending load.
 The same base value means the base register is

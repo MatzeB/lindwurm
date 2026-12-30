@@ -187,6 +187,7 @@ from .memory import (
     _protect_stack,
     _transfer,
 )
+from .memory_calls import is_q_copy
 from .overflow import OVERFLOW_BIT
 from .tail_calls import find_tail_calls
 
@@ -230,11 +231,11 @@ def _variadic(function: MIFunction) -> bool:
     )
 
 
-def _check_leaf(function: MIFunction, *, before_legalization: bool) -> int:
+def _check_leaf(function: MIFunction, *, before_legalization: bool) -> tuple[int, bool]:
     """Reject unsupported consumers before their address or global operands.
     Collect asm clobbers for the ABI while checking constraints. A
     standalone selection may have skipped the earlier check."""
-    check_leaf_types(function, wide=before_legalization)
+    needs_fp = check_leaf_types(function, wide=before_legalization)
     order = definition_order(function.blocks)
     clobbers = 0
     for block in function.blocks[:-1]:
@@ -243,7 +244,7 @@ def _check_leaf(function: MIFunction, *, before_legalization: bool) -> int:
                 clobbers |= constraints(op).clobbers
             else:
                 _check_operation(function, op, before_legalization)
-    return clobbers
+    return clobbers, needs_fp
 
 
 def _check_operation(
@@ -284,6 +285,8 @@ def _check_operation(
     if op.name in (I_Load, I_Store):
         access = op.props(MemoryAccessProperties)
         data = op.results[0] if op.name is I_Load else op.operands[0].value
+        if is_q_copy(data):
+            return
         bits = access.memory_bits or _bits(data)
         width = CARRIERS.memory_bits(bits) if before_legalization else bits
         if before_legalization and 64 < bits <= MAX_WIDE_BITS:
@@ -662,13 +665,13 @@ def aarch64_select_instructions(
 ) -> MIFunction:
     """Preserve the incoming dependencies of ordinary integer transfers."""
     GenericPhase.SCALAR_CARRIERS.require(source, "aarch64_select_instructions")
-    clobbers = _check_leaf(source, before_legalization=False)
+    clobbers, needs_fp = _check_leaf(source, before_legalization=False)
     if source.data_layout.index_size_bits() != 64:
         raise RefusedInputError(
             f"@{source.name}: AArch64 addresses need 64-bit indices"
         )
     convention = leaf_convention(source)
-    if clobbers & r.FP_UNITS:
+    if needs_fp or clobbers & r.FP_UNITS:
         if "fp-armv8" not in policy.features:
             raise RefusedInputError(f"@{source.name}: FP clobber without fp-armv8")
         convention.callee_saves.extend(SAVED_D)

@@ -55,16 +55,21 @@ is: `lifetime_scoped` when every access lies within its regions, and
 Frame lowering removes the markers after layout has read them.
 
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` are lowered before the
-leaf check (`aarch64/isel/memory_calls.py`). Constant sizes within llc's limits
-without NEON, 16 stores for a copy or move and 32 for a set, expand into
-loads and stores of up to 8 bytes with an overlapping last chunk, through
-the shared `isel/lower_memops.py`. The rest become calls of the C library,
-volatile ones too, as LLVM calls the library for a volatile one it does
-not expand; under `strict-align` every one stays a call. llc also expands
-a volatile one of constant size; the call is correct, only slower. With
-vector registers llc's stores cover 16 bytes and the limits double in
-bytes: revisit them with the vector work. The `.inline` variants stay
-refused.
+leaf check (`aarch64/isel/memory_calls.py`). The shared planner
+in `isel/lower_memops.py` expands up to 16 copy or move stores and
+32 fill stores. A final overlapping chunk stays within the range.
+Use Q registers for 16-byte chunks of nonconstant-source copies and
+moves when FP and NEON are enabled. Under `optsize` on ELF or `minsize`
+on either target, limit these copies to four stores. Keep scalar accesses
+for `noimplicitfloat`, Darwin fast TLS wrappers and constant sources.
+A fill still uses scalar stores. Volatile operations, strict alignment
+and sizes outside the budget take the library path.
+
+Before expansion, refuse user vector accesses. The internal `<16 x i8>`
+load has only store readers. A move joins all loads before any store.
+Use the ordinary addresses and their actual alignment, including for stack
+objects. As in llc, a Q copy next to two X stores or loads stays wide.
+Measure store forwarding on hardware before changing that choice.
 
 A frameless leaf uses the assembler's initial unwind rules for SP and
 LR. Emit `.cfi_startproc` and `.cfi_endproc` on both systems unless the

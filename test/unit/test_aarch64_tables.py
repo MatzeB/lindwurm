@@ -141,8 +141,9 @@ def test_fp_units_and_call_survival() -> None:
     assert not r.FP_UNITS & r.CLS_GPR64.register_units
     mask = CallProperties().clobbers
     units = r.FP_UNITS
-    for index, q in enumerate(r.CLS_FPR128):
-        d = r.CLS_FPR64.members[index]
+    for q in r.CLS_FPR128:
+        index = int(q.name[1:])
+        d = r.D_REGISTERS[index]
         assert get_recursive_sub_register(q, r.AArch64SubReg.dsub) is d
         for sub in (r.AArch64SubReg.bsub, r.AArch64SubReg.hsub, r.AArch64SubReg.ssub):
             low = get_recursive_sub_register(q, sub)
@@ -154,3 +155,12 @@ def test_fp_units_and_call_survival() -> None:
         preserved = d.register_units if 8 <= index < 16 else 0
         assert all_views & ~mask == preserved
     assert not units
+
+
+def test_fp_allocation_order() -> None:
+    for cls in (r.CLS_FPR32, r.CLS_FPR64, r.CLS_FPR128):
+        assert [int(reg.name[1:]) for reg in cls] == [
+            *range(8),
+            *range(16, 32),
+            *range(8, 16),
+        ]

@@ -5,7 +5,7 @@ data {
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @small(ptr, ptr, i8) nounwind
-declare void @limits(ptr, ptr) nounwind
+declare void @limits(ptr, ptr) nounwind noimplicitfloat
 declare void @volatile(ptr) nounwind
 declare void @strict(ptr) nounwind "target-features"="+strict-align"
 }
@@ -35,14 +35,14 @@ func @small {
 // 	stur	x3, [x0, #7]
 // 	str	x2, [x1]
 // 	stur	x2, [x1, #5]
-// 	ldp	x2, x3, [x1]
+// 	ldr	q0, [x1]
 // 	ldr	x1, [x1, #16]
-// 	stp	x2, x3, [x0]
+// 	str	q0, [x0]
 // 	str	x1, [x0, #16]
 // 	ret
 // ```
 func @limits {
-  attributes nounwind
+  attributes nounwind noimplicitfloat
   ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
     %1:llvm<i64> = g.iconst [128]
     %2:llvm<i1> = g.iconst [0]

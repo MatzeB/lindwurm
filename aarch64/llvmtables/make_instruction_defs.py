@@ -25,6 +25,7 @@ _MEMORY = (
     "LDRHH",
     "LDRW",
     "LDRX",
+    "LDRQ",
     "LDRSBW",
     "LDRSBX",
     "LDRSHW",
@@ -34,11 +35,12 @@ _MEMORY = (
     "STRHH",
     "STRW",
     "STRX",
+    "STRQ",
 )
 _WRITEBACK = (
     *(
         base + when
-        for base in (*_MEMORY, "STPX", "LDPX", "STPW", "LDPW", "LDPSW")
+        for base in (*_MEMORY, "STPQ", "LDPQ", "STPX", "LDPX", "STPW", "LDPW", "LDPSW")
         for when in ("pre", "post")
     ),
     "LDPDpost",
@@ -49,7 +51,7 @@ _WRITEBACK = (
 _MEMORY_OPCODES = (
     *(
         prefix + kind + suffix
-        for kind in "SDQ"
+        for kind in "SD"
         for prefix, suffix in (
             ("STR", "ui"),
             ("LDR", "ui"),
@@ -57,6 +59,8 @@ _MEMORY_OPCODES = (
             ("LDUR", "i"),
         )
     ),
+    "STPQi",
+    "LDPQi",
     "STPDi",
     "LDPDi",
     "STPXi",
@@ -337,8 +341,8 @@ def write_instruction(
             fields.append(key)
             types[key] = "PageReference"
             continue
-        if kind in ("simm7s4", "simm7s8"):
-            step = int(kind[-1])
+        if kind in ("simm7s4", "simm7s8", "simm7s16"):
+            step = int(kind.removeprefix("simm7s"))
             specs.append(f"OP_{key}=ImmediateOperand({key!r},7,{step},signed=True)")
             fields.append(key)
             continue

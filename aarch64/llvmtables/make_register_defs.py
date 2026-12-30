@@ -80,10 +80,16 @@ class AArch64SubReg(IntEnum):
         )
     print(f"REGISTER_UNITS = {tuple(units)!r}")
     print(f"FP_UNITS = {(1 << len(units)) - (1 << integer_units):#x}")
+    # ABI numbers do not follow allocation order.
+    print("D_REGISTERS = (" + "".join(f"R_D{n}," for n in range(32)) + ")")
     for name in CLASSES:
         record = data[name]
         mask = 0
         members = classes.members(name)
+        if name in _FP:
+            # Avoid paying a D save for a temporary while a volatile
+            # V register is available.
+            members = sorted(members, key=lambda m: 8 <= int(m[1:]) <= 15)
         for member in members:
             mask |= registers[member].register_units
         size = _FP.get(name) or {"i32": 32, "i64": 64}[record["RegTypes"][0]["def"]]

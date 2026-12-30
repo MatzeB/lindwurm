@@ -51,6 +51,12 @@ class AArch64Policy:
     # `"disable-tail-calls"="true"` leaves only musttail calls tail jumps
     # (isel/tail_calls.py).
     tail_calls: bool = True
+    fp_registers: bool = True
+    optimize_size: bool = False
+
+    @property
+    def neon(self) -> bool:
+        return self.fp_registers and "neon" in self.features
 
 
 # Facts on AArch64 beyond those on every target: code that ignores them is
@@ -64,8 +70,6 @@ _NO_EFFECT = FACT_FUNCTION_ATTRIBUTES | frozenset(
         "noundef",
         # llvm2mir has made the second return explicit in the CFG.
         "returns_twice",
-        # No implicit FP arithmetic. ABI saves still preserve unnamed FP args.
-        "noimplicitfloat",
     }
 )
 
@@ -73,8 +77,6 @@ _NO_EFFECT = FACT_FUNCTION_ATTRIBUTES | frozenset(
 _KNOWN_GAPS = frozenset(
     {
         "optnone",
-        "optsize",
-        "minsize",
     }
 )
 
@@ -154,11 +156,19 @@ def policy_from_attributes(
     flags = ""
     frame = "non-leaf-no-reserve"
     nounwind = uwtable = async_unwind = minimum_size = False
-    tail_calls = True
+    tail_calls = implicit = True
+    optimize_size = False
     for attr in attributes:
         key, value = attr.name, attr.argument
+        if key == "noimplicitfloat" and not attr.is_string:
+            implicit = False
+            continue
+        if key == "optsize" and not attr.is_string:
+            optimize_size = True
+            continue
         if key == "minsize" and not attr.is_string:
             minimum_size = True
+            continue
         if key in (
             "ssp",
             "sspstrong",
@@ -215,6 +225,8 @@ def policy_from_attributes(
         shared_library,
         static_guard,
         tail_calls,
+        fp_registers=implicit and "fp-armv8" in features,
+        optimize_size=minimum_size or (optimize_size and not darwin),
     )
 
 

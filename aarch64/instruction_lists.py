@@ -108,6 +108,9 @@ from .gen.instructions import (
     I_EXTRXrri,
     I_LDPDi,
     I_LDPDpost,
+    I_LDPQi,
+    I_LDPQpost,
+    I_LDPQpre,
     I_LDPSWi,
     I_LDPSWpost,
     I_LDPSWpre,
@@ -128,6 +131,11 @@ from .gen.instructions import (
     I_LDRHHroW,
     I_LDRHHroX,
     I_LDRHHui,
+    I_LDRQpost,
+    I_LDRQpre,
+    I_LDRQroW,
+    I_LDRQroX,
+    I_LDRQui,
     I_LDRSBWpost,
     I_LDRSBWpre,
     I_LDRSBWroW,
@@ -165,6 +173,7 @@ from .gen.instructions import (
     I_LDRXui,
     I_LDURBBi,
     I_LDURHHi,
+    I_LDURQi,
     I_LDURSBWi,
     I_LDURSBXi,
     I_LDURSHWi,
@@ -211,6 +220,9 @@ from .gen.instructions import (
     I_SMULHrr,
     I_STPDi,
     I_STPDpre,
+    I_STPQi,
+    I_STPQpost,
+    I_STPQpre,
     I_STPWi,
     I_STPWpost,
     I_STPWpre,
@@ -228,6 +240,11 @@ from .gen.instructions import (
     I_STRHHroW,
     I_STRHHroX,
     I_STRHHui,
+    I_STRQpost,
+    I_STRQpre,
+    I_STRQroW,
+    I_STRQroX,
+    I_STRQui,
     I_STRWpost,
     I_STRWpre,
     I_STRWroW,
@@ -240,6 +257,7 @@ from .gen.instructions import (
     I_STRXui,
     I_STURBBi,
     I_STURHHi,
+    I_STURQi,
     I_STURWi,
     I_STURXi,
     I_SUBSWri,
@@ -295,6 +313,7 @@ LOADS: Mapping[int, Forms] = frozendict(
         8: Forms(I_LDRBBui, I_LDURBBi, I_LDRBBroW, I_LDRBBroX),
         16: Forms(I_LDRHHui, I_LDURHHi, I_LDRHHroW, I_LDRHHroX),
         32: Forms(I_LDRWui, I_LDURWi, I_LDRWroW, I_LDRWroX),
+        128: Forms(I_LDRQui, I_LDURQi, I_LDRQroW, I_LDRQroX),
         64: Forms(I_LDRXui, I_LDURXi, I_LDRXroW, I_LDRXroX),
     }
 )
@@ -303,6 +322,7 @@ STORES: Mapping[int, Forms] = frozendict(
         8: Forms(I_STRBBui, I_STURBBi, I_STRBBroW, I_STRBBroX),
         16: Forms(I_STRHHui, I_STURHHi, I_STRHHroW, I_STRHHroX),
         32: Forms(I_STRWui, I_STURWi, I_STRWroW, I_STRWroX),
+        128: Forms(I_STRQui, I_STURQi, I_STRQroW, I_STRQroX),
         64: Forms(I_STRXui, I_STURXi, I_STRXroW, I_STRXroX),
     }
 )
@@ -319,6 +339,8 @@ SIGNED_LOADS: Mapping[tuple[int, int], Forms] = frozendict(
 # The scaled and unscaled base-plus-immediate forms share the same
 # pre/post-indexed variants.
 _SINGLE_WRITEBACK = (
+    (LOADS[128], I_LDRQpre, I_LDRQpost),
+    (STORES[128], I_STRQpre, I_STRQpost),
     (LOADS[8], I_LDRBBpre, I_LDRBBpost),
     (LOADS[16], I_LDRHHpre, I_LDRHHpost),
     (LOADS[32], I_LDRWpre, I_LDRWpost),
@@ -341,6 +363,8 @@ WRITEBACK_FORMS: Mapping[OperationName, tuple[MIOperationName, MIOperationName]]
                 for forms, pre, post in _SINGLE_WRITEBACK
                 for name in (forms.scaled, forms.unscaled)
             },
+            I_LDPQi: (I_LDPQpre, I_LDPQpost),
+            I_STPQi: (I_STPQpre, I_STPQpost),
             I_LDPXi: (I_LDPXpre, I_LDPXpost),
             I_STPXi: (I_STPXpre, I_STPXpost),
             I_LDPWi: (I_LDPWpre, I_LDPWpost),
@@ -373,7 +397,7 @@ PAIRED: Mapping[OperationName, tuple[bool, int, MIOperationName]] = frozendict(
     {
         **{
             name: (True, bits // 8, pair)
-            for bits, pair in ((64, I_LDPXi), (32, I_LDPWi))
+            for bits, pair in ((128, I_LDPQi), (64, I_LDPXi), (32, I_LDPWi))
             for name in (LOADS[bits].scaled, LOADS[bits].unscaled)
         },
         **dict.fromkeys(
@@ -382,7 +406,7 @@ PAIRED: Mapping[OperationName, tuple[bool, int, MIOperationName]] = frozendict(
         ),
         **{
             name: (False, bits // 8, pair)
-            for bits, pair in ((64, I_STPXi), (32, I_STPWi))
+            for bits, pair in ((128, I_STPQi), (64, I_STPXi), (32, I_STPWi))
             for name in (STORES[bits].scaled, STORES[bits].unscaled)
         },
     }
@@ -413,6 +437,8 @@ PLAIN_ACCESS_BYTES: Mapping[OperationName, int] = frozendict(
             for (memory, _), forms in SIGNED_LOADS.items()
             for name in (forms.scaled, forms.unscaled)
         },
+        I_LDPQi: 32,
+        I_STPQi: 32,
         I_LDPXi: 16,
         I_STPXi: 16,
         I_LDPWi: 8,
@@ -455,14 +481,14 @@ FP_LOADS = frozendict(
     {
         4: (instructions.I_LDRSui, instructions.I_LDURSi),
         8: (instructions.I_LDRDui, instructions.I_LDURDi),
-        16: (instructions.I_LDRQui, instructions.I_LDURQi),
+        16: (I_LDRQui, I_LDURQi),
     }
 )
 FP_STORES = frozendict(
     {
         4: (instructions.I_STRSui, instructions.I_STURSi),
         8: (instructions.I_STRDui, instructions.I_STURDi),
-        16: (instructions.I_STRQui, instructions.I_STURQi),
+        16: (I_STRQui, I_STURQi),
     }
 )
 
@@ -482,6 +508,7 @@ FRAME_STORES: Mapping[OperationName, int] = frozendict(
         **{name: width for width, names in FP_STORES.items() for name in names},
         I_STPXi: 16,
         I_STPWi: 8,
+        I_STPQi: 32,
         I_STPDpre: 16,
         I_STRDpre: 8,
         I_STPDi: 16,
