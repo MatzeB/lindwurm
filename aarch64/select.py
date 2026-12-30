@@ -191,7 +191,9 @@ def _inputs(
 
 def _result(op: Operation, rd: WriteRegister) -> Value:
     assert isinstance(rd.constraint, RegisterClass)
-    result = RegisterClassResult(_container(rd.constraint), rd.tied_to)
+    result = RegisterClassResult(
+        _container(rd.constraint), rd.tied_to, early_clobber=rd.early_clobber
+    )
     if rd.constraint.size_bits == 32:
         result.subregister_index = r.AArch64SubReg.sub_32
     return op.add_result(result)

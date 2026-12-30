@@ -70,16 +70,24 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type:
     if parse.dialect_imports.get(alias) != AARCH64_DIALECT.name:
         raise parse.fail(f"expected an imported AArch64 dialect in '{spelling}'")
     sub = None
-    if parse.maybe(LESS):
+    early_clobber = False
+    # `<sub_32>`, then for a result `<early_clobber>`, as the printer
+    # writes them.
+    while parse.maybe(LESS):
         name = parse.expect_name("a subregister index")
-        sub = registers.AArch64SubReg.__members__.get(name)
-        if sub is None:
-            raise parse.fail(f"unknown subregister index '{name}'")
+        if for_result and name == "early_clobber" and not early_clobber:
+            early_clobber = True
+        elif sub is None and not early_clobber:
+            sub = registers.AArch64SubReg.__members__.get(name)
+            if sub is None:
+                raise parse.fail(f"unknown subregister index '{name}'")
+        else:
+            raise parse.fail(f"unexpected '{name}' in a register constraint")
         parse.expect(GREATER)
     reg = _REGISTERS.get(member)
     if reg is not None:
         if for_result:
-            return FixedRegisterResult(reg, sub)
+            return FixedRegisterResult(reg, sub, early_clobber=early_clobber)
         return FixedRegisterOperand(reg, sub)
     cls = _CLASSES.get(member)
     if cls is None:
@@ -88,7 +96,7 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type:
         operand = RegisterClassOperand(cls)
         operand.subregister_index = sub
         return operand
-    result = RegisterClassResult(cls)
+    result = RegisterClassResult(cls, early_clobber=early_clobber)
     result.subregister_index = sub
     if parse.maybe(LBRACKET):
         assigned = parse.parse_register(sigil=False)
