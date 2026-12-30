@@ -62,7 +62,7 @@ register X18 on both systems. Reserve FP and LR for now, even though LLVM
 can allocate LR. The return convention needs the caller's LR as a fixed
 entry argument, a fixed input to RET and a value preserved through the
 exit block like other callee saves. A call clobbers LR. Frame lowering
-must be able to save FP and LR together in the frame record.
+saves FP and LR together when a frame pointer is required.
 
 ## Integer fields and constants
 
@@ -124,12 +124,12 @@ a supported ABI. Standalone MIR has the same restrictions on its triple
 and layout. The generic and machine operations in a file both have MIR
 opcode descriptions, so the namespace chooses the property syntax.
 
-## Integer leaves
+## Integer functions
 
 The pipeline in `aarch64/passes.py` starts with debug and probe detachment
 and transfer. It runs no loop strength reduction. After aggregate splitting
 and GEP expansion
-the leaf check refuses unsupported types and control flow. This establishes
+the target check refuses unsupported types and control flow. This establishes
 the vector phase. The ordinary constant, wide-integer and scalar stages
 can then use the same phase checks as other targets.
 
@@ -151,7 +151,8 @@ A W instruction allocates the containing X register and names its low
 half with `sub_32` on reads and results. The allocator can thus carry the
 whole physical value to a later X read. Every W write clears the high
 half. A truncation only forwards the value, so an extension from i32 to
-i64 after truncation or from a function argument still needs a W write.
+i64 after truncation, from an argument or from a call result still needs
+a W write.
 A W producer already provided that write. This also lets a constant
 below 2^32 use the W move sequence even when its consumer reads X.
 
@@ -303,3 +304,26 @@ unwind tables describe the body after the prologue. Asynchronous tables
 also describe each adjustment, save and restore. The block after a return
 starts with the body rules again. The Mach-O assembler can use compact
 unwind for an encodable frame and DWARF otherwise.
+
+## Integer calls
+
+BL names a symbol and BLR takes a register. Both carry the call state,
+a fixed LR definition and a clobber mask for X0 through X17 and NZCV.
+Fixed register operands carry the arguments and a fixed result carries
+the return value. The source and destination follow the same register
+assignment, including for an indirect call. An explicit `sret` pointer
+uses X8 without consuming any of X0 through X7. The callee does not
+return that pointer. Extend narrow arguments at the call when `signext`
+or `zeroext` requires it. Leave unused high bits unspecified otherwise.
+
+The incoming LR is reserved. In a function containing calls, selection
+saves it in a dedicated symbolic slot before the calls and restores it
+at each return. This splits the live range across the clobbers. Once
+the frame record takes over, remove both transfers, including the old
+reload's state dependency. A tail hint still emits a call and a return.
+Refuse `musttail`, unsupported conventions and multi-register returns.
+
+Linux passes unnamed integer arguments in the ordinary sequence.
+Darwin unnamed arguments and calls with stack arguments still need
+stack argument lowering. Refuse Linux `llvm.va_start` until the register
+save area can include Q registers.

@@ -32,6 +32,7 @@ from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
 from .branches import CONDITIONS, emits_instruction, plan_branches
+from .calls import BL, BLR, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
 from .memory import INDEX_SHIFT
@@ -126,6 +127,15 @@ def _memory(
 def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     """The first result is Rd. MOVK's tied input and NZCV are implicit."""
     name = op.name
+    if name is BLR:
+        return f"blr\t{_input(op, 1).asmname}"
+    if name is BL:
+        props = op.props(CallProperties)
+        assert props.symbol is not None
+        target = format.symbol_name(
+            props.symbol, Linkage.PRIVATE if props.private else Linkage.EXTERNAL
+        )
+        return f"bl\t{target}"
     if name is i.I_RET:
         rn = _input(op, 0)
         return "ret" if rn is r.R_LR else f"ret\t{rn.asmname}"
@@ -189,7 +199,7 @@ def aarch64_emit_function(
     unwind_table: bool,
     footer: bool = True,
 ) -> None:
-    """Write one allocated leaf with the module's symbol and section syntax."""
+    """Write one allocated function with the module's symbol and section syntax."""
     if function.stack_objects and not function.has_property(FRAME_LOWERED):
         raise RefusedInputError(f"@{function.name}: AArch64 stack frame needs lowering")
     decl = function.declaration

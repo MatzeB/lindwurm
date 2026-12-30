@@ -71,13 +71,26 @@ def test_unsupported_operation() -> None:
         )
 
 
-def test_refuse_call_before_its_address() -> None:
-    with pytest.raises(RefusedInputError, match=r"@f: .*operation call"):
-        compile_leaf("""define i32 @f() {
-  %v = call i32 @callee()
-  ret i32 %v
+def test_musttail_refused() -> None:
+    with pytest.raises(RefusedInputError, match=r"@f: .*musttail"):
+        compile_leaf("""define i32 @f(i32 %v) {
+  %r = musttail call i32 @f(i32 %v)
+  ret i32 %r
+}""")
+
+
+def test_swift_refused() -> None:
+    with pytest.raises(RefusedInputError, match=r"@f: .*swiftcc"):
+        compile_leaf("define swiftcc i64 @f(i64 %x) { ret i64 %x }")
+
+
+def test_linux_va_start_refused() -> None:
+    with pytest.raises(RefusedInputError, match=r"@var: .*va_start"):
+        compile_leaf("""define void @var(ptr %p, ...) {
+  call void @llvm.va_start.p0(ptr %p)
+  ret void
 }
-declare i32 @callee()""")
+declare void @llvm.va_start.p0(ptr)""")
 
 
 def test_no_stack_arguments() -> None:

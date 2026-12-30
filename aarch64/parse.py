@@ -24,6 +24,7 @@ from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
 from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 
+from .calls import BL, BLR, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
 from .operands import (
@@ -103,6 +104,13 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
     if name.namespace != AARCH64_DIALECT.name:
         return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
+    if name is BL:
+        parse.expect(LBRACKET)
+        private = parse.maybe_name("private")
+        parse.expect(AT)
+        symbol = SymbolName(parse.expect_name("a function symbol"))
+        parse.expect(RBRACKET)
+        return CallProperties(symbol, private)
     if name.properties_type is StackProperties:
         parse.expect(LBRACKET)
         key = parse.expect_name("stack slot")
@@ -200,6 +208,8 @@ def parse_context() -> ParseContext:
             },
             "aarch64": {
                 **_OPERATIONS,
+                BL.name: BL,
+                BLR.name: BLR,
                 STACK_LOAD.name: STACK_LOAD,
                 STACK_ADDRESS.name: STACK_ADDRESS,
                 STACK_STORE.name: STACK_STORE,

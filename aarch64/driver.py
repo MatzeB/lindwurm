@@ -1,4 +1,4 @@
-"""AArch64 integer leaves in the shared LLVM and MIR compile flow."""
+"""AArch64 integer functions in the shared LLVM and MIR compile flow."""
 
 from __future__ import annotations
 

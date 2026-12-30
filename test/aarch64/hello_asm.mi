@@ -1,0 +1,43 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@msg = private unnamed_addr constant [14 x i8] c"Hello, world!\00"
+declare i32 @puts(ptr)
+declare i32 @main() uwtable
+}
+g = import generic
+func @main {
+  attributes uwtable
+  ^entry(%0:state):
+    %puts:llvm<ptr> = g.global [@puts]
+    %msg:llvm<ptr> = g.global [@msg]
+    %i:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (ptr)">] %puts, %msg, %0
+    %2:llvm<i32> = g.iconst [0]
+    g.return
+    > ^exit %1, %2
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// main:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa_offset 16
+// 	stp	x29, x30, [sp]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	adrp	x0, .Lmsg
+// 	add	x0, x0, :lo12:.Lmsg
+// 	bl	puts
+// 	mov	w0, wzr
+// 	ldp	x29, x30, [sp]
+// 	.cfi_def_cfa wsp, 16
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #16
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```

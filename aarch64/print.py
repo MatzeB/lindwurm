@@ -12,6 +12,7 @@ from mir.mioperation import MIOperationName
 from mir_print.print import MIPrintContext, format_stack_object_name
 from mir_print.print import print_context as mir_print_context
 
+from .calls import CallProperties
 from .dialect import AARCH64_DIALECT
 from .operands import (
     ImmediateOperand,
@@ -44,6 +45,10 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
                 values.append(f"{prefix}@{format_name(value.symbol)}{suffix}")
             else:
                 values.append(str(value))
+    if isinstance(props, CallProperties) and props.symbol is not None:
+        values.append(
+            ("private " if props.private else "") + "@" + format_name(props.symbol)
+        )
     if isinstance(props, MemoryProperties):
         if props.align:
             values.append(f"align {props.align}")

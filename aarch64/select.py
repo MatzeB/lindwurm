@@ -1,4 +1,4 @@
-"""Select integer leaves from the return edge back to the entry arguments."""
+"""Select integer functions from the return edge back to the entry arguments."""
 
 from __future__ import annotations
 
@@ -8,13 +8,13 @@ from dataclasses import dataclass, field, replace
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_signature import call_argument_attributes
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import I_PtrAdd
 from isel.isel import (
     Forward,
     ISelContext,
     WorklistSSAValue,
-    isel_add_callee_save_return_operands,
     isel_begin_function,
     isel_block,
     isel_set_or_enqueue,
@@ -22,6 +22,7 @@ from isel.isel import (
 from isel.phases import GenericPhase
 from isel.simplify.predicates import swapped
 from llvm_ir.data_layout import LayoutError
+from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
@@ -57,19 +58,28 @@ from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from . import memory
+from .calls import BL, BLR, CallProperties
 from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
-from .leaf import boundary, check_leaf_types, leaf_convention
+from .leaf import boundary, call_registers, check_leaf_types, leaf_convention
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
-from .stack import STACK_ADDRESS, StackProperties
+from .stack import (
+    STACK_ADDRESS,
+    STACK_LOAD,
+    STACK_STORE,
+    StackProperties,
+    make_spill_slot,
+)
 
 
 @dataclass(slots=True)
 class Context(ISelContext):
     block: Block = field(init=False, repr=False)
     zero: Value = field(init=False, repr=False)
+    link: StackObject | None = field(default=None, repr=False)
+    saved_link: Value | None = field(default=None, repr=False)
 
 
 def _bits(value: Value) -> int:
@@ -402,10 +412,13 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
         return Forward(source)
     if op.name is ops.I_Trunc:
         return Forward(source)
-    # Truncation does not write W, and an incoming W register has
+    # Truncation does not write W. Incoming arguments and call results have
     # unspecified high bits. Every other i32 definition writes W.
     if op.name is ops.I_ZExt and g.integer_bits(source) == 32:
-        if isinstance(source.owner, Operation) and source.owner.name is not ops.I_Trunc:
+        if isinstance(source.owner, Operation) and source.owner.name not in (
+            ops.I_Trunc,
+            ops.I_Call,
+        ):
             return Forward(source)
         return _instruction(ctx, i.I_ORRWrs, None, source, shift=0)
     return _extend(
@@ -634,6 +647,12 @@ def _check_operation(
                 f"@{function.name}: unsupported AArch64 {op.name.name} {reason}"
             )
         return
+    if op.name is ops.I_BuiltinCall:
+        name = op.props(ops.BuiltinCallProperties).callee_name
+        raise RefusedInputError(f"@{function.name}: unsupported AArch64 call @{name}")
+    if op.name is ops.I_Call:
+        call_registers(function, op)
+        return
     if op.name is ops.I_Alloca:
         _fixed_slot(function, op)
         return
@@ -702,12 +721,79 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     return selected.add_result(type_state)
 
 
+def _call(ctx: Context, op: Operation, state: Value) -> Value:
+    regs = call_registers(ctx.source, op)
+    target = op.operands[0].value
+    symbol = g.payload(target)
+    if isinstance(symbol, Function):
+        call = new_mi_operation(
+            BL,
+            ctx.block,
+            CallProperties(SymbolName(symbol.name), symbol.linkage is Linkage.PRIVATE),
+        )
+    else:
+        call = new_mi_operation(BLR, ctx.block)
+    add_mi_operand(call, type_state, state)
+    if call.name is BLR:
+        isel_set_or_enqueue(
+            ctx, add_mi_operand(call, RegisterClassOperand(r.CLS_GPR64)), target
+        )
+    for index, (arg, reg) in enumerate(zip(g.call_arguments(op), regs, strict=True)):
+        constraint = boundary(ctx.source, arg, reg)
+        operand = add_mi_operand(
+            call, FixedRegisterOperand(reg, constraint.subregister_index)
+        )
+        ext = next(
+            (
+                a.name
+                for a in call_argument_attributes(op, index)
+                if a.name in ("signext", "zeroext")
+            ),
+            None,
+        )
+        if _bits(arg) < 32 and ext:
+            operand.set(_extend(ctx, arg, _bits(arg), 32, ext == "signext"))
+        else:
+            isel_set_or_enqueue(ctx, operand, arg)
+    after = call.add_result(type_state)
+    call.add_result(FixedRegisterResult(r.R_LR))
+    for result in op.results:
+        if result.type is not type_state:
+            ctx.value_map[result] = call.add_result(
+                boundary(ctx.source, result, r.R_X0)
+            )
+    return after
+
+
+def _save_link(ctx: Context) -> None:
+    """Make the reserved LR lifetime explicit before the allocator sees calls."""
+    lr = next(s.entry for s in ctx.callee_saves if assigned_register(s.entry) is r.R_LR)
+    props = StackProperties()
+    ctx.link = props.slot = make_spill_slot(lr)
+    get_stack_object_name(ctx.function, props.slot)
+    store = new_mi_operation(STACK_STORE, ctx.entry, props)
+    add_mi_operand(store, FixedRegisterOperand(r.R_LR), lr)
+    add_mi_operand(store, type_state, frame_setup(ctx.function))
+    ctx.saved_link = store.add_result(type_state)
+
+
 def _effects(ctx: Context, entry: Block, order: list[Operation]) -> dict[Value, Value]:
-    """Build the leaf's state DAG in definition order. The data inputs of
+    """Build the state DAG in definition order. The data inputs of
     every transfer use the same worklist as the returned value."""
     states = {entry.arguments[0]: ctx.block.arguments[0]}
+    if entry is ctx.source.entry() and ctx.saved_link is not None:
+        states[entry.arguments[0]] = ctx.saved_link
     for op in order:
-        if op.name is STATE_JOIN:
+        if op.name is ops.I_Call:
+            source = optional_input_state(op)
+            state = _call(
+                ctx,
+                op,
+                states[source] if source is not None else arbitrary_state(ctx.function),
+            )
+            if not any(v.type is type_state for v in op.results):
+                continue
+        elif op.name is STATE_JOIN:
             state = join_states(ctx.block, (states[o.value] for o in op.operands))
         elif op.name is ARBITRARY_STATE:
             state = arbitrary_state(ctx.function)
@@ -730,6 +816,13 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
         for saved in ctx.callee_saves
         if assigned_register(saved.entry) is r.R_LR
     )
+    if ctx.link is not None:
+        props = StackProperties()
+        props.slot = ctx.link
+        load = new_mi_operation(STACK_LOAD, ctx.block, props)
+        add_mi_operand(load, type_state, state)
+        lr = load.add_result(FixedRegisterResult(r.R_LR))
+        state = load.add_result(type_state)
     ret = new_mi_operation(i.I_RET, ctx.block)
     add_mi_operand(ret, FixedRegisterOperand(r.R_LR), lr)
     edge = ctx.block.add_successor(ctx.exit, [state])
@@ -752,7 +845,10 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
                 )
                 continue
         isel_set_or_enqueue(ctx, edge.add_operand(), source)
-    isel_add_callee_save_return_operands(ctx, edge)
+    for saved in ctx.callee_saves:
+        edge.add_operand(
+            lr if assigned_register(saved.entry) is r.R_LR else saved.entry
+        )
 
 
 def _control_flow(ctx: Context) -> None:
@@ -804,6 +900,8 @@ def aarch64_select_instructions(
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected
+    if any(op.name is ops.I_Call for b in source.blocks for op in b):
+        _save_link(ctx)
     _control_flow(ctx)
     while ctx.worklist:
         item = ctx.worklist.pop()

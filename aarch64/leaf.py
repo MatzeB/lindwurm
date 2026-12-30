@@ -1,11 +1,13 @@
-"""Check the register-only integer subset and assign AAPCS64 boundaries."""
+"""Check the integer subset and assign AAPCS64 boundaries."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 
-from ir.ir import OperationName, Value
+from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
+from isel import matchers as g
+from isel.call_signature import call_argument_attributes, call_argument_types
 from isel.calling_convention import CallingConvention
 from isel.extensions import ExtensionKind
 from isel.generic_print import type_text
@@ -14,8 +16,13 @@ from isel.legalize import (
     SCALAR_LEGALIZATION_RULES,
     ScalarLegalizationPolicy,
 )
+from llvm_ir.attributes import Attribute
+from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
+from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
+from llvm_ir.types import Type as LLVMType
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterResult
 from mir.mistate import type_state
@@ -23,6 +30,7 @@ from mir.registers import Register
 from passes.refusal import RefusedInputError
 
 from .gen import registers as r
+from .policy import AArch64Policy
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -111,50 +119,134 @@ def boundary(function: MIFunction, value: Value, reg: Register) -> FixedRegister
     return FixedRegisterResult(reg, sub)
 
 
+_ARGUMENT_ATTRIBUTES = frozenset(
+    (
+        "noundef",
+        "signext",
+        "zeroext",
+        "range",
+        "noalias",
+        "nocapture",
+        "captures",
+        "nonnull",
+        "dereferenceable",
+        "dereferenceable_or_null",
+        "readonly",
+        "writeonly",
+        "readnone",
+        "align",
+        "nofree",
+    )
+) | {"sret", "returned"}
+
+
+def _registers(
+    function: MIFunction,
+    convention: int,
+    types: tuple[LLVMType, ...],
+    result: LLVMType,
+    attributes: list[tuple[Attribute, ...]],
+) -> list[Register]:
+    if convention:
+        name = CALLING_CONVENTION_NAMES.get(convention, str(convention))
+        raise RefusedInputError(
+            f"@{function.name}: unsupported AArch64 calling convention {name}"
+        )
+    for typ in (*types, result):
+        if typ is typ_void or (
+            isinstance(typ, PointerType) and typ.address_space_id == 0
+        ):
+            continue
+        if not isinstance(typ, IntegerType) or typ.bits > 64:
+            raise RefusedInputError(
+                f"@{function.name}: unsupported ABI type {type_text(typ)}"
+            )
+    regs = []
+    ordinary = 0
+    for typ, attrs in zip(types, attributes, strict=True):
+        for attr in attrs:
+            if attr.name not in _ARGUMENT_ATTRIBUTES:
+                raise RefusedInputError(
+                    f"@{function.name}: unsupported argument attribute {attr.name}"
+                )
+        if any(attr.name == "sret" for attr in attrs):
+            if (
+                r.R_X8 in regs
+                or not isinstance(typ, PointerType)
+                or result is not typ_void
+            ):
+                raise RefusedInputError(f"@{function.name}: unsupported sret signature")
+            regs.append(r.R_X8)
+        else:
+            if ordinary == len(_ARGUMENTS):
+                raise RefusedInputError(
+                    f"@{function.name}: unsupported AArch64 stack arguments"
+                )
+            regs.append(_ARGUMENTS[ordinary])
+            ordinary += 1
+    return regs
+
+
+def call_registers(function: MIFunction, call: Operation) -> list[Register]:
+    props = g.call_properties(call)
+    if props.tail_kind is TailCallKind.MUSTTAIL:
+        raise RefusedInputError(f"@{function.name}: unsupported AArch64 musttail")
+    if props.bundles:
+        raise RefusedInputError(f"@{function.name}: unsupported call operand bundles")
+    target = g.payload(call.operands[0].value)
+    if isinstance(target, Function):
+        if target.name.startswith("llvm."):
+            raise RefusedInputError(
+                f"@{function.name}: unsupported AArch64 call @{target.name}"
+            )
+        if target.calling_convention and not props.calling_convention:
+            name = CALLING_CONVENTION_NAMES.get(
+                target.calling_convention, str(target.calling_convention)
+            )
+            raise RefusedInputError(
+                f"@{function.name}: unsupported AArch64 callee {name}"
+            )
+    types = tuple(call_argument_types(call))
+    policy = function.policy
+    if (
+        isinstance(policy, AArch64Policy)
+        and policy.darwin
+        and props.function_type.variable_arguments
+        and len(types) > len(tuple(props.function_type.parameter_types))
+    ):
+        raise RefusedInputError(
+            f"@{function.name}: unsupported variadic call arguments"
+        )
+    return _registers(
+        function,
+        props.calling_convention,
+        types,
+        props.function_type.return_type,
+        [call_argument_attributes(call, k) for k in range(len(types))],
+    )
+
+
 def leaf_convention(function: MIFunction) -> CallingConvention:
-    """Also recoverable from the entry and exit of a standalone MIR file."""
+    """X8 carries an indirect result pointer outside the argument sequence."""
     decl = function.declaration
+    args = function.entry().arguments[1:]
+    results = function.exit().arguments[1:]
     if decl is not None:
         typ = decl.value_type
         assert isinstance(typ, FunctionType)
-        if decl.calling_convention or typ.variable_arguments:
-            raise RefusedInputError(
-                f"@{function.name}: unsupported AArch64 calling convention or varargs"
-            )
-        for t in (*typ.parameter_types, typ.return_type):
-            if t is not typ_void and not isinstance(t, (IntegerType, PointerType)):
-                raise RefusedInputError(
-                    f"@{function.name}: unsupported ABI type {type_text(t)}"
-                )
-        for arg in decl.arguments:
-            for attr in arg.attributes:
-                if attr.name not in (
-                    "noundef",
-                    "signext",
-                    "zeroext",
-                    "range",
-                    "noalias",
-                    "nocapture",
-                    "captures",
-                    "nonnull",
-                    "dereferenceable",
-                    "dereferenceable_or_null",
-                    "readonly",
-                    "writeonly",
-                    "readnone",
-                    "align",
-                    "nofree",
-                ):
-                    raise RefusedInputError(
-                        f"@{function.name}: unsupported argument attribute {attr.name}"
-                    )
-    args = function.entry().arguments[1:]
-    results = function.exit().arguments[1:]
-    if len(args) > len(_ARGUMENTS) or len(results) > 1:
+        inputs = _registers(
+            function,
+            decl.calling_convention,
+            tuple(typ.parameter_types),
+            typ.return_type,
+            [a.attributes for a in decl.arguments],
+        )
+    else:
+        inputs = list(_ARGUMENTS[: len(args)])
+    if len(args) != len(inputs) or len(results) > 1:
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 stack arguments or multiple returns"
         )
-    inputs = list(_ARGUMENTS[: len(args)])
     return CallingConvention(
         arguments=inputs,
         argument_locations=list(inputs),

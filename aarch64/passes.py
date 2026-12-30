@@ -1,4 +1,4 @@
-"""Numbered integer leaf pipeline. No strength reduction before transfer."""
+"""Numbered integer pipeline. No strength reduction before transfer."""
 
 from __future__ import annotations
 

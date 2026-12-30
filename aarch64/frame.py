@@ -74,7 +74,7 @@ def _whole(value: Value) -> bool:
 
 
 _HOOKS = CalleeSaveHooks(
-    order=_ORDER,
+    order=(*_ORDER, r.R_LR),
     whole_register=_whole,
     copy_source=_copy_source,
     stored_value=lambda op: op.operands[0].value,
@@ -110,6 +110,11 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     slots = {save.register: save.slot for save in saves}
     for save in saves:
         remove_spills(spills[save.slot])
+        if save.register is r.R_LR:
+            # RET ordered the reserved LR reload through the return state.
+            # The frame restore now takes its place on the same chain.
+            for load in spills[save.slot].loads:
+                replace_uses_with(state_result(load), input_state(load))
     fp = policy.frame_pointer == "all" or (calls and policy.frame_pointer != "none")
     # A frame record always has FP first. Darwin saves complete adjacent
     # pairs for compact unwind, even if only one register of a pair is used.
@@ -120,7 +125,7 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
                 groups.append((b, a))
         groups.reverse()
     else:
-        used = list(slots)
+        used = [reg for reg in _ORDER if reg in slots]
         groups = [tuple(used[k : k + 2]) for k in range(0, len(used), 2)]
     if fp or calls:
         record = (r.R_FP, r.R_LR) if fp else (r.R_LR,)
