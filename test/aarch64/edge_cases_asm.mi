@@ -7,6 +7,7 @@ data {
 declare i64 @hop(i64, i64, i64) nounwind
 declare i64 @spare(i64, i64, i64) nounwind
 declare i64 @pair(i64, i64, i64) nounwind
+declare i64 @twins(i64, i64, i64) nounwind
 declare i64 @swap(i64, i64, i64) nounwind
 }
 a = import aarch64
@@ -136,5 +137,37 @@ func @pair scheduled registers_assigned {
 // .LBB3_2:
 // 	madd	x0, x2, x1, xzr
 // .LBB3_3:
+// 	ret
+// ```
+// Copies of one value to two registers in opposite orders.
+func @twins scheduled registers_assigned {
+  attributes nounwind
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+    %18:a.gpr64[a.x3], %19:a.nzcv = a.SUBSXri [0, 0] %3:a.gpr64sp
+    a.Bcc [0] %19:a.nzcv
+    > ^entry_out
+    > ^work %0
+  ^entry_out:
+    %20:a.gpr64[a.x0] = a.ORRXrs [0] %17:a.xzr, %2:a.gpr64
+    %a:a.gpr64[a.x4] = a.ORRXrs [0] %17:a.xzr, %2:a.gpr64
+    a.B
+    > ^out %0, %20, %a
+  ^work(%21:state):
+    %b:a.gpr64[a.x4] = a.ORRXrs [0] %17:a.xzr, %2:a.gpr64
+    %22:a.gpr64[a.x0] = a.ORRXrs [0] %17:a.xzr, %2:a.gpr64
+    a.B
+    > ^out %21, %22, %b
+  ^out(%23:state, %24:a.gpr64[a.x0], %c:a.gpr64[a.x4]):
+    %d:a.gpr64[a.x0] = a.ADDXrs [0] %24:a.gpr64, %c:a.gpr64
+    a.RET %15:a.lr
+    > ^exit %23, %d, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16
+  ^exit(%25:state, %26:a.x0, %27:a.x19, %28:a.x20, %29:a.x21, %30:a.x22, %31:a.x23, %32:a.x24, %33:a.x25, %34:a.x26, %35:a.x27, %36:a.x28, %37:a.fp, %38:a.lr, %39:a.sp):
+}
+// ```output
+// twins:
+// 	mov	x0, x1
+// 	mov	x4, x1
+// 	cmp	x2, #0
+// 	add	x0, x0, x4
 // 	ret
 // ```

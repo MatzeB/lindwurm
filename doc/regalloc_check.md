@@ -158,7 +158,9 @@ then keeps one copy in front of the branch for all those edges
 snapshot therefore groups the original operations without effect in such
 sibling blocks that have the same name and properties and read the same
 values, by leader (`_sibling_twins()`), and the result of each holds the
-results of all.
+results of all. For a snapshot taken after allocation the destinations
+must also agree. Each edge may copy one value to several registers, and
+the copies need not come in the same order.
 
 That is no claim about stale instances: a twin's result is read only
 behind its own block, which runs straight after the shared predecessor,

@@ -50,9 +50,15 @@ from ir.verify import describe_operation
 from mir.arbitrary import is_arbitrary
 from mir.dead_code import has_effect
 from mir.equal_arguments import equal_arguments
-from mir.mifunction import MIFunction, get_value_name, prepare_value_names
+from mir.mifunction import (
+    REGISTERS_ASSIGNED,
+    MIFunction,
+    get_value_name,
+    prepare_value_names,
+)
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import is_frame_ready
+from mir.registers import assigned_register
 from mir.stack_model import StackContentsType
 from mir.traits import DISTINCT
 from mir.verify_registers import clobber_overlaps
@@ -377,6 +383,7 @@ def _sibling_twins(
     the shared predecessor, so it equals what any of them computed there: the
     values they read stay the same in between. Elsewhere a new instance of
     the twin's block removes it again, as any redefinition does."""
+    allocated = function.has_property(REGISTERS_ASSIGNED)
     groups: dict[tuple[object, ...], list[list[Operation]]] = {}
     for block in function.blocks:
         if len(block.ins) != 1:
@@ -392,7 +399,15 @@ def _sibling_twins(
             ):
                 continue
             read = tuple(leaders.get(o.value, o.value) for o in operation.operands)
-            candidates = groups.setdefault((source, operation.name, read), [])
+            # After a reparse, a single source may have copies to several
+            # registers on each edge. Match the destinations, just as
+            # _merge_duplicates does, regardless of the order of the copies.
+            writes = (
+                tuple(assigned_register(r) for r in operation.results)
+                if allocated
+                else ()
+            )
+            candidates = groups.setdefault((source, operation.name, read, writes), [])
             group = next(
                 (
                     group
