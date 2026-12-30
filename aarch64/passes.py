@@ -11,6 +11,7 @@ from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
 from isel.expand import (
     build_constant_operation,
+    expand_funnel_shift,
     expand_integer_intrinsic,
     expand_minmax,
 )
@@ -86,7 +87,13 @@ def lower_aarch64_addresses(function: MIFunction) -> None:
 def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
     if g.call_properties(op).bundles:
         return False
-    replacement = expand_minmax(op) or expand_integer_intrinsic(op)
+    name = op.props(ops.BuiltinCallProperties).callee_name
+    if name.startswith(("llvm.fshl.", "llvm.fshr.")):
+        replacement = expand_funnel_shift(op)
+    else:
+        replacement = expand_minmax(op) or expand_integer_intrinsic(
+            op, use_signed_overflow=False
+        )
     if replacement is None:
         return False
     replace_pure(op, replacement)
@@ -98,6 +105,12 @@ _INTRINSICS = rewrites_of(
         _integer_intrinsic,
         callee_prefixes=(
             "llvm.ctpop.",
+            "llvm.fshl.",
+            "llvm.fshr.",
+            "llvm.sadd.sat.",
+            "llvm.ssub.sat.",
+            "llvm.uadd.sat.",
+            "llvm.usub.sat.",
             "llvm.smin.",
             "llvm.smax.",
             "llvm.umin.",

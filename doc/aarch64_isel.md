@@ -175,6 +175,13 @@ and vector registers are available for CNT. A freeze forwards its input
 at selection, when all its uses read the same machine value. It does
 not write W, so an i32 freeze cannot by itself remove a zero extension.
 
+Use ordinary shifts with a count reduced modulo the width for funnel
+shifts. At count zero select the unshifted input. Compute signed
+saturation from operand and result signs, and unsigned saturation from
+a comparison. Later selection can use EXTR for constant funnel shifts,
+ROR for rotates and flag-setting ADDS or SUBS with CSINV or CSEL for
+saturation.
+
 ### Combining one-use operands
 
 ADD, SUB and the logical operations can absorb a constant shift of one
