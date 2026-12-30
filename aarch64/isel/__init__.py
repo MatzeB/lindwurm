@@ -505,6 +505,7 @@ def _control_flow(ctx: Context) -> None:
         ctx.block = isel_block(ctx, source)
         last_call = _effects(ctx, source, order[source], states)
         term = source.terminator()
+        loaded: Value | None = None
         if term.name is I_Return:
             state = states[source.outs[0].operands[0].value]
             # Even a call outside the memory chain overwrites LR.
@@ -537,14 +538,17 @@ def _control_flow(ctx: Context) -> None:
         elif term.name is I_IndirectBr:
             _inputs(ctx, new_mi_operation(I_BR, ctx.block), (term.operands[0].value,))
         elif term.name is I_JumpTable:
-            _jump_table(ctx, source, term)
+            outgoing = {states[old.operands[0].value] for old in source.outs}
+            assert len(outgoing) == 1
+            loaded = _jump_table(ctx, source, term, outgoing.pop())
         elif len(source.outs) == 1:
             new_mi_operation(I_B, ctx.block)
         else:
             _branch(ctx, term.operands[0].value, source)
         for old in source.outs:
             dest = isel_block(ctx, old.dest)
-            edge = ctx.block.add_successor(dest, [states[old.operands[0].value]])
+            state = loaded if loaded is not None else states[old.operands[0].value]
+            edge = ctx.block.add_successor(dest, [state])
             for operand in old.operands[1:]:
                 if (
                     term.name is ABNORMAL_DISPATCH or is_landing_pad(old.dest)

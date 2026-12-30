@@ -1,6 +1,6 @@
 // RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
-// A switch on a value the loop does not change: the address of its table
-// leaves the loop, away from the BR that owns the table.
+// A switch on a value the loop does not change: the table's entry load stays
+// in the loop, below the check that guards it, as llc's does.
 target triple = "aarch64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 data {
@@ -228,13 +228,7 @@ func @switch_in_loop {
 // 	mov	w2, wzr
 // 	cmp	w1, #0
 // 	b.le	.LBB0_18
-// 	mov	w0, w0
-// 	adrp	x19, .LJTI0_0
-// 	add	x19, x19, :lo12:.LJTI0_0
-// 	ldrsw	x3, [x19, x0, lsl #2]
-// .LJTI0_0_anchor:
-// 	adr	x19, .LJTI0_0_anchor
-// 	add	x19, x19, x3
+// 	mov	w19, w0
 // 	ubfm	w20, w1, #31, #30
 // 	add	w21, w1, w1, lsl #2
 // 	ubfm	w22, w1, #30, #29
@@ -388,7 +382,13 @@ func @switch_in_loop {
 // 	mov	w0, w28
 // 	bl	g
 // 	add	w27, w0, w27
-// 	br	x19
+// 	adrp	x0, .LJTI0_0
+// 	add	x0, x0, :lo12:.LJTI0_0
+// 	ldrsw	x1, [x0, x19, lsl #2]
+// .LJTI0_0_anchor:
+// 	adr	x0, .LJTI0_0_anchor
+// 	add	x0, x0, x1
+// 	br	x0
 // .LBB0_15:
 // 	mov	w0, w27
 // .LBB0_16:

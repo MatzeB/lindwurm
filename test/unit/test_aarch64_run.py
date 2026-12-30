@@ -160,9 +160,16 @@ def test_with_overflow(tmp_path: Path) -> None:
 
 @needs_tools
 def test_jump_table_loop(tmp_path: Path) -> None:
-    """A jump table whose address leaves the loop of its BR still sends
-    every case where llc's does."""
+    """A switch in a loop on a value the loop does not change sends every
+    case where llc's does."""
     _against_llc(tmp_path, "jump_table_loop")
+
+
+@needs_tools
+def test_jump_table_range(tmp_path: Path) -> None:
+    """The entry of a jump table in a loop is loaded only below the range
+    check: a value far beyond the table takes the default, not a fault."""
+    _against_llc(tmp_path, "jump_table_range")
 
 
 @needs_tools

@@ -112,6 +112,11 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   million more than llc). Keep divisions behind their branches unless
   the path runs them anyway.
 
+- Split the ADRP and ADD of an AArch64 jump table off its
+  JUMP_TABLE_DEST as an operation of its own that may leave a loop, as
+  llc's machine LICM moves them, and keep LDRSW, ADR and ADD at the BR
+  in the state chain (doc/aarch64_isel.md, "Jump tables").
+
 - The divisibility test against a nonzero constant `k` adds a bias
   constant, where llc subtracts `k` from the dividend first (one SUB);
   and `ule limit` where llc compares `ult` with the bias itself, which

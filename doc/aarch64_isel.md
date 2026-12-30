@@ -795,14 +795,15 @@ while it still reads the index. Branch planning counts its five
 instructions.
 
 The pseudo names its table in a property (`jt(N)` in MIR text), the
-table the BR's block owns, so that it may move away from that block:
-out of a loop when the index does not change in it, as llc's machine
-LICM does with the address. Emission takes the label from the property;
-CSE joins two only for one table. The anchor ties a table to one emitted
-pseudo, so tail duplication does not copy it and placement's clone hook
-declines it; a second user would be a second anchor, which emission
-rejects. An address that nothing reads after its BR went away is not
-emitted.
+table the BR's block owns; emission takes the label from the property,
+and CSE joins two only for one table. It loads the entry, which only the
+range check before it makes safe, so it reads and passes the state at the
+end of its block, as a load does: placement cannot speculate it above the
+check, out of a loop for one, where llc's machine LICM moves only the ADRP
+and ADD of the table. The anchor ties a table to one emitted pseudo, so
+tail duplication does not copy it and placement's clone hook declines
+it; a second user would be a second anchor, which emission rejects. An
+address that nothing reads after its BR went away is not emitted.
 
 What llc does better: it compresses the entries to bytes or halfwords of
 distances in steps of four from the first target block, when all targets

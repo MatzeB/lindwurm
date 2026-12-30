@@ -310,9 +310,11 @@ def _fence(ctx: Context, op: Operation, state: Value) -> Value:
     return barrier.add_result(type_state)
 
 
-def _jump_table(ctx: Context, source: Block, term: Operation) -> None:
+def _jump_table(ctx: Context, source: Block, term: Operation, state: Value) -> Value:
     """The destination of the table entry, then BR (aarch64/isel/jump_tables.py).
-    The table moves to the selected block, its slots the same edges."""
+    The table moves to the selected block, its slots the same edges. The
+    entry is loaded in the state chain at the end of the block, so that it
+    stays below the range check; the state it passes on is returned."""
     table = block_jump_table(source)
     assert table is not None
     selected = MIJumpTable(table.entries)
@@ -322,11 +324,14 @@ def _jump_table(ctx: Context, source: Block, term: Operation) -> None:
     reference = JumpTableReference(selected)
     dest = new_mi_operation(name, ctx.block, JumpTableDestProperties(reference))
     _inputs(ctx, dest, (index,))
+    add_mi_operand(dest, type_state, state)
     dst, scratch = name.RES_dst, name.RES_scratch
     assert isinstance(dst, WriteRegister) and isinstance(scratch, WriteRegister)
     target = _result(dest, dst)
     _result(dest, scratch)
+    after = dest.add_result(type_state)
     _inputs(ctx, new_mi_operation(I_BR, ctx.block), (target,))
+    return after
 
 
 def _transfer(ctx: Context, op: Operation, state: Value) -> Value:

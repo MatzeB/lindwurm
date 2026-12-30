@@ -17,6 +17,10 @@ compression:
     add   dst, dst, scratch
 
 Both results are written before the index is read for the last time.
+The pseudo loads the entry, which only the range check before it makes
+safe, so it takes and passes the state at the end of its block, as a load
+does, and stays below that check: placement and CSE do not move it above
+the state it reads.
 The anchor makes the table belong to one copy of the operation: copies are
 refused (aarch64/merging.py), and emission rejects a second user.
 """
@@ -33,7 +37,9 @@ from mir.mioperation import (
     MIOperationName,
     MIOperationProperties,
     ReadRegister,
+    ReadState,
     WriteRegister,
+    WriteState,
     mioperation_name,
 )
 
@@ -75,8 +81,10 @@ def _dest(bits: int) -> MIOperationName:
         namespace="aarch64",
         OP_table=JumpTableOperand("table"),
         OP_index=ReadRegister("index", 0, r.CLS_GPR32 if bits == 32 else r.CLS_GPR64),
+        OP_state=ReadState(None, 1),
         RES_dst=WriteRegister("dst", 0, r.CLS_GPR64, early_clobber=True),
         RES_scratch=WriteRegister("scratch", 1, r.CLS_GPR64, early_clobber=True),
+        RES_state=WriteState(None, 2),
     )
 
 

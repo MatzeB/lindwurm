@@ -2,8 +2,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i6
 target triple = "aarch64-unknown-linux-gnu"
 
 ; Function Attrs: noinline nounwind uwtable
-; Two switches on x, which the loop does not change, merged into one: the
-; address of its jump table leaves the loop, away from the BR that owns it.
+; Two switches on x, which the loop does not change, merged into one jump
+; table, whose entry is loaded in the loop below the check.
 define i32 @switch_in_loop(i32 %0, i32 %1) {
   %3 = icmp ugt i32 %0, 9
   br i1 %3, label %112, label %4
