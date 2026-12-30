@@ -87,3 +87,42 @@ def test_frame_sharing(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, inputs, program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+def _ours(source: Path, output: Path) -> Path:
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "cg_test.py"),
+            "--check-regalloc",
+            str(source),
+            "-o",
+            str(output),
+        ],
+        check=True,
+    )
+    return output
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    ("callee", "caller"), [("ours", "llc"), ("llc", "ours"), ("ours", "ours")]
+)
+def test_results_in_memory(tmp_path: Path, callee: str, caller: str) -> None:
+    """Results for which X0 through X7 do not suffice return through the
+    pointer in X8, as llc passes them, from either side."""
+    sources = {
+        "callee": INPUTS / "results_in_memory.ll",
+        "caller": INPUTS / "results_in_memory_check.ll",
+    }
+    inputs = [
+        _ours(source, tmp_path / f"{role}.s") if which == "ours" else source
+        for role, which, source in (
+            ("callee", callee, sources["callee"]),
+            ("caller", caller, sources["caller"]),
+        )
+    ]
+    program = tmp_path / "results_in_memory"
+    aarch64_run.link(TOOLS, inputs, program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

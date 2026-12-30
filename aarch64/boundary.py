@@ -19,6 +19,11 @@ one result. An `insertvalue` chain or a join of limbs rebuilds the whole
 value where it arrives, `extractvalue`, truncations and shifts take it apart
 where it leaves, and the passes after connect the parts to their leaves.
 A call keeps its LLVM function type, from which its locations follow.
+
+A result in more than X0 through X7 returns in memory (`returns_in_memory()`),
+through a pointer in X8 that comes first: the entry takes it as its first
+argument and the exit stores the result there, a call passes a frame slot
+and loads the result from it.
 """
 
 from __future__ import annotations
@@ -36,14 +41,18 @@ from isel.generic_build import (
     build_iconst,
     build_poison,
     build_value,
+    build_values,
     function_of,
 )
 from isel.generic_ext_ops import I_JoinIntegers
 from isel.generic_ops import (
+    AllocaProperties,
     BinOpProperties,
     CastProperties,
     IndicesProperties,
     LLVMValueType,
+    LoadProperties,
+    StoreProperties,
 )
 from isel.generic_print import type_text
 from llvm_ir.data_layout import DataLayout
@@ -53,6 +62,7 @@ from llvm_ir.types import (
     PointerType,
     StructType,
     Type,
+    typ_void,
 )
 from mir.mifunction import MIFunction, inherit_value_name
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -124,6 +134,18 @@ def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
 def abi_parts(name: str, typ: Type) -> list[Type]:
     """The parts of `typ`, one for each register or stack slot."""
     return [part for group in abi_groups(name, typ) for part in group.parts]
+
+
+# X0 through X7 carry results.
+RESULT_REGISTERS = 8
+
+
+def returns_in_memory(name: str, result: Type) -> bool:
+    """Whether a function returns `result` through a pointer in X8 that its
+    caller passes, as LLVM demotes a result for which X0 through X7 do not
+    suffice (CanLowerReturn): `split_aarch64_boundaries()` stores it there
+    and loads it back."""
+    return result is not typ_void and len(abi_parts(name, result)) > RESULT_REGISTERS
 
 
 def _splits(typ: Type) -> bool:
@@ -213,12 +235,7 @@ def _split_exit(function: MIFunction, layout: DataLayout) -> None:
         if not _splits(typ):
             exit_block.add_argument(argument.type)
             continue
-        parts = abi_parts(function.name, typ)
-        if len(parts) > 8:
-            raise RefusedInputError(
-                f"@{function.name}: unsupported AArch64 return in memory"
-            )
-        for part in parts:
+        for part in abi_parts(function.name, typ):
             exit_block.add_argument(LLVMValueType(part))
     for edge in list(exit_block.ins):
         values = [operand.value for operand in edge.operands[1 : 1 + len(old)]]
@@ -233,7 +250,9 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
     props = g.call_properties(call)
     arguments = g.call_arguments(call)
     data = [r for r in call.results if r.type is not type_state]
-    fixed = len(tuple(props.function_type.parameter_types))
+    fixed = int(
+        returns_in_memory(function.name, props.function_type.return_type)
+    ) + len(tuple(props.function_type.parameter_types))
     if not any(_splits(g.value_type(v)) for v in (*arguments, *data)):
         return
     if any(_splits(g.value_type(v)) for v in arguments[fixed:]):
@@ -264,20 +283,98 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
         parts = [
             new.add_result(LLVMValueType(p)) for p in abi_parts(function.name, typ)
         ]
-        if len(parts) > 8:
-            raise RefusedInputError(
-                f"@{function.name}: unsupported AArch64 return in memory"
-            )
         replace_uses_with(result, _put_together(block, typ, parts, layout))
+    invalidate_operation(call)
+
+
+def _demote_result(function: MIFunction, layout: DataLayout) -> None:
+    """Store the result of `function` through a first argument, the pointer
+    X8 brings, instead of returning it."""
+    decl = function.declaration
+    if decl is None:
+        return
+    result = decl.value_type.return_type  # ty: ignore[unresolved-attribute]
+    if not returns_in_memory(function.name, result):
+        return
+    entry = function.entry()
+    old = list(entry.arguments[1:])
+    pointer = entry.add_argument(LLVMValueType(PointerType(0)))
+    for argument in old:
+        new = entry.add_argument(argument.type)
+        inherit_value_name(argument, new)
+        replace_uses_with(argument, new)
+        remove_block_argument(argument)
+    exit_block = function.exit()
+    align = layout.abi_alignment(result)
+    for edge in list(exit_block.ins):
+        state, value = edge.operands[0], edge.operands[1]
+        (stored,) = build_values(
+            edge.source,
+            ops.I_Store,
+            (type_state,),
+            (value.value, pointer, state.value),
+            StoreProperties(align=align),
+        )
+        state.set(stored)
+    remove_block_argument(exit_block.arguments[1])
+
+
+def _demote_call(function: MIFunction, call: Operation, layout: DataLayout) -> None:
+    """Pass a call whose result returns in memory the address of a frame
+    slot for it, and load the result from there behind the call."""
+    props = g.call_properties(call)
+    result = props.function_type.return_type
+    if not returns_in_memory(function.name, result):
+        return
+    align = layout.abi_alignment(result)
+    slot = build_value(
+        function.entry(),
+        ops.I_Alloca,
+        PointerType(0),
+        (build_iconst(function, IntegerType(32), 1),),
+        AllocaProperties(allocated_type=result, align=align),
+    )
+    block = call.block
+    assert isinstance(call.name, MIOperationName)
+    target = [] if call.name in ops.SPECIAL_CALLS else [call.operands[0].value]
+    arguments = g.call_arguments(call)
+    rest = [o.value for o in call.operands[len(target) + len(arguments) :]]
+    new = build(
+        block,
+        call.name,
+        (*target, slot, *arguments, *rest),
+        replace(props, num_arguments=len(arguments) + 1),
+    )
+    state = new.add_result(type_state)
+    (data,) = [r for r in call.results if r.type is not type_state]
+    value, after = build_values(
+        block,
+        ops.I_Load,
+        (LLVMValueType(result), type_state),
+        (slot, state),
+        LoadProperties(align=align),
+    )
+    inherit_value_name(data, value)
+    replace_uses_with(data, value)
+    for old in call.results:
+        if old.type is type_state:
+            replace_uses_with(old, after)
     invalidate_operation(call)
 
 
 def split_aarch64_boundaries(function: MIFunction) -> None:
     """Give the entry, the exit and the calls of `function` one value for
-    each register or stack slot of a value AAPCS64 passes in several."""
+    each register or stack slot of a value AAPCS64 passes in several; a
+    result for which X0 through X7 do not suffice goes through memory
+    (`returns_in_memory()`)."""
     layout = function.data_layout
+    _demote_result(function, layout)
     _split_entry(function, layout)
     _split_exit(function, layout)
+    for block in function.blocks:
+        for operation in list(block.operations):
+            if operation.name is ops.I_Call:
+                _demote_call(function, operation, layout)
     for block in function.blocks:
         for operation in list(block.operations):
             if operation.name is ops.I_Call:

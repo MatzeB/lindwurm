@@ -692,9 +692,15 @@ attributes stay with the argument they belong to.
   and continue on the stack.
 - A pair or a block on the stack leaves no register to later arguments;
   a single leaf there does.
-- Results use X0 through X7 in leaf order with neither rule. A result in
-  more registers would return in memory, which is refused, as are
-  aggregates and i128 among the unnamed arguments of a variadic call.
+- Results use X0 through X7 in leaf order with neither rule.
+- A result that needs more registers returns in memory, as LLVM demotes
+  it (CanLowerReturn): the caller passes the address of a frame slot in
+  X8, in front of the arguments, the callee stores the result there and
+  returns nothing, and the caller loads it back behind the call. It is an
+  implicit `sret`, and `split_aarch64_boundaries()` makes it one store and
+  one load of the whole value, which `split_aggregates()` takes apart.
+- Aggregates and i128 among the unnamed arguments of a variadic call are
+  refused.
 
 ## Integer stack arguments
 

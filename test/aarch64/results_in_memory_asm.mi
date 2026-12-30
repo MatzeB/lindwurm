@@ -1,0 +1,384 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare [9 x i64] @nine(i64) noinline
+declare { i128, i128, i128, i128, i128 } @wide(i128) noinline
+declare { i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr } @mixed(i64, i64, i64, i64, i64, i64, i64, i64, ptr) noinline
+declare [9 x i64] @choose(i1, i64) noinline
+declare i64 @sum_nine(ptr, i64) noinline
+declare i128 @sum_wide(i128) noinline
+declare i64 @sum_mixed(ptr) noinline
+}
+g = import generic
+func @nine {
+  attributes noinline
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<[9 x i64]> = g.poison
+    %r0:llvm<[9 x i64]> = g.insert_value [indices=(0)] %1, %a
+    %2:llvm<i64> = g.iconst [1]
+    %b:llvm<i64> = g.add %a, %2
+    %r1:llvm<[9 x i64]> = g.insert_value [indices=(1)] %r0, %b
+    %3:llvm<i64> = g.iconst [3]
+    %c:llvm<i64> = g.mul %a, %3
+    %r2:llvm<[9 x i64]> = g.insert_value [indices=(2)] %r1, %c
+    %4:llvm<i64> = g.iconst [4]
+    %r3:llvm<[9 x i64]> = g.insert_value [indices=(3)] %r2, %4
+    %5:llvm<i64> = g.iconst [5]
+    %r4:llvm<[9 x i64]> = g.insert_value [indices=(4)] %r3, %5
+    %6:llvm<i64> = g.iconst [6]
+    %r5:llvm<[9 x i64]> = g.insert_value [indices=(5)] %r4, %6
+    %7:llvm<i64> = g.iconst [7]
+    %r6:llvm<[9 x i64]> = g.insert_value [indices=(6)] %r5, %7
+    %8:llvm<i64> = g.iconst [8]
+    %r7:llvm<[9 x i64]> = g.insert_value [indices=(7)] %r6, %8
+    %9:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.xor %a, %9
+    %r8:llvm<[9 x i64]> = g.insert_value [indices=(8)] %r7, %d
+    g.return
+    > ^exit %0, %r8
+  ^exit(%10:state, %11:llvm<[9 x i64]>):
+}
+// ```output
+// nine:
+// 	.cfi_startproc
+// 	add	x1, x0, #1
+// 	stp	x0, x1, [x8]
+// 	add	x1, x0, x0, lsl #1
+// 	str	x1, [x8, #16]
+// 	movz	w1, #4
+// 	str	x1, [x8, #24]
+// 	movz	w1, #5
+// 	str	x1, [x8, #32]
+// 	movz	w1, #6
+// 	str	x1, [x8, #40]
+// 	movz	w1, #7
+// 	str	x1, [x8, #48]
+// 	movz	w1, #8
+// 	orn	x0, xzr, x0
+// 	stp	x1, x0, [x8, #56]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide {
+  attributes noinline
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:llvm<{ i128, i128, i128, i128, i128 }> = g.poison
+    %r0:llvm<{ i128, i128, i128, i128, i128 }> = g.insert_value [indices=(0)] %1, %x
+    %2:llvm<i128> = g.iconst [64]
+    %y:llvm<i128> = g.shl %x, %2
+    %r1:llvm<{ i128, i128, i128, i128, i128 }> = g.insert_value [indices=(1)] %r0, %y
+    %z:llvm<i128> = g.add %x, %y
+    %r2:llvm<{ i128, i128, i128, i128, i128 }> = g.insert_value [indices=(2)] %r1, %z
+    %3:llvm<i128> = g.iconst [-1]
+    %r3:llvm<{ i128, i128, i128, i128, i128 }> = g.insert_value [indices=(3)] %r2, %3
+    %4:llvm<i128> = g.iconst [12345]
+    %r4:llvm<{ i128, i128, i128, i128, i128 }> = g.insert_value [indices=(4)] %r3, %4
+    g.return
+    > ^exit %0, %r4
+  ^exit(%5:state, %6:llvm<{ i128, i128, i128, i128, i128 }>):
+}
+// ```output
+// wide:
+// 	.cfi_startproc
+// 	stp	x0, x1, [x8]
+// 	str	xzr, [x8, #16]
+// 	add	x2, x8, #16
+// 	str	x0, [x2, #8]
+// 	str	x0, [x8, #32]
+// 	add	x1, x1, x0
+// 	add	x0, x8, #32
+// 	str	x1, [x0, #8]
+// 	movn	x0, #0
+// 	str	x0, [x8, #48]
+// 	add	x1, x8, #48
+// 	str	x0, [x1, #8]
+// 	movz	w0, #12345
+// 	str	x0, [x8, #64]
+// 	add	x8, x8, #64
+// 	str	xzr, [x8, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed {
+  attributes noinline
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.poison
+    %a8:llvm<i8> = g.trunc %a
+    %r0:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(0)] %1, %a8
+    %b16:llvm<i16> = g.trunc %b
+    %r1:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(1)] %r0, %b16
+    %c32:llvm<i32> = g.trunc %c
+    %r2:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(2)] %r1, %c32
+    %r3:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(3)] %r2, %d
+    %e8:llvm<i8> = g.trunc %e
+    %r4:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(4)] %r3, %e8
+    %r5:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(5)] %r4, %f
+    %g32:llvm<i32> = g.trunc %g
+    %r6:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(6)] %r5, %g32
+    %h16:llvm<i16> = g.trunc %h
+    %r7:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(7)] %r6, %h16
+    %s:llvm<i64> = g.add %d, %f
+    %s8:llvm<i8> = g.trunc %s
+    %r8:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(8)] %r7, %s8
+    %r9:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }> = g.insert_value [indices=(9)] %r8, %p
+    g.return
+    > ^exit %0, %r9
+  ^exit(%2:state, %3:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }>):
+}
+// ```output
+// mixed:
+// 	.cfi_startproc
+// 	strb	w0, [x8]
+// 	strh	w1, [x8, #2]
+// 	str	w2, [x8, #4]
+// 	str	x3, [x8, #8]
+// 	strb	w4, [x8, #16]
+// 	str	x5, [x8, #24]
+// 	str	w6, [x8, #32]
+// 	strh	w7, [x8, #36]
+// 	add	x3, x3, x5
+// 	strb	w3, [x8, #38]
+// 	ldr	x0, [sp]
+// 	str	x0, [x8, #40]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @choose {
+  attributes noinline
+  ^entry(%0:state, %c:llvm<i1>, %a:llvm<i64>):
+    %nine:llvm<ptr> = g.global [@nine]
+    %1:llvm<[9 x i64]> = g.constant [constant="[9 x i64] zeroinitializer"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%2:state):
+    %n:llvm<[9 x i64]>, %3:state = g.call [function_type=llvm<"[9 x i64] (i64)">] %nine, %a, %2
+    g.return
+    > ^exit %3, %n
+  ^no(%4:state):
+    %m:llvm<[9 x i64]> = g.insert_value [indices=(8)] %1, %a
+    g.return
+    > ^exit %4, %m
+  ^exit(%5:state, %6:llvm<[9 x i64]>):
+}
+// ```output
+// choose:
+// 	.cfi_startproc
+// 	sub	sp, sp, #96
+// 	stp	x29, x30, [sp, #80]
+// 	add	x29, sp, #80
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	tbnz	w0, #0, .LBB3_2
+// 	stp	xzr, xzr, [x8]
+// 	stp	xzr, xzr, [x8, #16]
+// 	stp	xzr, xzr, [x8, #32]
+// 	stp	xzr, xzr, [x8, #48]
+// 	str	x1, [x8, #64]
+// 	ldp	x29, x30, [sp, #80]
+// 	add	sp, sp, #96
+// 	ret
+// .LBB3_2:
+// 	str	x8, [sp]
+// 	add	x8, sp, #8
+// 	mov	x0, x1
+// 	bl	nine
+// 	add	x0, sp, #8
+// 	ldp	x1, x2, [x0]
+// 	ldp	x3, x4, [x0, #16]
+// 	ldp	x5, x6, [x0, #32]
+// 	ldp	x7, x8, [x0, #48]
+// 	ldr	x0, [x0, #64]
+// 	ldr	x9, [sp]
+// 	stp	x1, x2, [x9]
+// 	stp	x3, x4, [x9, #16]
+// 	stp	x5, x6, [x9, #32]
+// 	stp	x7, x8, [x9, #48]
+// 	str	x0, [x9, #64]
+// 	ldp	x29, x30, [sp, #80]
+// 	add	sp, sp, #96
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sum_nine {
+  attributes noinline
+  ^entry(%0:state, %f:llvm<ptr>, %a:llvm<i64>):
+    %r:llvm<[9 x i64]>, %1:state = g.call [function_type=llvm<"[9 x i64] (i64)">] %f, %a, %0
+    %x0:llvm<i64> = g.extract_value [indices=(0)] %r
+    %x1:llvm<i64> = g.extract_value [indices=(1)] %r
+    %s1:llvm<i64> = g.add %x0, %x1
+    %x2:llvm<i64> = g.extract_value [indices=(2)] %r
+    %s2:llvm<i64> = g.add %s1, %x2
+    %x8:llvm<i64> = g.extract_value [indices=(8)] %r
+    %s3:llvm<i64> = g.add %s2, %x8
+    g.return
+    > ^exit %1, %s3
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sum_nine:
+// 	.cfi_startproc
+// 	sub	sp, sp, #96
+// 	stp	x29, x30, [sp, #80]
+// 	add	x29, sp, #80
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	add	x8, sp, #8
+// 	str	x0, [sp]
+// 	mov	x0, x1
+// 	ldr	x1, [sp]
+// 	blr	x1
+// 	add	x0, sp, #8
+// 	ldp	x1, x2, [x0]
+// 	ldp	x3, x4, [x0, #16]
+// 	ldr	x4, [x0, #32]
+// 	ldr	x4, [x0, #40]
+// 	ldr	x4, [x0, #48]
+// 	ldp	x4, x0, [x0, #56]
+// 	add	x1, x1, x2
+// 	add	x1, x1, x3
+// 	add	x0, x1, x0
+// 	ldp	x29, x30, [sp, #80]
+// 	add	sp, sp, #96
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sum_wide {
+  attributes noinline
+  ^entry(%0:state, %x:llvm<i128>):
+    %wide:llvm<ptr> = g.global [@wide]
+    %r:llvm<{ i128, i128, i128, i128, i128 }>, %1:state = g.call [function_type=llvm<"{ i128, i128, i128, i128, i128 } (i128)">] %wide, %x, %0
+    %a:llvm<i128> = g.extract_value [indices=(1)] %r
+    %b:llvm<i128> = g.extract_value [indices=(2)] %r
+    %s:llvm<i128> = g.add %a, %b
+    %c:llvm<i128> = g.extract_value [indices=(4)] %r
+    %t:llvm<i128> = g.xor %s, %c
+    g.return
+    > ^exit %1, %t
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// sum_wide:
+// 	.cfi_startproc
+// 	sub	sp, sp, #96
+// 	stp	x29, x30, [sp, #80]
+// 	add	x29, sp, #80
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	add	x8, sp, #0
+// 	bl	wide
+// 	add	x0, sp, #0
+// 	add	x1, x0, #16
+// 	ldr	x1, [x1, #8]
+// 	ldr	x2, [x0, #16]
+// 	add	x3, x0, #32
+// 	ldr	x3, [x3, #8]
+// 	ldr	x4, [x0, #32]
+// 	add	x5, x0, #64
+// 	ldr	x5, [x5, #8]
+// 	ldr	x0, [x0, #64]
+// 	add	x4, x2, x4
+// 	eor	x0, x4, x0
+// 	add	x1, x1, x3
+// 	cmp	x4, x2
+// 	csinc	x1, x1, x1, hs
+// 	eor	x1, x1, x5
+// 	ldp	x29, x30, [sp, #80]
+// 	add	sp, sp, #96
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sum_mixed {
+  attributes noinline
+  ^entry(%0:state, %p:llvm<ptr>):
+    %mixed:llvm<ptr> = g.global [@mixed]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-2]
+    %3:llvm<i64> = g.iconst [-3]
+    %4:llvm<i64> = g.iconst [40]
+    %5:llvm<i64> = g.iconst [-5]
+    %6:llvm<i64> = g.iconst [60]
+    %7:llvm<i64> = g.iconst [-7]
+    %8:llvm<i64> = g.iconst [-8]
+    %r:llvm<{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr }>, %9:state = g.call [function_type=llvm<"{ i8, i16, i32, i64, i8, i64, i32, i16, i8, ptr } (i64, i64, i64, i64, i64, i64, i64, i64, ptr)">] %mixed, %1, %2, %3, %4, %5, %6, %7, %8, %p, %0
+    %a:llvm<i8> = g.extract_value [indices=(0)] %r
+    %a64:llvm<i64> = g.sext %a
+    %b:llvm<i16> = g.extract_value [indices=(1)] %r
+    %b64:llvm<i64> = g.sext %b
+    %t1:llvm<i64> = g.add %a64, %b64
+    %c:llvm<i32> = g.extract_value [indices=(2)] %r
+    %c64:llvm<i64> = g.sext %c
+    %t2:llvm<i64> = g.add %t1, %c64
+    %e:llvm<i8> = g.extract_value [indices=(4)] %r
+    %e64:llvm<i64> = g.zext %e
+    %t3:llvm<i64> = g.add %t2, %e64
+    %g:llvm<i32> = g.extract_value [indices=(6)] %r
+    %g64:llvm<i64> = g.sext %g
+    %t4:llvm<i64> = g.add %t3, %g64
+    %h:llvm<i16> = g.extract_value [indices=(7)] %r
+    %h64:llvm<i64> = g.zext %h
+    %t5:llvm<i64> = g.add %t4, %h64
+    %s:llvm<i8> = g.extract_value [indices=(8)] %r
+    %s64:llvm<i64> = g.zext %s
+    %t6:llvm<i64> = g.add %t5, %s64
+    %q:llvm<ptr> = g.extract_value [indices=(9)] %r
+    %same:llvm<i1> = g.icmp [pred=$g.eq] %q, %p
+    %10:llvm<i64> = g.iconst [1000]
+    %11:llvm<i64> = g.iconst [0]
+    %bonus:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %same, %10, %11
+    %t7:llvm<i64> = g.add %t6, %bonus
+    g.return
+    > ^exit %9, %t7
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// sum_mixed:
+// 	.cfi_startproc
+// 	sub	sp, sp, #80
+// 	stp	x29, x30, [sp, #64]
+// 	add	x29, sp, #64
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	add	x8, sp, #16
+// 	movn	x1, #1
+// 	movn	x2, #2
+// 	movz	w3, #40
+// 	movn	x4, #4
+// 	movz	w5, #60
+// 	movn	x6, #6
+// 	movn	x7, #7
+// 	stp	x0, x0, [sp]
+// 	movn	x0, #0
+// 	bl	mixed
+// 	add	x0, sp, #16
+// 	ldrsb	x1, [x0]
+// 	ldrsh	x2, [x0, #2]
+// 	ldrsw	x3, [x0, #4]
+// 	ldr	x4, [x0, #8]
+// 	ldrb	w4, [x0, #16]
+// 	ldr	x5, [x0, #24]
+// 	ldrsw	x5, [x0, #32]
+// 	ldrh	w6, [x0, #36]
+// 	ldrb	w7, [x0, #38]
+// 	ldr	x0, [x0, #40]
+// 	add	x1, x1, x2
+// 	add	x1, x1, x3
+// 	add	x1, x1, x4
+// 	add	x1, x1, x5
+// 	add	x1, x1, x6
+// 	add	x1, x1, x7
+// 	movz	w2, #1000
+// 	ldr	x3, [sp, #8]
+// 	cmp	x0, x3
+// 	csel	x2, x2, xzr, eq
+// 	add	x0, x1, x2
+// 	ldp	x29, x30, [sp, #64]
+// 	add	sp, sp, #80
+// 	ret
+// 	.cfi_endproc
+// ```

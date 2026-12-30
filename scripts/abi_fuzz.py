@@ -506,6 +506,18 @@ def aarch64_type(rng: random.Random) -> Type:
     return struct([rng.choice(AARCH64_SCALARS) for _ in range(rng.randint(1, 4))])
 
 
+def _wide_members(rng: random.Random) -> list[Type]:
+    """Members of a struct in nine to twelve registers."""
+    members: list[Type] = []
+    registers = 0
+    goal = rng.randint(9, 12)
+    while registers < goal:
+        typ = rng.choice(AARCH64_SCALARS)
+        members.append(typ)
+        registers += 2 if typ.text == "i128" else 1
+    return members
+
+
 def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
     """A case of the integer subset the AArch64 target compiles."""
     convention = rng.choice(("ccc", "ccc", "ccc", "fastcc"))
@@ -524,6 +536,11 @@ def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
         arguments.insert(0, result_memory)
     elif rng.random() < 0.85:
         result = make_argument(rng, "result", aarch64_type(rng))
+        # A result for which X0 through X7 do not suffice returns in memory.
+        # Its own generator leaves the cases of `rng` as they were.
+        wide = random.Random(repr(rng.getstate()))  # noqa: S311
+        if wide.random() < 0.1:
+            result = make_argument(wide, "result", struct(_wide_members(wide)))
     call = rng.choice(("direct", "direct", "pointer", "tail"))
     live = [
         make_argument(rng, f"live{i}", integer(64))

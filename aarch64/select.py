@@ -1679,7 +1679,7 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
         ext = next(
             (
                 a.name
-                for a in call_argument_attributes(op, index)
+                for a in (() if index is None else call_argument_attributes(op, index))
                 if a.name in ("signext", "zeroext")
             ),
             None,

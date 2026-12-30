@@ -33,7 +33,7 @@ from mir.registers import Register
 from passes.refusal import RefusedInputError
 
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
-from .boundary import GroupKind, abi_groups, abi_parts
+from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
 from .gen import registers as r
 from .policy import AArch64Policy
 
@@ -191,15 +191,12 @@ def _locations(
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 calling convention {name}"
         )
-    if result is not typ_void and len(abi_parts(function.name, result)) > len(
-        ARGUMENT_REGISTERS
-    ):
-        raise RefusedInputError(
-            f"@{function.name}: unsupported AArch64 return in memory"
-        )
     policy = function.policy
     darwin = isinstance(policy, AArch64Policy) and policy.darwin
-    regs: list[Register | StackBlock] = []
+    # A result in memory takes its pointer in X8 in front of the arguments.
+    regs: list[Register | StackBlock] = (
+        [r.R_X8] if returns_in_memory(function.name, result) else []
+    )
     offset = 0
     ordinary = 0
     for index, (typ, attrs) in enumerate(zip(types, attributes, strict=True)):
@@ -275,20 +272,31 @@ def call_locations(
     )
 
 
+def _hidden(function: MIFunction, call: Operation) -> int:
+    """1 if `call` passes the pointer to its result in memory first."""
+    result = g.call_properties(call).function_type.return_type
+    return int(returns_in_memory(function.name, result))
+
+
 def _call_types(function: MIFunction, call: Operation) -> tuple[LLVMType, ...]:
     """The types of a call's LLVM arguments: its parameters', whose parts
-    are its first operands (aarch64/boundary.py), then those of the
-    operands a variadic call passes beyond them."""
+    are its first operands behind the pointer to a result in memory
+    (aarch64/boundary.py), then those of the operands a variadic call
+    passes beyond them."""
     parameters = tuple(g.call_properties(call).function_type.parameter_types)
-    passed = sum(len(abi_parts(function.name, t)) for t in parameters)
+    passed = _hidden(function, call) + sum(
+        len(abi_parts(function.name, t)) for t in parameters
+    )
     extra = tuple(g.value_type(a) for a in g.call_arguments(call)[passed:])
     return parameters + extra
 
 
-def call_part_arguments(function: MIFunction, call: Operation) -> list[int]:
+def call_part_arguments(function: MIFunction, call: Operation) -> list[int | None]:
     """For each argument operand of `call`, the LLVM argument it is a part
-    of, whose attributes it has."""
-    return [
+    of, whose attributes it has; None for the pointer to a result in
+    memory."""
+    hidden: list[int | None] = [None] * _hidden(function, call)
+    return hidden + [
         index
         for index, typ in enumerate(_call_types(function, call))
         for _ in abi_parts(function.name, typ)
