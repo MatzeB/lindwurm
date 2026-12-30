@@ -636,6 +636,15 @@ divided by the distance like a restore, its loop weight included.
 They are instructions with one register result and no operand but the
 ARBITRARY state, whose other results are states nobody reads: immediates,
 constant addresses, and loads from the constant pool.
+With `keep_long_recreations`, charge two units at the block weight
+in addition to that distance term for a long recipe defined here and
+read again before the block ends. Eviction commits to that recreation
+even if the read is far away. Otherwise a sequence of widely spaced
+reads can rebuild the same address every time rather than save one
+preserved register. The price is finite and the recipe can still lose
+its register. An intervening clobber still makes eviction free in
+`_evict_register`, before this cost is considered.
+
 The initial target-neutral weights are one for rematerialization and two each
 for a store and reload, multiplied by block-frequency estimates. Callee-save
 entry values participate as ordinary live values, so preserving a new physical

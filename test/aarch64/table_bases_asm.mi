@@ -1,0 +1,318 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+// The 26 addresses and the destination exceed the register bank. Keep
+// bases in preserved registers across rounds and rebuild what cannot fit.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@a0 = internal global i8 0
+@a1 = internal global i8 1
+@a2 = internal global i8 2
+@a3 = internal global i8 3
+@a4 = internal global i8 4
+@a5 = internal global i8 5
+@a6 = internal global i8 6
+@a7 = internal global i8 7
+@a8 = internal global i8 8
+@a9 = internal global i8 9
+@a10 = internal global i8 10
+@a11 = internal global i8 11
+@a12 = internal global i8 12
+@a13 = internal global i8 13
+@a14 = internal global i8 14
+@a15 = internal global i8 15
+@a16 = internal global i8 16
+@a17 = internal global i8 17
+@a18 = internal global i8 18
+@a19 = internal global i8 19
+@a20 = internal global i8 20
+@a21 = internal global i8 21
+@a22 = internal global i8 22
+@a23 = internal global i8 23
+@a24 = internal global i8 24
+@a25 = internal global i8 25
+@out = internal global ptr null
+declare i32 @main()
+}
+g = import generic
+func @main {
+  ^entry(%0:state):
+    %a0:llvm<ptr> = g.global [@a0]
+    %out:llvm<ptr> = g.global [@out]
+    %1:state = g.store [volatile=true] %a0, %out, %0
+    %a1:llvm<ptr> = g.global [@a1]
+    %2:state = g.store [volatile=true] %a1, %out, %1
+    %a2:llvm<ptr> = g.global [@a2]
+    %3:state = g.store [volatile=true] %a2, %out, %2
+    %a3:llvm<ptr> = g.global [@a3]
+    %4:state = g.store [volatile=true] %a3, %out, %3
+    %a4:llvm<ptr> = g.global [@a4]
+    %5:state = g.store [volatile=true] %a4, %out, %4
+    %a5:llvm<ptr> = g.global [@a5]
+    %6:state = g.store [volatile=true] %a5, %out, %5
+    %a6:llvm<ptr> = g.global [@a6]
+    %7:state = g.store [volatile=true] %a6, %out, %6
+    %a7:llvm<ptr> = g.global [@a7]
+    %8:state = g.store [volatile=true] %a7, %out, %7
+    %a8:llvm<ptr> = g.global [@a8]
+    %9:state = g.store [volatile=true] %a8, %out, %8
+    %a9:llvm<ptr> = g.global [@a9]
+    %10:state = g.store [volatile=true] %a9, %out, %9
+    %a10:llvm<ptr> = g.global [@a10]
+    %11:state = g.store [volatile=true] %a10, %out, %10
+    %a11:llvm<ptr> = g.global [@a11]
+    %12:state = g.store [volatile=true] %a11, %out, %11
+    %a12:llvm<ptr> = g.global [@a12]
+    %13:state = g.store [volatile=true] %a12, %out, %12
+    %a13:llvm<ptr> = g.global [@a13]
+    %14:state = g.store [volatile=true] %a13, %out, %13
+    %a14:llvm<ptr> = g.global [@a14]
+    %15:state = g.store [volatile=true] %a14, %out, %14
+    %a15:llvm<ptr> = g.global [@a15]
+    %16:state = g.store [volatile=true] %a15, %out, %15
+    %a16:llvm<ptr> = g.global [@a16]
+    %17:state = g.store [volatile=true] %a16, %out, %16
+    %a17:llvm<ptr> = g.global [@a17]
+    %18:state = g.store [volatile=true] %a17, %out, %17
+    %a18:llvm<ptr> = g.global [@a18]
+    %19:state = g.store [volatile=true] %a18, %out, %18
+    %a19:llvm<ptr> = g.global [@a19]
+    %20:state = g.store [volatile=true] %a19, %out, %19
+    %a20:llvm<ptr> = g.global [@a20]
+    %21:state = g.store [volatile=true] %a20, %out, %20
+    %a21:llvm<ptr> = g.global [@a21]
+    %22:state = g.store [volatile=true] %a21, %out, %21
+    %a22:llvm<ptr> = g.global [@a22]
+    %23:state = g.store [volatile=true] %a22, %out, %22
+    %a23:llvm<ptr> = g.global [@a23]
+    %24:state = g.store [volatile=true] %a23, %out, %23
+    %a24:llvm<ptr> = g.global [@a24]
+    %25:state = g.store [volatile=true] %a24, %out, %24
+    %a25:llvm<ptr> = g.global [@a25]
+    %26:state = g.store [volatile=true] %a25, %out, %25
+    %27:state = g.store [volatile=true] %a0, %out, %26
+    %28:state = g.store [volatile=true] %a1, %out, %27
+    %29:state = g.store [volatile=true] %a2, %out, %28
+    %30:state = g.store [volatile=true] %a3, %out, %29
+    %31:state = g.store [volatile=true] %a4, %out, %30
+    %32:state = g.store [volatile=true] %a5, %out, %31
+    %33:state = g.store [volatile=true] %a6, %out, %32
+    %34:state = g.store [volatile=true] %a7, %out, %33
+    %35:state = g.store [volatile=true] %a8, %out, %34
+    %36:state = g.store [volatile=true] %a9, %out, %35
+    %37:state = g.store [volatile=true] %a10, %out, %36
+    %38:state = g.store [volatile=true] %a11, %out, %37
+    %39:state = g.store [volatile=true] %a12, %out, %38
+    %40:state = g.store [volatile=true] %a13, %out, %39
+    %41:state = g.store [volatile=true] %a14, %out, %40
+    %42:state = g.store [volatile=true] %a15, %out, %41
+    %43:state = g.store [volatile=true] %a16, %out, %42
+    %44:state = g.store [volatile=true] %a17, %out, %43
+    %45:state = g.store [volatile=true] %a18, %out, %44
+    %46:state = g.store [volatile=true] %a19, %out, %45
+    %47:state = g.store [volatile=true] %a20, %out, %46
+    %48:state = g.store [volatile=true] %a21, %out, %47
+    %49:state = g.store [volatile=true] %a22, %out, %48
+    %50:state = g.store [volatile=true] %a23, %out, %49
+    %51:state = g.store [volatile=true] %a24, %out, %50
+    %52:state = g.store [volatile=true] %a25, %out, %51
+    %53:state = g.store [volatile=true] %a0, %out, %52
+    %54:state = g.store [volatile=true] %a1, %out, %53
+    %55:state = g.store [volatile=true] %a2, %out, %54
+    %56:state = g.store [volatile=true] %a3, %out, %55
+    %57:state = g.store [volatile=true] %a4, %out, %56
+    %58:state = g.store [volatile=true] %a5, %out, %57
+    %59:state = g.store [volatile=true] %a6, %out, %58
+    %60:state = g.store [volatile=true] %a7, %out, %59
+    %61:state = g.store [volatile=true] %a8, %out, %60
+    %62:state = g.store [volatile=true] %a9, %out, %61
+    %63:state = g.store [volatile=true] %a10, %out, %62
+    %64:state = g.store [volatile=true] %a11, %out, %63
+    %65:state = g.store [volatile=true] %a12, %out, %64
+    %66:state = g.store [volatile=true] %a13, %out, %65
+    %67:state = g.store [volatile=true] %a14, %out, %66
+    %68:state = g.store [volatile=true] %a15, %out, %67
+    %69:state = g.store [volatile=true] %a16, %out, %68
+    %70:state = g.store [volatile=true] %a17, %out, %69
+    %71:state = g.store [volatile=true] %a18, %out, %70
+    %72:state = g.store [volatile=true] %a19, %out, %71
+    %73:state = g.store [volatile=true] %a20, %out, %72
+    %74:state = g.store [volatile=true] %a21, %out, %73
+    %75:state = g.store [volatile=true] %a22, %out, %74
+    %76:state = g.store [volatile=true] %a23, %out, %75
+    %77:state = g.store [volatile=true] %a24, %out, %76
+    %78:state = g.store [volatile=true] %a25, %out, %77
+    %p:llvm<ptr>, %79:state = g.load [volatile=true] %out, %78
+    %v:llvm<i8>, %80:state = g.load %p, %79
+    %x:llvm<i32> = g.zext %v
+    %81:llvm<i32> = g.iconst [25]
+    %rc:llvm<i32> = g.sub %x, %81
+    g.return
+    > ^exit %80, %rc
+  ^exit(%82:state, %83:llvm<i32>):
+}
+// ```output
+// main:
+// 	.cfi_startproc
+// 	stp	x19, x20, [sp, #-80]!
+// 	stp	x21, x22, [sp, #16]
+// 	stp	x23, x24, [sp, #32]
+// 	stp	x25, x26, [sp, #48]
+// 	stp	x27, x28, [sp, #64]
+// 	.cfi_def_cfa_offset 80
+// 	.cfi_offset w28, -8
+// 	.cfi_offset w27, -16
+// 	.cfi_offset w26, -24
+// 	.cfi_offset w25, -32
+// 	.cfi_offset w24, -40
+// 	.cfi_offset w23, -48
+// 	.cfi_offset w22, -56
+// 	.cfi_offset w21, -64
+// 	.cfi_offset w20, -72
+// 	.cfi_offset w19, -80
+// 	adrp	x0, a0
+// 	add	x0, x0, :lo12:a0
+// 	adrp	x1, out
+// 	add	x1, x1, :lo12:out
+// 	str	x0, [x1]
+// 	adrp	x2, a1
+// 	add	x2, x2, :lo12:a1
+// 	str	x2, [x1]
+// 	adrp	x3, a2
+// 	add	x3, x3, :lo12:a2
+// 	str	x3, [x1]
+// 	adrp	x4, a3
+// 	add	x4, x4, :lo12:a3
+// 	str	x4, [x1]
+// 	adrp	x5, a4
+// 	add	x5, x5, :lo12:a4
+// 	str	x5, [x1]
+// 	adrp	x6, a5
+// 	add	x6, x6, :lo12:a5
+// 	str	x6, [x1]
+// 	adrp	x7, a6
+// 	add	x7, x7, :lo12:a6
+// 	str	x7, [x1]
+// 	adrp	x8, a7
+// 	add	x8, x8, :lo12:a7
+// 	str	x8, [x1]
+// 	adrp	x9, a8
+// 	add	x9, x9, :lo12:a8
+// 	str	x9, [x1]
+// 	adrp	x10, a9
+// 	add	x10, x10, :lo12:a9
+// 	str	x10, [x1]
+// 	adrp	x11, a10
+// 	add	x11, x11, :lo12:a10
+// 	str	x11, [x1]
+// 	adrp	x12, a11
+// 	add	x12, x12, :lo12:a11
+// 	str	x12, [x1]
+// 	adrp	x13, a12
+// 	add	x13, x13, :lo12:a12
+// 	str	x13, [x1]
+// 	adrp	x14, a13
+// 	add	x14, x14, :lo12:a13
+// 	str	x14, [x1]
+// 	adrp	x15, a14
+// 	add	x15, x15, :lo12:a14
+// 	str	x15, [x1]
+// 	adrp	x19, a15
+// 	add	x19, x19, :lo12:a15
+// 	str	x19, [x1]
+// 	adrp	x20, a16
+// 	add	x20, x20, :lo12:a16
+// 	str	x20, [x1]
+// 	adrp	x21, a17
+// 	add	x21, x21, :lo12:a17
+// 	str	x21, [x1]
+// 	adrp	x22, a18
+// 	add	x22, x22, :lo12:a18
+// 	str	x22, [x1]
+// 	adrp	x23, a19
+// 	add	x23, x23, :lo12:a19
+// 	str	x23, [x1]
+// 	adrp	x24, a20
+// 	add	x24, x24, :lo12:a20
+// 	str	x24, [x1]
+// 	adrp	x25, a21
+// 	add	x25, x25, :lo12:a21
+// 	str	x25, [x1]
+// 	adrp	x26, a22
+// 	add	x26, x26, :lo12:a22
+// 	str	x26, [x1]
+// 	adrp	x27, a23
+// 	add	x27, x27, :lo12:a23
+// 	str	x27, [x1]
+// 	adrp	x28, a24
+// 	add	x28, x28, :lo12:a24
+// 	str	x28, [x1]
+// 	adrp	x28, a25
+// 	add	x28, x28, :lo12:a25
+// 	str	x28, [x1]
+// 	str	x0, [x1]
+// 	str	x2, [x1]
+// 	str	x3, [x1]
+// 	str	x4, [x1]
+// 	str	x5, [x1]
+// 	str	x6, [x1]
+// 	str	x7, [x1]
+// 	str	x8, [x1]
+// 	str	x9, [x1]
+// 	str	x10, [x1]
+// 	str	x11, [x1]
+// 	str	x12, [x1]
+// 	str	x13, [x1]
+// 	str	x14, [x1]
+// 	str	x15, [x1]
+// 	str	x19, [x1]
+// 	str	x20, [x1]
+// 	str	x21, [x1]
+// 	str	x22, [x1]
+// 	str	x23, [x1]
+// 	str	x24, [x1]
+// 	str	x25, [x1]
+// 	str	x26, [x1]
+// 	str	x27, [x1]
+// 	adrp	x27, a24
+// 	add	x27, x27, :lo12:a24
+// 	str	x27, [x1]
+// 	str	x28, [x1]
+// 	str	x0, [x1]
+// 	str	x2, [x1]
+// 	str	x3, [x1]
+// 	str	x4, [x1]
+// 	str	x5, [x1]
+// 	str	x6, [x1]
+// 	str	x7, [x1]
+// 	str	x8, [x1]
+// 	str	x9, [x1]
+// 	str	x10, [x1]
+// 	str	x11, [x1]
+// 	str	x12, [x1]
+// 	str	x13, [x1]
+// 	str	x14, [x1]
+// 	str	x15, [x1]
+// 	str	x19, [x1]
+// 	str	x20, [x1]
+// 	str	x21, [x1]
+// 	str	x22, [x1]
+// 	str	x23, [x1]
+// 	str	x24, [x1]
+// 	str	x25, [x1]
+// 	str	x26, [x1]
+// 	adrp	x0, a23
+// 	add	x0, x0, :lo12:a23
+// 	str	x0, [x1]
+// 	str	x27, [x1]
+// 	str	x28, [x1]
+// 	ldr	x1, [x1]
+// 	ldrb	w1, [x1]
+// 	sub	w0, w1, #25
+// 	ldp	x27, x28, [sp, #64]
+// 	ldp	x25, x26, [sp, #48]
+// 	ldp	x23, x24, [sp, #32]
+// 	ldp	x21, x22, [sp, #16]
+// 	ldp	x19, x20, [sp], #80
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -260,11 +260,25 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
     The distance divides without its loop exit penalties, the instructions
     alone: a use beyond a loop exit is otherwise a million instructions off,
     and every value read next in the hot loop after a cold block looks free
-    to restore there."""
+    to restore there.
+
+    A long recipe defined and read again in this block also pays for
+    one recreation in full. Otherwise a distant read makes even a
+    repeatedly rebuilt address cheaper to lose than a callee save.
+    """
+    next_read = distance
     if distance < NO_NEXT_USE:
         distance %= LOOP_EXIT_PENALTY
     if _is_rematerializable(value):
-        return _rematerialization_cost(state, value) / max(distance, 1)
+        cost = _rematerialization_cost(state, value) / max(distance, 1)
+        if (
+            state.ctx.keep_long_recreations
+            and state.ctx.long_recreation(value)
+            and value_block(value) is state.block
+            and state.next_uses.within_block(next_read)
+        ):
+            cost += 2.0 * _weight(state.ctx, state.block)
+        return cost
     ahead = state.next_uses.lookahead(value)
     if value not in state.in_memory and _waits_for_return(value):
         store = _weight(state.ctx, value_block(value))

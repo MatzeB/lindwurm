@@ -667,6 +667,10 @@ class FlowCursor:
             assert position >= self.position
             self.position = position
 
+    def within_block(self, distance: int) -> bool:
+        """Whether an instruction at this next-use distance precedes the exit."""
+        return self.position + 4 * distance < self.block.end
+
     def lookahead(self, value: Value) -> Summary:
         suffix = self.block.suffixes.get(value)
         if suffix is not None:

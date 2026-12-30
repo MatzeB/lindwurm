@@ -581,7 +581,10 @@ same register. Only the final result can have external users.
 Enable the preference for keeping expensive values across calls
 (doc/regalloc.md). A complete address qualifies. Copying it from a
 preserved register costs one move, while recreating it costs two
-instructions. A page alone takes one instruction and does not qualify.
+instructions. In straight-line code an eviction before the next local
+read of a locally defined MOVaddr also costs those two instructions,
+so a table base can justify using a callee-saved register. A page
+alone takes one instruction and does not qualify.
 
 ## Frame lowering and unwind rows
 

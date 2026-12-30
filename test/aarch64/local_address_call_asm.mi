@@ -1,0 +1,46 @@
+// RUN: --start-before=aarch64.regalloc.aarch64_allocate_registers --asm=body --verify-each --check-regalloc
+// This address is defined before a clobber and read only after it.
+// Let the call kill it in X0. Both readers can recreate it.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@object = hidden global i8 19
+declare void @clobber()
+declare void @take(ptr)
+declare ptr @after_call()
+}
+g = import generic
+a = import aarch64
+func @after_call scheduled {
+  ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+    %15:state = g.frame_setup %0:state
+    %17:state = a.stack_store [stack] %12:a.lr, %15:state
+    %16:a.gpr64 = a.MOVaddr [@object]
+    %18:state, %19:a.lr = a.BL [@clobber] %17:state
+    %20:state, %21:a.lr = a.BL [@take] %18:state, %16:a.x0
+    %22:a.lr, %23:state = a.stack_load [stack] %20:state
+    a.RET %22:a.lr
+    > ^exit %23, %16, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %22, %13
+  ^exit(%24:state, %25:a.x0, %26:a.x19, %27:a.x20, %28:a.x21, %29:a.x22, %30:a.x23, %31:a.x24, %32:a.x25, %33:a.x26, %34:a.x27, %35:a.x28, %36:a.fp, %37:a.lr, %38:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// after_call:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	clobber
+// 	adrp	x0, object
+// 	add	x0, x0, :lo12:object
+// 	bl	take
+// 	adrp	x0, object
+// 	add	x0, x0, :lo12:object
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
