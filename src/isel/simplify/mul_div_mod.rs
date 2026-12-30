@@ -386,6 +386,10 @@ fn simplify_rem(
         return Some(result);
     }
     let signed = name == GenericOp::Srem;
+    // simplify_div_rem handles +1. Signed INT_MIN % -1 may refine to zero.
+    if signed && is_all_ones(sx, &y) {
+        return Some(Term::Const(zero(ty)));
+    }
     let flag = if signed { FLAG_NSW } else { FLAG_NUW };
     // rem.shift: (X << A) % X
     if let Some(shift) = producer(sx, &x, GenericOp::Shl)
