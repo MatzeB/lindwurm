@@ -1462,10 +1462,9 @@ def report(findings: list[Finding], counts: Counter[str], cases: int) -> int:
     control = [f for f in findings if f.kind == "control"]
     print(f"control, llc alone: {len(control)}")
     for f in sorted(control, key=lambda f: (f.number, f.cpu, f.where)):
+        repeat = f"--seed {f.seed} --case {f.number} --cpu {f.cpu}"
         detail = " ".join(f.detail.split())[:200]
-        print(
-            f"  llc alone --seed {f.seed} --case {f.number} --cpu {f.cpu} {f.where}: {detail}"
-        )
+        print(f"  llc alone {repeat} {f.where}: {detail}")
     errors = [f for f in findings if f.kind not in ("refused", "control")]
     print(f"errors: {len(errors)}")
     for f in sorted(errors, key=lambda f: (f.kind, f.number, f.cpu, f.where)):
