@@ -1,0 +1,161 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// Remainders by constants compared with a constant are divisibility tests,
+// a multiplication by the inverse and an unsigned compare, with a rotate
+// for an even divisor; a remainder read in its low byte narrows its
+// multiplication. minsize keeps the division.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i1 @urem_7_eq(i32)
+declare i1 @urem_7_eq_3(i32)
+declare i1 @srem_6_ne(i32)
+declare i1 @urem_10_eq_i64(i64)
+declare i1 @urem_7_eq_minsize(i32) minsize optsize
+declare i8 @urem_255_low_byte(i32)
+}
+g = import generic
+func @urem_7_eq {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %3:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// urem_7_eq:
+// 	.cfi_startproc
+// 	movz	w1, #28087
+// 	movk	w1, #46811, lsl #16
+// 	madd	w0, w0, w1, wzr
+// 	movz	w1, #18724
+// 	movk	w1, #9362, lsl #16
+// 	cmp	w0, w1
+// 	cset	w0, ls
+// 	ret
+// 	.cfi_endproc
+// ```
+func @urem_7_eq_3 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %3:llvm<i32> = g.iconst [3]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// urem_7_eq_3:
+// 	.cfi_startproc
+// 	movz	w1, #28087
+// 	movk	w1, #46811, lsl #16
+// 	movz	w2, #46811
+// 	movk	w2, #56173, lsl #16
+// 	madd	w0, w0, w1, w2
+// 	movz	w1, #18724
+// 	movk	w1, #9362, lsl #16
+// 	cmp	w0, w1
+// 	cset	w0, ls
+// 	ret
+// 	.cfi_endproc
+// ```
+func @srem_6_ne {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [6]
+    %r:llvm<i32> = g.srem %x, %2, %1
+    %3:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// srem_6_ne:
+// 	.cfi_startproc
+// 	movz	w1, #43691
+// 	movk	w1, #43690, lsl #16
+// 	movz	w2, #43690
+// 	movk	w2, #10922, lsl #16
+// 	madd	w0, w0, w1, w2
+// 	extr	w0, w0, w0, #1
+// 	cmp	w0, w2
+// 	cset	w0, hi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @urem_10_eq_i64 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [10]
+    %r:llvm<i64> = g.urem %x, %2, %1
+    %3:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// urem_10_eq_i64:
+// 	.cfi_startproc
+// 	orr	x1, xzr, #0xcccccccccccccccc
+// 	movk	x1, #52429
+// 	madd	x0, x0, x1, xzr
+// 	extr	x0, x0, x0, #1
+// 	orr	x1, xzr, #0x9999999999999999
+// 	movk	x1, #6553, lsl #48
+// 	cmp	x0, x1
+// 	cset	w0, ls
+// 	ret
+// 	.cfi_endproc
+// ```
+func @urem_7_eq_minsize {
+  attributes minsize optsize
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %3:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %3
+    g.return
+    > ^exit %0, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// urem_7_eq_minsize:
+// 	.cfi_startproc
+// 	movz	w1, #7
+// 	udiv	w2, w0, w1
+// 	msub	w2, w2, w1, w0
+// 	cmp	w2, #0
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @urem_255_low_byte {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [255]
+    %r:llvm<i32> = g.urem %x, %2, %1
+    %t:llvm<i8> = g.trunc %r
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// urem_255_low_byte:
+// 	.cfi_startproc
+// 	movz	w1, #32897
+// 	movk	w1, #32896, lsl #16
+// 	umaddl	x1, w0, w1, xzr
+// 	ubfm	x1, x1, #39, #63
+// 	sub	w1, w1, w1, lsl #8
+// 	add	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -1639,8 +1639,8 @@ def _narrow_demanded_remainder(
     quotient keeps the full width and the original divisor; only the
     multiplication and subtraction narrow. The division by a constant is
     left to the target. Otherwise the remainder stays as it is. A target
-    opts in: x86, whose selection divides by a constant with a magic
-    number either way."""
+    opts in: x86 and AArch64, whose selections divide by a constant with
+    a magic number either way."""
     if operation.name not in (ops.I_URem, ops.I_SRem):
         return False
     typ = g.value_type(operation.results[0])
@@ -1738,7 +1738,7 @@ def _narrow_demanded_remainder(
 
 
 # combinespec: combine.rem.demanded-low-bits (backend, target-dependent). A target opts
-# in by registering it, as x86 does.
+# in by registering it, as x86 and AArch64 do.
 R_NARROW_DEMANDED_REMAINDER = RewriteRule(
     _narrow_demanded_remainder, operations=(ops.I_URem, ops.I_SRem)
 )

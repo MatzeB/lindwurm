@@ -13,6 +13,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
+from isel.divisibility import R_DIVISIBILITY_TEST
 from isel.expand import (
     build_constant_operation,
     expand_constant_expression,
@@ -24,7 +25,13 @@ from isel.expand import (
 )
 from isel.generic_build import build_constant, build_value
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_rewrite import R_ABS, R_GEP, R_RELATIVE_LOAD, GenericRewriteContext
+from isel.generic_rewrite import (
+    R_ABS,
+    R_GEP,
+    R_NARROW_DEMANDED_REMAINDER,
+    R_RELATIVE_LOAD,
+    GenericRewriteContext,
+)
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
@@ -156,6 +163,17 @@ def lower_aarch64_addresses(function: MIFunction) -> None:
     apply_rewrites(
         _ADDRESSES, GenericRewriteContext(function, function.data_layout), fixpoint=True
     )
+
+
+# As llc: a remainder compared with a constant is a divisibility test, and
+# one read only in its low bits narrows, unless minsize keeps the division.
+_REMAINDERS = rewrites_of(R_NARROW_DEMANDED_REMAINDER, R_DIVISIBILITY_TEST)
+
+
+def lower_aarch64_remainders(function: MIFunction) -> None:
+    if _policy(function).minimum_size:
+        return
+    apply_rewrites(_REMAINDERS, GenericRewriteContext(function, function.data_layout))
 
 
 _SATURATING = ("llvm.sadd.sat.", "llvm.ssub.sat.", "llvm.uadd.sat.", "llvm.usub.sat.")
@@ -346,6 +364,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(split_aarch64_boundaries, StageContext.mir),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
         Stage(lower_aarch64_addresses, StageContext.mir),
+        Stage(lower_aarch64_remainders, StageContext.mir),
         Stage(lower_aarch64_intrinsics, StageContext.mir),
         Stage(
             cse_constants, StageContext.mir, keywords=lambda _: {"local_selects": True}

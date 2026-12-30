@@ -307,7 +307,11 @@ ADD or SUB for a factor of `±2^n ± 1`, by llc's two shifted operations
 for another positive odd factor, by MSUB otherwise; where a division of
 the same operands in the block computes the quotient anyway, the
 remainder takes it, as llc's visitREM. `minsize` keeps SDIV and UDIV for
-all but unsigned powers of two and ±1, as llc's isIntDivCheap().
+all but unsigned powers of two and ±1, as llc's isIntDivCheap(). Before
+the intrinsics are lowered, a remainder by a constant compared with a
+constant becomes a divisibility test (isel/divisibility.py) and one read
+only in its low bits narrows its multiplication
+(`R_NARROW_DEMANDED_REMAINDER`), both but under `minsize`.
 
 An extension changes nothing where the carrier already holds the value
 extended. Selection asks `isel/carrier_extensions.py` at its first

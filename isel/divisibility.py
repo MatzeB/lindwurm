@@ -18,10 +18,11 @@ a signed one only with zero. An even divisor adds a rotate right (an
 ## Interface
 
 `R_DIVISIBILITY_TEST` is a rewrite rule on `icmp`, which a target opts in
-to (x86, in `x86_rewrites()`). It applies to a scalar `icmp eq` or `ne`
-of 8, 16, 32 or 64 bits whose one operand is a `urem` or `srem` by a
-constant that is neither a power of two nor ±1, with the comparison its
-only user, and whose other operand is a constant. The remainder, which
+to (x86 in `x86_rewrites()`, AArch64 in `lower_aarch64_remainders()`).
+It applies to a scalar `icmp eq` or `ne` of 8, 16, 32 or 64 bits whose
+one operand is a `urem` or `srem` by a constant that is neither a power
+of two nor ±1, with the comparison its only user, and whose other
+operand is a constant. The remainder, which
 the constant divisor keeps from trapping, goes.
 
 The dividend is read once, so an undef or poison one gives what the
@@ -202,7 +203,7 @@ def _divisibility_test(
 
 
 # combinespec: none; LLVM's buildUREMEqFold and buildSREMEqFold (backend,
-# target-dependent). A target opts in by registering it, as x86 does.
+# target-dependent). A target opts in by registering it, as x86 and AArch64 do.
 R_DIVISIBILITY_TEST = RewriteRule(_divisibility_test, operations=(ops.I_ICmp,))
 
 
