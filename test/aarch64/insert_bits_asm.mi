@@ -1,0 +1,95 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @word(i32) nounwind
+declare i64 @low_ignored(i64) nounwind
+declare i13 @narrow(i13) nounwind
+declare i32 @hole(i32) nounwind
+declare i64 @shared(i64) nounwind
+}
+g = import generic
+func @word {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i32>):
+    %n:llvm<i32> = g.iconst [6]
+    %mask:llvm<i32> = g.iconst [65472]
+    %l:llvm<i32> = g.shl %x, %n
+    %r:llvm<i32> = g.and %l, %mask
+    g.return
+    > ^exit %s, %r
+  ^exit(%s2:state, %out:llvm<i32>):
+}
+// ```output
+// word:
+// 	ubfm	w0, w0, #26, #9
+// 	ret
+// ```
+func @low_ignored {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i64>):
+    %n:llvm<i64> = g.iconst [13]
+    %mask:llvm<i64> = g.iconst [16777215]
+    %l:llvm<i64> = g.shl %x, %n
+    %r:llvm<i64> = g.and %l, %mask
+    g.return
+    > ^exit %s, %r
+  ^exit(%s2:state, %out:llvm<i64>):
+}
+// ```output
+// low_ignored:
+// 	ubfm	x0, x0, #51, #10
+// 	ret
+// ```
+func @narrow {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i13>):
+    %n:llvm<i13> = g.iconst [3]
+    %mask:llvm<i13> = g.iconst [2041]
+    %l:llvm<i13> = g.shl %x, %n
+    %r:llvm<i13> = g.and %l, %mask
+    g.return
+    > ^exit %s, %r
+  ^exit(%s2:state, %out:llvm<i13>):
+}
+// ```output
+// narrow:
+// 	ubfm	w0, w0, #29, #7
+// 	ret
+// ```
+func @hole {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i32>):
+    %n:llvm<i32> = g.iconst [4]
+    %mask:llvm<i32> = g.iconst [4048]
+    %l:llvm<i32> = g.shl %x, %n
+    %r:llvm<i32> = g.and %l, %mask
+    g.return
+    > ^exit %s, %r
+  ^exit(%s2:state, %out:llvm<i32>):
+}
+// ```output
+// hole:
+// 	movz	w1, #4048
+// 	and	w0, w1, w0, lsl #4
+// 	ret
+// ```
+func @shared {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i64>):
+    %n:llvm<i64> = g.iconst [7]
+    %mask:llvm<i64> = g.iconst [65408]
+    %l:llvm<i64> = g.shl %x, %n
+    %r:llvm<i64> = g.and %l, %mask
+    %sum:llvm<i64> = g.add %l, %r
+    g.return
+    > ^exit %s, %sum
+  ^exit(%s2:state, %out:llvm<i64>):
+}
+// ```output
+// shared:
+// 	ubfm	x0, x0, #57, #56
+// 	and	x1, x0, #0xff80
+// 	add	x0, x0, x1
+// 	ret
+// ```

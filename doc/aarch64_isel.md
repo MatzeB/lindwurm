@@ -402,6 +402,9 @@ its own extension. An i32 definition that already writes W needs no
 zero extension. Keep subtraction from zero on the shifted-register
 form because the extended form reads SP for register 31.
 
+A single-use left shift followed by a mask keeping a contiguous low
+field of the input becomes UBFIZ (the wrapping form of UBFM). Ignore
+mask bits below the shift and above the logical width.
 A right shift followed by a low mask is UBFM when every retained bit
 comes from the input. A left shift by L followed by a right shift by R
 uses UBFM for a logical right shift or SBFM for an arithmetic one. The

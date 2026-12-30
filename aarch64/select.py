@@ -484,6 +484,16 @@ def _logical(
     name = _IMM[kind][x]
     mask = (1 << width) - 1
     bits = number & mask
+    if kind is ops.I_And and len(lhs.uses) == 1 and (pair := left_shift(lhs)):
+        source, left = pair
+        # UBFIZ wraps the low field up by left. The bits below it were
+        # already zero, so the mask there does not matter.
+        field = (number & ((1 << _bits(lhs)) - 1)) >> left
+        if field and not field & (field + 1):
+            name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+            return _instruction(
+                ctx, name, source, immr=(-left) % width, imms=field.bit_length() - 1
+            )
     if (
         kind is ops.I_And
         and bits
