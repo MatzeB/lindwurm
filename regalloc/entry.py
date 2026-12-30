@@ -2070,6 +2070,12 @@ def _carried_preferences(
     register has to survive from the original definition. Keep the
     preferences of any other inputs when the edges disagree.
 
+    That holds only while the two can share a register: where the argument
+    is read after the carried value is defined, as a list walk's pointer is
+    by the call that frees it after the next one is loaded, its clobbers do
+    not keep the argument from a register it is wanted in and keeps until
+    those reads, the call's argument register there.
+
     The register the carried value is defined in counts too, as often as
     the edge runs (`_defined_registers()`): a loop that carries a call's
     result, as ackermann's does, wants the argument in the call's result
@@ -2079,6 +2085,12 @@ def _carried_preferences(
     assert ctx.flow is not None
     units: RegisterUnits = 0
     hints: list[Hint] = []
+    own = ctx.flow.cursor(block).lookahead(argument)
+    # The registers the argument is wanted in and keeps until those reads.
+    wanted: RegisterUnits = 0
+    for hint in own.hints:
+        wanted |= hint.register.register_units
+    wanted &= ~own.may_clobber
     for edge in block.ins:
         if edge.source in allocated:
             continue
@@ -2094,7 +2106,14 @@ def _carried_preferences(
         cursor = ctx.flow.cursor(definition.block)
         cursor.move(definition)
         carried = cursor.lookahead(value)
-        units |= carried.may_clobber
+        # Where the argument is read after the carried value is defined,
+        # the two overlap and never share a register: what the carried
+        # value must survive keeps the argument from none it is wanted in.
+        cursor.move_past(definition)
+        if not cursor.lookahead(argument).used:
+            units |= carried.may_clobber
+        else:
+            units |= carried.may_clobber & ~wanted
         # A register the carried value cannot keep until the back edge is
         # no preference for the argument: the copy happens either way.
         # mandel's inner loop passes its next coordinates to hypot in

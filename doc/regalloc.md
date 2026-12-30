@@ -1675,6 +1675,18 @@ edge, after the clobber. This lets an argument consumed by a call
 arrive in the call's input register even when the same call overwrites
 it. The argument's own live range still counts in full.
 
+The cost is dropped as well for the registers the argument is wanted
+in and keeps until those reads, where it is read after its carried value
+is defined: then the two overlap, the back edge copies whatever
+registers they take, and the carried value's clobbers are no reason for
+the argument to avoid one. Other registers keep the cost, so that a
+loop of fixed-register arithmetic does not reshuffle its arguments for
+nothing. A list walk that loads the next
+node and then frees the current one keeps its pointer in the argument
+register of `free`, which the call clobbers after its last read, and
+the next node in a register that survives: one copy per round instead
+of two and one callee-saved register fewer (BitBench's five11).
+
 A carried value also withholds a preference for a register it
 cannot keep until the back edge (`_carried_preferences()`): mandel's inner
 loop passes its next coordinates to `hypot` in XMM0 and XMM1 every round,

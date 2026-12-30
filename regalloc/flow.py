@@ -64,6 +64,7 @@ LOOP_EXIT_PENALTY = 1 << 20
 # Four positions per instruction: fixed-input conflicts, reads, writes, defs.
 # `_NEVER` is no position: moving a summary to another origin leaves it alone.
 _NEVER = 4 * NO_NEXT_USE
+_DEFINE_PHASE = 3
 
 
 # Hints and summaries are shared and never modified. They are not frozen, as
@@ -106,6 +107,11 @@ class Summary:
     @property
     def distance(self) -> int:
         return self.next_use // 4
+
+    @property
+    def used(self) -> bool:
+        """Whether the value is read again, here or after the block."""
+        return self.next_use != _NEVER
 
     @property
     def desired_register(self) -> Register | None:
@@ -454,7 +460,9 @@ def _events(
             if units:
                 live.discard(result)
                 results.append(result)
-                events.setdefault(result, []).append(_Event(position + 3, _Kind.DEFINE))
+                events.setdefault(result, []).append(
+                    _Event(position + _DEFINE_PHASE, _Kind.DEFINE)
+                )
         live.clobber(position + 2, clobbered_register_units(operation))
         fixed_reads: list[tuple[Value, Register]] = []
         for operand, constraint in zip(
@@ -666,6 +674,13 @@ class FlowCursor:
         if position is not None:
             assert position >= self.position
             self.position = position
+
+    def move_past(self, operation: Operation) -> None:
+        """Look ahead from the definitions of `operation`: its own reads no
+        longer count."""
+        self.move(operation)
+        if operation in self.block.positions:
+            self.position = self.block.positions[operation] + _DEFINE_PHASE
 
     def within_block(self, distance: int) -> bool:
         """Whether an instruction at this next-use distance precedes the exit."""

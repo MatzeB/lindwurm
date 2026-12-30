@@ -1,0 +1,260 @@
+// A loop argument read after its carried value is defined overlaps it: the
+// carried value's clobbers keep the argument from no register it is wanted
+// in. walk keeps its pointer in the argument register of release and loads
+// the next one into a callee-saved register, one copy per round; walk_note
+// reads the pointer across a call, so it stays callee-saved; swap and
+// swap_update carry two arguments into each other.
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @release(ptr)
+declare void @note()
+declare void @pair(i64, i64)
+declare void @walk(ptr)
+declare void @walk_note(ptr)
+declare void @swap(i64, i64, i64)
+declare void @swap_update(i64, i64, i64)
+}
+g = import generic
+func @walk {
+  ^entry(%0:state, %head:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %head, %1
+    %2:llvm<i64> = g.iconst [8]
+    %release:llvm<ptr> = g.global [@release]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br [probabilities=(0x30000000, 0x50000000)] %e
+    > ^done %0
+    > ^loop.preheader %0
+  ^loop.preheader(%4:state):
+    g.br
+    > ^loop %4, %head
+  ^loop(%5:state, %p:llvm<ptr>):
+    %a:llvm<ptr> = g.ptr_add %p, %2
+    %n:llvm<ptr>, %6:state = g.load [align=8] %a, %5
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %release, %p, %6
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %n, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %z
+    > ^loop.loopexit %7
+    > ^loop %7, %n
+  ^loop.loopexit(%8:state):
+    g.br
+    > ^done %8
+  ^done(%9:state):
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// walk:
+// 	.cfi_startproc
+// 	testq	%rdi, %rdi
+// 	je	.LBB0_4
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	.p2align	4
+// .LBB0_2:
+// 	movq	8(%rdi), %rbx
+// 	callq	release@PLT
+// 	movq	%rbx, %rdi
+// 	testq	%rbx, %rbx
+// 	jne	.LBB0_2
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @walk_note {
+  ^entry(%0:state, %head:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %head, %1
+    %2:llvm<i64> = g.iconst [8]
+    %note:llvm<ptr> = g.global [@note]
+    %release:llvm<ptr> = g.global [@release]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br [probabilities=(0x30000000, 0x50000000)] %e
+    > ^done %0
+    > ^loop.preheader %0
+  ^loop.preheader(%4:state):
+    g.br
+    > ^loop %4, %head
+  ^loop(%5:state, %p:llvm<ptr>):
+    %a:llvm<ptr> = g.ptr_add %p, %2
+    %n:llvm<ptr>, %6:state = g.load [align=8] %a, %5
+    %7:state = g.call [function_type=llvm<"void ()">] %note, %6
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %release, %p, %7
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %n, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %z
+    > ^loop.loopexit %8
+    > ^loop %8, %n
+  ^loop.loopexit(%9:state):
+    g.br
+    > ^done %9
+  ^done(%10:state):
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// walk_note:
+// 	.cfi_startproc
+// 	testq	%rdi, %rdi
+// 	je	.LBB1_4
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, %r15
+// 	.p2align	4
+// .LBB1_2:
+// 	movq	8(%r15), %rbx
+// 	callq	note@PLT
+// 	movq	%r15, %rdi
+// 	callq	release@PLT
+// 	movq	%rbx, %r15
+// 	testq	%rbx, %rbx
+// 	jne	.LBB1_2
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_restore %r15
+// 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @swap {
+  ^entry(%0:state, %x0:llvm<i64>, %y0:llvm<i64>, %n:llvm<i64>):
+    %pair:llvm<ptr> = g.global [@pair]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [0]
+    g.br
+    > ^loop %0, %n, %x0, %y0
+  ^loop(%3:state, %lsr.iv:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %4:state = g.call [function_type=llvm<"void (i64, i64)">] %pair, %x, %y, %3
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %1
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^done %4
+    > ^loop %4, %lsr.iv.next, %y, %x
+  ^done(%5:state):
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// swap:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	movq	%rdx, %r13
+// 	movq	%rdi, %r15
+// 	movq	%rsi, %r14
+// 	.p2align	4
+// .LBB2_1:
+// 	movq	%r15, %rdi
+// 	movq	%r14, %rsi
+// 	callq	pair@PLT
+// 	movq	%r14, %rax
+// 	movq	%r15, %r14
+// 	movq	%rax, %r15
+// 	decq	%r13
+// 	jne	.LBB2_1
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @swap_update {
+  ^entry(%0:state, %x0:llvm<i64>, %y0:llvm<i64>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %pair:llvm<ptr> = g.global [@pair]
+    %2:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %x0, %y0, %1
+  ^loop(%3:state, %x:llvm<i64>, %y:llvm<i64>, %i:llvm<i64>):
+    %4:state = g.call [function_type=llvm<"void (i64, i64)">] %pair, %x, %y, %3
+    %j:llvm<i64> = g.add %i, %2
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %n, %j
+    %y1:llvm<i64> = g.xor %y, %i
+    %x1:llvm<i64> = g.add %x, %y
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^done %4
+    > ^loop %4, %y1, %x1, %j
+  ^done(%5:state):
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// swap_update:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r12, -40
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rdi, %r15
+// 	movq	%rsi, %r14
+// 	xorl	%r13d, %r13d
+// 	movq	%rdx, %r12
+// 	jmp	.LBB3_2
+// 	.p2align	4
+// .LBB3_1:
+// 	xorq	%r14, %r13
+// 	addq	%r15, %r14
+// 	movq	%r13, %r15
+// 	movq	%rax, %r13
+// .LBB3_2:
+// 	movq	%r15, %rdi
+// 	movq	%r14, %rsi
+// 	callq	pair@PLT
+// 	leaq	1(%r13), %rax
+// 	cmpq	%rax, %r12
+// 	jne	.LBB3_1
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -1606,9 +1606,7 @@ dispatch either.
 **Left.** The register a turn-out frees goes to whichever value the walk
 places next; in a loop whose crossing value is the next round's header
 argument, it may take a different register than the argument and copy on
-every round (Shootout-C++/moments under PGO, luaL_findtable). The free
-loop of five11, whose pointer dies as the argument of the call that
-clobbers its register, is a separate case.
+every round (Shootout-C++/moments under PGO, luaL_findtable).
 
 ## Mandel: invariant residency and scalar spill carriers
 
