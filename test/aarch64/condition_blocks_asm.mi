@@ -1,0 +1,99 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @observe()
+declare i64 @two_readers(i64, i64, i1)
+declare i32 @edge(i32, i1)
+}
+g = import generic
+func @two_readers {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %m:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.ne] %m, %2
+    %observe:llvm<ptr> = g.global [@observe]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^test %0
+    > ^data %0
+  ^test(%3:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^yes %3
+    > ^no %3
+  ^yes(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %observe, %4
+    g.return
+    > ^exit %5, %x
+  ^no(%6:state):
+    g.return
+    > ^exit %6, %y
+  ^data(%7:state):
+    %r:llvm<i64> = g.select %t, %y, %x
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// two_readers:
+// 	.cfi_startproc
+// 	tbnz	w2, #0, .LBB0_2
+// 	tst	x0, #0x8
+// 	csel	x0, x1, x0, ne
+// 	ret
+// .LBB0_2:
+// 	tbnz	w0, #3, .LBB0_4
+// 	mov	x0, x1
+// 	ret
+// .LBB0_4:
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	x0, [sp]
+// 	bl	observe
+// 	ldr	x0, [sp]
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @edge {
+  ^entry(%0:state, %x:llvm<i32>, %b:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i1> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %b
+    > ^test %0
+    > ^out %0, %t
+  ^test(%3:state):
+    g.br [probabilities=(0x30000000, 0x50000000)] %t
+    > ^out %3, %2
+    > ^no %3
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %x
+  ^out(%5:state, %v:llvm<i1>):
+    %r:llvm<i32> = g.zext %v
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// edge:
+// 	.cfi_startproc
+// 	cmp	w0, #0
+// 	cset	w2, eq
+// 	tbz	w1, #0, .LBB1_4
+// 	tbnz	w2, #0, .LBB1_3
+// 	ret
+// .LBB1_3:
+// 	mov	w0, wzr
+// 	mov	w2, w0
+// .LBB1_4:
+// 	and	w0, w2, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```

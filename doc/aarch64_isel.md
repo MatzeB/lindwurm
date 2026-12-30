@@ -523,13 +523,14 @@ when the arithmetic result is unused. Extend narrow operands according to
 the predicate, extending constants during selection. In particular i1 true
 is stored as 1 but sign-extends to -1 for signed comparisons. Try a twelve-bit
 immediate with shift zero or twelve. A negative constant can use CMN with
-its magnitude. Zero must stay CMP to get the carry right. A local
-comparison whose every reader is a select's test or the block's branch
-gives each reader a compare of its own, as x86 does: a CSET would leave
-every reader a test of the boolean. After scheduling,
+its magnitude. Zero must stay CMP to get the carry right. If every
+reader uses the result as a branch or select condition, compare at each
+reader, even in another block. Like LLVM's `sinkCmpExpression`, this can
+extend the lives of the inputs but avoids materializing a boolean just
+to test it. A single bit can branch directly with TBZ or TBNZ. After scheduling,
 `reuse_aarch64_flags` drops a compare equal to the one NZCV still holds
 when only flag readers lie between; a B.cond keeps its compare beside it
-for fusion. A comparison used as a value or in another block produces a
+for fusion. A comparison used as data or on an edge produces a
 boolean with CSINC (CSET). A select compares that with zero and uses TST
 on bit zero for other i1 inputs. No NZCV lifetime
 needs to cross a block boundary. The scheduler and verifier treat the

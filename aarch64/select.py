@@ -1670,11 +1670,7 @@ def _branch(ctx: Context, value: Value, source: Block) -> None:
         _flag_branch(ctx, *_wide_flags(ctx, g.operation(value)))
         return
     # A materialized i1 can have arbitrary bits above bit zero.
-    if (
-        not g.matches(value, ops.I_ICmp)
-        or g.operation(value).block is not source
-        or not _condition_readers(value, source)
-    ):
+    if not g.matches(value, ops.I_ICmp) or not _condition_readers(value):
         _test_bit(ctx, value, 0, True)
     elif not _compare_branch(ctx, g.operation(value)):
         _flag_branch(ctx, *_icmp(ctx, g.operation(value)))
@@ -1685,15 +1681,18 @@ def _flag_branch(ctx: Context, flags: Value, cond: int) -> None:
     add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
 
 
-def _condition_readers(value: Value, block: Block) -> bool:
-    """Whether every reader of `value` takes it as a condition in `block`:
-    the test of a select or the block's branch. Each then compares for
-    itself, as x86 does, where a CSET would leave every reader a test of
-    the boolean; `reuse_aarch64_flags` drops a compare NZCV still holds."""
+def _condition_readers(value: Value) -> bool:
+    """Whether each reader can compare for itself, even in another block.
+
+    The inputs already dominate the readers. Only the test follows them,
+    as in LLVM's sinkCmpExpression. Edge and data uses need a boolean.
+    Within a block reuse_aarch64_flags drops a compare NZCV still holds.
+    """
     for use in value.uses:
-        if not isinstance(use, OpOperand) or use.owner.block is not block:
+        if not isinstance(use, OpOperand):
             return False
         owner = use.owner
+        block = owner.block
         if owner.name is ops.I_Select:
             test, lhs, rhs = g.data_inputs(owner)
             if test is not value or lhs is value or rhs is value:
@@ -1707,11 +1706,7 @@ def _local_condition(
     ctx: Context, value: Value, block: Block
 ) -> tuple[Value, int] | None:
     """Keep NZCV local and give it exactly one reader."""
-    if (
-        g.matches(value, ops.I_ICmp)
-        and g.operation(value).block is block
-        and _condition_readers(value, block)
-    ):
+    if g.matches(value, ops.I_ICmp) and _condition_readers(value):
         return _icmp(ctx, g.operation(value))
     if len(value.uses) != 1:
         return None
