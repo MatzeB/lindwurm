@@ -1,0 +1,55 @@
+// RUN: --run-pass=aarch64.emit.aarch64_emit_function --asm=full
+// The entries the code reads follow the function, aligned to their size;
+// the one it no longer reads is dropped.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @pooled()
+}
+g = import generic
+a = import aarch64
+func @pooled scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  constant_pool {
+    @const.pooled.f64.3fb999999999999a = private unnamed_addr constant double 1.000000e-01, align 8
+    @const.pooled.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
+    @const.pooled.v128.00000000000000050000000000000007 = private unnamed_addr constant <2 x i64> <i64 7, i64 5>, align 16
+  }
+  ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.d8, %15:a.d9, %16:a.d10, %17:a.d11, %18:a.d12, %19:a.d13, %20:a.d14, %21:a.d15, %22:a.xzr):
+    %23:state = g.arbitrary_state
+    %24:a.gpr64[a.x0] = a.ADRP [private @const.pooled.f64.3fb999999999999a]
+    %25:a.fpr64[a.d0], %26:state = a.LDRDui [private @const.pooled.f64.3fb999999999999a, align 8] %24:a.gpr64sp, %23:state
+    %50:a.gpr64[a.x1] = a.ADRP [private @const.pooled.v128.00000000000000050000000000000007]
+    %51:a.fpr128[a.q1], %52:state = a.LDRQui [private @const.pooled.v128.00000000000000050000000000000007, align 16] %50:a.gpr64sp, %26:state
+    a.RET %12:a.lr
+    > ^exit %0, %25, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16, %17, %18, %19, %20, %21
+  ^exit(%27:state, %28:a.d0, %29:a.x19, %30:a.x20, %31:a.x21, %32:a.x22, %33:a.x23, %34:a.x24, %35:a.x25, %36:a.x26, %37:a.x27, %38:a.x28, %39:a.fp, %40:a.lr, %41:a.sp, %42:a.d8, %43:a.d9, %44:a.d10, %45:a.d11, %46:a.d12, %47:a.d13, %48:a.d14, %49:a.d15):
+}
+// ```output
+// .text
+// .globl	pooled
+// .p2align	2
+// .type	pooled,@function
+// pooled:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.pooled.f64.3fb999999999999a
+// 	ldr	d0, [x0, :lo12:.Lconst.pooled.f64.3fb999999999999a]
+// 	adrp	x1, .Lconst.pooled.v128.00000000000000050000000000000007
+// 	ldr	q1, [x1, :lo12:.Lconst.pooled.v128.00000000000000050000000000000007]
+// 	ret
+// .Lfunc_end0:
+// .size	pooled, .Lfunc_end0-pooled
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.pooled.f64.3fb999999999999a,@object
+// .Lconst.pooled.f64.3fb999999999999a:
+// 	.quad	4591870180066957722
+// .size	.Lconst.pooled.f64.3fb999999999999a, 8
+// .section	.rodata
+// .p2align	4
+// .type	.Lconst.pooled.v128.00000000000000050000000000000007,@object
+// .Lconst.pooled.v128.00000000000000050000000000000007:
+// 	.quad	7
+// 	.quad	5
+// .size	.Lconst.pooled.v128.00000000000000050000000000000007, 16
+// ```

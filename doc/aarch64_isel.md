@@ -1110,6 +1110,16 @@ weak definitions remain replaceable. Darwin permits the linker to hide
 a `linkonce_odr` copy with `unnamed_addr` or `local_unnamed_addr`, as in
 LLVM’s `canBeOmittedFromSymbolTable`. Mach-O has no COMDAT groups.
 
+## Constant pool
+
+Constants that no immediate form makes are private entries of the
+function's constant pool (isel/pool_entries.py), aligned to their size:
+four or eight bytes for a float or double, eight for a D vector and
+sixteen for a Q one. Selection keeps the pool and reads an entry as any
+private global, ADRP and the low twelve bits in the load. The entries
+the final code still reads follow the function, in the sections x86 uses
+for its pool.
+
 ## Darwin sections
 
 An explicit Mach-O section can name a function or a global (see

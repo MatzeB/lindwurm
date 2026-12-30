@@ -683,6 +683,7 @@ def aarch64_select_instructions(
         convention.callee_saves.extend(SAVED_D)
     ctx = isel_begin_function(Context, convention, source)
     ctx.function.policy = policy
+    ctx.function.constant_pool = list(source.constant_pool)
     ctx.function.exceptions = function_exceptions(source)
     if ctx.function.exceptions is None and any(
         is_landing_pad(b) for b in source.blocks

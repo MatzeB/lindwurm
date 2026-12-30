@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from dataclasses import fields, is_dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,7 @@ from asm_emit.format import (
 )
 from asm_emit.lsda import exception_table_notes, write_module_exception_data
 from isel import generic_ops as ops
+from llvm_ir.globals import GlobalVariable
 from llvm_ir.target import is_darwin
 from mir.mifunction import MIFunction
 from mir.mitarget import MITarget
@@ -32,6 +34,7 @@ from .dialect import AARCH64_DIALECT
 from .emit import aarch64_emit_function, eh_symbol
 from .gen import registers as r
 from .isel.leaf import CARRIERS, plan_aarch64_abi
+from .operands import PageReference
 from .parse import parse_mir
 from .passes import AArch64Options, pipeline_stages
 from .policy import (
@@ -114,10 +117,15 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
     decl = state.mir().declaration
     if not state.policy.darwin and decl is not None and decl.section is not None:
         sections = sections or ctx.options.named_sections
+    format = MACHO if state.policy.darwin else ELF
+    # Pool entries are named and emitted with their function, those the
+    # final code still reads.
+    pool = _read_pool_entries(state.mir())
+    ctx.symbol_names.update(global_symbol_names(pool, format))
     aarch64_emit_function(
         ctx.asm_out,
         state.mir(),
-        MACHO if state.policy.darwin else ELF,
+        format,
         state.function_number,
         unwind_table=state.policy.unwind_table,
         footer=state.footer,
@@ -126,7 +134,41 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
         symbols=ctx.symbol_names,
         sections=sections,
     )
+    if pool:
+        assert decl is not None
+        emit_globals(
+            ctx.asm_out,
+            pool,
+            ctx.symbol_names,
+            format=format,
+            data_layout=state.layout,
+            footer=False,
+            sections=ctx.elf_sections,
+            pool_function=decl,
+        )
     state.emitted = ctx.emitted = True
+
+
+def _read_pool_entries(function: MIFunction) -> list[GlobalVariable]:
+    """The constant-pool entries the final code still reads: passes after
+    selection remove loads that became dead."""
+    if not function.constant_pool:
+        return []
+    names: set[str] = set()
+    for block in function:
+        for op in block:
+            props = op.properties
+            if not is_dataclass(props):
+                continue
+            for field in fields(props):
+                ref = getattr(props, field.name)
+                if isinstance(ref, PageReference):
+                    names.add(ref.symbol)
+    return [
+        entry
+        for entry in function.constant_pool
+        if isinstance(entry, GlobalVariable) and entry.name in names
+    ]
 
 
 def _emit_module(
