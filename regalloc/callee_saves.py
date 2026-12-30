@@ -352,7 +352,16 @@ def _fold_into_entry(function: MIFunction, save: CalleeSave, slot: SpillSlot) ->
         for argument in entry.arguments
         if assigned_register(argument) is save.register
     )
-    for value in save.values:
+    # In block order: `save.values` is a set, and the order of the uses that
+    # move to `incoming` must not change from run to run.
+    defined = [
+        value
+        for block in function.blocks
+        for values in (block.arguments, *(op.results for op in block.operations))
+        for value in values
+        if value in save.values
+    ]
+    for value in defined:
         if value is incoming or not overlaps(value, save.register):
             continue
         owner = value.owner
