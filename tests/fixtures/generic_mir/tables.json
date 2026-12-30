@@ -1742,6 +1742,13 @@
      "default": null
     },
     {
+     "name": "min_object_offset",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
+    },
+    {
      "name": "tbaa",
      "type": "TBAATag | None",
      "init": true,
@@ -1813,6 +1820,13 @@
      "init": true,
      "kw_only": false,
      "default": null
+    },
+    {
+     "name": "min_object_offset",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
     },
     {
      "name": "tbaa",
@@ -1921,6 +1935,13 @@
      "init": true,
      "kw_only": false,
      "default": null
+    },
+    {
+     "name": "min_object_offset",
+     "type": "int",
+     "init": true,
+     "kw_only": false,
+     "default": 0
     },
     {
      "name": "tbaa",
@@ -2884,6 +2905,7 @@
   "attributes": [],
   "attribute_groups": [],
   "align": 0,
+  "min_object_offset": 0,
   "volatile": false,
   "ordering": null,
   "argument_attributes": [],
@@ -3395,7 +3417,7 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "21f13fcdba196412e329cb561fc3e5bec289207b8d69a41043e8c7c2c3210aed",
+  "isel/generic_ops.py": "b8b09fc07d7dfdda5bedab699e6d28a65ae6eca61b6cc1e3655f2b78ae893e90",
   "isel/generic_ext_ops.py": "a4a55f4b921f4695fecc9fe400faa3ee0097e1b6202503d7af007aa09729e747",
   "isel/generic_symbols.py": "1be66a0f1391d7bb3d19f5109a775d65ef864af9c20d08d883deae60a9b7d3f5",
   "x86/dialect.py": "c1c6051d264ea9496e7242b734d0db0b58b172bb795b4b23d5aeb4fe0cd72b7c",

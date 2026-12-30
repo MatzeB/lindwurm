@@ -129,7 +129,8 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `11dc62b25` orders readers of carried intermediates (`carried_intermediates`) in `scheduler/schedule.py`. See `src/scheduler/normal.rs`.
 - `a64dbcf8a` records `min_object_offset` on loads and stores for AArch64 only. Carry the
   lower bound from LLVM GEPs and memory instructions through generic MIR, aggregates,
-  odd memory accesses and wide integers to memory disambiguation.
+  odd memory accesses and wide integers to memory disambiguation. Remove both entries
+  from `DEFERRED_FIELDS` in `scripts/generate_generic_mir_tables.py` when porting the field.
 - `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
 
 - `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
