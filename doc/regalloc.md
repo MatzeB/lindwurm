@@ -463,6 +463,9 @@ passed to a recursive call after the loop and read again after it, so the
 LEA's result avoided the caller-saved register the argument held and the
 back edge copied it on every round. Now the pointer stays in one register
 and is copied into a callee-saved one before each call.
+Where several dying operands give up their registers, that argument's
+comes first: a sum adding a loaded word took the word's register, the
+first operand's, and the back edge copied it on every round.
 
 The fallback register, when the preferred one is taken, is not another
 argument's of the block the value feeds (`_free_beside_arguments()`). An

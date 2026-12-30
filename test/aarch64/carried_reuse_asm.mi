@@ -1,0 +1,67 @@
+// RUN: --start-before=split_aarch64_boundaries --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @main()
+}
+g = import generic
+func @main {
+  ^entry(%0:state):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %4:llvm<ptr> = g.constant [constant="ptr null"]
+    %5:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br
+    > ^outer %0
+  ^outer(%6:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %1
+    > ^done %6, %2
+    > ^inner.preheader %6
+  ^inner.preheader(%7:state):
+    g.br
+    > ^inner %7, %2
+  ^inner(%8:state, %sum:llvm<i32>):
+    %word:llvm<i32>, %9:state = g.load [align=8] %3, %8
+    %next:llvm<i32> = g.add %word, %sum
+    g.br [probabilities=(0x04000000, 0x7c000000)] %1
+    > ^inner.loopexit %9
+    > ^inner %9, %next
+  ^inner.loopexit(%10:state):
+    g.br
+    > ^done %10, %next
+  ^done(%11:state, %total:llvm<i32>):
+    g.br [probabilities=(0x00000000, 0x80000000)] %1
+    > ^report %11
+    > ^outer %11
+  ^report(%12:state):
+    %r:llvm<i32>, %13:state = g.call [function_type=llvm<"i32 (ptr, ...)">, tail_kind=$g.tail_call.tail] %4, %5, %total, %12
+    g.unreachable %13
+  ^exit(%14:state, %15:llvm<i32>):
+}
+// ```output
+// main:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	mov	w1, wzr
+// 	mov	x0, xzr
+// 	b	.LBB0_3
+// .LBB0_1:
+// 	ldr	w3, [x0]
+// 	add	w2, w3, w2
+// 	tbz	w1, #0, .LBB0_1
+// .LBB0_2:
+// 	tbnz	w1, #0, .LBB0_4
+// .LBB0_3:
+// 	mov	w2, w1
+// 	tbnz	w1, #0, .LBB0_2
+// 	b	.LBB0_1
+// .LBB0_4:
+// 	mov	w1, w2
+// 	blr	x0
+// 	.cfi_endproc
+// ```

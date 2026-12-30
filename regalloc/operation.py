@@ -1616,10 +1616,16 @@ def _assign_results(
             # reuse: the edge would have to move this value out before the
             # other one can go in.
             beside_units = _argument_units(state, result) if vacated else 0
+            # Of the registers dying operands vacate, the one of the loop
+            # value this result replaces on the back edge comes first: it
+            # saves the copy there.
+            carried = sorted(
+                vacated, key=lambda pair: not _carried_back(state, result, pair[0])
+            )
             reuse = next(
                 (
                     vacated_register
-                    for vacated_value, vacated_register in vacated
+                    for vacated_value, vacated_register in carried
                     if vacated_register in result_type.register_class
                     and not _clobbered(beside_units, vacated_register)
                     and _available(state.assigned_units, vacated_register)
