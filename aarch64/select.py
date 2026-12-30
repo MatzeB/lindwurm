@@ -749,6 +749,18 @@ def _lsl(ctx: Context, value: Value, width: int, amount: int) -> Value:
     return _instruction(ctx, name, value, immr=-amount % width, imms=width - 1 - amount)
 
 
+def _shift_count(count: Value, width: int) -> Value:
+    """Register shifts and rotates only read the low five or six bits."""
+    if g.matches(count, ops.I_And):
+        source, mask = g.data_inputs(g.operation(count))
+        if g.int_constant(source) is not None:
+            mask, source = source, mask
+        n = g.int_constant(mask)
+        if n is not None and n & (width - 1) == width - 1:
+            return source
+    return count
+
+
 def _shift(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
@@ -760,6 +772,8 @@ def _shift(ctx: Context, op: Operation) -> Value:
         # register can hold anything, even for a defined LLVM shift.
         if bits < 5:
             rhs = _extend(ctx, rhs, bits, width, False)
+        else:
+            rhs = _shift_count(rhs, width)
         if bits < width and op.name is not ops.I_Shl:
             lhs = _extend(ctx, lhs, bits, width, signed)
         return _instruction(ctx, _SHIFT[op.name][int(width == 64)], lhs, rhs)
@@ -790,6 +804,7 @@ def _variable_funnel(
     one, then by ~count, whose low bits give width - 1 - count.
     """
     width = _width(high)
+    count = _shift_count(count, width)
     x = int(width == 64)
     if high is low:
         if left:

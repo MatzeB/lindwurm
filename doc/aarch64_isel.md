@@ -263,9 +263,10 @@ the product of quotient and divisor from the dividend. It uses the same
 extended operands as the division. An immediate right shift of a
 narrow value extracts just the significant field with SBFM or UBFM.
 For a variable right shift extend the input first. W shifts read five
-amount bits. Mask the count for i1 through i4 because the higher bits
-of an argument or a truncated value can be arbitrary. Explicit return
-attributes can also require an extension.
+amount bits and X shifts read six. Omit an AND on a variable shift or
+rotate count when it preserves all those bits. Mask the count for i1
+through i4 because the higher bits of an argument or a truncated value
+can be arbitrary. Explicit return attributes can also require an extension.
 
 The shared switch planner builds comparisons, branches and jump tables
 (see "Jump tables") before the target check. Bit tests and computed
