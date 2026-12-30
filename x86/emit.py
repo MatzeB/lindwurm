@@ -24,11 +24,15 @@ from asm_emit.format import (
 )
 from asm_emit.lsda import (
     CallSite,
+    LSDAFormat,
     LSDAPlan,
     ModuleExceptions,
     add_call_site,
     is_invoke,
     lsda_plan,
+    personality_reference,
+    write_lsda,
+    write_module_exception_data,
 )
 from asm_emit.stack_metadata import StackSizeSections
 from debuginfo.builder import DebugFunction
@@ -144,12 +148,6 @@ from .inline_asm import (
     operand_sub_register,
 )
 from .instruction_length import estimated_length
-from .lsda import (
-    LSDA_FORMATS,
-    personality_reference,
-    write_lsda,
-    write_module_exception_data,
-)
 from .naked import naked_body
 from .operands import (
     CCODE,
@@ -196,6 +194,19 @@ def x86_assembly_format(object_format: ObjectFormat) -> AssemblyFormat:
         raise ValueError(
             f"x86 emission does not support {object_format.value}"
         ) from None
+
+
+LSDA_FORMATS = {
+    ObjectFormat.ELF: LSDAFormat(
+        '.section\t.gcc_except_table,"a",@progbits',
+        encoding=0x1B,
+        stubs=True,
+        indirect=0x9B,
+    ),
+    ObjectFormat.MACHO: LSDAFormat(
+        ".section\t__TEXT,__gcc_except_tab", encoding=0x10, stubs=False, indirect=0x9B
+    ),
+}
 
 
 @dataclass(slots=True)
@@ -1464,7 +1475,7 @@ def x86_emit_exception_data(
 ) -> None:
     """What the exception tables of a module's functions refer to through
     indirections: the personality references and the type info stubs,
-    once per module (x86/lsda.py)."""
+    once per module (asm_emit/lsda.py)."""
     format = x86_assembly_format(object_format)
     if not LSDA_FORMATS[object_format].stubs:
         return
@@ -1645,7 +1656,7 @@ def x86_emit_function(
             personality = personality_reference(personality)
         exception_label = format.private_label(f"exception{function_number}")
         out.write(
-            f"\t.cfi_personality 155, {personality}\n"
+            f"\t.cfi_personality {lsda_format.indirect}, {personality}\n"
             f"\t.cfi_lsda {lsda_format.encoding}, {exception_label}\n"
         )
 
@@ -1768,7 +1779,7 @@ def x86_emit_function(
             private_label=format.private_label,
             section=lsda_section,
             module=module,
-            stubs=lsda_format.stubs,
+            format=lsda_format,
         )
         if own_module and lsda_format.stubs:
             write_module_exception_data(

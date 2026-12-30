@@ -1,6 +1,6 @@
 ; The exception table of a function whose landing pads catch two types,
 ; clean up and catch, filter, and catch three types with a catch-all
-; (x86/lsda.py, mir/exceptions.py). Its action records, types and filters
+; (asm_emit/lsda.py, mir/exceptions.py). Its action records, types and filters
 ; match llc's byte for byte. Captured after the last pass for
 ; exception_table.mi.
 

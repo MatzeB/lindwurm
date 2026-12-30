@@ -460,7 +460,7 @@ specifications match llc's byte for byte for the same landing pads
 **Symbols and sections** as llc writes them (see "What LLVM does"):
 `DW.ref.<personality>` and the type info stubs `.L<typeinfo>.DW.stub` are
 module-level data, which the functions collect in a `ModuleExceptions` and
-the module writer emits once after them (x86/lsda.py).
+the module writer emits once after them (asm_emit/lsda.py).
 
 **Tests.** `--print-analysis=x86.lsda.exception_table` prints the parts of
 the table that do not depend on addresses next to what they describe: the

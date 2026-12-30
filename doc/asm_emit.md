@@ -8,8 +8,17 @@ and `-data-sections` names, `.stack_sizes`, `.addrsig`). Comparing llc's
 output for x86-64 and AArch64 on ELF and on Mach-O shows these the same for
 both targets of a format, up to a few spellings that a target supplies.
 What is a target's own stays in its package: instructions and their
-operands, inline assembly, unwind tables and exception tables, debug
+operands, inline assembly, instruction-specific unwind rules, debug
 information, the code and module preamble (x86's `.att_syntax`).
+
+## Exception tables
+
+`asm_emit/lsda.py` plans call sites, actions and types for a function
+with landing pads. The target labels the calls and supplies an
+`LSDAFormat` giving the section and PC-relative encodings. The type
+table and personality use the same indirect encoding. Its displacement
+width can be smaller than the pointer in the referenced stub. The module
+writer emits these stubs once, after all functions.
 
 ## Object formats
 
