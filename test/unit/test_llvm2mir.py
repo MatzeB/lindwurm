@@ -206,7 +206,7 @@ def test_transfer_existing_llvm_corpus() -> None:
             module = parse(stream)
         assert module is not None, path
         for source in module.functions:
-            if not source:
+            if not source.basic_blocks:
                 continue
             for function in (
                 llvm2mir(source),
