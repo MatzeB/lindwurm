@@ -9,6 +9,7 @@ from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import matchers as g
 from isel.alloca_lifetime import reachable_states, scoped_lifetime
+from isel.dynamic_stack import is_dynamic_alloca
 from isel.extensions import ExtensionKind
 from isel.generic_ext_ops import (
     I_PtrAdd,
@@ -130,7 +131,9 @@ def _lifetime(ctx: Context, op: Operation, state: Value) -> Value:
     and partial extents stay opaque."""
     args = g.call_arguments(op)
     pointer = args[-1]
-    if not g.matches(pointer, I_Alloca):
+    if not g.matches(pointer, I_Alloca) or is_dynamic_alloca(
+        g.operation(pointer), ctx.source
+    ):
         return state
     slot = _alloca_slot(ctx, g.operation(pointer))
     size = g.int_constant(args[0]) if len(args) == 2 else -1

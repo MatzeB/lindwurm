@@ -7,6 +7,7 @@ from ir.ir import Block, Operation, Value
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
+from isel.dynamic_stack import saves_stack_before
 from isel.generic_ops import I_Invoke
 from isel.isel import (
     isel_set_or_enqueue,
@@ -14,6 +15,7 @@ from isel.isel import (
 from llvm_ir.function import Function
 from llvm_ir.linkage import Linkage
 from mir.mifunction import (
+    DYNAMIC_STACK,
     get_stack_object_name,
 )
 from mir.mioperation import (
@@ -30,6 +32,7 @@ from mir.mistate import (
 )
 from mir.registers import assigned_register
 from mir.symbol import SymbolName
+from passes.refusal import RefusedInputError
 
 from ..calls import BL, BL_INVOKE, BLR, BLR_INVOKE, CallProperties
 from ..gen import registers as r
@@ -37,12 +40,9 @@ from ..gen.instructions import (
     I_RET,
     I_ADDXri,
     I_LDRXui,
-    I_STRWui,
-    I_STRXui,
     LDRXuiProperties,
-    STRWuiProperties,
-    STRXuiProperties,
 )
+from ..instruction_lists import STORES
 from ..policy import AArch64Policy
 from ..stack import (
     SAVE_VARARG_Q,
@@ -60,6 +60,7 @@ from .context import (
     _instruction,
     _materialize,
 )
+from .dynamic_stack import adjust_call, argument_bytes
 from .leaf import (
     ARGUMENT_REGISTERS,
     boundary,
@@ -109,6 +110,14 @@ def _outgoing(ctx: Context, arg: Value, loc: StackBlock, state: Value) -> Value:
 def _call(ctx: Context, op: Operation, state: Value) -> Value:
     invoke = op.name is I_Invoke
     regs = call_locations(ctx.source, op)
+    size = argument_bytes(regs) if ctx.function.has_property(DYNAMIC_STACK) else 0
+    base = None
+    if size:
+        if invoke and not saves_stack_before(op):
+            raise RefusedInputError(
+                f"@{ctx.source.name}: dynamic invoke lacks llvm.stacksave"
+            )
+        base, state = adjust_call(ctx, op, state, -size)
     target = op.operands[0].value
     symbol = g.payload(target)
     if isinstance(symbol, Function):
@@ -142,7 +151,10 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
             # of the distance between neighboring argument slots.
             if bits < reg.size * 8 and (ext or bits == 1):
                 arg = _extend(ctx, arg, bits, width, ext == "signext")
-            state = _outgoing(ctx, arg, reg, state)
+            if base is None:
+                state = _outgoing(ctx, arg, reg, state)
+            else:
+                state = _store_at(ctx, state, base, reg.offset, arg, reg.size)
             continue
         constraint = boundary(ctx.source, arg, reg)
         operand = add_mi_operand(
@@ -162,6 +174,9 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
     data = [result for result in op.results if result.type is not type_state]
     for result, reg in zip(data, ARGUMENT_REGISTERS, strict=False):
         ctx.value_map[result] = call.add_result(boundary(ctx.source, result, reg))
+    # Invokes restore the saved SP on both successor paths.
+    if size and not invoke:
+        _, after = adjust_call(ctx, op, after, size)
     return after
 
 
@@ -183,19 +198,22 @@ def _va_address(ctx: Context, props: StackProperties) -> Value:
     return address.add_result(RegisterClassResult(r.CLS_GPR64))
 
 
-def _va_store(
+def _store_at(
     ctx: Context,
     state: Value,
     base: Value,
     offset: int,
     value: Value | None,
-    *,
-    word: bool = False,
+    size: int = 8,
 ) -> Value:
-    if word:
-        store = new_mi_operation(I_STRWui, ctx.block, STRWuiProperties(offset, align=4))
-    else:
-        store = new_mi_operation(I_STRXui, ctx.block, STRXuiProperties(offset, align=8))
+    """A va_list field or an argument below a dynamic allocation."""
+    if offset >= size * 4096:
+        base = _instruction(ctx, I_ADDXri, base, imm=offset >> 12, shift=12)
+        offset &= 4095
+    name = STORES[size * 8].scaled
+    store = new_mi_operation(
+        name, ctx.block, name.properties_type(offset=offset, align=size)
+    )
     _inputs(ctx, store, (value, base))
     add_mi_operand(store, type_state, state)
     return store.add_result(type_state)
@@ -225,7 +243,7 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
         base = _va_area(ctx, gp_size, 8)
         for index, reg in enumerate(registers):
             arg = ctx.entry.add_argument(FixedRegisterResult(reg))
-            state = _va_store(ctx, state, base, index * 8, arg)
+            state = _store_at(ctx, state, base, index * 8, arg)
         gp_top = _instruction(ctx, I_ADDXri, base, imm=gp_size, shift=0)
     fp_size = 128 if "fp-armv8" in policy.features else 0
     if fp_size:
@@ -244,13 +262,13 @@ def _va_start(ctx: Context, op: Operation, state: Value) -> Value:
     loc = StackBlock(ctx.calling_convention.stack_end(), 8, 8)
     first = _va_address(ctx, _argument_slot(ctx, loc, incoming=True))
     dest = op.operands[0].value
-    state = _va_store(ctx, state, dest, 0, first)
+    state = _store_at(ctx, state, dest, 0, first)
     for index, (top, _) in enumerate(ctx.varargs):
         if top is not None:
-            state = _va_store(ctx, state, dest, 8 + 8 * index, top)
+            state = _store_at(ctx, state, dest, 8 + 8 * index, top)
     for index, (_, offset) in enumerate(ctx.varargs):
         value = _materialize(ctx, offset, 32) if offset else None
-        state = _va_store(ctx, state, dest, 24 + 4 * index, value, word=True)
+        state = _store_at(ctx, state, dest, 24 + 4 * index, value, size=4)
     return state
 
 
@@ -267,7 +285,7 @@ def _va_copy(ctx: Context, op: Operation, state: Value) -> Value:
         words.append(load.add_result(RegisterClassResult(r.CLS_GPR64)))
         state = load.add_result(type_state)
     for index, word in enumerate(words):
-        state = _va_store(ctx, state, dest, index * 8, word)
+        state = _store_at(ctx, state, dest, index * 8, word)
     return state
 
 

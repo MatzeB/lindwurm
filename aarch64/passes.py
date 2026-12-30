@@ -80,6 +80,7 @@ from .instruction_lists import UNORDERED_LOADS
 from .isel import aarch64_select_instructions, check_aarch64_leaf
 from .isel.atomics import ATOMIC_REWRITES
 from .isel.boundary import split_aarch64_boundaries, split_aarch64_call
+from .isel.dynamic_stack import lower_aarch64_allocas
 from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .isel.matchers import native_funnel
 from .isel.memory_calls import lower_aarch64_memory_calls
@@ -371,6 +372,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         ),
         Stage(lower_switches, StageContext.mir, lambda _: (_SWITCH_POLICY,)),
         Stage(lower_aarch64_memory_calls, StageContext.mir),
+        Stage(lower_aarch64_allocas, StageContext.mir),
         Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
         Stage(remove_unread_loads, StageContext.mir),
         Stage(

@@ -5,13 +5,17 @@ bypassing the region keep the incoming stack and link registers.
 Locals and spill slots take the shared placement of
 regalloc/frame_layout.py: by density, in holes, and sharing storage by
 lifetime regions and spill contents.
-The body sees a constant SP. As llc, a frame of 512 bytes or more, or
+For a constant SP, as in llc, a frame of 512 bytes or more, or
 one without locals, moves SP with its first save and last restore
 (pre- and post-indexed), the rest of a large one apart. A smaller frame
 without outgoing arguments puts its saves at the bottom, below the
 locals, so that these two instructions allocate and free all of it;
 Darwin keeps them at the top for compact unwind. Reserve X16 only
 when a load or store may need a base beyond its own offset range.
+
+A dynamic stack pins the frame at entry. X29 addresses the fixed area
+and anchors the CFA while SP moves. Reserve X16 even for small frames
+because the signed offset below X29 reaches only 256 bytes.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir import analyses
 from mir.mifunction import (
+    DYNAMIC_STACK,
     FRAME_LAYOUTED,
     FRAME_LOWERED,
     MIFunction,
@@ -161,7 +166,11 @@ def _placement(
     W definitions and registers saved only for unwind on noreturn paths.
     """
     # A second return must find the same frame as the first.
-    if dispatch_block(function) is not None or (policy.darwin and policy.async_unwind):
+    if (
+        function.has_property(DYNAMIC_STACK)
+        or dispatch_block(function) is not None
+        or (policy.darwin and policy.async_unwind)
+    ):
         return None
     link = slots.get(r.R_LR)
     # Include allocator spills even when replaced by a pair. A register
@@ -288,7 +297,11 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
         function, _spill_accesses(function, {save.slot for save in saves})
     )
     slots = {save.register: save.slot for save in saves}
-    fp = policy.frame_pointer == "all" or (calls and policy.frame_pointer != "none")
+    fp = (
+        function.has_property(DYNAMIC_STACK)
+        or policy.frame_pointer == "all"
+        or (calls and policy.frame_pointer != "none")
+    )
     # A non-returning path has no exit edge keeping the caller's values
     # live. An unwinder can still need them at any call on that path.
     written = set(slots)
@@ -337,6 +350,7 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     bottom = bool(
         groups
         and not policy.darwin
+        and not function.has_property(DYNAMIC_STACK)
         and not outgoing
         and offset
         and area + offset <= _WRITEBACK_LIMIT[len(groups[0])]
@@ -439,7 +453,10 @@ def _access(
         name = i.I_STPXi if pair else STORES[width * 8].scaled
     else:
         name = i.I_LDPXi if pair else LOADS[width * 8].scaled
-    if offset >= width * 4096:
+    if -256 <= offset < 0:
+        assert not pair
+        name = (STORES if store is not None else LOADS)[width * 8].unscaled
+    elif offset < -256 or offset >= width * 4096:
         if scratch is None:
             assert isinstance(block.parent, MIFunction)
             raise RefusedInputError(
@@ -511,6 +528,8 @@ def _prologue(function: MIFunction, frame: Frame) -> tuple[Value, Value]:
     entry = frame.save
     args = frame.sources
     sp = args[r.R_SP]
+    dynamic = function.has_property(DYNAMIC_STACK)
+    body_uses = list(sp.uses) if dynamic else []
     # A split edge can forward its predecessor's state directly.
     state = next(
         (arg for arg in entry.arguments if arg.type is type_state),
@@ -529,11 +548,17 @@ def _prologue(function: MIFunction, frame: Frame) -> tuple[Value, Value]:
     for group in groups:
         offset = _offset(frame.slots[group[0]]) - frame.local
         state = state_result(_access(ops, entry, sp, state, offset, group, args))
+    base = None
     if frame.fp:
-        _add(ops, entry, sp, r.R_FP, _offset(frame.slots[r.R_FP]) - frame.local)
+        base = _add(ops, entry, sp, r.R_FP, _offset(frame.slots[r.R_FP]) - frame.local)
     if frame.local:
         sp = _add(ops, entry, sp, r.R_SP, -frame.local)
     entry.operations[:0] = ops
+    if dynamic:
+        assert base is not None
+        for use in body_uses:
+            use.set(sp)
+        return base, state
     return sp, state
 
 
@@ -550,7 +575,11 @@ def _epilogue(op: Operation, sp: Value, frame: Frame) -> dict[Register, Value]:
                 state = join_states(block, (state, state_result(call)))
                 break
     ops: list[Operation] = []
-    if frame.local:
+    if _reg(sp) is r.R_FP:
+        # SP can be anywhere below the fixed frame. Discard all dynamic
+        # allocations before restoring the register save area as usual.
+        sp = _add(ops, block, sp, r.R_SP, frame.local - _offset(frame.slots[r.R_FP]))
+    elif frame.local:
         sp = _add(ops, block, sp, r.R_SP, frame.local)
     restored = {}
     writes_back = _writes_back(frame)
@@ -637,7 +666,7 @@ def _uses_x16(value: Value) -> bool:
 
 def _scratch(function: MIFunction) -> Register | None:
     """Recheck actual assignments before using X16, including on MIR input."""
-    if not any(
+    if not function.has_property(DYNAMIC_STACK) and not any(
         slot.offset is not None and slot.offset >= slot.size_bytes * 4096
         for slot in function.stack_objects
     ):
@@ -651,10 +680,10 @@ def _scratch(function: MIFunction) -> Register | None:
     return r.R_X16
 
 
-def _lower(op: Operation, sp: Value, scratch: Register | None) -> None:
+def _lower(op: Operation, sp: Value, scratch: Register | None, origin: int) -> None:
     block = op.block
     ops: list[Operation] = []
-    offset = _offset(op.props(StackProperties).slot)
+    offset = _offset(op.props(StackProperties).slot) - origin
     if op.name is STACK_ADDRESS:
         value = _add(ops, block, sp, _reg(op.results[0]), offset)
         replace_uses_with(op.results[0], value)
@@ -710,11 +739,12 @@ def lower_aarch64_frame(function: MIFunction) -> None:
             sp = next(
                 v for v in function.entry().arguments if assigned_register(v) is r.R_SP
             )
+        origin = _offset(frame.slots[r.R_FP]) if _reg(sp) is r.R_FP else 0
         remove_unused(function, frame.incoming, _HOOKS)
         for block in function.blocks[:-1]:
             for op in list(block.operations):
                 if op.name is FRAME_SETUP:
                     _replace_setup(op, state, frame)
                 elif op.name in (STACK_STORE, STACK_LOAD, STACK_ADDRESS):
-                    _lower(op, sp, scratch)
+                    _lower(op, sp, scratch, origin)
     function.add_property(FRAME_LOWERED)

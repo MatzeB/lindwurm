@@ -11,6 +11,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import matchers as g
 from isel.carrier_extensions import carrier_extensions
 from isel.carry_chain import CARRY_OPERATIONS
+from isel.dynamic_stack import StackAccess
 from isel.extensions import Extension, ExtensionKind
 from isel.generic_ext_ops import (
     I_PtrAdd,
@@ -94,6 +95,9 @@ from .matchers import (
 @dataclass(slots=True)
 class Context(ISelContext):
     block: Block = field(init=False, repr=False)
+    stack_accesses: dict[Operation, list[StackAccess]] = field(
+        default_factory=dict, repr=False
+    )
     zero: Value = field(init=False, repr=False)
     link: StackObject | None = field(default=None, repr=False)
     after_saves: Value | None = field(default=None, repr=False)

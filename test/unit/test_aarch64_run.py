@@ -253,3 +253,9 @@ def test_exceptions(tmp_path: Path, level: str) -> None:
         aarch64_run.link(TOOLS, inputs, program, cxx=True)
         result = aarch64_run.run(TOOLS, program)
         assert result.returncode == 0, (inputs, result.stdout, result.stderr)
+
+
+@needs_tools
+def test_dynamic_stack(tmp_path: Path) -> None:
+    """Each loop iteration must reclaim its variable stack object."""
+    _against_llc(tmp_path, "dynamic_stack")

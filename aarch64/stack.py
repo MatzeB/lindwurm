@@ -1,5 +1,6 @@
 """Symbolic stack accesses and incoming vector argument saves.
 
+READ_SP and WRITE_SP are state-ordered moves across a stack adjustment.
 Keep the whole X register even for a W use. Scheduled order fixes a reload
 after the store that reaches it. Both depend on the frame-ready state.
 Lifetime markers of allocas travel with the stack pseudos to frame layout.
@@ -53,6 +54,31 @@ SAVE_VARARG_Q = mioperation_name(
     RES_state=WriteState(None, 0),
 )
 VARARG_Q_PAIRS = 4
+
+
+# The state dependency keeps changes to SP ordered with calls and memory.
+READ_SP = mioperation_name(
+    "read_sp",
+    None,
+    MIOperationProperties,
+    (),
+    namespace="aarch64",
+    OP_SP=ReadRegister(None, 0, r.R_SP),
+    OP_state=ReadState(None, 1),
+    RES_Rd=WriteRegister("Rd", 0, r.CLS_GPR64),
+    RES_state=WriteState(None, 1),
+)
+WRITE_SP = mioperation_name(
+    "write_sp",
+    None,
+    MIOperationProperties,
+    (),
+    namespace="aarch64",
+    OP_Rn=ReadRegister("Rn", 0, r.CLS_GPR64),
+    OP_state=ReadState(None, 1),
+    RES_SP=WriteRegister(None, 0, r.R_SP),
+    RES_state=WriteState(None, 1),
+)
 
 
 STACK_ADDRESS = mioperation_name(

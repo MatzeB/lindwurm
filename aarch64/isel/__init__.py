@@ -9,6 +9,12 @@ from isel import matchers as g
 from isel.calling_convention import StackBlock
 from isel.carry_chain import CARRY_OPERATIONS
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
+from isel.dynamic_stack import (
+    has_dynamic_stack,
+    is_dynamic_alloca,
+    stack_intrinsic,
+    thread_stack_pointer,
+)
 from isel.exceptions import function_exceptions
 from isel.generic_ext_ops import (
     I_AddCarry,
@@ -23,6 +29,7 @@ from isel.generic_ext_ops import (
     I_WideCompare,
 )
 from isel.generic_ops import (
+    AllocaProperties,
     AtomicCmpXchgProperties,
     AtomicRMWProperties,
     BuiltinCallProperties,
@@ -69,10 +76,11 @@ from isel.isel import (
 from isel.phases import GenericPhase
 from isel.returns_twice import arrival_call
 from isel.wide_integers import MAX_WIDE_BITS
-from llvm_ir.types import FunctionType, IntegerType, typ_void
+from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state, new_arbitrary
 from mir.definition_order import definition_order
 from mir.mifunction import (
+    DYNAMIC_STACK,
     MIFunction,
     copy_successor_probabilities,
     is_landing_pad,
@@ -137,6 +145,7 @@ from .calls import (
 )
 from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
+from .dynamic_stack import stack_effect
 from .leaf import (
     CARRIERS,
     boundary,
@@ -279,15 +288,17 @@ def _check_operation(
                 return
         if is_discarded_intrinsic(name) or is_lifetime_marker(name):
             return
-        if kind in ("va_start", "va_copy", "va_end"):
+        if kind in ("va_start", "va_copy", "va_end", "stacksave", "stackrestore"):
             props = g.call_properties(op)
             args = g.call_arguments(op)
+            result = PointerType(0) if kind == "stacksave" else typ_void
+            count = {"stacksave": 0, "va_copy": 2}.get(kind, 1)
             if (
                 name in (f"llvm.{kind}", f"llvm.{kind}.p0")
-                and props.function_type.return_type is typ_void
+                and props.function_type.return_type == result
                 and not props.function_type.variable_arguments
                 and not props.bundles
-                and len(args) == (2 if kind == "va_copy" else 1)
+                and len(args) == count
                 and all(g.pointer_address_space(arg) == 0 for arg in args)
                 and (kind != "va_start" or _variadic(function))
             ):
@@ -297,7 +308,15 @@ def _check_operation(
         call_locations(function, op)
         return
     if op.name is I_Alloca:
-        _fixed_slot(function, op)
+        if not is_dynamic_alloca(op, function):
+            _fixed_slot(function, op)
+        elif (
+            not op.props(AllocaProperties).dynamic_size_lowered
+            or optional_input_state(op) is None
+        ):
+            raise RefusedInputError(
+                f"@{function.name}: dynamic alloca requires lower_aarch64_allocas"
+            )
         return
     if op.name is I_Constant and (before_legalization or _is_block_address(op)):
         return
@@ -360,8 +379,26 @@ def _effects(
     if entry is ctx.source.entry() and ctx.after_saves is not None:
         states[entry.arguments[0]] = ctx.after_saves
     initial = previous_call = states[entry.arguments[0]]
+    saved = False
     for op in order:
-        if op.name is I_BuiltinCall:
+        if (
+            op.name is I_Alloca and is_dynamic_alloca(op, ctx.source)
+        ) or stack_intrinsic(op):
+            if (
+                op.name is I_Alloca
+                and saved
+                and entry is ctx.source.entry()
+                and g.int_constant(op.operands[0].value) is not None
+            ):
+                raise RefusedInputError(
+                    f"@{ctx.source.name}: over-aligned alloca after llvm.stacksave"
+                )
+            saved |= stack_intrinsic(op) == "stacksave"
+            dependency = join_states(
+                ctx.block, (states[input_state(op)], previous_call)
+            )
+            previous_call = state = stack_effect(ctx, op, dependency)
+        elif op.name is I_BuiltinCall:
             # Intrinsics without code pass their state on; some have none
             # (isel/call_state.py).
             source = optional_input_state(op)
@@ -431,6 +468,9 @@ def _control_flow(ctx: Context) -> None:
     states: dict[Value, Value] = {}
     order = definition_order(ctx.source.blocks)
     for source in blocks:
+        # SP threading reads the same definition order as the state walk.
+        if ctx.function.has_property(DYNAMIC_STACK):
+            source.operations[:] = order[source]
         ctx.block = isel_block(ctx, source)
         last_call = _effects(ctx, source, order[source], states)
         term = source.terminator()
@@ -524,7 +564,10 @@ def aarch64_select_instructions(
         )
     ):
         _save_varargs(ctx, policy)
+    if has_dynamic_stack(source):
+        ctx.function.add_property(DYNAMIC_STACK)
     _control_flow(ctx)
+    thread_stack_pointer(ctx, ctx.stack_accesses, r.R_SP)
     while ctx.worklist:
         item = ctx.worklist.pop()
         assert isinstance(item, WorklistSSAValue)

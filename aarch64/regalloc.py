@@ -6,7 +6,12 @@ from copy import copy
 
 from analysis.register_pressure import PressureBank
 from ir.ir import Operation, Value
-from mir.mifunction import REGISTERS_ASSIGNED, MIFunction, operation_function
+from mir.mifunction import (
+    DYNAMIC_STACK,
+    REGISTERS_ASSIGNED,
+    MIFunction,
+    operation_function,
+)
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -211,7 +216,7 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
     units = _policy_units(function)
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
     live = compute_liveness(modeled, function)
-    if _needs_scratch(function, live):
+    if function.has_property(DYNAMIC_STACK) or _needs_scratch(function, live):
         units |= r.R_X16.register_units
     ctx = RegAllocContext(
         liveness=live,

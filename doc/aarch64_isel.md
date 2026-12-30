@@ -787,8 +787,8 @@ switch whose cases only choose constants a value table (its
 
 Select fixed entry allocas as `a.stack_address` of a symbolic frame object.
 Reserve at least one byte and honor alignments up to the ABI stack
-alignment of 16. A variable count, realignment, `inalloca` and
-`swifterror` are unsupported. A load or store retains the access alignment
+alignment of 16. Larger alignments use the dynamic stack below.
+Refuse `inalloca` and `swifterror`. A load or store retains the access alignment
 and volatility in its instruction fields. State edges order the accesses.
 
 Measure pressure in one bank of allocatable X registers. Each W view
@@ -897,8 +897,8 @@ frame with the other pairs directly below it. There is no stack
 protector on AArch64 yet, so no guard needs to separate locals from
 the saved LR; one would have to sit above the locals. Expand large
 adjustments in shifted and unshifted parts.
-Reserve X16 for large offsets only if the frame could reach 4096 times
-the narrowest direct stack access. Count both argument areas, padded
+For a fixed stack reserve X16 if the frame could reach 4096 times the
+narrowest direct stack access. Count both argument areas, padded
 objects, all saves, an eight-byte spill per SSA definition and two
 temporary slots per edge transfer. Spills and saves use eight bytes.
 Taking the address of a local uses the result register as its own
@@ -1076,11 +1076,42 @@ Store an unannotated i1 as zero or one. On entry use only the declared
 bits of the integer, even when the load reads a wider slot.
 
 Represent incoming arguments relative to the entry SP. Frame lowering
-adds the frame size to reach them from the body's SP. Reserve the largest
-outgoing area once at offset zero. Stores feed the call state. Thread
+in a fixed frame adds the frame size to reach them from the body's SP
+and reserves the largest outgoing area once at offset zero. Stores feed the call state. Thread
 that state between calls in definition order even where attributes leave
 the calls independent, as they can use the same outgoing bytes. Restore
 LR after the last call even if the call has no memory effects.
+
+## Dynamic stack
+
+Before scalar legalization, `lower_aarch64_allocas` uses
+`isel/dynamic_stack.py` to convert unsigned counts to bytes rounded up
+to 16. This applies to variable counts, allocations outside the entry
+block and alignments above 16. Refuse constant sizes of 2 GiB or more.
+Select each allocation by subtracting its size from SP and rounding
+down to the requested alignment. This keeps the fixed area in place.
+An over-aligned fixed object after a stack save could be freed too
+early by a restore, so refuse it. Stack protector and probe requests
+still follow the attribute checks.
+
+`a.read_sp` and `a.write_sp` are moves with state dependencies. Use them
+also for `llvm.stacksave` and `llvm.stackrestore`. The pointer returned
+by an allocation reads the updated SP, so even an unordered access
+cannot run before SP moves. Thread the SP values through joins in the
+same definition order as the call and memory state walk.
+
+Mark a function that moves SP with `dynamic_stack`. Save FP and LR at
+entry, above the fixed locals. Keep the CFA relative to X29 throughout
+the body. Address fixed locals, incoming arguments and spills from X29
+with signed unscaled offsets below it and X16 reserved for far slots.
+Reset SP from X29 before the ordinary epilogue.
+
+Open a 16-byte aligned argument area below the current SP for each
+call that needs one. An invoke saves SP first. Restore it on a private
+normal edge and at the start of the landing pad, where the unwinder
+delivers the call-time SP. On a dispatch edge `longjmp` restores SP
+itself. Refuse a returns-twice call with stack arguments in this mode
+because its normal edge must reach the arrival block directly.
 
 ## Blocks without a successor
 

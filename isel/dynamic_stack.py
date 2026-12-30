@@ -79,7 +79,11 @@ def _alignment(alloca: Operation, layout: DataLayout) -> int:
     )
 
 
-def lower_dynamic_allocas(function: MIFunction) -> bool:
+def lower_dynamic_allocas(
+    function: MIFunction,
+    *,
+    size_error: str = "Alloca size exceeds a signed 32-bit immediate",
+) -> bool:
     """Rewrite each dynamic alloca, and each aligned beyond 16 bytes, into an
     `alloca i8` of its size in bytes, a multiple of 16, keeping an alignment
     above 16; whether there was one."""
@@ -118,7 +122,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             total = element_size * elements
             total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
             if total >= 1 << 31:
-                raise ValueError("Alloca size exceeds a signed 32-bit immediate")
+                raise ValueError(size_error)
             size = build_iconst(function_of(alloca), _I64, total)
         else:
             count_type = g.value_type(count)
@@ -189,7 +193,10 @@ def has_dynamic_stack(function: MIFunction) -> bool:
 
 
 def save_stack_around_invokes(
-    function: MIFunction, stack_argument_bytes: Callable[[Operation], int]
+    function: MIFunction,
+    stack_argument_bytes: Callable[[Operation], int],
+    *,
+    explicit_state: bool = False,
 ) -> bool:
     """In a function with a dynamic stack, call `llvm.stacksave` before each
     invoke that passes arguments on the stack and `llvm.stackrestore` of
@@ -197,7 +204,8 @@ def save_stack_around_invokes(
     normal edge, which release the invoke's argument area on either path;
     whether there was one. An edge into the dispatch block of abnormal
     edges gets none: the `longjmp` taking it restores the stack pointer.
-    The target supplies the number of outgoing argument bytes."""
+    The target supplies the number of outgoing argument bytes and can require a
+    state argument even on the single-predecessor normal path."""
     invokes = [
         block.terminator()
         for block in function.blocks
@@ -229,7 +237,11 @@ def save_stack_around_invokes(
         incoming.set(saved_state)
         after = state_result(invoke)
         normal = split_edge(function, block.outs[0])
-        restored = _restore_stack(normal, saved, after)
+        normal_state = after
+        if explicit_state:
+            block.outs[0].add_operand(after)
+            normal_state = normal.add_argument(type_state)
+        restored = _restore_stack(normal, saved, normal_state)
         for operand in normal.outs[0].operands:
             if operand.value is after:
                 operand.set(restored)

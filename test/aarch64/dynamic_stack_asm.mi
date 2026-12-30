@@ -1,0 +1,148 @@
+// RUN: --start-after=llvm2mir --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare ptr @llvm.stacksave.p0()
+declare void @llvm.stackrestore.p0(ptr)
+declare void @use(ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
+declare void @aligned(i64, i64, i64, i64, i64, i64, i64, i64, i64) "frame-pointer"="none" uwtable
+declare i64 @join(i64, i1) uwtable
+}
+g = import generic
+func @aligned {
+  attributes "frame-pointer"="none" uwtable
+  ^entry(%0:state, %n:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %arg:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr>, %2:state = g.alloca [align=64, allocated_type=llvm<i64>] %1, %0
+    %s:llvm<ptr>, %3:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %2
+    %v:llvm<ptr>, %4:state = g.alloca [align=32, allocated_type=llvm<i32>] %n, %3
+    %use:llvm<ptr> = g.global [@use]
+    %5:llvm<i64> = g.iconst [2]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [4]
+    %8:llvm<i64> = g.iconst [5]
+    %9:llvm<i64> = g.iconst [6]
+    %10:llvm<i64> = g.iconst [7]
+    %11:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64, i64, i64, i64, i64)">] %use, %p, %v, %5, %6, %7, %8, %9, %10, %arg, %4
+    %12:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %s, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// aligned:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset w29, -32
+// 	.cfi_offset w30, -24
+// 	str	x19, [sp, #16]
+// 	.cfi_offset w19, -16
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	mov	x1, sp
+// 	sub	x1, x1, #16
+// 	and	x1, x1, #0xffffffffffffffc0
+// 	mov	sp, x1
+// 	mov	x8, sp
+// 	mov	x19, sp
+// 	mov	x1, sp
+// 	ubfm	x0, x0, #62, #61
+// 	add	x0, x0, #15
+// 	and	x0, x0, #0xfffffffffffffff0
+// 	sub	x1, x1, x0
+// 	and	x1, x1, #0xffffffffffffffe0
+// 	mov	sp, x1
+// 	mov	x1, sp
+// 	mov	x0, sp
+// 	sub	x0, x0, #16
+// 	mov	sp, x0
+// 	ldr	x2, [x29, #32]
+// 	str	x2, [x0]
+// 	movz	w2, #2
+// 	movz	w3, #3
+// 	movz	w4, #4
+// 	movz	w5, #5
+// 	movz	w6, #6
+// 	movz	w7, #7
+// 	mov	x0, x8
+// 	bl	use
+// 	mov	x0, sp
+// 	add	x0, x0, #16
+// 	mov	sp, x0
+// 	mov	sp, x19
+// 	add	sp, x29, #0
+// 	ldr	x19, [sp, #16]
+// 	.cfi_restore w19
+// 	ldp	x29, x30, [sp], #32
+// 	.cfi_def_cfa wsp, 0
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	ret
+// 	.cfi_endproc
+// ```
+func @join {
+  attributes uwtable
+  ^entry(%0:state, %n:llvm<i64>, %cond:llvm<i1>):
+    %1:llvm<i8> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [9]
+    %3:llvm<i32> = g.iconst [1]
+    %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %3
+    %4:llvm<i8> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %cond
+    > ^yes %0
+    > ^done %0
+  ^yes(%5:state):
+    %p:llvm<ptr>, %6:state = g.alloca [allocated_type=llvm<i8>] %n, %5
+    %7:state = g.store [volatile=true] %1, %p, %6
+    g.br
+    > ^done %7
+  ^done(%8:state):
+    %q:llvm<ptr>, %9:state = g.alloca [allocated_type=llvm<i8>] %n, %8
+    %10:state = g.store [volatile=true] %2, %slot, %9
+    %11:state = g.store [volatile=true] %4, %q, %10
+    %r:llvm<i64>, %12:state = g.load [volatile=true] %slot, %11
+    g.return
+    > ^exit %12, %r
+  ^exit(%13:state, %14:llvm<i64>):
+}
+// ```output
+// join:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	stp	x29, x30, [sp, #16]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	add	x0, x0, #15
+// 	and	x0, x0, #0xfffffffffffffff0
+// 	tbz	w1, #0, .LBB1_2
+// 	mov	x1, sp
+// 	sub	x1, x1, x0
+// 	mov	sp, x1
+// 	mov	x1, sp
+// 	movz	w2, #1
+// 	strb	w2, [x1]
+// .LBB1_2:
+// 	mov	x1, sp
+// 	sub	x1, x1, x0
+// 	mov	sp, x1
+// 	mov	x0, sp
+// 	movz	w1, #9
+// 	sub	x2, x29, #16
+// 	str	x1, [x2]
+// 	movz	w1, #2
+// 	strb	w1, [x0]
+// 	ldr	x0, [x2]
+// 	sub	sp, x29, #16
+// 	ldp	x29, x30, [sp, #16]
+// 	.cfi_def_cfa wsp, 32
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #32
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```

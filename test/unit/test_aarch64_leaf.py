@@ -266,8 +266,8 @@ def test_protection_flag(flag: str) -> None:
     [
         ("[16 x i8]", "ssp", "stack protector"),
         ("[4 x i32]", "sspstrong", "stack protector"),
-        ("i64, align 32", "", "alignment 32"),
-        ("i64, i64 %n", "", "alloca"),
+        ("i64, i64 268435456, align 32", "", "2 GiB"),
+        ("i64, i64 268435456", "", "alloca size"),
     ],
 )
 def test_unsupported_frame(allocation: str, attrs: str, reason: str) -> None:
@@ -380,3 +380,28 @@ def test_refuse_codegen_option(option: str, tmp_path: Path) -> None:
     assert option.split("=")[0] in result.stderr
     assert not result.stdout
     assert not (tmp_path / "missing.su").exists()
+
+
+def test_fixed_alignment_after_stack_save() -> None:
+    with pytest.raises(RefusedInputError, match="over-aligned alloca after"):
+        compile_leaf("""define ptr @slot() {
+  %s = call ptr @llvm.stacksave.p0()
+  %slot = alloca i64, align 64
+  call void @llvm.stackrestore.p0(ptr %s)
+  ret ptr %slot
+}
+declare ptr @llvm.stacksave.p0()
+declare void @llvm.stackrestore.p0(ptr)
+""")
+
+
+def test_stack_arguments_on_second_return() -> None:
+    with pytest.raises(RefusedInputError, match="returns-twice call with stack"):
+        compile_leaf("""define i32 @twice(i64 %n) {
+  %p = alloca i8, i64 %n
+  %r = call i32 @save(ptr %p, i64 1, i64 2, i64 3, i64 4,
+                      i64 5, i64 6, i64 7, i64 8)
+  ret i32 %r
+}
+declare i32 @save(ptr, i64, i64, i64, i64, i64, i64, i64, i64) returns_twice
+""")

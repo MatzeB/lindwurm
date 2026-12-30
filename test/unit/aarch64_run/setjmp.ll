@@ -11,7 +11,7 @@ declare { i64, i64 } @two(i128)
 define i64 @nested(ptr %outer, ptr %inner, ptr %invoke,
                    i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f) uwtable {
 entry:
-  %cell = alloca i64, align 8
+  %cell = alloca i64, align 64
   store volatile i64 0, ptr %cell
   %r = call i32 @_setjmp(ptr %outer)
   %first = icmp eq i32 %r, 0

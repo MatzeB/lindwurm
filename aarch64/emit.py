@@ -72,7 +72,7 @@ from .operands import (
     ShiftOperand,
     decode_logical,
 )
-from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
+from .stack import READ_SP, SAVE_VARARG_Q, VARARG_Q_PAIRS, WRITE_SP
 from .unwind import cfi_rows, register_name
 
 
@@ -243,6 +243,10 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     name = op.name
     if name is TRAP:
         return "brk\t#1"
+    if name is READ_SP or name is WRITE_SP:
+        dest = assigned_register(op.results[0])
+        assert dest is not None
+        return f"mov\t{dest.asmname}, {_input(op, 0).asmname}"
     if name is SAVE_VARARG_Q:
         base = _input(op, 0).asmname
         return "\n\t".join(

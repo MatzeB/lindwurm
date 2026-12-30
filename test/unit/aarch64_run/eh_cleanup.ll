@@ -13,6 +13,9 @@ entry:
 loop:
   %p = phi ptr [ %start, %entry ], [ %next, %continue ]
   %n = load i64, ptr %p
+  %count = add i64 %n, 1
+  %vla = alloca i64, i64 %count, align 32
+  store volatile i64 %n, ptr %vla
   %next = getelementptr i64, ptr %p, i64 1
   %x1 = load volatile i64, ptr %p
   %x2 = load volatile i64, ptr %p
@@ -37,7 +40,10 @@ cleanup:
   %pad = landingpad { ptr, i32 } cleanup
   call void @before_resume()
   %sum0 = load i64, ptr %next
-  %sum1 = add i64 %sum0, %x1
+  %saved = load volatile i64, ptr %vla
+  %same = icmp eq i64 %saved, %x1
+  %checked = select i1 %same, i64 %x1, i64 0
+  %sum1 = add i64 %sum0, %checked
   %sum2 = add i64 %sum1, %x2
   %sum3 = add i64 %sum2, %x3
   %sum4 = add i64 %sum3, %x4
