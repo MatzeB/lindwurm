@@ -33,8 +33,6 @@ func @fp {
 // 	ldr	w0, [x1]
 // 	ldp	x29, x30, [sp, #16]
 // 	.cfi_def_cfa wsp, 32
-// 	.cfi_restore w29
-// 	.cfi_restore w30
 // 	add	sp, sp, #32
 // 	.cfi_def_cfa_offset 0
 // 	ret

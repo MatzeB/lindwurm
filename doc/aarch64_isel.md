@@ -591,15 +591,18 @@ pairs in range. Expand large adjustments in shifted and unshifted parts.
 Reserve X16 to form a base for slots beyond the scaled load/store range.
 Lower each symbolic operation before block layout and branch relaxation.
 
-The frame table records where each saved register lives. Follow changes
-of SP and FP and match saves by offset from the incoming SP. Synchronous
-unwind tables describe the common frame at calls. Asynchronous tables
-also describe each adjustment, save and restore. Propagate stack depth
-along CFG edges and check that all predecessors agree. In layout order
-reset the row at a block boundary whenever the preceding code ends at a
-different depth, including after a jump teardown or a nonreturning call.
-The Mach-O assembler can use compact
-unwind for an encodable frame and DWARF otherwise.
+The rows come from the shared solver (`asm_emit/unwind_rows.py`,
+doc/unwind_rows.md) with the classifiers of `aarch64/unwind.py`: ADDXri
+and SUBXri move SP and FP, STR, STUR and STP relative to SP or the frame
+pointer store into the frame, whole X moves, stores and reloads (pairs
+too) transfer a caller's value. X19 to X28, FP and LR are tracked; BL
+and BLR write LR, so at a call LR needs a slot. Synchronous tables, every
+macOS function, get rows at calls and the body row behind the first
+prologue, also in a leaf: the Mach-O assembler derives the compact unwind
+encoding from them, and uses DWARF where the frame is not encodable.
+Darwin has a 128-byte red zone, so the saves of a frame stay named until
+SP moves more than that past them; Linux has none. Directives are ordered
+as llc writes them.
 
 ## Integer calls
 

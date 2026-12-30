@@ -249,6 +249,11 @@ def _uses_frame_pointer(function: MIFunction) -> bool:
     return function_policy(function).has_frame_pointer
 
 
+def _asynchronous(_function: MIFunction) -> bool:
+    """x86 rows hold at every instruction."""
+    return False
+
+
 X86_UNWIND = UnwindTarget(
     stack=R_RSP,
     frame=R_RBP,
@@ -261,6 +266,7 @@ X86_UNWIND = UnwindTarget(
     copies=_copies,
     kept=_kept,
     uses_frame_pointer=_uses_frame_pointer,
+    synchronous=_asynchronous,
 )
 
 

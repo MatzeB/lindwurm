@@ -298,10 +298,10 @@ def aarch64_emit_function(
         decl.visibility if decl else Visibility.DEFAULT,
     )
     cfi = unwind_table or function.personality is not None
-    rows = cfi_rows(function) if cfi else None
+    branches = plan_branches(function)
+    rows = cfi_rows(function, list(branches)) if cfi else None
     if cfi:
         out.write("\t.cfi_startproc\n")
-    branches = plan_branches(function)
     labels = {
         block: format.private_label(f"BB{function_number}_{index}")
         for index, block in enumerate(branches)

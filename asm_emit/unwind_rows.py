@@ -108,6 +108,16 @@ class UnwindTarget:
     kept: Callable[[MIFunction], frozenset[Register]]
     # Whether the CFA follows the frame pointer while it is established.
     uses_frame_pointer: Callable[[MIFunction], bool]
+    # Whether rows need to hold only at calls (synchronous tables).
+    synchronous: Callable[[MIFunction], bool]
+    # Order the directives of a change as llc does on AArch64: behind an
+    # instruction the saves in address order; for a whole row, at a block's
+    # top or in synchronous tables, the saves from the CFA down and the
+    # restores last register first.
+    sort_offsets: bool = False
+    # Name a new CFA register alone where the offset stays; otherwise give
+    # register and offset, as llc does on AArch64.
+    register_only_cfa: bool = True
 
 
 @dataclass(slots=True, frozen=True)
@@ -465,10 +475,18 @@ def _row(
             saved.append(current.saved[index])
             continue
         held = state.locations[index]
-        both = (
-            held if after is None else _common_locations(held, after.locations[index])
-        )
-        candidates = both if both or call else held
+        if call and after is not None:
+            # The callee runs with this row: only what holds after the
+            # call's own writes will do, so LR, which BL writes, needs a
+            # slot or a register the call keeps.
+            candidates = after.locations[index]
+        else:
+            both = (
+                held
+                if after is None
+                else _common_locations(held, after.locations[index])
+            )
+            candidates = both or held
         location = _choose(register_saved, candidates, current.saved[index])
         if location is None and call:
             raise ValueError(
@@ -479,12 +497,14 @@ def _row(
     return _Row(register, offset, tuple(saved))
 
 
-def _directives(target: UnwindTarget, old: _Row, new: _Row) -> list[CFIDirective]:
+def _directives(
+    target: UnwindTarget, old: _Row, new: _Row, whole: bool = False
+) -> list[CFIDirective]:
     directives: list[CFIDirective] = []
     if old.register is not new.register or old.offset != new.offset:
         if old.register is new.register:
             directives.append(CFIDirective(CFIKind.DEF_CFA_OFFSET, offset=new.offset))
-        elif old.offset == new.offset:
+        elif old.offset == new.offset and target.register_only_cfa:
             directives.append(CFIDirective(CFIKind.DEF_CFA_REGISTER, new.register))
         else:
             directives.append(CFIDirective(CFIKind.DEF_CFA, new.register, new.offset))
@@ -501,7 +521,28 @@ def _directives(target: UnwindTarget, old: _Row, new: _Row) -> list[CFIDirective
             directives.append(CFIDirective(CFIKind.RESTORE, register))
         else:
             directives.append(CFIDirective(CFIKind.REGISTER, register, other=location))
+    if target.sort_offsets:
+        directives.sort(key=partial(_directive_key, target.tracked, whole))
     return directives
+
+
+def _directive_key(
+    tracked: tuple[Register, ...], whole: bool, directive: CFIDirective
+) -> tuple[int, int]:
+    """CFA rules first, then the saves by their offsets, then the rest; for
+    a whole row the saves from the CFA down and restores last first."""
+    if directive.kind is CFIKind.OFFSET:
+        return (1, -directive.offset if whole else directive.offset)
+    if directive.kind in (
+        CFIKind.DEF_CFA,
+        CFIKind.DEF_CFA_OFFSET,
+        CFIKind.DEF_CFA_REGISTER,
+    ):
+        return (0, 0)
+    if whole and directive.kind is CFIKind.RESTORE:
+        assert directive.register is not None
+        return (2, -tracked.index(directive.register))
+    return (2, 0)
 
 
 def cfi_rows(
@@ -509,13 +550,26 @@ def cfi_rows(
 ) -> CFIRows:
     """The rows of a laid-out function whose code is that of `layout`, in this
     order: rows follow addresses, so each block is reconciled with the one
-    before it."""
+    before it.
+
+    With synchronous tables rows are needed at calls and at the end of the
+    first prologue: the first instruction that leaves a row other than the
+    entry row unchanged while none has been written. Compact unwind reads
+    the rows too, so a leaf with a frame needs them. The walk compares the
+    row needed there with the last one written, and writes the change where
+    the row last changed before: behind that instruction, or at the top of
+    the block whose entry brought it."""
     assert function.has_property(BLOCKS_LAYOUTED)
     rows = CFIRows()
     context = _context(target, function)
     at_entry, steps = _states_at_entry(context, function)
     kept = target.kept(function)
-    emitted = _initial_row(target)
+    synchronous = target.synchronous(function)
+    initial = emitted = _initial_row(target)
+    # The row in effect in the code, and where it last changed: behind an
+    # instruction, or at a block's top for None.
+    current = emitted
+    changed: tuple[Block, Operation | None] | None = None
     for block in layout:
         state = at_entry.get(block)
         if state is None:
@@ -533,19 +587,55 @@ def cfi_rows(
                 state,
                 None if terminator else after,
                 step.call,
-                emitted,
+                current,
                 function,
                 kept,
             )
-            if row != emitted:
-                directives = _directives(target, emitted, row)
-                if previous is None:
-                    rows.at_top[block] = directives
-                else:
-                    rows.after[previous] = directives
-                emitted = row
+            if not synchronous:
+                if row != emitted:
+                    _place(
+                        rows,
+                        block,
+                        previous,
+                        _directives(target, emitted, row, whole=previous is None),
+                    )
+                    emitted = row
+                current = row
+            else:
+                # A stack adjustment under a frame pointer leaves the row
+                # alone but is part of the prologue all the same.
+                moved = row != current or step.after != state.frame
+                if moved:
+                    changed = (
+                        (block, previous) if row != current else (block, operation)
+                    )
+                    current = row
+                # The end of the prologue needs its row too: compact unwind
+                # is derived from the rows, and a leaf without them reads
+                # as frameless.
+                prologue = not moved and emitted is initial and row != initial
+                if (step.call or prologue) and row != emitted:
+                    assert changed is not None
+                    _place(
+                        rows,
+                        *changed,
+                        _directives(target, emitted, row, whole=True),
+                    )
+                    emitted = row
             state = after
             previous = operation
             if terminator:
                 break
     return rows
+
+
+def _place(
+    rows: CFIRows,
+    block: Block,
+    previous: Operation | None,
+    directives: list[CFIDirective],
+) -> None:
+    if previous is None:
+        rows.at_top[block] = directives
+    else:
+        rows.after[previous] = directives

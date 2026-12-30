@@ -34,8 +34,6 @@ func @main {
 // 	mov	w0, wzr
 // 	ldp	x29, x30, [sp]
 // 	.cfi_def_cfa wsp, 16
-// 	.cfi_restore w29
-// 	.cfi_restore w30
 // 	add	sp, sp, #16
 // 	.cfi_def_cfa_offset 0
 // 	ret
