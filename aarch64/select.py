@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
@@ -19,6 +19,9 @@ from isel.isel import (
     isel_set_or_enqueue,
 )
 from isel.phases import GenericPhase
+from llvm_ir.data_layout import LayoutError
+from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.linkage import Linkage
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.definition_order import definition_order
 from mir.mifunction import MIFunction
@@ -42,6 +45,7 @@ from mir.mistate import (
     type_state,
 )
 from mir.registers import RegisterClass, assigned_register
+from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from . import memory
@@ -49,7 +53,7 @@ from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
 from .leaf import boundary, check_leaf_types, leaf_convention
-from .operands import LogicalImmediateOperand, encode_logical
+from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
 
 
@@ -77,12 +81,15 @@ def _container(cls: RegisterClass) -> RegisterClass:
 
 
 def _instruction(
-    ctx: Context, name: MIOperationName, *inputs: Value | None, **fields: int
+    ctx: Context,
+    name: MIOperationName,
+    *inputs: Value | None,
+    **fields: int | PageReference,
 ) -> Value:
     """Use the instruction's declared classes and tie. None denotes ZR.
     A source value queues its producer, a selected intermediate is ready."""
     op = new_mi_operation(name, ctx.entry, name.properties_type(**fields))
-    rd = name.RES_Rd
+    rd = name.RES_Xd if name is i.I_ADRP else name.RES_Rd
     assert isinstance(rd, WriteRegister)
     _inputs(ctx, op, inputs, rd)
     return _result(op, rd)
@@ -123,6 +130,86 @@ def _result(op: Operation, rd: WriteRegister) -> Value:
     if rd.constraint.size_bits == 32:
         result.subregister_index = r.AArch64SubReg.sub_32
     return op.add_result(result)
+
+
+def _reference(ctx: Context, source: Operation) -> PageReference:
+    symbol = source.props(ops.LLVMSourceProperties).value
+    assert isinstance(symbol, GlobalValue)
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    # A missing weak definition resolves to zero, potentially outside
+    # ADRP range even when the input marks the reference dso_local.
+    if symbol.linkage is Linkage.EXTERNAL_WEAK:
+        return PageReference(SymbolName(symbol.name), got=True)
+    if isinstance(symbol, GlobalVariable) and symbol.code_model not in (None, "small"):
+        raise RefusedInputError(
+            f"@{symbol.name}: unsupported AArch64 code model {symbol.code_model}"
+        )
+    local = symbol.dso_local
+    # Mach-O binds strong data definitions in the image directly.
+    # MIR captures retain their initializers, but function bodies need
+    # not be present. Keep the GOT for nonlocal function addresses.
+    if (
+        policy.darwin
+        and isinstance(symbol, GlobalVariable)
+        and symbol.linkage is Linkage.EXTERNAL
+        and symbol.initializer is not None
+    ):
+        local = True
+    return PageReference(
+        SymbolName(symbol.name),
+        got=not local,
+        private=symbol.linkage is Linkage.PRIVATE,
+    )
+
+
+def _global(ctx: Context, source: Operation) -> Value:
+    ref = _reference(ctx, source)
+    page = _instruction(ctx, i.I_ADRP, label=ref)
+    if not ref.got:
+        return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
+    # A GOT entry is invariant throughout the function.
+    load = new_mi_operation(i.I_LDRXui, ctx.entry, i.LDRXuiProperties(ref))
+    _inputs(ctx, load, (page,))
+    add_mi_operand(load, type_state, arbitrary_state(ctx.function))
+    rt = i.I_LDRXui.RES_Rt
+    assert isinstance(rt, WriteRegister)
+    address = _result(load, rt)
+    load.add_result(type_state)
+    return address
+
+
+def _direct_page(ctx: Context, pointer: Value, size: int) -> PageReference | None:
+    if len(pointer.uses) != 1:
+        return None
+    offset = 0
+    if g.matches(pointer, I_PtrAdd):
+        pointer, index = g.data_inputs(g.operation(pointer))
+        constant = g.int_constant(index)
+        if constant is None or not 0 < constant < 1 << 20 or constant % size:
+            return None
+        offset = constant
+    if not g.matches(pointer, ops.I_Global) or len(pointer.uses) != 1:
+        return None
+    source = g.operation(pointer)
+    ref = _reference(ctx, source)
+    symbol = source.props(ops.LLVMSourceProperties).value
+    if ref.got or not isinstance(symbol, GlobalVariable):
+        return None
+    # Like performGlobalAddressCombine, stay within the object's allocation
+    # (one past is allowed) and the portable twenty-bit relocation limit.
+    if offset:
+        try:
+            if offset > ctx.source.data_layout.alloc_size(symbol.value_type):
+                return None
+        except LayoutError:
+            return None
+        ref = replace(ref, addend=offset)
+    # Both symbol and addend must be aligned to the access size.
+    alignment = symbol.alignment or ctx.source.data_layout.abi_alignment(
+        symbol.value_type
+    )
+    return ref if alignment >= size else None
 
 
 def _constant(ctx: Context, op: Operation) -> Value:
@@ -255,6 +342,9 @@ def _logical(
 
 
 def _binary(ctx: Context, op: Operation) -> Value:
+    if op.name is I_PtrAdd and (ref := _direct_page(ctx, op.results[0], 1)):
+        page = _instruction(ctx, i.I_ADRP, label=ref)
+        return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
     x = int(width == 64)
@@ -355,6 +445,7 @@ def _divide(ctx: Context, op: Operation) -> Value:
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     ops.I_IConst: _constant,
+    ops.I_Global: _global,
     I_PtrAdd: _binary,
     ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
     **dict.fromkeys(_REG, _binary),
@@ -435,8 +526,14 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     else:
         forms = (memory.LOADS if load else memory.STORES)[bits]
     pointer = op.operands[0 if load else 1].value
-    name, inputs, fields = memory.address(pointer, forms, bits // 8)
-    selected = new_mi_operation(name, ctx.entry, name.properties_type(**fields))
+    if ref := _direct_page(ctx, pointer, bits // 8):
+        name = forms.scaled
+        inputs = (_instruction(ctx, i.I_ADRP, label=ref),)
+        props = name.properties_type(offset=ref)
+    else:
+        name, inputs, fields = memory.address(pointer, forms, bits // 8)
+        props = name.properties_type(**fields)
+    selected = new_mi_operation(name, ctx.entry, props)
     if not load:
         inputs = (None if g.int_constant(data) == 0 else data, *inputs)
     _inputs(ctx, selected, inputs)

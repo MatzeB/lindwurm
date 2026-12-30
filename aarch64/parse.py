@@ -19,12 +19,20 @@ from mir.mioperation import (
 )
 from mir.mistate import STATE_JOIN, type_state
 from mir.registers import Register, RegisterClass
+from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
-from mir_parse.scan import COMMA, GREATER, LBRACKET, LESS, RBRACKET
+from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
-from .operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
+from .operands import (
+    ImmediateOperand,
+    LogicalImmediateOperand,
+    LowOperand,
+    PageOperand,
+    PageReference,
+    ShiftOperand,
+)
 
 _REGISTERS = {
     v.name.lower(): v for v in vars(registers).values() if isinstance(v, Register)
@@ -83,14 +91,37 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
     if name.namespace != AARCH64_DIALECT.name:
         return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
-    values: dict[str, int] = {}
+    values: dict[str, int | PageReference] = {}
     for spec in name.operands_results:
-        if isinstance(spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand)):
+        if isinstance(
+            spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand, PageOperand)
+        ):
             assert spec.name is not None
             parse.expect(COMMA if values else LBRACKET)
+            if isinstance(spec, (PageOperand, LowOperand)):
+                got = parse.maybe_name("got")
+                private = not got and parse.maybe_name("private")
+                if got or private or parse.token is AT or isinstance(spec, PageOperand):
+                    if got and name not in (instructions.I_ADRP, instructions.I_LDRXui):
+                        raise parse.fail(f"{name.name}: expected a direct page offset")
+                    parse.expect(AT)
+                    symbol = SymbolName(parse.expect_name("a symbol"))
+                    addend = 0
+                    if parse.maybe_name("plus"):
+                        addend = parse.expect_number("page addend")
+                        if got or not 0 < addend < 1 << 20:
+                            raise parse.fail(f"{name.name}: invalid page addend")
+                    values[spec.name] = PageReference(symbol, got, private, addend)
+                    continue
             value = parse.expect_number(spec.name)
             if not spec.accepts(value):
                 raise parse.fail(f"{name.name}: invalid {spec.name} {value}")
+            if (
+                spec.name == "shift"
+                and value
+                and isinstance(values.get("imm"), PageReference)
+            ):
+                raise parse.fail(f"{name.name}: cannot shift a page offset")
             values[spec.name] = value
     if values:
         parse.expect(RBRACKET)

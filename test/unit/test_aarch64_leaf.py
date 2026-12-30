@@ -122,3 +122,16 @@ def test_leaf_unwind(triple: str, attrs: str, cfi: bool) -> None:
 def test_naked_refused() -> None:
     with pytest.raises(RefusedInputError, match=r"@naked_leaf: .*naked"):
         compile_leaf("define void @naked_leaf() naked {\n  ret void\n}")
+
+
+@pytest.mark.parametrize("model", ["tiny", "small", "kernel", "medium", "large"])
+def test_code_model(model: str) -> None:
+    number = ("tiny", "small", "kernel", "medium", "large").index(model)
+    body = f"""define void @f() {{ ret void }}
+!llvm.module.flags = !{{!0}}
+!0 = !{{i32 1, !"Code Model", i32 {number}}}"""
+    if model == "small":
+        assert "\tret\n" in compile_leaf(body)
+    else:
+        with pytest.raises(RefusedInputError, match=f"Code Model: {model}"):
+            compile_leaf(body)

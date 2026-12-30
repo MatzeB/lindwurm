@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Protocol, TextIO, cast
 
 from asm_emit.format import (
+    ELF,
     AssemblyFormat,
     begin_function,
     emit_module_footer,
@@ -12,7 +13,9 @@ from asm_emit.format import (
 )
 from ir.ir import Operation
 from llvm_ir.linkage import Linkage
+from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
+from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
     MIOperationName,
@@ -31,6 +34,8 @@ from .memory import INDEX_SHIFT
 from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
+    PageOperand,
+    PageReference,
     ShiftOperand,
     decode_logical,
 )
@@ -49,10 +54,32 @@ class _Index(Protocol):
 
 
 class _Displacement(Protocol):
-    offset: int
+    offset: int | PageReference
 
 
-def _memory(op: Operation, name: MIOperationName, mnemonic: str) -> str:
+def _relocation(
+    format: AssemblyFormat, ref: PageReference, *, high: bool = False
+) -> str:
+    symbol = format.symbol_name(
+        ref.symbol, Linkage.PRIVATE if ref.private else Linkage.EXTERNAL
+    )
+    suffix = f"+{ref.addend}" if ref.addend else ""
+    if format.object_format is ObjectFormat.MACHO:
+        return (
+            symbol
+            + ("@" if not ref.got else "@GOT")
+            + ("PAGE" if high else "PAGEOFF")
+            + suffix
+        )
+    symbol += suffix
+    if high:
+        return (":got:" if ref.got else "") + symbol
+    return (":got_lo12:" if ref.got else ":lo12:") + symbol
+
+
+def _memory(
+    op: Operation, name: MIOperationName, mnemonic: str, format: AssemblyFormat
+) -> str:
     rt = getattr(name, "RES_Rt", None)
     if isinstance(rt, WriteRegister):
         data = encoded_register(op.results[0].type, assigned_register(op.results[0]))
@@ -79,11 +106,15 @@ def _memory(op: Operation, name: MIOperationName, mnemonic: str) -> str:
         elif extend != "lsl":
             args.append(extend)
     elif offset := cast(_Displacement, props).offset:
-        args.append(f"#{offset}")
+        args.append(
+            _relocation(format, offset)
+            if isinstance(offset, PageReference)
+            else f"#{offset}"
+        )
     return f"{mnemonic}\t{data.asmname}, [{', '.join(args)}]"
 
 
-def instruction_text(op: Operation) -> str:
+def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     """The first result is Rd. MOVK's tied input and NZCV are implicit."""
     name = op.name
     if name is i.I_RET:
@@ -92,7 +123,7 @@ def instruction_text(op: Operation) -> str:
     assert isinstance(name, MIOperationName) and name.asmstring
     mnemonic = name.asmstring.split("\t", 1)[0]
     if hasattr(name, "OP_state"):
-        return _memory(op, name, mnemonic)
+        return _memory(op, name, mnemonic, format)
     rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))
     assert rd is not None
     inputs = [_input(op, n) for n in range(len(op.operands))]
@@ -102,11 +133,15 @@ def instruction_text(op: Operation) -> str:
     props = op.props(name.properties_type)
     for spec in name.operands_results:
         if not isinstance(
-            spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand)
+            spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand, PageOperand)
         ):
             continue
         assert spec.name is not None
         field = getattr(props, spec.name)
+        if isinstance(field, PageReference):
+            args.append(_relocation(format, field, high=isinstance(spec, PageOperand)))
+            continue
+        assert not isinstance(spec, PageOperand)
         if not spec.accepts(field):
             raise ValueError(f"{name.name}: invalid {spec.name} {field}")
         if isinstance(spec, ShiftOperand):
@@ -160,9 +195,9 @@ def aarch64_emit_function(
     if cfi:
         out.write("\t.cfi_startproc\n")
     out.writelines(
-        f"\t{instruction_text(op)}\n"
+        f"\t{instruction_text(op, format)}\n"
         for op in function.entry().operations
-        if not op.has_trait(NO_CODE)
+        if op.name is not ARBITRARY_STATE and not op.has_trait(NO_CODE)
     )
     if format.function_size:
         label = format.private_label(f"func_end{function_number}")

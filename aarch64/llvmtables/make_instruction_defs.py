@@ -47,6 +47,7 @@ _MEMORY_OPCODES = tuple(
 
 OPCODES = (
     *_MEMORY_OPCODES,
+    "ADRP",
     "ADDWrs",
     "ADDXrs",
     "ADDWri",
@@ -140,16 +141,26 @@ def write_instruction(
         raise ValueError(f"{name}: unsupported effects")
     specs: list[str] = []
     fields: list[str] = []
+    types: dict[str, str] = {}
     inputs: dict[str, int] = {}
     for arg, key in operands(record, "ins"):
         kind = operand_def(arg)
         if key is None or (kind not in _SHIFTED and arg["kind"] != "def"):
             raise ValueError(f"{name}: unsupported input {arg}")
+        if kind == "adrplabel":
+            specs.append(f"OP_{key}=PageOperand({key!r})")
+            fields.append(key)
+            types[key] = "PageReference"
+            continue
         if kind == "simm9" or kind in ("uimm12s1", "uimm12s2", "uimm12s4", "uimm12s8"):
             bits = 9 if kind == "simm9" else 12
             step = 1 if bits == 9 else int(kind[-1])
+            operand = "ImmediateOperand"
+            if bits == 12:
+                operand = "LowOperand"
+                types[key] = "int | PageReference"
             specs.append(
-                f"OP_{key}=ImmediateOperand({key!r},{bits},{step},signed={bits == 9})"
+                f"OP_{key}={operand}({key!r},{bits},{step},signed={bits == 9})"
             )
             fields.append(key)
             continue
@@ -174,9 +185,13 @@ def write_instruction(
             fields.append(key)
             continue
         if kind in ("addsub_shifted_imm32", "addsub_shifted_imm64"):
+            operand = "ImmediateOperand"
+            if name == "ADDXri":
+                operand = "LowOperand"
+                types[key] = "int | PageReference"
             specs.extend(
                 [
-                    f"OP_{key}=ImmediateOperand({key!r}, 12)",
+                    f"OP_{key}={operand}({key!r}, 12)",
                     "OP_shift=ImmediateOperand('shift',1,12)",
                 ]
             )
@@ -222,7 +237,7 @@ def write_instruction(
             f"class {properties}(MIOperationProperties):"
         )
         for field in fields:
-            print(f"    {field}: int")
+            print(f"    {field}: {types.get(field, 'int')}")
     print(
         f"I_{name}=mioperation_name(name={name!r}, asmstring={record['AsmString']!r}, "
         f"namespace='aarch64', properties_type={properties},"
@@ -244,7 +259,8 @@ from dataclasses import dataclass
 from ir.ir import TERMINATOR
 from mir.mioperation import (ControlFlowShape, MIOperationProperties,
     ReadRegister, WriteRegister, ReadState, WriteState, mioperation_name)
-from aarch64.operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
+from aarch64.operands import (ImmediateOperand, LogicalImmediateOperand, ShiftOperand,
+    PageOperand,LowOperand,PageReference)
 from aarch64.gen import registers as r
 """)
     for name in OPCODES:

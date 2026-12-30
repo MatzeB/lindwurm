@@ -5,14 +5,20 @@ from __future__ import annotations
 from typing import TextIO
 
 from ir.ir import Operation
-from ir.print import PrintContext
+from ir.print import PrintContext, format_name
 from isel import generic_print
 from mir.mioperation import MIOperationName
 from mir_print.print import MIPrintContext
 from mir_print.print import print_context as mir_print_context
 
 from .dialect import AARCH64_DIALECT
-from .operands import ImmediateOperand, LogicalImmediateOperand, ShiftOperand
+from .operands import (
+    ImmediateOperand,
+    LogicalImmediateOperand,
+    PageOperand,
+    PageReference,
+    ShiftOperand,
+)
 
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
@@ -24,9 +30,17 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     props = operation.props(name.properties_type)
     values = []
     for spec in name.operands_results:
-        if isinstance(spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand)):
+        if isinstance(
+            spec, (ImmediateOperand, LogicalImmediateOperand, ShiftOperand, PageOperand)
+        ):
             assert spec.name is not None
-            values.append(str(getattr(props, spec.name)))
+            value = getattr(props, spec.name)
+            if isinstance(value, PageReference):
+                prefix = "got " if value.got else "private " if value.private else ""
+                suffix = f" plus {value.addend}" if value.addend else ""
+                values.append(f"{prefix}@{format_name(value.symbol)}{suffix}")
+            else:
+                values.append(str(value))
     if values:
         out.write(f" [{', '.join(values)}]")
 

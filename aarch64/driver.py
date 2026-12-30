@@ -5,21 +5,19 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TYPE_CHECKING
 
+from asm_emit.data import emit_globals
 from asm_emit.format import (
     ASSEMBLY_FORMATS,
     GENERIC_SYNTAX,
     ObjectFormat,
     TargetSyntax,
-    emit_module_footer,
     global_symbol_names,
 )
-from llvm_ir.function import Function
 from llvm_ir.target import is_darwin
 from mir.mifunction import MIFunction
 from mir.mitarget import MITarget
 from mir.verify import MIVerifyContext
 from passes.driver import CGContext, TargetDriver, mark_output
-from passes.refusal import RefusedInputError
 from passes.stages import AnyStageContext
 
 from .dialect import AARCH64_DIALECT
@@ -27,7 +25,12 @@ from .emit import aarch64_emit_function
 from .leaf import CARRIERS, plan_aarch64_abi
 from .parse import parse_mir
 from .passes import AArch64Options, pipeline_stages
-from .policy import AArch64Policy, aarch64_policy, policy_from_attributes
+from .policy import (
+    AArch64Policy,
+    aarch64_policy,
+    check_code_model,
+    policy_from_attributes,
+)
 from .print import print_context
 from .target import resolve_target
 
@@ -51,6 +54,7 @@ def _module_target(module: Module) -> MITarget:
 
 def _mir_policy(_ctx: CGContext, function: MIFunction) -> AArch64Policy:
     assert function.module is not None
+    check_code_model(function.module.data)
     return policy_from_attributes(
         function.attributes,
         name=function.name,
@@ -81,16 +85,20 @@ def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
 def _emit_module(
     ctx: CGContext,
     module: Module,
-    _defined: Collection[str],
+    defined: Collection[str],
     globals_: list[GlobalValue] | None = None,
 ) -> None:
-    for global_ in module.globals if globals_ is None else globals_:
-        if isinstance(global_, Function):
-            continue
-        raise RefusedInputError(f"@{global_.name}: unsupported AArch64 global")
+    check_code_model(module)
     mark_output(ctx, None)
-    emit_module_footer(
-        ctx.asm_out, MACHO if is_darwin(module.target_triple) else ELF, module
+    format = MACHO if is_darwin(module.target_triple) else ELF
+    emit_globals(
+        ctx.asm_out,
+        module.globals if globals_ is None else globals_,
+        global_symbol_names(module.globals, format),
+        format=format,
+        data_layout=module.data_layout,
+        module=module,
+        declarations=(f for f in module.functions if f.name not in defined),
     )
 
 

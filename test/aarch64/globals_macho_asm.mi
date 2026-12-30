@@ -1,0 +1,168 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "arm64-apple-macos14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@local = private global i64 45
+@ext = external global i64
+@def = global i32 123
+@under = internal global i32 0, align 1
+declare ptr @address()
+declare i64 @read_local()
+declare void @write_external(i64)
+declare i32 @read_public()
+declare i32 @read_unaligned()
+declare i8 @read_byte()
+@arr = dso_local global [100 x i32] zeroinitializer, align 4
+declare i32 @element()
+declare ptr @beyond()
+}
+g = import generic
+func @address {
+  ^entry(%0:state):
+    %local:llvm<ptr> = g.global [@local]
+    g.return
+    > ^exit %0, %local
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// _address:
+// 	.cfi_startproc
+// 	adrp	x0, llocal@PAGE
+// 	add	x0, x0, llocal@PAGEOFF
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_local {
+  ^entry(%0:state):
+    %local:llvm<ptr> = g.global [@local]
+    %v:llvm<i64>, %1:state = g.load %local, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// _read_local:
+// 	.cfi_startproc
+// 	adrp	x0, llocal@PAGE
+// 	ldr	x0, [x0, llocal@PAGEOFF]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @write_external {
+  ^entry(%0:state, %n:llvm<i64>):
+    %ext:llvm<ptr> = g.global [@ext]
+    %1:state = g.store %n, %ext, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// _write_external:
+// 	.cfi_startproc
+// 	adrp	x1, _ext@GOTPAGE
+// 	ldr	x1, [x1, _ext@GOTPAGEOFF]
+// 	str	x0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_public {
+  ^entry(%0:state):
+    %def:llvm<ptr> = g.global [@def]
+    %v:llvm<i32>, %1:state = g.load %def, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// _read_public:
+// 	.cfi_startproc
+// 	adrp	x0, _def@PAGE
+// 	ldr	w0, [x0, _def@PAGEOFF]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_unaligned {
+  ^entry(%0:state):
+    %under:llvm<ptr> = g.global [@under]
+    %v:llvm<i32>, %1:state = g.load [align=1] %under, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// _read_unaligned:
+// 	.cfi_startproc
+// 	adrp	x0, _under@PAGE
+// 	add	x0, x0, _under@PAGEOFF
+// 	ldr	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_byte {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @local, i64 1)"]
+    %v:llvm<i8>, %2:state = g.load %1, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// _read_byte:
+// 	.cfi_startproc
+// 	adrp	x0, llocal@PAGE+1
+// 	ldrb	w0, [x0, llocal@PAGEOFF+1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @element {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr ([100 x i32], ptr @arr, i64 0, i64 7)"]
+    %v:llvm<i32>, %2:state = g.load %1, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _element:
+// 	.cfi_startproc
+// 	adrp	x0, _arr@PAGE+28
+// 	ldr	w0, [x0, _arr@PAGEOFF+28]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @beyond {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @arr, i64 401)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// _beyond:
+// 	.cfi_startproc
+// 	adrp	x0, _arr@PAGE
+// 	add	x0, x0, _arr@PAGEOFF
+// 	add	x0, x0, #401
+// 	ret
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .data
+// .p2align	3
+// llocal:
+// 	.quad	45
+// .data
+// .p2align	2
+// .globl	_def
+// _def:
+// 	.long	123
+// .data
+// _under:
+// 	.zero	4
+// .data
+// .p2align	2
+// .globl	_arr
+// _arr:
+// 	.zero	400
+// .subsections_via_symbols
+// ```

@@ -4,7 +4,28 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ir.ir import OperationName
 from mir.mioperation import MIOperandSpec
+from mir.symbol import SymbolName
+
+
+@dataclass(slots=True, frozen=True)
+class PageReference:
+    """The same symbol on ADRP and its low operand. Private names use
+    the object format's temporary label prefix."""
+
+    symbol: SymbolName
+    got: bool = False
+    private: bool = False
+    addend: int = 0
+
+    def symbol_references(self, _kind: OperationName) -> tuple[SymbolName]:
+        return (self.symbol,)
+
+
+@dataclass(slots=True, frozen=True)
+class PageOperand(MIOperandSpec):
+    """ADRP label."""
 
 
 @dataclass(slots=True, frozen=True)
@@ -20,6 +41,11 @@ class ImmediateOperand(MIOperandSpec):
         return (
             -limit if self.signed else 0
         ) <= value < limit and value % self.step == 0
+
+
+@dataclass(slots=True, frozen=True)
+class LowOperand(ImmediateOperand):
+    """Also accepts the low twelve bits of a symbol."""
 
 
 @dataclass(slots=True, frozen=True)

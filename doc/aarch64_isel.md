@@ -197,3 +197,36 @@ under strict alignment. No addressing mode writes back the base yet.
 The generic scalar legalizer can form a shared extending load. Fold a
 single extension at selection too. Keep both views of the result, since
 an indexed address can still consume the low word of the loaded value.
+
+### Global addresses
+
+Expand constant GEPs in function bodies into the same generic address
+operations as variable GEPs. Leave initializers for `asm_emit.data`.
+
+Use ADRP for the page. For a local symbol add the low twelve bits with
+ADD. A single load or store can take the low relocation itself if the
+object alignment guarantees the low bits discarded by its scale are zero.
+Otherwise materialize the address before the access. A GOT access instead
+loads the pointer from its entry, which is invariant during the function.
+
+Only the small code model is supported. Check the module flag in LLVM
+input and the data of a MIR capture. Always use the GOT for `extern_weak`
+symbols, even with `dso_local`. An unresolved weak symbol has address
+zero, which can be outside the range of ADRP.
+
+Otherwise use direct addressing for `dso_local` symbols, including those
+whose linkage or visibility implies it. On Mach-O also address strong data
+definitions in the image directly. For nonlocal function addresses use
+the GOT even on Mach-O. A function's body can be absent from a capture.
+
+A single-use global with one constant offset can carry the offset on
+both halves. Keep it positive, below 2^20 and at most the allocation
+size, as in LLVM. A scaled access also needs the addend aligned to its
+size. Keep separate offsets on shared bases and never offset a GOT entry.
+
+Both halves carry the same symbol reference, printed as `@name`,
+`private @name` or `got @name` in MIR, with an optional `plus N`
+on direct references. The opcode distinguishes the high
+and low parts. ELF uses the symbol itself and `:lo12:` for a direct pair
+or `:got:` and `:got_lo12:` for a GOT pair. Mach-O uses `@PAGE` and
+`@PAGEOFF` or `@GOTPAGE` and `@GOTPAGEOFF` after decorating the name.

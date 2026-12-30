@@ -1,0 +1,229 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@local = private global i64 45
+@ext = external global i64
+@def = global i32 123
+@under = internal global i32 0, align 1
+declare ptr @address()
+declare i64 @read_local()
+declare void @write_external(i64)
+declare i32 @read_public()
+declare i32 @read_unaligned()
+declare i8 @read_byte()
+@w = extern_weak dso_local global i32, align 4
+declare extern_weak dso_local void @wf()
+declare ptr @addr() nounwind
+declare i32 @val() nounwind
+declare ptr @faddr() nounwind
+@arr = dso_local global [100 x i32] zeroinitializer, align 4
+declare i32 @element()
+declare ptr @beyond()
+}
+g = import generic
+func @address {
+  ^entry(%0:state):
+    %local:llvm<ptr> = g.global [@local]
+    g.return
+    > ^exit %0, %local
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// address:
+// 	.cfi_startproc
+// 	adrp	x0, .Llocal
+// 	add	x0, x0, :lo12:.Llocal
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_local {
+  ^entry(%0:state):
+    %local:llvm<ptr> = g.global [@local]
+    %v:llvm<i64>, %1:state = g.load %local, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// read_local:
+// 	.cfi_startproc
+// 	adrp	x0, .Llocal
+// 	ldr	x0, [x0, :lo12:.Llocal]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @write_external {
+  ^entry(%0:state, %n:llvm<i64>):
+    %ext:llvm<ptr> = g.global [@ext]
+    %1:state = g.store %n, %ext, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// write_external:
+// 	.cfi_startproc
+// 	adrp	x1, :got:ext
+// 	ldr	x1, [x1, :got_lo12:ext]
+// 	str	x0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_public {
+  ^entry(%0:state):
+    %def:llvm<ptr> = g.global [@def]
+    %v:llvm<i32>, %1:state = g.load %def, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// read_public:
+// 	.cfi_startproc
+// 	adrp	x0, :got:def
+// 	ldr	x0, [x0, :got_lo12:def]
+// 	ldr	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_unaligned {
+  ^entry(%0:state):
+    %under:llvm<ptr> = g.global [@under]
+    %v:llvm<i32>, %1:state = g.load [align=1] %under, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// read_unaligned:
+// 	.cfi_startproc
+// 	adrp	x0, under
+// 	add	x0, x0, :lo12:under
+// 	ldr	w0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_byte {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @local, i64 1)"]
+    %v:llvm<i8>, %2:state = g.load %1, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// read_byte:
+// 	.cfi_startproc
+// 	adrp	x0, .Llocal+1
+// 	ldrb	w0, [x0, :lo12:.Llocal+1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @addr {
+  attributes nounwind
+  ^entry(%0:state):
+    %w:llvm<ptr> = g.global [@w]
+    g.return
+    > ^exit %0, %w
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// addr:
+// 	adrp	x0, :got:w
+// 	ldr	x0, [x0, :got_lo12:w]
+// 	ret
+// ```
+func @val {
+  attributes nounwind
+  ^entry(%0:state):
+    %w:llvm<ptr> = g.global [@w]
+    %v:llvm<i32>, %1:state = g.load %w, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// val:
+// 	adrp	x0, :got:w
+// 	ldr	x0, [x0, :got_lo12:w]
+// 	ldr	w0, [x0]
+// 	ret
+// ```
+func @faddr {
+  attributes nounwind
+  ^entry(%0:state):
+    %wf:llvm<ptr> = g.global [@wf]
+    g.return
+    > ^exit %0, %wf
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// faddr:
+// 	adrp	x0, :got:wf
+// 	ldr	x0, [x0, :got_lo12:wf]
+// 	ret
+// ```
+func @element {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr ([100 x i32], ptr @arr, i64 0, i64 7)"]
+    %v:llvm<i32>, %2:state = g.load %1, %0
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// element:
+// 	.cfi_startproc
+// 	adrp	x0, arr+28
+// 	ldr	w0, [x0, :lo12:arr+28]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @beyond {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @arr, i64 401)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// beyond:
+// 	.cfi_startproc
+// 	adrp	x0, arr
+// 	add	x0, x0, :lo12:arr
+// 	add	x0, x0, #401
+// 	ret
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .data
+// .p2align	3
+// .type	.Llocal,@object
+// .Llocal:
+// 	.quad	45
+// .size	.Llocal, 8
+// .data
+// .p2align	2
+// .globl	def
+// .type	def,@object
+// def:
+// 	.long	123
+// .size	def, 4
+// .bss
+// .type	under,@object
+// under:
+// 	.zero	4
+// .size	under, 4
+// .weak	w
+// .bss
+// .p2align	2
+// .globl	arr
+// .type	arr,@object
+// arr:
+// 	.zero	400
+// .size	arr, 400
+// .weak	wf
+// .ident	"lindwurm 0.1.0"
+// .section	.note.GNU-stack,"",@progbits
+// ```

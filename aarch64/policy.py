@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
+from llvm_ir.module import Module
 from llvm_ir.target import is_darwin
 from passes.refusal import RefusedInputError
 
@@ -94,6 +95,15 @@ def subtarget_features(cpu: str, flags: str) -> frozenset[str]:
     return frozenset(features)
 
 
+def check_code_model(module: Module | None) -> None:
+    if module is None:
+        return
+    model = module.module_flag("Code Model")
+    if model not in (None, 1):
+        name = {0: "tiny", 2: "kernel", 3: "medium", 4: "large"}.get(model, str(model))
+        raise RefusedInputError(f"unsupported AArch64 Code Model: {name}")
+
+
 def policy_from_attributes(
     attributes: Iterable[Attribute], *, name: str, triple: bytes
 ) -> AArch64Policy:
@@ -141,6 +151,7 @@ def policy_from_attributes(
 def aarch64_policy(function: Function) -> AArch64Policy:
     """Read group attributes before those on the definition itself."""
     module = function._parent
+    check_code_model(module)
     return policy_from_attributes(
         (
             *(a for group in function.attribute_groups for a in group.attributes),

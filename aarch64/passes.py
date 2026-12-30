@@ -4,14 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ir.ir import Operation
+from isel import generic_ops as ops
+from isel import matchers as g
 from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
+from isel.expand import build_constant_operation
+from isel.generic_build import build_constant
 from isel.generic_rewrite import R_GEP, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.phases import GenericPhase
-from isel.rewrite import apply_rewrites, rewrites_of
+from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
+from isel.rewrite_utils import replace_pure
 from isel.wide_integers import lower_wide_integers
+from llvm_ir.constants import Constant, GetElementPtrConstantExpr
 from mir.mifunction import MIFunction
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
 from passes.stages import (
@@ -44,7 +51,20 @@ def _policy(function: MIFunction) -> AArch64Policy:
     return function.policy
 
 
-_ADDRESSES = rewrites_of(R_GEP)
+def _constant_gep(ctx: GenericRewriteContext, op: Operation) -> bool:
+    expr = g.payload(op.results[0])
+    if not isinstance(expr, GetElementPtrConstantExpr):
+        return False
+    operands = []
+    for value in expr.operands:
+        assert isinstance(value, Constant)
+        operands.append(build_constant(ctx.function, value))
+    replace_pure(op, build_constant_operation(op.block, expr, operands))
+    return True
+
+
+R_CONSTANT_GEP = RewriteRule(_constant_gep, operations=(ops.I_Constant,))
+_ADDRESSES = rewrites_of(R_CONSTANT_GEP, R_GEP)
 
 
 def lower_aarch64_addresses(function: MIFunction) -> None:
