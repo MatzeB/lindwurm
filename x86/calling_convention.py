@@ -35,6 +35,7 @@ from llvm_ir.types import (
 )
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.registers import Register, RegisterUnits
+from passes.refusal import RefusedInputError
 
 from .gen.registers import (
     CLS_GR64,
@@ -199,7 +200,9 @@ def vector_members(typ: LLVMVectorType, vector_bits: int = 128) -> tuple[LLVMTyp
     lane where no register holds that or N is no power of two."""
     lanes, element = typ.num_elements, typ.element_type
     if typ.scalable:
-        raise ValueError(f"Unsupported vector argument or result {typ}")
+        raise RefusedInputError(
+            "x86 does not support scalable vector arguments or results"
+        )
     if element == LLVMIntegerType(1):
         promoted = promoted_mask(typ)
         if promoted is typ or _vector_bits(promoted) > vector_bits:

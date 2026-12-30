@@ -183,6 +183,10 @@ def fold_bitcast(
         return PoisonValue(type=typ)
     if isinstance(constant, UndefValue):
         return UndefValue(type=typ)
+    if (isinstance(constant.type, VectorType) and constant.type.scalable) or (
+        isinstance(typ, VectorType) and typ.scalable
+    ):
+        return None
     if layout.size_in_bits(constant.type) != layout.size_in_bits(typ):
         return None
     source = _lanes(constant, constant.type)
