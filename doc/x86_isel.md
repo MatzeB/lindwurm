@@ -3251,7 +3251,11 @@ this hook.
   every call but a `musttail` one does, as in llc's `LowerCall()`
   (`tail_calls` in the policy). The checks every target shares are in
   isel/tail_calls.py (`tail_call_obstacle()`), those of x86 in
-  `_tail_call_obstacle()`.
+  `_tail_call_obstacle()`. A `zeroext` or `signext` result the caller
+  promises must be the callee's promise too only for an i1, whose whole
+  byte callers may trust; an i8 or i16 one jumps whatever its callee
+  promises, where llc calls, because x86 callers, ours, llc's and GCC's,
+  extend such a result again after the call, and GCC jumps as well.
   The call has to be in the returning block;
   `duplicate_returns_for_tail_calls()` (isel/tail_returns.py), CodeGenPrepare's
   `dupRetToEnableTailCallOpts`, copies a block that only returns its

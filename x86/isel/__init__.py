@@ -4439,7 +4439,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         call,
         enabled=ctx.policy.tail_calls,
         sret_argument=ctx.sret_argument,
-        checked_extension_bits=0,
+        checked_extension_bits=1,
     ) or _tail_call_obstacle(ctx, llvm_return, call)
     if obstacle is None:
         return call
