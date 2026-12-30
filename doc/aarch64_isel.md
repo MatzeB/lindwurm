@@ -527,6 +527,12 @@ on bit zero for other i1 inputs. No NZCV lifetime
 needs to cross a block boundary. The scheduler and verifier treat the
 register as unspillable.
 
+For a local AND tested only by a branch against zero, use TST and
+B.cond. A constant mask must exclude carrier padding, and a register
+mask requires full-width operands. For a private variable bit mask
+`1 << n`, shift the data right by n and test bit zero with TBZ or TBNZ.
+A mask used again stays available for the TST.
+
 For an i1 AND or OR of two single-use comparisons in the same block,
 keep the first result in NZCV and feed it to CCMP. Try both orders
 because the second test needs a register or a five-bit immediate

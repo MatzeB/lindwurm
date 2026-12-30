@@ -1393,6 +1393,41 @@ def _test_bit(ctx: Context, value: Value, bit: int, nonzero: bool) -> None:
     _inputs(ctx, branch, (value,))
 
 
+def _branch_on_and(ctx: Context, source: Value, mask: Value, nonzero: bool) -> bool:
+    """Test an AND used only for a branch, ignoring carrier padding."""
+    width = _width(source)
+    bits = _bits(source)
+    if (n := g.int_constant(mask)) is not None:
+        imm = encode_logical(n & ((1 << bits) - 1), width)
+        if imm is None:
+            return False
+        name = i.I_ANDSWri if width == 32 else i.I_ANDSXri
+        result = _instruction(ctx, name, source, imm=imm)
+    elif bits == width:
+        # A private 1 << count needs no one in a register. Shift the
+        # tested bit down instead and branch on bit zero.
+        for data, bit in ((source, mask), (mask, source)):
+            if len(bit.uses) == 1 and g.matches(bit, ops.I_Shl):
+                one, count = g.data_inputs(g.operation(bit))
+                if g.int_constant(one) == 1 and g.int_constant(count) is None:
+                    shift = _SHIFT[ops.I_LShr][int(width == 64)]
+                    low = _instruction(ctx, shift, data, _shift_count(count, width))
+                    _test_bit(ctx, low, 0, nonzero)
+                    return True
+        name = i.I_ANDSWrs if width == 32 else i.I_ANDSXrs
+        amount = 0
+        if folded := _shifted(mask):
+            mask, amount = folded
+        elif folded := _shifted(source):
+            source = mask
+            mask, amount = folded
+        result = _instruction(ctx, name, source, mask, shift=amount)
+    else:
+        return False
+    _flag_branch(ctx, _flags(result), int(nonzero))
+    return True
+
+
 def _compare_branch(ctx: Context, op: Operation) -> bool:
     pred = op.props(ops.CompareProperties).pred
     lhs, rhs = g.data_inputs(op)
@@ -1423,6 +1458,13 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
             if n.bit_count() == 1:
                 _test_bit(ctx, source, n.bit_length() - 1, nonzero != (number != 0))
                 return True
+        if (
+            number == 0
+            and len(lhs.uses) == len(op.results[0].uses) == 1
+            and g.operation(lhs).block is op.block
+            and _branch_on_and(ctx, source, mask, nonzero)
+        ):
+            return True
     if number != 0:
         return False
     if g.matches(lhs, ops.I_ZExt) and len(lhs.uses) == 1:

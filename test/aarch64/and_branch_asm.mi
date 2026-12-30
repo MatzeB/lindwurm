@@ -1,0 +1,149 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @immediate(i32, i32) nounwind
+declare i64 @registers(i64, i64) nounwind
+declare i32 @bit(i32, i32) nounwind
+declare i64 @shared_bit(i64, i64) nounwind
+declare i8 @narrow(i8, i8) nounwind
+}
+g = import generic
+func @immediate {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i32>, %y:llvm<i32>):
+    %zero:llvm<i32> = g.iconst [0]
+    %mask:llvm<i32> = g.iconst [15]
+    %masked:llvm<i32> = g.and %x, %mask
+    %test:llvm<i1> = g.icmp [pred=$g.eq] %masked, %zero
+    g.br [probabilities=(0x30000000, 0x50000000)] %test
+    > ^yes %s
+    > ^no %s
+  ^yes(%s1:state):
+    g.return
+    > ^exit %s1, %x
+  ^no(%s2:state):
+    g.return
+    > ^exit %s2, %y
+  ^exit(%s3:state, %r:llvm<i32>):
+}
+// ```output
+// immediate:
+// 	tst	w0, #0xf
+// 	b.eq	.LBB0_2
+// 	mov	w0, w1
+// 	ret
+// .LBB0_2:
+// 	ret
+// ```
+func @registers {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i64>, %y:llvm<i64>):
+    %zero:llvm<i64> = g.iconst [0]
+    %masked:llvm<i64> = g.and %x, %y
+    %test:llvm<i1> = g.icmp [pred=$g.eq] %masked, %zero
+    g.br [probabilities=(0x30000000, 0x50000000)] %test
+    > ^yes %s
+    > ^no %s
+  ^yes(%s1:state):
+    g.return
+    > ^exit %s1, %x
+  ^no(%s2:state):
+    g.return
+    > ^exit %s2, %y
+  ^exit(%s3:state, %r:llvm<i64>):
+}
+// ```output
+// registers:
+// 	tst	x0, x1
+// 	b.eq	.LBB1_2
+// 	mov	x0, x1
+// 	ret
+// .LBB1_2:
+// 	ret
+// ```
+func @bit {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i32>, %y:llvm<i32>):
+    %zero:llvm<i32> = g.iconst [0]
+    %one:llvm<i32> = g.iconst [1]
+    %mask:llvm<i32> = g.shl %one, %y
+    %masked:llvm<i32> = g.and %x, %mask
+    %test:llvm<i1> = g.icmp [pred=$g.eq] %masked, %zero
+    g.br [probabilities=(0x30000000, 0x50000000)] %test
+    > ^yes %s
+    > ^no %s
+  ^yes(%s1:state):
+    g.return
+    > ^exit %s1, %x
+  ^no(%s2:state):
+    g.return
+    > ^exit %s2, %y
+  ^exit(%s3:state, %r:llvm<i32>):
+}
+// ```output
+// bit:
+// 	lsr	w2, w0, w1
+// 	tbz	w2, #0, .LBB2_2
+// 	mov	w0, w1
+// 	ret
+// .LBB2_2:
+// 	ret
+// ```
+func @shared_bit {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i64>, %y:llvm<i64>):
+    %zero:llvm<i64> = g.iconst [0]
+    %one:llvm<i64> = g.iconst [1]
+    %mask:llvm<i64> = g.shl %one, %y
+    %masked:llvm<i64> = g.and %x, %mask
+    %test:llvm<i1> = g.icmp [pred=$g.eq] %masked, %zero
+    g.br [probabilities=(0x30000000, 0x50000000)] %test
+    > ^yes %s
+    > ^no %s
+  ^yes(%s1:state):
+    g.return
+    > ^exit %s1, %x
+  ^no(%s2:state):
+    g.return
+    > ^exit %s2, %mask
+  ^exit(%s3:state, %r:llvm<i64>):
+}
+// ```output
+// shared_bit:
+// 	movz	w2, #1
+// 	lsl	x2, x2, x1
+// 	tst	x0, x2
+// 	b.eq	.LBB3_2
+// 	mov	x0, x2
+// 	ret
+// .LBB3_2:
+// 	ret
+// ```
+func @narrow {
+  attributes nounwind
+  ^entry(%s:state, %x:llvm<i8>, %y:llvm<i8>):
+    %zero:llvm<i8> = g.iconst [0]
+    %masked:llvm<i8> = g.and %x, %y
+    %test:llvm<i1> = g.icmp [pred=$g.eq] %masked, %zero
+    g.br [probabilities=(0x30000000, 0x50000000)] %test
+    > ^yes %s
+    > ^no %s
+  ^yes(%s1:state):
+    g.return
+    > ^exit %s1, %x
+  ^no(%s2:state):
+    g.return
+    > ^exit %s2, %y
+  ^exit(%s3:state, %r:llvm<i8>):
+}
+// ```output
+// narrow:
+// 	and	w2, w0, w1
+// 	and	w2, w2, #0xff
+// 	cbz	w2, .LBB4_2
+// 	mov	w0, w1
+// 	ret
+// .LBB4_2:
+// 	ret
+// ```
