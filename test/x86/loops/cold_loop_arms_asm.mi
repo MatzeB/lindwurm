@@ -77,12 +77,12 @@ func @cold_loop_arms {
 // ```output
 // cold_loop_arms:
 // 	.cfi_startproc
-// 	pushq	%r15
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %r15, -16
-// 	pushq	%r14
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
 // 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %r14, -24
+// 	.cfi_offset %r15, -24
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 32
 // 	.cfi_offset %rbx, -32
@@ -106,7 +106,7 @@ func @cold_loop_arms {
 // .LBB0_3:
 // 	vcvtsi2sd	%r15d, %xmm15, %xmm2
 // 	vaddsd	%xmm2, %xmm0, %xmm2
-// 	xorl	%r14d, %r14d
+// 	xorl	%ebp, %ebp
 // 	.p2align	4
 // 	vmulsd	%xmm2, %xmm2, %xmm3
 // 	vucomisd	%xmm3, %xmm3
@@ -118,11 +118,11 @@ func @cold_loop_arms {
 // 	vmovsd	.Lconst.cold_loop_arms.f64.4000000000000000(%rip), %xmm1
 // 	vucomisd	%xmm0, %xmm1
 // 	jbe	.LBB0_1
-// 	cmpl	$9, %r14d
+// 	cmpl	$9, %ebp
 // 	jae	.LBB0_1
 // 	vmovups	(%rsp), %xmm0
 // 	vaddsd	.Lconst.cold_loop_arms.f64.3ff0000000000000(%rip), %xmm0, %xmm2
-// 	incl	%r14d
+// 	incl	%ebp
 // 	vmulsd	%xmm2, %xmm2, %xmm3
 // 	vucomisd	%xmm3, %xmm3
 // 	jnp	.LBB0_5
@@ -138,9 +138,9 @@ func @cold_loop_arms {
 // 	.cfi_def_cfa_offset 32
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 24
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 16
 // 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

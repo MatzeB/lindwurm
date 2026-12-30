@@ -383,17 +383,18 @@ func @demoted {
 // 	.cfi_offset %rbx, -56
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 80
-// 	movl	%esi, 8(%rsp)
-// 	movl	%edi, 4(%rsp)
+// 	movl	%esi, 4(%rsp)
+// 	movl	%edi, 8(%rsp)
 // 	xorl	%r15d, %r15d
 // 	jmp	.LBB3_4
 // 	.p2align	4
 // .LBB3_1:
+// 	movl	%edi, %ebx
 // 	xorl	%edi, %edi
 // 	callq	opaque@PLT
 // 	incl	%r15d
 // .LBB3_3:
-// 	movl	4(%rsp), %edi
+// 	movl	%ebx, %edi
 // .LBB3_4:
 // 	testb	$1, %dil
 // 	je	.LBB3_1
@@ -403,8 +404,11 @@ func @demoted {
 // 	callq	_setjmp@PLT
 // 	movl	(%rsp), %ecx
 // 	leal	(%rcx,%rax), %r15d
-// 	cmpl	8(%rsp), %r15d
-// 	jle	.LBB3_3
+// 	cmpl	4(%rsp), %r15d
+// 	jg	.LBB3_8
+// 	movl	8(%rsp), %ebx
+// 	jmp	.LBB3_3
+// .LBB3_8:
 // 	movl	%ecx, %eax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 56

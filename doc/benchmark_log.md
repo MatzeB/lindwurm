@@ -49,6 +49,71 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-30 — Room for the values crossing a loop's calls
+
+Base and `entry-call-room` from one checkout on `dfe09f15a`. A loop entry
+turns out values living through the loop unread where more values cross
+one of its calls than registers survive them, if the stores and reloads at
+those calls cost more.
+
+AArch64, the 71 integer programs under QEMU, guest functions only: the
+base executed 247,498,804,012 instructions, geometric mean relative to
+llc 23.1 -O2 1.0223, behind llc in 51 programs. With the change
+-281,868,672 instructions, geomean 1.0212 (0.99900 of the base), behind
+in 50. Down: aha `search` -258.1M (-2.25%), five11 -86.2M (-5.22%),
+netbench-url -1.8M, spiff -1.0M, uuencode -0.59%, qbsort -0.28%; up:
+richards `schedule` +65.8M (+1.52%), every other function below 40k.
+The richards loss comes from the static weights: a call on the tracing
+path that never runs gets half the loop's frequency; with a profile from
+an instrumented run, base and change execute the same 2,115.4M there.
+
+x86, DynamoRIO, `-march=haswell -mtune=znver4`, the 36 programs whose
+functions change in the corpus (224 of 19,610 functions, -266
+instructions, +366 register copies) plus aha, five11 and richards,
+instructions of the programs' own functions:
+
+| Program | Plain | PGO+ThinLTO |
+| --- | ---: | ---: |
+| Misc/salsa20 | 0 | -537.9M (-1.14%) |
+| aha | 0 | -86.0M (-1.05%) |
+| five11 | -38.4M (-1.93%) | -33.8M (-1.73%) |
+| Shootout-C++/lists | -30.0M (-0.98%) | -30.0M (-0.98%) |
+| Shootout/lists | 0 | -18.0M (-0.11%) |
+| Misc-C++-EH/spirit | +0.6M | -15.9M (-0.18%) |
+| folly/conv-ref | -13.9M (-0.08%) | -5.0M (-0.04%) |
+| folly/varint-ref | 0 | -10.4M (-0.17%) |
+| stepanov_container | -10.7M (-0.34%) | -7.2M (-0.24%) |
+| Shootout-C++/moments | 0 | +5.0M (+2.75%) |
+| folly/f14-ref | +4.3M (+0.06%) | 0 |
+| sum | -97.8M (-0.03%) | -746.6M (-0.23%) |
+
+Cycles, 40 alternating rounds per pair on one core of the 9950X, medians
+of room against base: PGO five11 -2.67%, aha -0.43%, salsa20 0.00%,
+moments +2.98%, richards (unchanged) +0.05%; plain five11 -0.10%,
+Shootout-C++/lists +0.10% (spread 13-16%), aha (unchanged) -0.80%,
+richards (unchanged) +0.03%. Cycles are neutral to slightly better; the
+moments loss follows its instructions: the register freed at the entry
+goes to the loop's incremented pointer while its header argument stays
+in another register, a copy per round. Default on both targets.
+
+The version that lands records the demand in one walk per function,
+counting each value where it becomes live and where its definition ends,
+and leaves out loops holding an indirect branch: in a dispatch loop
+whose handlers call, the turn-out cost the dispatch a carried argument's
+register, a store and a reload per round. Without that rule its decisions
+equal the measured version's: identical assembly over the 1,100 x86 and
+83 compiling AArch64 corpus files. Against main `08fdee8d8`, step17 again
+gives geomean 0.99900 with the same programs moving, and the x86 counts
+above recur, plain -101.5M (-0.06%) and PGO+ThinLTO -746.4M (-0.44%) over
+26 programs, six CPython workloads among them (at most -0.05%).
+Compile time, `gencalls.py 1000 200 5` and `2000 400 5`: main 2.20 s and
+3.79 s, the measured version 4.47 s and 12.35 s, the landed one 2.44 s
+and 3.54 s, on a loaded machine; under cProfile the walk and the entry
+take 3.2% of the latter, 0.03% of ceval.c, 0.10% of sqlite3.c and 0.09%
+of a large Folly module. Over the x86 corpus against main, 218 of 19,486
+functions change, -398 instructions, +259 register copies (the counts
+above split functions at the numeric labels of inline assembly).
+
 ## 2026-12-30 — AArch64 branch tails after layout
 
 Trials on `acd42b75f`, the 71 integer programs under QEMU, guest functions

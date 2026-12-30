@@ -1766,6 +1766,34 @@ the actual definition through a synthetic block argument. This does not change
 its logical identity. The same machinery reconciles the backedges after their
 assignments become known.
 
+### Room for the values crossing a loop's calls
+
+A loop entry also turns out values living through the loop unread where more
+values cross one of its calls than registers survive the loop's calls
+(`_make_call_room()`). `_prepare_call_demand()` records once, in one
+backward walk over the calling blocks in loops that hold no indirect branch,
+which values cross each call and how often it runs; for each enclosing loop,
+those it defines count as a number, the live-ins it reads and its header's
+arguments by value, since only the entry knows which of them arrive in
+memory, each with the range of calls it crosses in its block. A value is
+classified once per loop and counted where it becomes live and where its
+definition ends, so the walk costs a call its operands and results and a
+block its live-out set. A value with a recipe is no demand. At the entry,
+the registers the calls leave, less those of unread live-ins and of the
+recipes the loop keeps, are set against each call's demand, the live-ins in
+registers added up over their ranges. The k-th unread live-in, a recipe
+first, then by `_dormant_eviction_cost()`, goes only if that is below a
+store and a reload at each call still short by k or more registers, and
+never one read where it runs more often than the header. Calls on cold paths
+count at their frequency, so a rarely taken one turns out nobody. It keeps a
+nested loop's word in a callee-saved register across the allocation call of
+the inner loop, recreating an outer loop's constant instead. With static
+weights it can mistake a call that never runs for a frequent one; the
+turn-out then starts a different allocation, which a measured profile does
+not have. A loop with an indirect branch is left out: its dispatch carries
+values crossing different calls together, which a count per call does not
+see (doc/regalloc_ideas.md, "Dispatch loops").
+
 ## Shared phi spill slots
 
 Before mutation, the allocator computes interference between phi-connected

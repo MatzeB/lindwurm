@@ -1546,6 +1546,66 @@ index b5631a5d..9272eef4 100644
              pinned.add(result)
 ```
 
+## Loop entry: room for the values crossing a loop's calls, now the default
+
+**Evidence.** BitBench's five11 on AArch64: a nested loop whose inner loop
+calls malloc for each word it unpacks. All of x19 to x28 hold values at
+the inner loop's entry, four of them living through it unread: the outer
+loop's counter, bound and list head, and the constant 256. The word
+crosses the call and finds no surviving register free, so it is stored
+before and reloaded after malloc on every round. `_spill_across_call()`
+only exchanges a caller's value waiting for the return; it never evicts
+an ordinary dormant occupant. llc keeps the word in the constant's
+register and recreates the constant once per outer round.
+
+**Mechanism** (measured as `entry-call-room`; doc/regalloc.md, "Room for
+the values crossing a loop's calls"). The
+decision is made at the loop entry, where the header state is chosen and
+the back edges follow it, rather than at the call, where an eviction
+would have to be repaired on every back edge. The demand per call is
+counted once per loop in one backward walk (`_prepare_call_demand()`);
+the entry weighs it against the surviving registers and turns out only
+as many unread live-ins as calls are short, each only if it pays for
+itself at those calls' frequency (`_make_call_room()`).
+
+**Static weights.** In richards' `schedule`, a call on the tracing path,
+which never runs, gets half the loop's frequency from the static
+estimate. Turning out a caller's entry value for it leaves the cheapest
+eviction for a later definition to the loop's constant: `_two_part_cost()`
+divides a recreation by the distance to its next read, so a constant
+read every round costs less than the values around it, and it is
+recreated after the hot call each round. With a measured profile the
+experiment changes nothing there. Pricing a recreation in full where the
+current loop reads the value fixes the function alone but not in the
+program, and loses elsewhere; restricting the demand to calls that run
+on every round loses the gain of aha's `search`, whose calls are on
+conditional paths.
+
+**Dispatch loops.** The room is sized per call, yet the values crossing
+different calls can be live together at a join. In a loop of a computed
+goto whose two handlers each call, the header of one handler counts one
+crossing value per call and turns out one caller's value; the dispatch,
+a loop entry of its own, then carries both values and has a surviving
+register for one only. Without the turn-out, Belady at the dispatch had
+turned out a second caller's value; with the free register taken, the
+second argument's next use lies beyond the caller's value and it goes to
+memory, a store and a reload per round. Counting the entering values
+together at the header (the k-th turn-out pays for the next of them in
+order of the calls they cross) does not reach it: the second value is a
+header argument of the dispatch, and the room is made at the end of
+_entry_state(), after the arguments are placed, when it is already
+demoted. Making the room before the arguments are placed would; until
+then a loop holding an indirect branch records no demand. Naming the
+freed register as the crossing value's preference did not change the
+dispatch either.
+
+**Left.** The register a turn-out frees goes to whichever value the walk
+places next; in a loop whose crossing value is the next round's header
+argument, it may take a different register than the argument and copy on
+every round (Shootout-C++/moments under PGO, luaL_findtable). The free
+loop of five11, whose pointer dies as the argument of the call that
+clobbers its register, is a separate case.
+
 ## Mandel: invariant residency and scalar spill carriers
 
 These are proposals for default-off experiments. The Mandel follow-up changes

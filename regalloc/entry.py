@@ -753,6 +753,8 @@ def _entry_state(
             budgets.consume(banks)
             if argument.owner is block and not _read_in_block(ctx, block, argument):
                 budgets.consume_header(banks)
+    if loop_entry:
+        _make_call_room(ctx, block, state, next_uses)
     return state
 
 
@@ -1923,6 +1925,101 @@ def _exchange_dormant_live_in(
     if victim is None:
         return None
     return _turn_out(ctx, state, victim)
+
+
+def _make_call_room(
+    ctx: RegAllocContext, block: Block, state: AllocState, next_uses: FlowCursor
+) -> None:
+    """Turn out values living through the loop that `block` heads unread
+    where more values cross one of its calls than registers survive them.
+
+    The demand of each call is what _prepare_call_demand() recorded: the
+    values defined in the loop that cross it, and the live-ins the loop
+    reads that arrive in a register. The supply is the registers the
+    loop's calls leave alone, less those its unread live-ins hold. Each
+    such live-in taken out serves the calls still short of a register,
+    each of which would otherwise store and reload a crossing value: it
+    goes if that is dearer than turning it out (_dormant_eviction_cost()),
+    a constant first, then the cheapest, never one read where it runs more
+    often than the header. Ties stay.
+    """
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop[block]
+    demand = ctx.loop_call_demand.get(loop)
+    if not demand:
+        return
+    members = ctx.loop_members[loop]
+    header_weight = _weight(ctx, block)
+    avoid_units = ctx.loop_clobbers[loop] | ctx.unallocatable_units
+    occupants = {register: value for value, register in state.register.items()}
+    for bank in ctx.pressure_banks:
+        calls = demand.get(bank.name)
+        if calls is None or not (
+            calls.runs or any(internal for _, internal in calls.calls)
+        ):
+            continue
+        surviving = [
+            register
+            for register in bank.registers
+            if not _clobbered(avoid_units, register)
+        ]
+        unread: list[tuple[bool, float, int, Value, Register]] = []
+        for register in surviving:
+            value = occupants.get(register)
+            if (
+                value is None
+                or value.owner is block
+                or value_block(value) in members
+                or _loop_reads(ctx, loop, value)
+                or next_uses.lookahead(value).use_weight > header_weight
+            ):
+                continue
+            unread.append(
+                (
+                    not _is_rematerializable(value),
+                    _dormant_eviction_cost(ctx, block, state, next_uses, value),
+                    ctx.value_order[value],
+                    value,
+                    register,
+                )
+            )
+        if not unread:
+            continue
+        # The registers the calls leave, less those of unread live-ins,
+        # serve the values crossing a call and the recipes the loop keeps
+        # in such a register for its reads. A live-in arriving in memory is
+        # read from its slot after the call and needs none.
+        unread_values = {entry[3] for entry in unread}
+        recipes = sum(
+            1
+            for register in surviving
+            if (value := occupants.get(register)) is not None
+            and value not in unread_values
+            and _is_rematerializable(value)
+        )
+        supply = len(surviving) - len(unread) - recipes
+        # The entering values in registers that cross each call, as a
+        # difference array over their runs.
+        crossing = [0] * (len(calls.calls) + 1)
+        for value, first, end in calls.runs:
+            if value in state.register:
+                crossing[first] += 1
+                crossing[end] -= 1
+        shortages: list[tuple[int, float]] = []
+        entering = 0
+        for index, (weight, internal) in enumerate(calls.calls):
+            entering += crossing[index]
+            shortages.append((internal + entering - supply, weight))
+        unread.sort(key=lambda entry: entry[:3])
+        taken = 0
+        for _, cost, _, value, register in unread:
+            benefit = sum(2.0 * weight for short, weight in shortages if short > taken)
+            if not cost < benefit:
+                continue
+            if DEBUG:
+                print(f"  Call room: turn out {value} ({cost} < {benefit})")
+            _turn_out(ctx, state, (value, register))
+            taken += 1
 
 
 def _turn_out(

@@ -1,0 +1,313 @@
+// The inner loop's entry turns out the constant 256 that the outer loop
+// reads, as no register the inner loop's malloc call leaves is free for the
+// word that crosses it; the word then stays in a callee-saved register
+// across the call (no store and reload per round), and 256 is recreated
+// once per outer round.
+// RUN: --start-before=aarch64.isel.boundary.split_aarch64_boundaries --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare noalias noundef ptr @malloc(i64 noundef) local_unnamed_addr
+declare ptr @unpack11(ptr nofree noundef readonly captures(none)) #0
+attributes #0 = { nounwind uwtable "frame-pointer"="non-leaf" }
+}
+g = import generic
+func @unpack11 {
+  attributes nounwind uwtable "frame-pointer"="non-leaf"
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<i8>, %3:state = g.load [align=1] %1, %0
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<ptr> = g.ptr_add %1, %4
+    %6:llvm<i8>, %7:state = g.load [align=1, min_object_offset=1] %5, %0
+    %8:state = g.state_join %3:state, %7:state
+    %9:llvm<i32> = g.zext %2
+    %10:llvm<i32> = g.iconst [8]
+    %11:llvm<i32> = g.shl [flags=("nuw", "nsw")] %9, %10
+    %12:llvm<i32> = g.zext %6
+    %13:llvm<i32> = g.or [flags=("disjoint")] %11, %12
+    %14:llvm<i32> = g.iconst [0]
+    %15:llvm<i1> = g.icmp [pred=$g.eq] %13, %14
+    %16:llvm<ptr> = g.constant [constant="ptr null"]
+    %17:llvm<ptr> = g.constant [constant="ptr null"]
+    %18:llvm<i32> = g.iconst [16]
+    %19:llvm<i32> = g.iconst [3]
+    %20:llvm<i32> = g.iconst [7]
+    %21:llvm<i32> = g.iconst [256]
+    %22:llvm<i32> = g.iconst [255]
+    %23:llvm<i32> = g.iconst [-5]
+    %24:llvm<i32> = g.iconst [5]
+    %25:llvm<ptr> = g.constant [constant="ptr null"]
+    %26:llvm<ptr> = g.constant [constant="ptr null"]
+    %27:llvm<i32> = g.iconst [6]
+    %28:llvm<i32> = g.iconst [2046]
+    %29:llvm<i64> = g.iconst [2]
+    %30:llvm<i32> = g.iconst [13]
+    %31:llvm<i32> = g.iconst [2047]
+    %malloc:llvm<ptr> = g.global [@malloc]
+    %32:llvm<i64> = g.iconst [16]
+    %33:llvm<i64> = g.iconst [8]
+    %34:llvm<i32> = g.iconst [-1]
+    %35:llvm<i32> = g.iconst [11]
+    %36:llvm<i32> = g.iconst [1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %15
+    > ^bb11 %8, %16
+    > ^bb1 %8, %17, %18, %14
+  ^bb1(%37:state, %38:llvm<ptr>, %39:llvm<i32>, %40:llvm<i32>):
+    %41:llvm<i32> = g.ashr %39, %19
+    %42:llvm<i64> = g.sext %41
+    %43:llvm<ptr> = g.ptr_add %1, %42
+    %44:llvm<i8>, %45:state = g.load [align=1] %43, %37
+    %46:llvm<i32> = g.and %39, %20
+    %47:llvm<i1> = g.icmp [flags=("samesign"), pred=$g.ugt] %46, %19
+    %48:llvm<i32> = g.lshr [flags=("exact")] %21, %46
+    %49:llvm<i32> = g.add [flags=("nuw", "nsw")] %48, %22
+    %50:llvm<i32> = g.zext %44
+    %51:llvm<i32> = g.and %49, %50
+    g.br [probabilities=(0x40000000, 0x40000000)] %47
+    > ^bb2 %45
+    > ^bb3 %45, %10, %51
+  ^bb2(%52:state):
+    %53:llvm<ptr> = g.ptr_add %43, %4
+    %54:llvm<i8>, %55:state = g.load [align=1] %53, %52
+    %56:llvm<i32> = g.shl [flags=("nuw", "nsw")] %51, %10
+    %57:llvm<i32> = g.zext %54
+    %58:llvm<i32> = g.or [flags=("disjoint")] %56, %57
+    g.br
+    > ^bb3 %55, %18, %58
+  ^bb3(%59:state, %60:llvm<i32>, %61:llvm<i32>):
+    %62:llvm<i32> = g.sub [flags=("nuw", "nsw")] %60, %46
+    %63:llvm<i32> = g.add [flags=("nsw")] %62, %23
+    %64:llvm<i32> = g.lshr %61, %63
+    %65:llvm<i1> = g.icmp [pred=$g.eq] %64, %14
+    %66:llvm<i32> = g.add [flags=("nsw")] %39, %24
+    g.br [probabilities=(0x30000000, 0x50000000)] %65
+    > ^bb10 %59, %66, %25
+    > ^.preheader %59
+  ^.preheader(%67:state):
+    g.br
+    > ^bb5 %67, %64, %26, %66
+  ^bb5(%68:state, %lsr.iv:llvm<i32>, %69:llvm<ptr>, %70:llvm<i32>):
+    %71:llvm<i32> = g.ashr %70, %19
+    %72:llvm<i64> = g.sext %71
+    %73:llvm<ptr> = g.ptr_add %1, %72
+    %74:llvm<i8>, %75:state = g.load [align=1] %73, %68
+    %76:llvm<ptr> = g.ptr_add %73, %4
+    %77:llvm<i8>, %78:state = g.load [align=1] %76, %68
+    %79:state = g.state_join %75:state, %78:state
+    %80:llvm<i32> = g.and %70, %20
+    %81:llvm<i1> = g.icmp [flags=("samesign"), pred=$g.ult] %80, %27
+    %82:llvm<i32> = g.zext %74
+    %83:llvm<i32> = g.add [flags=("nuw", "nsw")] %80, %19
+    %84:llvm<i32> = g.shl [flags=("nuw", "nsw")] %82, %83
+    %85:llvm<i32> = g.zext %77
+    g.br [probabilities=(0x40000000, 0x40000000)] %81
+    > ^bb6 %79
+    > ^bb7 %79
+  ^bb6(%86:state):
+    %87:llvm<i32> = g.and %84, %28
+    %88:llvm<i32> = g.sub [flags=("nuw", "nsw")] %24, %80
+    %89:llvm<i32> = g.lshr %85, %88
+    %90:llvm<i32> = g.or %87, %89
+    g.br
+    > ^bb8 %86, %90
+  ^bb7(%91:state):
+    %92:llvm<ptr> = g.ptr_add %73, %29
+    %93:llvm<i8>, %94:state = g.load [align=1] %92, %91
+    %95:llvm<i32> = g.add [flags=("nsw")] %80, %23
+    %96:llvm<i32> = g.shl [flags=("nuw", "nsw")] %85, %95
+    %97:llvm<i32> = g.zext %93
+    %98:llvm<i32> = g.sub [flags=("nuw", "nsw")] %30, %80
+    %99:llvm<i32> = g.lshr %97, %98
+    %100:llvm<i32> = g.or %96, %99
+    %101:llvm<i32> = g.or %100, %84
+    %102:llvm<i32> = g.and %101, %31
+    g.br
+    > ^bb8 %94, %102
+  ^bb8(%103:state, %104:llvm<i32>):
+    %105:llvm<ptr>, %106:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false), Attribute(name="noundef", argument=null, is_string=false), Attribute(name="dereferenceable_or_null", argument=16, is_string=false)), tail_kind=$g.tail_call.tail] %malloc, %32, %103
+    %107:state = g.store [align=8] %104, %105, %106
+    %108:llvm<ptr> = g.ptr_add %105, %33
+    %109:state = g.store [align=8, min_object_offset=8] %69, %108, %107
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %34
+    %110:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %14
+    %111:llvm<i32> = g.add %70, %35
+    g.br [probabilities=(0x04000000, 0x7c000000)] %110
+    > ^.loopexit %109
+    > ^bb5 %109, %lsr.iv.next, %105, %111
+  ^.loopexit(%112:state):
+    g.br
+    > ^bb10 %112, %111, %105
+  ^bb10(%113:state, %114:llvm<i32>, %115:llvm<ptr>):
+    %116:llvm<ptr>, %117:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"ptr (i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false), Attribute(name="noundef", argument=null, is_string=false), Attribute(name="dereferenceable_or_null", argument=16, is_string=false)), tail_kind=$g.tail_call.tail] %malloc, %32, %113
+    %118:state = g.store [align=8] %115, %116, %117
+    %119:llvm<ptr> = g.ptr_add %116, %33
+    %120:state = g.store [align=8, min_object_offset=8] %38, %119, %118
+    %121:llvm<i32> = g.add [flags=("nuw", "nsw")] %40, %36
+    %122:llvm<i1> = g.icmp [pred=$g.eq] %121, %13
+    %123:llvm<i32> = g.mul [flags=("nsw")] %64, %24
+    %124:llvm<i32> = g.add [flags=("nuw", "nsw")] %123, %19
+    %125:llvm<i32> = g.and %124, %20
+    %126:llvm<i32> = g.add [flags=("nsw")] %114, %125
+    g.br [probabilities=(0x04000000, 0x7c000000)] %122
+    > ^bb11 %120, %116
+    > ^bb1 %120, %116, %126, %121
+  ^bb11(%127:state, %128:llvm<ptr>):
+    g.return
+    > ^exit %127, %128
+  ^exit(%129:state, %130:llvm<ptr>):
+}
+// ```output
+// unpack11:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-128]!
+// 	.cfi_def_cfa_offset 128
+// 	.cfi_offset w29, -128
+// 	.cfi_offset w30, -120
+// 	stp	x19, x20, [sp, #16]
+// 	.cfi_offset w19, -112
+// 	.cfi_offset w20, -104
+// 	stp	x21, x22, [sp, #32]
+// 	.cfi_offset w21, -96
+// 	.cfi_offset w22, -88
+// 	stp	x23, x24, [sp, #48]
+// 	.cfi_offset w23, -80
+// 	.cfi_offset w24, -72
+// 	stp	x25, x26, [sp, #64]
+// 	.cfi_offset w25, -64
+// 	.cfi_offset w26, -56
+// 	stp	x27, x28, [sp, #80]
+// 	.cfi_offset w27, -48
+// 	.cfi_offset w28, -40
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 128
+// 	ldrb	w1, [x0, #1]
+// 	ldrb	w2, [x0]
+// 	mov	x3, xzr
+// 	str	x3, [sp, #112]
+// 	orr	w19, w1, w2, lsl #8
+// 	cbz	w19, .LBB0_16
+// 	movz	w20, #256
+// 	movz	w21, #5
+// 	movz	w22, #13
+// 	movz	w2, #16
+// 	mov	w23, wzr
+// 	mov	x26, x3
+// 	mov	x28, x0
+// 	mov	x27, x3
+// 	b	.LBB0_9
+// .LBB0_2:
+// 	sub	w4, w2, #5
+// 	lsl	w3, w3, w4
+// 	sub	w2, w22, w2
+// 	ldrb	w0, [x0, #2]
+// 	lsr	w0, w0, w2
+// 	orr	w3, w3, w0
+// 	orr	w3, w3, w1
+// 	and	w20, w3, #0x7ff
+// .LBB0_3:
+// 	add	w24, w24, #11
+// 	movz	w0, #16
+// 	bl	malloc
+// 	str	w20, [x0]
+// 	str	x27, [x0, #8]
+// 	mov	x27, x0
+// 	sub	w25, w25, #1
+// 	cbz	w25, .LBB0_6
+// .LBB0_4:
+// 	sbfm	w0, w24, #3, #31
+// 	ldrb	w1, [x28, w0, sxtw]
+// 	and	w2, w24, #0x7
+// 	add	w3, w2, #3
+// 	lsl	w1, w1, w3
+// 	add	x0, x28, w0, sxtw
+// 	ldrb	w3, [x0, #1]
+// 	cmp	w2, #6
+// 	b.hs	.LBB0_2
+// 	sub	w2, w21, w2
+// 	lsr	w3, w3, w2
+// 	and	w1, w1, #0x7fe
+// 	orr	w20, w1, w3
+// 	b	.LBB0_3
+// .LBB0_6:
+// 	str	x0, [sp, #96]
+// .LBB0_7:
+// 	movz	w0, #16
+// 	bl	malloc
+// 	ldr	x1, [sp, #96]
+// 	stp	x1, x26, [x0]
+// 	add	w23, w23, #1
+// 	cmp	w23, w19
+// 	b.eq	.LBB0_15
+// 	ldp	x1, x27, [sp, #104]
+// 	add	w1, w1, w1, lsl #2
+// 	add	w1, w1, #3
+// 	and	w1, w1, #0x7
+// 	add	w2, w24, w1
+// 	mov	x26, x0
+// 	movz	w20, #256
+// .LBB0_9:
+// 	sbfm	w0, w2, #3, #31
+// 	ldrb	w1, [x28, w0, sxtw]
+// 	and	w3, w2, #0x7
+// 	lsr	w4, w20, w3
+// 	add	w4, w4, #255
+// 	and	w4, w4, w1
+// 	cmp	w3, #3
+// 	b.ls	.LBB0_12
+// 	add	x0, x28, w0, sxtw
+// 	ldrb	w0, [x0, #1]
+// 	orr	w4, w0, w4, lsl #8
+// 	movz	w0, #16
+// 	b	.LBB0_13
+// .LBB0_11:
+// 	stp	x27, x25, [sp, #96]
+// 	b	.LBB0_7
+// .LBB0_12:
+// 	movz	w0, #8
+// .LBB0_13:
+// 	add	w24, w2, #5
+// 	sub	w0, w0, w3
+// 	sub	w0, w0, #5
+// 	lsr	w25, w4, w0
+// 	cbz	w25, .LBB0_11
+// 	str	x25, [sp, #104]
+// 	b	.LBB0_4
+// .LBB0_15:
+// 	ldp	x27, x28, [sp, #80]
+// 	ldp	x25, x26, [sp, #64]
+// 	ldp	x23, x24, [sp, #48]
+// 	ldp	x21, x22, [sp, #32]
+// 	ldp	x19, x20, [sp, #16]
+// 	.cfi_restore w19
+// 	.cfi_restore w20
+// 	.cfi_restore w21
+// 	.cfi_restore w22
+// 	.cfi_restore w23
+// 	.cfi_restore w24
+// 	.cfi_restore w25
+// 	.cfi_restore w26
+// 	.cfi_restore w27
+// 	.cfi_restore w28
+// 	ldp	x29, x30, [sp], #128
+// 	.cfi_def_cfa wsp, 0
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	ret
+// .LBB0_16:
+// 	.cfi_def_cfa w29, 128
+// 	.cfi_offset w28, -40
+// 	.cfi_offset w27, -48
+// 	.cfi_offset w26, -56
+// 	.cfi_offset w25, -64
+// 	.cfi_offset w24, -72
+// 	.cfi_offset w23, -80
+// 	.cfi_offset w22, -88
+// 	.cfi_offset w21, -96
+// 	.cfi_offset w20, -104
+// 	.cfi_offset w19, -112
+// 	.cfi_offset w30, -120
+// 	.cfi_offset w29, -128
+// 	mov	x0, x3
+// 	b	.LBB0_15
+// 	.cfi_endproc
+// ```

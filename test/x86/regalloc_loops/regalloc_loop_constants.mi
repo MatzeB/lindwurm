@@ -96,23 +96,23 @@ func @walk scheduled {
 //     > ^loop.preheader %0
 //   ^entry_exit.0:
 //     x.JMP_1
-//     > ^exit.0 %0, %3, %7, %8
-//   ^exit.0(%11:state, %12:x.gr64[x.rbx], %13:x.gr64[x.r14], %14:x.gr64[x.r15]):
+//     > ^exit.0 %0, %3, %4, %7
+//   ^exit.0(%11:state, %12:x.gr64[x.rbx], %13:x.gr64[x.rbp], %14:x.gr64[x.r14]):
 //     x.RET64
-//     > ^exit %11, %2, %12, %4, %5, %6, %13, %14
+//     > ^exit %11, %2, %12, %13, %5, %6, %14, %8
 //   ^loop.preheader(%15:state):
-//     %16:state = x.MOV64mr [stack] %9:state, %8:x.gr64
-//     %17:state = x.MOV64mr [stack.0] %9:state, %3:x.gr64
-//     %18:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [244]
-//     %19:state = x.MOV64mr [stack.1] %9:state, %7:x.gr64
-//     %20:x.gr64<sub_32bit>[x.r14] = x.MOV32ri [3]
+//     %16:state = x.MOV64mr [stack] %9:state, %3:x.gr64
+//     %17:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [244]
+//     %18:state = x.MOV64mr [stack.0] %9:state, %7:x.gr64
+//     %19:x.gr64<sub_32bit>[x.r14] = x.MOV32ri [3]
+//     %20:state = x.MOV64mr [stack.1] %9:state, %4:x.gr64
 //     %21:x.gr64[x.rsi] = x.MOV64rr %1:x.gr64
 //     x.JMP_1
 //     > ^loop %15, %21
 //   ^loop.loopexit(%22:state):
-//     %23:state, %24:x.gr64[x.rbx] = x.MOV64rm [stack.0] %9:state
-//     %25:state, %26:x.gr64[x.r14] = x.MOV64rm [stack.1] %9:state
-//     %27:state, %28:x.gr64[x.r15] = x.MOV64rm [stack] %9:state
+//     %23:state, %24:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+//     %25:state, %26:x.gr64[x.rbp] = x.MOV64rm [stack.1] %9:state
+//     %27:state, %28:x.gr64[x.r14] = x.MOV64rm [stack.0] %9:state
 //     x.JMP_1
 //     > ^exit.0 %22, %24, %26, %28
 //   ^join(%29:state, %30:x.gr64[x.rax]):
@@ -137,7 +137,7 @@ func @walk scheduled {
 //     x.JMP_1
 //     > ^loop.loopexit %38
 //   ^invoke(%39:state, %40:x.gr64[x.rdi]):
-//     %41:state, %42:x.gr64[x.r15] = x.MOV64rm [32(#1)] %39:state, %34:x.gr64
+//     %41:state, %42:x.gr64[x.rbp] = x.MOV64rm [32(#1)] %39:state, %34:x.gr64
 //     %43:state = g.state_join %41:state, %39:state
 //     %44:state, %45:x.rax = x.CALL64m [24(#1), 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %43:state, %34:x.gr64, %40:x.rdi, %34:x.rsi, %9:state
 //     %46:state = x.MOV64mr [@last_tag@RIPREL] %44:state, %42:x.gr64
@@ -148,7 +148,7 @@ func @walk scheduled {
 //     x.JMP_1
 //     > ^join %48, %49
 //   ^switch10(%50:state):
-//     %51:x.eflags = x.BT32rr %18:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
+//     %51:x.eflags = x.BT32rr %17:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.below] %51:x.eflags
 //     > ^switch12 %50
 //     > ^switch13 %50
@@ -164,7 +164,7 @@ func @walk scheduled {
 //     x.JMP_1
 //     > ^skip %57
 //   ^switch13(%58:state):
-//     %59:x.eflags = x.BT32rr %20:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
+//     %59:x.eflags = x.BT32rr %19:x.gr64<sub_32bit>, %36:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.below] %59:x.eflags
 //     > ^switch14 %58
 //     > ^switch15 %58

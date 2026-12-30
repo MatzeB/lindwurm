@@ -59,15 +59,15 @@ func @find scheduled {
 // ```output
 // find:
 // 	.cfi_startproc
-// 	pushq	%r15
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %r15, -16
-// 	pushq	%r14
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
 // 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %r14, -24
-// 	pushq	%r12
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
 // 	.cfi_def_cfa_offset 32
-// 	.cfi_offset %r12, -32
+// 	.cfi_offset %r14, -32
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 40
 // 	.cfi_offset %rbx, -40
@@ -88,7 +88,7 @@ func @find scheduled {
 // 	movq	%r14, %rdi
 // 	movq	%r15, %rsi
 // 	movq	%rbx, %rdx
-// 	movq	%rax, %r12
+// 	movq	%rax, %rbp
 // 	callq	push@PLT
 // 	movq	%r14, %rdi
 // 	callq	step@PLT
@@ -96,8 +96,8 @@ func @find scheduled {
 // 	movq	%r15, %rsi
 // 	movq	%rbx, %rdx
 // 	callq	push@PLT
-// 	leaq	1(%r12), %r15
-// 	cmpb	$46, (%r12)
+// 	leaq	1(%rbp), %r15
+// 	cmpb	$46, (%rbp)
 // 	jne	.LBB0_4
 // .LBB0_2:
 // 	movq	%r15, %rdi
@@ -107,19 +107,20 @@ func @find scheduled {
 // 	jne	.LBB0_1
 // 	movq	%r15, %rdi
 // 	callq	strlen@PLT
-// 	addq	%r15, %rax
+// 	leaq	(%r15,%rax), %rbx
+// 	movq	%rbx, %rax
 // 	jmp	.LBB0_1
 // .LBB0_4:
-// 	movq	%r12, %rax
+// 	movq	%rbp, %rax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 40
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 32
-// 	popq	%r12
-// 	.cfi_def_cfa_offset 24
 // 	popq	%r14
-// 	.cfi_def_cfa_offset 16
+// 	.cfi_def_cfa_offset 24
 // 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

@@ -995,18 +995,21 @@ func @landing_pad {
 // 	pushq	%r13
 // 	.cfi_def_cfa_offset 32
 // 	.cfi_offset %r13, -32
-// 	pushq	%rdx
+// 	pushq	%rbx
 // 	.cfi_def_cfa_offset 40
-// 	pushq	%rsi
+// 	.cfi_offset %rbx, -40
+// 	pushq	%rdx
 // 	.cfi_def_cfa_offset 48
-// 	pushq	%rdi
+// 	pushq	%rsi
 // 	.cfi_def_cfa_offset 56
-// 	pushq	%rax
+// 	pushq	%rdi
 // 	.cfi_def_cfa_offset 64
 // 	callq	g@PLT
 // 	testq	%rax, %rax
 // 	jns	.LBB10_2
-// 	addq	$32, %rsp
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 32
 // 	popq	%r13
 // 	.cfi_def_cfa_offset 24
@@ -1019,7 +1022,7 @@ func @landing_pad {
 // 	.cfi_def_cfa_offset 64
 // 	xorl	%r15d, %r15d
 // 	xorl	%r14d, %r14d
-// 	movq	8(%rsp), %r13
+// 	movq	(%rsp), %r13
 // .LBB10_3:
 // 	movq	%r15, %rdi
 // .Leh10_1:
@@ -1030,9 +1033,11 @@ func @landing_pad {
 // 	cmpq	%r13, %r15
 // 	jb	.LBB10_3
 // 	movq	%r14, %rdi
-// 	movq	16(%rsp), %rsi
-// 	movq	24(%rsp), %rdx
-// 	addq	$32, %rsp
+// 	movq	8(%rsp), %rsi
+// 	movq	16(%rsp), %rdx
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 32
 // 	popq	%r13
 // 	.cfi_def_cfa_offset 24
@@ -1044,9 +1049,9 @@ func @landing_pad {
 // .LBB10_6:
 // 	.cfi_def_cfa_offset 64
 // 	movq	%rax, %rdi
-// 	movq	%rax, %r14
+// 	movq	%rax, %rbx
 // 	callq	drop@PLT
-// 	movq	%r14, %rdi
+// 	movq	%rbx, %rdi
 // 	callq	_Unwind_Resume@PLT
 // 	.cfi_endproc
 // .section	.gcc_except_table,"a",@progbits

@@ -305,16 +305,16 @@ func @invoke_loop {
 // 	subq	%rax, %rcx
 // 	movq	%rcx, %rsp
 // 	movq	%rsp, %rbx
-// 	movq	%rbx, -56(%rbp)
 // 	movl	$3, %edx
-// 	movq	%rdi, -48(%rbp)
+// 	movq	%rdi, -56(%rbp)
 // 	movq	%rbx, %rdi
 // 	movq	%rsi, -64(%rbp)
-// 	movq	-48(%rbp), %rsi
+// 	movq	-56(%rbp), %rsi
 // 	callq	fill@PLT
+// 	movq	%rbx, -48(%rbp)
 // 	movl	$1, %r14d
 // 	xorl	%r13d, %r13d
-// 	movq	-48(%rbp), %r15
+// 	movq	-56(%rbp), %r15
 // 	movq	-64(%rbp), %r12
 // 	.p2align	4
 // .LBB4_1:
@@ -347,11 +347,11 @@ func @invoke_loop {
 // 	jmp	.LBB4_4
 // .LBB4_7:
 // 	movq	%rsp, %rax
-// 	movq	-56(%rbp), %rcx
+// 	movq	-48(%rbp), %rcx
 // 	subq	%rax, %rcx
 // 	movq	leak@GOTPCREL(%rip), %rax
 // 	movq	%rcx, (%rax)
-// 	movq	-56(%rbp), %rdi
+// 	movq	-48(%rbp), %rdi
 // 	movq	%r15, %rsi
 // 	callq	bytesum@PLT
 // 	addq	%r13, %rax

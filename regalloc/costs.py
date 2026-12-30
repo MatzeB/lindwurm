@@ -11,6 +11,7 @@ costs."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from math import fsum
 
 from analysis.register_pressure import (
@@ -27,6 +28,8 @@ from ir.ir import (
 )
 from mir.mioperation import (
     IS_CALL,
+    ControlFlowShape,
+    MIOperationName,
     RegisterClassOperand,
     operand_constraints,
 )
@@ -35,6 +38,7 @@ from mir.registers import (
 )
 
 from .context import (
+    CallDemand,
     RegAllocContext,
     RegAllocState,
     _is_rematerializable,
@@ -115,6 +119,8 @@ def _prepare_loop_costs(
                 for bank in ctx.pressure_banks
             }
 
+    _prepare_call_demand(ctx, calling_blocks)
+
     # Once the outer loops' summaries are known too (_has_room()), and inner
     # loops first: a value's first loop is the innermost one around it.
     for loop, members in ctx.loop_members.items():
@@ -129,6 +135,179 @@ def _prepare_loop_costs(
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
                     ctx, header
                 )
+
+
+def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> None:
+    """Record, for each call in a loop and each loop around it, the values
+    that cross the call and need a register the call leaves alone
+    (`RegAllocContext.loop_call_demand`, read by _make_call_room()).
+
+    One backward walk over each calling block in a loop. A value counts
+    for a loop that defines or reads it; one living through that loop
+    unread is what _make_call_room() may turn out, so it is no demand
+    there. A value with a recipe is no demand either: it is recreated
+    after the call. Live-ins and the header's arguments are kept by value,
+    as only the entry knows which of them arrive in memory.
+
+    Each value is classified once per loop and counted when it becomes
+    live and when its definition ends it (_DemandWalk), so a call costs
+    its own operands and results, and a block its live-out set.
+    """
+    assert ctx.flow is not None
+    loops = ctx.flow.loops
+    # A loop holding an indirect branch is left alone: its joins carry the
+    # values crossing different calls together, so registers counted per
+    # call fall short, and what a turn-out frees can cost the dispatch a
+    # carried argument's register.
+    indirect: set[Loop[Block]] = set()
+    for block in ctx.loop_members[loops.root]:
+        name = block.terminator().name if block.operations else None
+        if (
+            isinstance(name, MIOperationName)
+            and name.control_flow is ControlFlowShape.INDIRECT
+        ):
+            loop = loops.node2loop.get(block)
+            while loop is not None and loop.depth:
+                indirect.add(loop)
+                loop = loop.parent
+    roles: dict[Value, dict[Loop[Block], int]] = {}
+    banks: dict[Value, tuple[int, ...]] = {}
+    for block in ctx.loop_members[loops.root]:
+        loop = loops.node2loop.get(block)
+        if block not in calling_blocks or loop is None or not loop.depth:
+            continue
+        chain: list[Loop[Block]] = []
+        while loop is not None and loop.depth:
+            if loop not in indirect:
+                chain.append(loop)
+            loop = loop.parent
+        if not chain:
+            continue
+        walk = _DemandWalk(ctx, chain, roles, banks)
+        for value in ctx.liveness[block].live_out:
+            walk.add(value)
+        for edge in block.outs:
+            for operand in edge.operands:
+                walk.add(operand.value)
+        weight = _weight(ctx, block)
+        for operation in reversed(block.operations):
+            for result in operation.results:
+                walk.remove(result)
+            if operation.name.has_trait(IS_CALL):
+                walk.call(weight)
+            for operand in operation.operands:
+                walk.add(operand.value)
+        walk.finish()
+
+
+# A value's role in a loop, for _DemandWalk.
+_NO_DEMAND = 0
+_DEFINED_INSIDE = 1
+_ENTERING = 2
+
+
+@dataclass(slots=True)
+class _DemandWalk:
+    """The backward walk of one block for _prepare_call_demand(): running
+    counts of the values defined in each loop of `chain`, per pressure
+    bank, and the open runs of the entering values."""
+
+    ctx: RegAllocContext
+    chain: list[Loop[Block]]
+    # Shared by the blocks of a function: each value's role per loop and
+    # the indices of its pressure banks.
+    roles: dict[Value, dict[Loop[Block], int]]
+    banks: dict[Value, tuple[int, ...]]
+    demands: list[CallDemand] = field(init=False)
+    counts: list[int] = field(init=False)
+    # Each live value's slots in `demands` where it is defined inside, and
+    # those where it enters, with the number of calls recorded before it
+    # became live.
+    live: dict[Value, tuple[list[int], list[tuple[int, int]]]] = field(
+        default_factory=dict
+    )
+
+    def __post_init__(self) -> None:
+        names = [bank.name for bank in self.ctx.pressure_banks]
+        self.demands = [
+            self.ctx.loop_call_demand.setdefault(loop, {}).setdefault(
+                name, CallDemand()
+            )
+            for loop in self.chain
+            for name in names
+        ]
+        self.counts = [0] * len(self.demands)
+
+    def _role(self, value: Value, loop: Loop[Block]) -> int:
+        roles = self.roles.setdefault(value, {})
+        role = roles.get(loop)
+        if role is None:
+            members = self.ctx.loop_members[loop]
+            if value.owner is loop.members[0] or (
+                value_block(value) not in members and _loop_reads(self.ctx, loop, value)
+            ):
+                role = _ENTERING
+            elif value_block(value) in members:
+                role = _DEFINED_INSIDE
+            else:
+                role = _NO_DEMAND
+            roles[loop] = role
+        return role
+
+    def add(self, value: Value) -> None:
+        if value in self.live:
+            return
+        inside: list[int] = []
+        entering: list[tuple[int, int]] = []
+        self.live[value] = (inside, entering)
+        banks = self.banks.get(value)
+        if banks is None:
+            banks = ()
+            if not _is_rematerializable(value):
+                banks = tuple(
+                    index
+                    for index, bank in enumerate(self.ctx.pressure_banks)
+                    if bank.domain(value.type)
+                )
+            self.banks[value] = banks
+        if not banks:
+            return
+        width = len(self.ctx.pressure_banks)
+        for depth, loop in enumerate(self.chain):
+            role = self._role(value, loop)
+            for bank in banks:
+                slot = depth * width + bank
+                if role == _DEFINED_INSIDE:
+                    self.counts[slot] += 1
+                    inside.append(slot)
+                elif role == _ENTERING:
+                    entering.append((slot, len(self.demands[slot].calls)))
+
+    def remove(self, value: Value) -> None:
+        entry = self.live.pop(value, None)
+        if entry is None:
+            return
+        inside, entering = entry
+        for slot in inside:
+            self.counts[slot] -= 1
+        for slot, first in entering:
+            self._close(value, slot, first)
+
+    def call(self, weight: float) -> None:
+        for demand, count in zip(self.demands, self.counts, strict=True):
+            demand.calls.append((weight, count))
+
+    def finish(self) -> None:
+        for value, (_, entering) in self.live.items():
+            for slot, first in entering:
+                self._close(value, slot, first)
+        self.live.clear()
+
+    def _close(self, value: Value, slot: int, first: int) -> None:
+        demand = self.demands[slot]
+        end = len(demand.calls)
+        if end > first:
+            demand.runs.append((value, first, end))
 
 
 def _reads_in_place(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:

@@ -62,12 +62,12 @@ func @pool_calls {
 // ```output
 // pool_calls:
 // 	.cfi_startproc
-// 	pushq	%r15
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %r15, -16
-// 	pushq	%r14
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
 // 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %r14, -24
+// 	.cfi_offset %r15, -24
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 32
 // 	.cfi_offset %rbx, -32
@@ -91,8 +91,8 @@ func @pool_calls {
 // 	callq	touch@PLT
 // 	vmovups	(%rsp), %xmm1
 // 	vaddsd	%xmm0, %xmm1, %xmm1
-// 	incl	%r14d
-// 	cmpl	$2, %r14d
+// 	incl	%ebp
+// 	cmpl	$2, %ebp
 // 	jb	.LBB0_1
 // 	cmpl	%ebx, %r15d
 // 	jae	.LBB0_6
@@ -103,7 +103,7 @@ func @pool_calls {
 // 	vdivsd	.Lconst.pool_calls.f64.4020000000000000(%rip), %xmm2, %xmm2
 // 	vmovups	%xmm1, (%rsp)
 // 	vmovups	%xmm2, 32(%rsp)
-// 	xorl	%r14d, %r14d
+// 	xorl	%ebp, %ebp
 // 	jmp	.LBB0_2
 // .LBB0_6:
 // 	vmovaps	%xmm1, %xmm0
@@ -111,9 +111,9 @@ func @pool_calls {
 // 	.cfi_def_cfa_offset 32
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 24
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 16
 // 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -170,12 +170,12 @@ func @pool_calls_float {
 // ```output
 // pool_calls_float:
 // 	.cfi_startproc
-// 	pushq	%r15
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %r15, -16
-// 	pushq	%r14
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
 // 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %r14, -24
+// 	.cfi_offset %r15, -24
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 32
 // 	.cfi_offset %rbx, -32
@@ -190,14 +190,14 @@ func @pool_calls_float {
 // 	vmovups	%xmm1, (%rsp)
 // 	vmovups	16(%rsp), %xmm1
 // .LBB1_2:
-// 	incl	%r14d
-// 	vcvtsi2ss	%r14d, %xmm15, %xmm0
+// 	incl	%ebp
+// 	vcvtsi2ss	%ebp, %xmm15, %xmm0
 // 	vaddss	%xmm0, %xmm1, %xmm0
 // 	vdivss	.Lconst.pool_calls_float.f32.41000000(%rip), %xmm0, %xmm0
 // 	callq	touch_float@PLT
 // 	vmovups	(%rsp), %xmm1
 // 	vaddss	%xmm0, %xmm1, %xmm1
-// 	cmpl	$2, %r14d
+// 	cmpl	$2, %ebp
 // 	jb	.LBB1_1
 // 	cmpl	%ebx, %r15d
 // 	jae	.LBB1_6
@@ -208,7 +208,7 @@ func @pool_calls_float {
 // 	vdivss	.Lconst.pool_calls_float.f32.41000000(%rip), %xmm1, %xmm1
 // 	vmovups	%xmm0, (%rsp)
 // 	vmovups	%xmm1, 16(%rsp)
-// 	xorl	%r14d, %r14d
+// 	xorl	%ebp, %ebp
 // 	jmp	.LBB1_2
 // .LBB1_6:
 // 	vmovaps	%xmm1, %xmm0
@@ -216,9 +216,9 @@ func @pool_calls_float {
 // 	.cfi_def_cfa_offset 32
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 24
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 16
 // 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -495,12 +495,12 @@ func @pool_sse {
 // ```output
 // pool_sse:
 // 	.cfi_startproc
-// 	pushq	%r15
+// 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %r15, -16
-// 	pushq	%r14
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
 // 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %r14, -24
+// 	.cfi_offset %r15, -24
 // 	pushq	%rbx
 // 	.cfi_def_cfa_offset 32
 // 	.cfi_offset %rbx, -32
@@ -526,8 +526,8 @@ func @pool_sse {
 // 	movaps	%xmm1, %xmm0
 // 	callq	touch@PLT
 // 	addsd	(%rsp), %xmm0
-// 	incl	%r14d
-// 	cmpl	$2, %r14d
+// 	incl	%ebp
+// 	cmpl	$2, %ebp
 // 	jb	.LBB6_1
 // 	cmpl	%ebx, %r15d
 // 	jae	.LBB6_6
@@ -540,16 +540,16 @@ func @pool_sse {
 // 	divsd	.Lconst.pool_sse.f64.4020000000000000(%rip), %xmm2
 // 	movups	%xmm1, (%rsp)
 // 	movups	%xmm2, 32(%rsp)
-// 	xorl	%r14d, %r14d
+// 	xorl	%ebp, %ebp
 // 	jmp	.LBB6_2
 // .LBB6_6:
 // 	addq	$48, %rsp
 // 	.cfi_def_cfa_offset 32
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 24
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 16
 // 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

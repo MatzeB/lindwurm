@@ -163,6 +163,21 @@ def _cfg_rpo(entry: Block) -> list[Block]:
     return result
 
 
+@dataclass(slots=True)
+class CallDemand:
+    """The calls of a loop in one pressure bank, for _make_call_room().
+
+    `calls` holds each call's weight and how many values defined in the
+    loop cross it. `runs` holds the live-ins the loop reads and the
+    header's arguments by value, each with the range [first, end) of the
+    calls in `calls` it crosses, one run per block: only the entry knows
+    which of them arrive in a register.
+    """
+
+    calls: list[tuple[float, int]] = field(default_factory=list)
+    runs: list[tuple[Value, int, int]] = field(default_factory=list, repr=False)
+
+
 @dataclass(slots=True, frozen=True)
 class CommutationInfo:
     index0: int
@@ -473,6 +488,11 @@ class RegAllocContext:
     # How the target spells its register classes, for diagnostics.
     dialect: TargetDialect | None = None
     loop_rematerialization: dict[Value, dict[Loop[Block], float]] = field(
+        default_factory=dict, repr=False
+    )
+    # Per loop with calls and pressure bank, the values crossing the calls
+    # (_prepare_call_demand(), read by _make_call_room()).
+    loop_call_demand: dict[Loop[Block], dict[str, CallDemand]] = field(
         default_factory=dict, repr=False
     )
     # Each loop's blocks, nested loops included, in loop tree order: walks

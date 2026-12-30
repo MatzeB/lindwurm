@@ -107,17 +107,16 @@ func @tak {
 // 	pushq	%r13
 // 	.cfi_def_cfa_offset 32
 // 	.cfi_offset %r13, -32
-// 	subq	$16, %rsp
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %rbx, -40
+// 	pushq	%rax
 // 	.cfi_def_cfa_offset 48
 // 	movq	%rdi, %r15
 // 	movq	%rsi, %r14
 // 	movq	%rdx, %r13
-// 	jmp	.LBB1_4
 // 	.p2align	4
 // .LBB1_3:
-// 	movq	%rax, %r13
-// 	movq	(%rsp), %r15
-// .LBB1_4:
 // 	leal	-1(%r15), %edi
 // 	movq	%r14, %rsi
 // 	movq	%r13, %rdx
@@ -125,16 +124,20 @@ func @tak {
 // 	leal	-1(%r14), %edi
 // 	movq	%r13, %rsi
 // 	movq	%r15, %rdx
-// 	movq	%rax, (%rsp)
+// 	movq	%rax, %rbx
 // 	callq	tak@PLT
 // 	leal	-1(%r13), %edi
 // 	movq	%r15, %rsi
 // 	movq	%r14, %rdx
 // 	movq	%rax, %r14
 // 	callq	tak@PLT
-// 	cmpl	(%rsp), %r14d
+// 	movq	%rbx, %r15
+// 	movq	%rax, %r13
+// 	cmpl	%ebx, %r14d
 // 	jl	.LBB1_3
-// 	addq	$16, %rsp
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 32
 // 	popq	%r13
 // 	.cfi_def_cfa_offset 24
