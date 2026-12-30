@@ -1030,8 +1030,8 @@ fn check_function(
     function: crate::llvm_ir::FunctionId,
     naked: bool,
 ) -> Result<()> {
-    crate::x86::policy::check_attributes(llvm, function).map_err(Message)?;
-    crate::x86::policy::check_llvm_parameters(llvm, function).map_err(Message)?;
+    crate::x86::policy::check_attributes(llvm, function).map_err(DriverError::RefusedInput)?;
+    crate::x86::policy::check_llvm_parameters(llvm, function).map_err(DriverError::RefusedInput)?;
     if naked {
         crate::x86::naked::check_naked_body(llvm, function).map_err(Message)?;
     }
@@ -1189,16 +1189,17 @@ fn write_functions(
                 crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
             }
         }
-        // Decided once, as Python's `function.policy`; an attribute it cannot take fails the
-        // stage that asks for the policy, as before.
+        // Refuse unsupported attributes when deciding the policy, before the first pass.
         if module.functions[index].policy.is_none() {
-            module.functions[index].policy = crate::x86::policy::X86Policy::decide_for_function(
-                &module.functions,
-                index,
-                &module.target,
-                module.data.as_ref(),
-            )
-            .ok();
+            module.functions[index].policy = Some(
+                crate::x86::policy::X86Policy::decide_for_function(
+                    &module.functions,
+                    index,
+                    &module.target,
+                    module.data.as_ref(),
+                )
+                .map_err(DriverError::RefusedInput)?,
+            );
         }
         // For LLVM, cold_policy runs after command-line overrides. For
         // parsed MIR the profile has already been applied before the options.
@@ -2587,7 +2588,8 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
             .blocks(&module.contexts[index])
             .is_empty()
         {
-            crate::x86::policy::check_mir_parameters(&module, index).map_err(Message)?;
+            crate::x86::policy::check_mir_parameters(&module, index)
+                .map_err(DriverError::RefusedInput)?;
         }
     }
     // The first data block holds what all functions need, the later ones as they are before

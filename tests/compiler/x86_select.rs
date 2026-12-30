@@ -214,10 +214,12 @@ fn unsupported_parameter_attributes_are_refused() {
             functions: vec![function.as_bytes().into()],
             ..Default::default()
         };
-        let error = llparse::driver::compile_llvm(source.clone(), &options)
-            .expect_err(&function)
-            .to_string();
-        assert_eq!(error, message, "{function}");
+        let error = llparse::driver::compile_llvm(source.clone(), &options).expect_err(&function);
+        assert!(matches!(
+            error,
+            llparse::driver::DriverError::RefusedInput(_)
+        ));
+        assert_eq!(error.to_string(), message, "{function}");
     }
 }
 

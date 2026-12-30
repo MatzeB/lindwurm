@@ -73,6 +73,7 @@ def generate(python_root: Path) -> dict:
     from isel import generic_ext_ops as ext_ops
     from isel import generic_ops as ops
     from isel import generic_symbols as symbols
+    from x86.dialect import X86_DIALECT
     from llvm_ir import instructions as llvm_instructions
     from mir.mioperation import MIOperationProperties
 
@@ -150,7 +151,10 @@ def generate(python_root: Path) -> dict:
         return sorted(p.name for p in table)
 
     symbol_sets = []
-    for (dialect, kind), (enum, unqualified) in symbols.SYMBOL_NAMESPACES.items():
+    namespaces = dict(symbols.SYMBOL_NAMESPACES)
+    for kind, entry in X86_DIALECT.symbol_namespaces.items():
+        namespaces[X86_DIALECT.name, kind] = entry
+    for (dialect, kind), (enum, unqualified) in namespaces.items():
         symbol_sets.append(
             {
                 "dialect": dialect,
@@ -187,6 +191,7 @@ def generate(python_root: Path) -> dict:
         python_root / "isel/generic_ops.py",
         python_root / "isel/generic_ext_ops.py",
         python_root / "isel/generic_symbols.py",
+        python_root / "x86/dialect.py",
         python_root / "mir/arbitrary.py",
         python_root / "mir/mistate.py",
         python_root / "mir/infinite_loops.py",

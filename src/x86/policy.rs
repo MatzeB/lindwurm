@@ -604,7 +604,8 @@ impl X86Policy {
                 }
                 ("cold", None) if !is_string => cold = true,
                 ("optsize", None) => optsize = true,
-                ("frame-pointer", Some(value)) => {
+                ("frame-pointer", value) => {
+                    let value = value.unwrap_or_else(|| "None".into());
                     frame_pointer = match value.as_str() {
                         "none" => FramePointerKind::None,
                         "reserved" => FramePointerKind::Reserved,
@@ -614,10 +615,20 @@ impl X86Policy {
                         other => return Err(format!("unsupported \"frame-pointer\"=\"{other}\"")),
                     }
                 }
-                ("no-jump-tables", Some(value)) => jump_tables = value == "false",
-                ("disable-tail-calls", Some(value)) => tail_calls = value != "true",
+                ("no-jump-tables" | "disable-tail-calls", value) => {
+                    let enabled = match value.as_deref() {
+                        Some("true") => false,
+                        Some("false") => true,
+                        _ => return Err(format!("{name} requires true or false")),
+                    };
+                    if name == "no-jump-tables" {
+                        jump_tables = enabled;
+                    } else {
+                        tail_calls = enabled;
+                    }
+                }
                 ("zero-call-used-regs", value) => {
-                    let value = value.unwrap_or_default();
+                    let value = value.unwrap_or_else(|| "None".into());
                     if !ZERO_CALL_USED_REGS_KINDS.contains(&value.as_str()) {
                         return Err(format!("unsupported \"zero-call-used-regs\"=\"{value}\""));
                     }
@@ -1396,9 +1407,15 @@ impl X86Policy {
                 .contains(&crate::mir::FunctionProperty::Profiled);
         Self::policy_from_attributes(function.attributes.as_deref(), profiled).map_err(|error| {
             if error.starts_with("unsupported hardening:")
-                || ["warn-stack-size", "probe-stack", "stack-probe-size"]
-                    .iter()
-                    .any(|name| error.contains(&format!("\"{name}\"=")))
+                || [
+                    "warn-stack-size",
+                    "probe-stack",
+                    "stack-probe-size",
+                    "frame-pointer",
+                    "zero-call-used-regs",
+                ]
+                .iter()
+                .any(|name| error.contains(&format!("\"{name}\"=")))
             {
                 format!("@{}: {error}", function.name.escaped())
             } else {

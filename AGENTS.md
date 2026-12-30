@@ -22,7 +22,7 @@ nix develop -c cargo clippy --release --all-targets   # must stay free of warnin
 Where a clippy lint does not fit (a type or parameter list as Python has it, a negated float
 comparison that a NaN passes as in Python), allow it at the item with a comment saying why.
 
-The first build generates the x86 tables (`build.rs`) and runs `make -C python` for Python's own
+The first build generates the x86 tables (`build.rs`) and runs `make -C python generated-x86` for Python's own
 tables; on a fresh checkout or after a pin move it can race, so build twice.
 
 ## Porting Python commits
@@ -38,6 +38,7 @@ tables; on a fresh checkout or after a pin move it can race, so build twice.
   moved or split modules, removed dead code and experiments. Mirror them on the Rust side where
   the Rust code has a counterpart, so that its names and layout keep following Python's; a pure
   refactoring gets its own pin like any other commit.
+  The AArch64 groundwork listed in TODO.md is deferred until Python compiles hello world end to end.
 - Options that change no default output may be skipped; small ones that steer a single pass, such
   as the register allocator's experiments, are worth porting.
 - Output must equal Python's exactly. Rust copies the pinned Python even where it is wrong, until

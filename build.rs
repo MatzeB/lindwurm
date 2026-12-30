@@ -6,7 +6,7 @@
 //! 1. The dump: `LLPARSE_X86_DUMP` names a directory with `x86.json` and `X86GenInstrInfo.inc`;
 //!    otherwise `build/gen`, which `nix build .#tablegen --out-link build/gen` makes and this
 //!    script makes itself when it is missing.
-//! 2. Python's own generated tables (`make -C python`), which the generator reads.
+//! 2. Python's own generated tables (`make -C python generated-x86`), which the generator reads.
 //! 3. `scripts/generate_x86_tables.py` into OUT_DIR.
 //!
 //! The generator runs when a hash of its inputs differs from the one of the last run (kept in
@@ -86,7 +86,7 @@ fn main() {
             "LLPARSE_X86_JSON={}",
             dump.join("x86.json").display()
         ))
-        .arg("generated"));
+        .arg("generated-x86"));
 
     let mut hash = Fnv::new();
     hash.file(&root.join("scripts/generate_x86_tables.py"));
@@ -139,6 +139,7 @@ const IGNORED: &[&str] = &[
     ".pytest_cache",
     ".ruff_cache",
     "__pycache__",
+    "aarch64",
     "build",
     "test",
     "target",

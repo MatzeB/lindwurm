@@ -144,7 +144,7 @@ def features(data: dict[str, Record]) -> str:
     return "\n".join(out) + "\n"
 
 
-# {{{ registers (the logic of the Python repository's x86/llvmtables/make_register_defs.py)
+# {{{ registers (the logic of the Python repository's llvmtables/registers.py)
 
 
 @dataclass
@@ -615,7 +615,8 @@ def load_python_adjustments(repo: Path, dump: Path, data: dict[str, Record]):
     """Apply the Python repository's adjustments of the dump (its `adjust`, `model_evex_like_vex`,
     `model_zmm_like_ymm`)."""
     sys.path.insert(0, str(repo))
-    from x86.llvmtables import instruction_flags, make_instruction_defs  # noqa: PLC0415
+    from llvmtables import instruction_flags  # noqa: PLC0415
+    from x86.llvmtables import make_instruction_defs  # noqa: PLC0415
 
     with open(dump / "X86GenInstrInfo.inc", encoding="utf-8") as stream:
         flags = instruction_flags.parse(stream.readlines())

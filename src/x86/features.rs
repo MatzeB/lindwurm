@@ -37,9 +37,9 @@ pub fn subtarget_features(
     feature_string: &str,
 ) -> Result<Features, String> {
     let cpu = |name: &str| {
-        CPUS.iter()
-            .find(|(cpu, _, _)| *cpu == name)
-            .ok_or_else(|| format!("unknown CPU '{name}'"))
+        CPUS.iter().find(|(cpu, _, _)| *cpu == name).ok_or_else(|| {
+            format!("unknown CPU '{name}'; x86/gen/features.py may be older than the IR")
+        })
     };
     let mut features = Features::default();
     features.extend(cpu(target_cpu)?.1);
@@ -48,7 +48,7 @@ pub fn subtarget_features(
         features.extend(cpu("x86-64")?.1);
     }
     for flag in feature_string.split(',').filter(|f| !f.is_empty()) {
-        let (sign, name) = flag.split_at(1);
+        let (sign, name) = flag.split_at(flag.chars().next().unwrap().len_utf8());
         let member = FEATURE_NAMES
             .binary_search_by(|(known, _)| (*known).cmp(name))
             .ok()
@@ -58,7 +58,9 @@ pub fn subtarget_features(
             if sign == "-" {
                 continue;
             }
-            return Err(format!("unknown target feature '{flag}'"));
+            return Err(format!(
+                "unknown target feature '{flag}'; x86/gen/features.py may be older than the IR"
+            ));
         };
         match sign {
             "+" => {
@@ -75,7 +77,11 @@ pub fn subtarget_features(
                     }
                 }
             }
-            _ => return Err(format!("unknown target feature '{flag}'")),
+            _ => {
+                return Err(format!(
+                    "unknown target feature '{flag}'; x86/gen/features.py may be older than the IR"
+                ));
+            }
         }
     }
     Ok(features)
