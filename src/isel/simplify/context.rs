@@ -839,7 +839,14 @@ pub fn phi_block_in(mir: &Context, function: Option<&MIFunction>, term: &Term) -
     let ValueProducer::Block(block) = data.owner else {
         return None;
     };
-    if data.number() == 0 || mir.block(block).incoming().is_empty() {
+    // Unwinding and a second return supply their own values. Their edge
+    // placeholders would let a reader fold the argument to undef.
+    let properties = &mir.block(block).properties;
+    if data.number() == 0
+        || properties.landing_pad
+        || properties.abnormal_entry
+        || mir.block(block).incoming().is_empty()
+    {
         return None;
     }
     if let Some(function) = function

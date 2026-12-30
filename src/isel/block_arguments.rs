@@ -205,6 +205,11 @@ pub fn merge_congruent_arguments(cx: Cx<'_, '_>) -> bool {
         if Some(block) == entry || cx.context.block(block).incoming().is_empty() {
             continue;
         }
+        // Independently supplied values can have identical placeholders.
+        let properties = &cx.context.block(block).properties;
+        if properties.landing_pad || properties.abnormal_entry {
+            continue;
+        }
         let mut kept: Vec<ValueId> = Vec::new();
         for argument in cx.context.block(block).arguments().to_vec() {
             if !matches!(cx.context.value(argument).ty, crate::mir::Type::Llvm(_)) {
