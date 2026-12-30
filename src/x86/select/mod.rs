@@ -407,32 +407,10 @@ impl<'a> Selector<'a> {
         layout: crate::llvm_ir::DataLayout,
         data: Option<&'a crate::llvm_ir::Module>,
     ) -> Self {
-        let mut function = MIFunction::new(cx, source.name.clone());
-        function.attributes = source.attributes.clone();
-        function.policy = source.policy.clone();
-        function.section_prefix = source.section_prefix.clone();
-        function.profile_counts = source.profile_counts;
-        function.personality = source.personality.clone();
-        function.block_addresses = source.block_addresses.clone();
-        function.debug = source.debug.clone();
-        for property in [
-            crate::mir::FunctionProperty::Profiled,
-            crate::mir::FunctionProperty::NeverEntered,
-            crate::mir::FunctionProperty::HotEntry,
-            crate::mir::FunctionProperty::Cold,
-        ] {
-            if source.properties.contains(&property) {
-                function.properties.insert(property);
-            }
-        }
-        function.constant_pool = source.constant_pool.clone();
-        let region = function.body;
-        let entry = cx.add_block(region, "entry", BlockProperties::default());
-        let exit = cx.add_block(region, "exit", BlockProperties::default());
+        let (function, entry, exit, entry_state) =
+            crate::isel::isel::isel_begin_function(cx, source);
         let source_entry = source.entry(cx).expect("a source entry block");
         let source_exit = source.exit(cx).expect("a source exit block");
-        let entry_state = cx.add_argument(entry, Type::State);
-        cx.add_argument(exit, Type::State);
         let mut arguments = Vec::new();
         for location in &convention.argument_locations {
             if let Location::Register(name) = location {
