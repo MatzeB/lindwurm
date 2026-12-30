@@ -363,3 +363,113 @@ pub fn remove_unused(cx: &mut Context, function: &MIFunction, values: &HashSet<V
         pending.retain(|op| !unused.contains(op));
     }
 }
+
+/// Drop saves for registers that only ever hold the caller's value. A spill
+/// can survive even if its intended replacement ended up in another register.
+/// The unwinder and second returns can restore registers behind our back.
+pub(crate) fn drop_unwritten(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    mut saves: Vec<CalleeSave>,
+    slots: &OrderedMap<usize, SpillSlot>,
+) -> Vec<CalleeSave> {
+    if saves.is_empty()
+        || function
+            .blocks(cx)
+            .iter()
+            .any(|&b| cx.block(b).properties.landing_pad)
+        || crate::mir::returns_twice::dispatch_block(cx, function).is_some()
+    {
+        return saves;
+    }
+    let mut removed = Vec::new();
+    saves.retain(|save| {
+        let slot = &slots[&save.slot];
+        if !unwritten(cx, function, save, slot) {
+            return true;
+        }
+        fold_into_entry(cx, function, save, slot);
+        removed.push(save.slot);
+        false
+    });
+    // Symbolic addresses name slots. Only the saves themselves carry
+    // indices past this point. Frame layout refreshes its reference list.
+    removed.sort_unstable();
+    for &slot in removed.iter().rev() {
+        function.stack_objects.remove(slot);
+    }
+    for save in &mut saves {
+        save.slot -= removed.partition_point(|&i| i < save.slot);
+    }
+    saves
+}
+
+fn unwritten(cx: &Context, function: &MIFunction, save: &CalleeSave, slot: &SpillSlot) -> bool {
+    let units = save.register.units();
+    let other = |&v: &ValueId| overlaps(cx, v, save.register) && !save.values.contains(&v);
+    for &block in function.blocks(cx) {
+        if cx.block(block).arguments().iter().any(other) {
+            return false;
+        }
+        for &op in cx.block(block).operations() {
+            if cx.has_trait(op, &crate::ir::Trait::Clobbers)
+                && crate::scheduler::normal::clobbered_register_units(cx, op).intersects(&units)
+            {
+                return false;
+            }
+            if cx.operation(op).results().iter().any(other) {
+                return false;
+            }
+        }
+    }
+    // A live reload into another register would need a copy. Only
+    // these reloads may use the slot contents defined by the stores.
+    let loads: HashSet<_> = slot.loads.iter().copied().collect();
+    slot.loads.iter().all(|&load| {
+        cx.operation(load).results().iter().all(|&v| {
+            cx.value(v).ty == crate::mir::Type::State
+                || cx.value(v).uses().is_empty()
+                || overlaps(cx, v, save.register)
+        })
+    }) && slot.stores.iter().all(|&store| {
+        cx.operation(store).results().iter().all(|&v| {
+            cx.value(v).ty == crate::mir::Type::State || cx.value(v).uses().iter().all(|&u| {
+            matches!(cx.operand(u).owner, OperandOwner::Operation(op) if loads.contains(&op))
+        })
+        })
+    })
+}
+
+/// The entry argument stays in its register all the way to the exit.
+fn fold_into_entry(cx: &mut Context, function: &MIFunction, save: &CalleeSave, slot: &SpillSlot) {
+    let entry = function.entry(cx).unwrap();
+    let exit = function.exit(cx).unwrap();
+    let mut inputs = cx
+        .block(entry)
+        .arguments()
+        .iter()
+        .copied()
+        .filter(|&v| assigned_register(cx, v) == Some(save.register));
+    let incoming = inputs.next().expect("callee-saved entry argument");
+    assert!(inputs.next().is_none());
+    for &value in &save.values {
+        if value == incoming || !overlaps(cx, value, save.register) {
+            continue;
+        }
+        match cx.value(value).owner {
+            ValueProducer::Block(b) if b == exit => continue,
+            ValueProducer::Block(_) => {
+                cx.replace_uses_with(value, Some(incoming));
+                cx.remove_block_argument(value);
+            }
+            ValueProducer::Operation(op) => {
+                cx.replace_uses_with(value, Some(incoming));
+                if let Some(state) = crate::mir::state::optional_input_state(cx, op) {
+                    cx.replace_uses_with(crate::mir::state::state_result(cx, op), Some(state));
+                }
+                cx.invalidate_operation(op);
+            }
+        }
+    }
+    remove_spills(cx, slot);
+}

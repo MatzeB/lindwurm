@@ -251,17 +251,23 @@ fn pushes_fit(
 /// charge only short paths that return around the stores (see [`unsaved_returns`]).
 fn pushes(
     cx: &mut Context,
-    function: &MIFunction,
+    function: &mut MIFunction,
     policy: &X86Policy,
-    references: &[StackReference],
+    references: &mut Vec<StackReference>,
     analysis: &mut crate::mir::analyses::Manager<'_>,
 ) -> Vec<CalleeSave> {
     let frame_pointer = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
-    let slots = spill_slots(cx, function, references);
+    let mut slots = spill_slots(cx, function, references);
     let saves: Vec<CalleeSave> = callee_saves(cx, function, &slots, &PUSH_ORDER)
         .into_iter()
         .filter(|save| !(frame_pointer && save.register == R_RBP))
         .collect();
+    let count = function.stack_objects.len();
+    let saves = crate::regalloc::callee_saves::drop_unwritten(cx, function, saves, &slots);
+    if count != function.stack_objects.len() {
+        *references = stack_addresses(cx, function).expect("remaining stack addresses");
+        slots = spill_slots(cx, function, references);
+    }
     if saves.is_empty() {
         return Vec::new();
     }
@@ -460,8 +466,8 @@ pub fn x86_layout_frame(
     {
         return Err("Frame is already laid out".into());
     }
-    let references = stack_addresses(cx, function)?;
-    let pushes = pushes(cx, function, policy, &references, analysis);
+    let mut references = stack_addresses(cx, function)?;
+    let pushes = pushes(cx, function, policy, &mut references, analysis);
     let mut spill_pushes = spill_pushes(cx, function, policy, &pushes, analysis)?;
 
     // Collect objects in first-use order, which breaks ties of density.

@@ -190,3 +190,46 @@ fn more_objects_than_a_word_of_the_sets_holds() {
     let sequence: Vec<usize> = (0..70).collect();
     assert_eq!(colors(72, &blocks), sets([&sequence, &[70], &[71]]));
 }
+
+#[test]
+fn an_unwritten_save_disappears_while_the_other_slot_is_still_pushed() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .args(["--check", "tests/fixtures/unwritten_saves_asm.mi"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn keep_saves_across_exceptional_control_flow_clobbers_and_byte_writes() {
+    let assembly = llparse::driver::compile_llvm(
+        include_str!("../fixtures/callee_saves.ll"),
+        &Default::default(),
+    )
+    .unwrap()
+    .into_utf8()
+    .unwrap();
+    let body = |name: &str| {
+        assembly
+            .split_once(&format!("\n{name}:"))
+            .unwrap()
+            .1
+            .split_once(".cfi_endproc")
+            .unwrap()
+            .0
+    };
+    for name in ["landing", "twice", "clobber", "low", "high"] {
+        let code = body(name);
+        assert!(
+            code.contains("pushq\t%rbx") && code.contains("popq\t%rbx"),
+            "{name} {code}"
+        );
+    }
+    assert!(body("low").contains("%bl"));
+    assert!(body("high").contains("%bh"));
+    let fp = body("fp");
+    assert!(
+        fp.contains("pushq\t%rbp") && fp.contains("movq\t%rsp, %rbp") && fp.contains("popq\t%rbp"),
+        "{fp}"
+    );
+}
