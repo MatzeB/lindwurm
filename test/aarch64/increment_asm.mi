@@ -55,7 +55,7 @@ func @sub_unsigned {
 // sub_unsigned:
 // 	.cfi_startproc
 // 	cmp	x0, x1
-// 	cset	w0, ne
+// 	csinc	x0, xzr, xzr, eq
 // 	sub	x0, x2, x0
 // 	ret
 // 	.cfi_endproc

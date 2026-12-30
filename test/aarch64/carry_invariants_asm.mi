@@ -58,8 +58,7 @@ func @walk {
 // 	cbz	x28, .LBB0_4
 // .LBB0_2:
 // 	ldrb	w0, [x27, x28]
-// 	and	w1, w0, #0xff
-// 	cbz	w1, .LBB0_1
+// 	cbz	w0, .LBB0_1
 // 	bl	consume
 // 	sub	x28, x28, #1
 // 	cbnz	x28, .LBB0_2

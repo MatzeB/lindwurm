@@ -176,6 +176,8 @@ OPCODES = (
     "ADCSXr",
     "SBCSWr",
     "SBCSXr",
+    "SBCWr",
+    "SBCXr",
     "ADDSWrx",
     "ADDSXrx",
     "SUBSWri",

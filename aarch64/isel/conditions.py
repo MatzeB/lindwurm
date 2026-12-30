@@ -55,7 +55,11 @@ from ..gen.instructions import (
     I_ANDSWrs,
     I_ANDSXri,
     I_ANDSXrs,
+    I_ANDWrs,
+    I_ANDXrs,
     I_Bcc,
+    I_BICWrs,
+    I_BICXrs,
     I_CCMNWi,
     I_CCMNXi,
     I_CCMPWi,
@@ -317,6 +321,11 @@ def _test_and(ctx: Context, source: Value, mask: Value) -> Value | None:
             return None
         name = I_ANDSWri if width == 32 else I_ANDSXri
         result = _instruction(ctx, name, source, imm=imm)
+    elif bits == width and (low := _shifted_down(ctx, source, mask)) is not None:
+        one = encode_logical(1, width)
+        assert one is not None
+        name = I_ANDSWri if width == 32 else I_ANDSXri
+        result = _instruction(ctx, name, low, imm=one)
     elif bits == width:
         name = I_ANDSWrs if width == 32 else I_ANDSXrs
         amount = 0
@@ -331,19 +340,28 @@ def _test_and(ctx: Context, source: Value, mask: Value) -> Value | None:
     return _flags(result)
 
 
+def _shifted_down(ctx: Context, source: Value, mask: Value) -> Value | None:
+    """A private 1 << count needs no one in a register: the other operand
+    shifted right by count, to test bit zero."""
+    width = _width(source)
+    for data, bit in ((source, mask), (mask, source)):
+        if len(bit.uses) == 1 and g.matches(bit, I_Shl):
+            one, count = g.data_inputs(g.operation(bit))
+            if g.int_constant(one) == 1 and g.int_constant(count) is None:
+                shift = _SHIFT[I_LShr][int(width == 64)]
+                return _instruction(ctx, shift, data, _shift_count(count, width))
+    return None
+
+
 def _branch_on_and(ctx: Context, source: Value, mask: Value, nonzero: bool) -> bool:
     width = _width(source)
-    if _bits(source) == width and g.int_constant(mask) is None:
-        # A private 1 << count needs no one in a register. Shift the
-        # tested bit down instead and branch on bit zero.
-        for data, bit in ((source, mask), (mask, source)):
-            if len(bit.uses) == 1 and g.matches(bit, I_Shl):
-                one, count = g.data_inputs(g.operation(bit))
-                if g.int_constant(one) == 1 and g.int_constant(count) is None:
-                    shift = _SHIFT[I_LShr][int(width == 64)]
-                    low = _instruction(ctx, shift, data, _shift_count(count, width))
-                    _test_bit(ctx, low, 0, nonzero)
-                    return True
+    if (
+        _bits(source) == width
+        and g.int_constant(mask) is None
+        and (low := _shifted_down(ctx, source, mask)) is not None
+    ):
+        _test_bit(ctx, low, 0, nonzero)
+        return True
     flags = _test_and(ctx, source, mask)
     if flags is None:
         return False
@@ -579,11 +597,40 @@ def _select_arm(value: Value) -> tuple[MIOperationName, Value | None] | None:
     return None
 
 
+_POSITIVE = ((Predicate.SGT, 0), (Predicate.SGT, -1), (Predicate.SGE, 0))
+_NEGATIVE = ((Predicate.SLT, 0), (Predicate.SLT, 1), (Predicate.SLE, 0))
+
+
+def _sign_clamp(ctx: Context, test: Value, lhs: Value, rhs: Value) -> Value | None:
+    """`x > 0 ? x : 0` and `x < 0 ? x : 0`, either way round: clear x where
+    its sign says, BIC or AND with x shifted right arithmetically, as llc."""
+    if not g.matches(test, I_ICmp):
+        return None
+    pred, x, _, _, number = _compare_inputs(g.operation(test))
+    positive = (pred, number) in _POSITIVE
+    if not positive and (pred, number) not in _NEGATIVE:
+        return None
+    if lhs is x and g.int_constant(rhs) == 0:
+        keep = positive
+    elif rhs is x and g.int_constant(lhs) == 0:
+        keep = not positive
+    else:
+        return None
+    width = _width(x)
+    # A narrow x is sign-extended first; its low bits stay x.
+    bits = _bits(x)
+    wide = x if bits == width else _extend(ctx, x, bits, width, signed=True)
+    name = (I_BICWrs, I_BICXrs) if keep else (I_ANDWrs, I_ANDXrs)
+    return _instruction(ctx, name[width == 64], wide, wide, shift=128 + width - 1)
+
+
 def _select(ctx: Context, op: Operation) -> Value:
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair
         return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
     test, lhs, rhs = g.data_inputs(op)
+    if (clamp := _sign_clamp(ctx, test, lhs, rhs)) is not None:
+        return clamp
     flags, cond = _condition(ctx, test, op.block)
     name = I_CSELWr if _width(lhs) == 32 else I_CSELXr
     arm = _select_arm(rhs)

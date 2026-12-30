@@ -314,7 +314,8 @@ extended. Selection asks `isel/carrier_extensions.py` at its first
 extension of a function: what each narrow carrier holds above its source
 bits, from what the AArch64 instruction of each operation leaves there.
 LDRB and LDRH clear the register unless a sole sext reader turns them into
-LDRSB or LDRSH. Compares and right shifts clear it, and a constant
+LDRSB or LDRSH; a truncation of a load that zero-extends at most its own
+width keeps that cleared register. Compares and right shifts clear it, and a constant
 narrower than a word is materialized masked to its source bits. Then
 AND, ORR, EOR, CSEL and the extensions follow by their formula on whole
 registers, and block arguments meet their edges, solved from the top.
@@ -355,7 +356,9 @@ input for a left shift and the low input for a right shift. For a
 nonzero constant on i32 or i64, use EXTR of the concatenated inputs,
 subtracting a left count from the width. Equal inputs rotate. Fold a
 single-use rotate into the ROR operand of AND, ORR or EOR, using BIC,
-ORN or EON for an inverted input. Arithmetic operands cannot encode ROR.
+ORN or EON for an inverted input. An inverted input without a rotate
+takes BIC, ORN or EON too, with its LSL, LSR or ASR folded. Arithmetic
+operands cannot encode ROR.
 For a variable i32 or i64 rotate, use RORV, negating the count for a
 left rotate. For unequal inputs, shift one by the register count. Shift
 the other by one and then by the complemented register count. The latter
@@ -617,8 +620,9 @@ register as unspillable.
 For a local AND tested only by a branch against zero, use TST and
 B.cond. A constant mask must exclude carrier padding, and a register
 mask requires full-width operands. For a private variable bit mask
-`1 << n`, shift the data right by n and test bit zero with TBZ or TBNZ.
-A mask used again stays available for the TST.
+`1 << n`, shift the data right by n and test bit zero with TBZ or TBNZ;
+for another reader of the flags, such as CSEL, TST that bit zero. A mask
+used again stays available for the TST.
 
 **Possible extension across blocks.** LLVM's AArch64ConditionalCompares
 recognizes a head branching to a second comparison or a common exit.
@@ -673,8 +677,12 @@ invert the condition when the true arm has the transform. The low bits
 are sufficient for narrow results. Adding a zero-extended comparison
 or subtracting a sign-extended one increments on true. Use CSINC with
 equal inputs and the inverse predicate for a private local comparison.
-Subtracting a zero extension decrements instead and stays a subtraction.
-Keep shared computations explicit.
+Subtracting a zero-extended comparison or adding a sign-extended one
+decrements on true: SBC from the zero register where the condition is LO,
+a borrow, as llc, else CSET and SUB. `x > 0 ? x : 0` (smax with zero)
+is BIC of x with x shifted right arithmetically by the width less one,
+`x < 0 ? x : 0` AND of the same, in either arm order, after a sign
+extension of a narrow x. Keep shared computations explicit.
 
 After scheduling, `reuse_aarch64_flags` replaces a compare with flags
 from an earlier ADD, SUB or AND in the block. Stop at every NZCV read,

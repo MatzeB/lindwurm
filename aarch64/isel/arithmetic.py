@@ -118,6 +118,8 @@ from ..gen.instructions import (
     I_RORVXr,
     I_SBCSWr,
     I_SBCSXr,
+    I_SBCWr,
+    I_SBCXr,
     I_SBFMWri,
     I_SBFMXri,
     I_SDIVWr,
@@ -265,6 +267,25 @@ def _rotated(ctx: Context, kind: OperationName, lhs: Value, rhs: Value) -> Value
     return _instruction(ctx, name, lhs, source, shift=192 + n)
 
 
+def _inverted(
+    ctx: Context, kind: OperationName, lhs: Value, rhs: Value
+) -> Value | None:
+    """BIC, ORN and EON of an inverted, optionally shifted operand."""
+    if not g.matches(rhs, I_Xor) or len(rhs.uses) != 1:
+        return None
+    a, b = g.data_inputs(g.operation(rhs))
+    if g.int_constant(a) == -1:
+        a, b = b, a
+    if g.int_constant(b) != -1 or g.int_constant(lhs) is not None:
+        return None
+    shift = 0
+    if folded := _shifted(a):
+        a, shift = folded
+    return _instruction(
+        ctx, _INVERTED[kind][int(_width(rhs) == 64)], lhs, a, shift=shift
+    )
+
+
 def _arithmetic(
     ctx: Context, kind: OperationName, lhs: Value, rhs: Value, number: int
 ) -> Value | None:
@@ -395,21 +416,40 @@ def _accumulate(
     return _instruction(ctx, name, lhs, rhs, addend)
 
 
+_LO = 3
+
+
 def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | None:
     # A true comparison adds one as a zero extension, or subtracts
     # minus one as a sign extension. CSINC increments its false arm.
-    extension = I_SExt if op.name is I_Sub else I_ZExt
-    if extension is I_ZExt and not g.matches(rhs, extension):
-        lhs, rhs = rhs, lhs
-    if not g.matches(rhs, extension) or len(rhs.uses) != 1:
-        return None
-    (test,) = g.data_inputs(g.operation(rhs))
-    condition = _local_condition(ctx, test, op.block)
-    if condition is None:
-        return None
-    flags, cond = condition
-    name = I_CSINCWr if _width(lhs) == 32 else I_CSINCXr
-    return _instruction(ctx, name, lhs, lhs, flags, cond=cond ^ 1)
+    # Subtracting one as a zero extension or adding minus one as a sign
+    # extension is SBC from zero where the condition is a borrow (LO),
+    # else CSET and SUB.
+    for extension, decrement in ((I_ZExt, False), (I_SExt, True)):
+        if op.name is I_Sub:
+            decrement = not decrement
+            names = ((lhs, rhs),)
+        else:
+            names = ((lhs, rhs), (rhs, lhs))
+        for base, count in names:
+            if not g.matches(count, extension) or len(count.uses) != 1:
+                continue
+            (test,) = g.data_inputs(g.operation(count))
+            condition = _local_condition(ctx, test, op.block)
+            if condition is None:
+                return None
+            flags, cond = condition
+            x = int(_width(base) == 64)
+            if not decrement:
+                name = (I_CSINCWr, I_CSINCXr)[x]
+                return _instruction(ctx, name, base, base, flags, cond=cond ^ 1)
+            if cond == _LO:
+                return _instruction(ctx, (I_SBCWr, I_SBCXr)[x], base, None, flags)
+            one = _instruction(
+                ctx, (I_CSINCWr, I_CSINCXr)[x], None, None, flags, cond=cond ^ 1
+            )
+            return _instruction(ctx, _REG[I_Sub][x], base, one, shift=0)
+    return None
 
 
 def _binary(ctx: Context, op: Operation) -> Value:
@@ -452,6 +492,8 @@ def _binary(ctx: Context, op: Operation) -> Value:
             return _instruction(ctx, forms[x], lhs, source, extend=extend)
     if kind in _INVERTED:
         rotated = _rotated(ctx, kind, lhs, rhs) or _rotated(ctx, kind, rhs, lhs)
+        if rotated is None:
+            rotated = _inverted(ctx, kind, lhs, rhs) or _inverted(ctx, kind, rhs, lhs)
         if rotated is not None:
             return rotated
     name = _REG[kind][x]

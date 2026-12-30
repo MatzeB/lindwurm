@@ -142,7 +142,24 @@ def _produced(op: Operation) -> Extension | None:
         return Extension(kind, bits, _width(value))
     if _selection_clears(value):
         return Extension(ExtensionKind.ZERO, g.integer_bits(value), _width(value))
+    if op.name is I_Trunc and _zero_loaded(op.operands[0].value, g.integer_bits(value)):
+        # The truncation keeps the register of an LDRB or LDRH that
+        # cleared it above the source bits.
+        return Extension(ExtensionKind.ZERO, g.integer_bits(value), _width(value))
     return None
+
+
+def _zero_loaded(value: Value, bits: int) -> bool:
+    """Whether `value` is a load that zero-extends at most `bits` from
+    memory into its register, as `_transfer` selects it."""
+    if not g.matches(value, I_Load):
+        return False
+    access = g.operation(value).props(LoadProperties)
+    return (
+        access.extension is ExtensionKind.ZERO
+        and access.memory_bits is not None
+        and access.memory_bits <= bits
+    )
 
 
 def _load_extension(op: Operation) -> Extension | None:
