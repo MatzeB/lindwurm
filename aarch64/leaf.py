@@ -19,6 +19,7 @@ from isel.legalize import (
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, FAST, C
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.fact_attributes import FACT_PARAMETER_ATTRIBUTES
 from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
@@ -120,25 +121,15 @@ def boundary(function: MIFunction, value: Value, reg: Register) -> FixedRegister
     return FixedRegisterResult(reg, sub)
 
 
-_ARGUMENT_ATTRIBUTES = frozenset(
-    (
-        "noundef",
-        "signext",
-        "zeroext",
-        "range",
-        "noalias",
-        "nocapture",
-        "captures",
-        "nonnull",
-        "dereferenceable",
-        "dereferenceable_or_null",
-        "readonly",
-        "writeonly",
-        "readnone",
-        "align",
-        "nofree",
-    )
-) | {"sret", "returned"}
+# Facts, the extensions and pointer alignment the convention honors, and
+# the indirect result.
+_ARGUMENT_ATTRIBUTES = FACT_PARAMETER_ATTRIBUTES | {
+    "signext",
+    "zeroext",
+    "align",
+    "sret",
+    "returned",
+}
 
 
 def _locations(

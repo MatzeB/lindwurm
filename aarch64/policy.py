@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from llvm_ir.attributes import Attribute
+from llvm_ir.fact_attributes import FACT_FUNCTION_ATTRIBUTES
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_ir.target import is_darwin
@@ -41,19 +42,14 @@ class AArch64Policy:
 
 
 # Facts, permissions and inlining decisions with no effect on integer code.
-_NO_EFFECT = frozenset(
+# Facts on AArch64 beyond those on every target: code that ignores them is
+# still correct.
+_NO_EFFECT = FACT_FUNCTION_ATTRIBUTES | frozenset(
     {
-        "mustprogress",
-        "nofree",
-        "norecurse",
-        "noreturn",
-        "nosync",
-        "willreturn",
-        "memory",
+        # No scalable vectors are generated.
         "vscale_range",
-        "no-trapping-math",
-        "noinline",
-        "alwaysinline",
+        # x86 pushes callee-saved registers by it; here only a fact.
+        "cold",
         "noundef",
     }
 )

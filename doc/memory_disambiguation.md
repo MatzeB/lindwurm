@@ -85,7 +85,7 @@ LLVM describes allocators with function attributes: `allocsize(N[, M])`
 `allocalign` and `allocptr`. Clang writes them on the C library's and the
 C++ runtime's allocators by name, and `allocsize` for C's `alloc_size`.
 They are read and printed back, the policy accepts them on a definition
-as facts (`_NO_EFFECT` in `x86/policy.py`), and nothing here uses them,
+as facts (`llvm_ir/fact_attributes.py`), and nothing here uses them,
 for these reasons:
 
 - **Aliasing comes from `noalias`.** A fresh block is an object of its own

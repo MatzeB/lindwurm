@@ -29,6 +29,13 @@ The writers in `aarch64/llvmtables/` emit the following modules in
 
 ## Function attributes
 
+Attributes that are only facts or permissions on every target, on
+functions as on parameters, are accepted without acting on them; the
+lists are shared with x86 (`llvm_ir/fact_attributes.py`). On AArch64 also
+`cold`, which x86 reads for frame layout, and `vscale_range`. Attributes
+of the calling convention and anything that asks for code stay refused,
+as `sanitize_memtag`, which AArch64 code generation would act on.
+
 Integer functions accept `optnone`, `optsize` and `minsize`
 without acting on them yet. Clang requests `ssp` even on macOS functions
 without a stack frame. Before transfer check whether `ssp` or `sspstrong`

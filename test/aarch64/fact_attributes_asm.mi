@@ -1,0 +1,72 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare noalias ptr @realloc(ptr allocptr captures(none), i64 noundef) #1
+declare void @fill(ptr writeonly initializes((0, 8)) dead_on_unwind writable, i64)
+declare ptr @grow(ptr noundef, i64 noundef range(i64 1, 100)) #0
+declare void @fail(ptr nofree) #3
+attributes #0 = { nounwind uwtable "frame-pointer"="non-leaf" nocallback speculatable nocreateundeforpoison }
+attributes #1 = { mustprogress nounwind willreturn allockind("realloc") allocsize(1) memory(argmem: readwrite, inaccessiblemem: readwrite) "alloc-family"="malloc" }
+attributes #3 = { cold noreturn nounwind uwtable inlinehint "no-trapping-math"="true" "stack-protector-buffer-size"="8" }
+}
+g = import generic
+func @grow {
+  attributes nounwind uwtable "frame-pointer"="non-leaf" nocallback speculatable nocreateundeforpoison
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %realloc:llvm<ptr> = g.global [@realloc]
+    %q:llvm<ptr>, %1:state = g.call [argument_attributes=((Attribute(name="allocptr", argument=null, is_string=false)), ()), attributes=(Attribute(name="nounwind", argument=null, is_string=false), Attribute(name="allocsize", argument="1", is_string=false)), function_type=llvm<"ptr (ptr, i64)">] %realloc, %p, %n, %0
+    %fill:llvm<ptr> = g.global [@fill]
+    %2:llvm<i64> = g.iconst [8]
+    %3:state = g.call [argument_attributes=((Attribute(name="initializes", argument="(0, 8)", is_string=false)), ()), function_type=llvm<"void (ptr, i64)">] %fill, %q, %2, %1
+    g.return
+    > ^exit %3, %q
+  ^exit(%4:state, %5:llvm<ptr>):
+}
+// ```output
+// grow:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	stp	x29, x30, [sp, #16]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	bl	realloc
+// 	movz	w1, #8
+// 	str	x0, [sp]
+// 	bl	fill
+// 	ldr	x0, [sp]
+// 	ldp	x29, x30, [sp, #16]
+// 	.cfi_def_cfa wsp, 32
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #32
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fail {
+  attributes cold noreturn nounwind uwtable inlinehint "no-trapping-math"="true" "stack-protector-buffer-size"="8"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %fill:llvm<ptr> = g.global [@fill]
+    %1:llvm<i64> = g.iconst [8]
+    %2:state = g.call [attributes=(Attribute(name="cold", argument=null, is_string=false), Attribute(name="noreturn", argument=null, is_string=false), Attribute(name="nounwind", argument=null, is_string=false)), function_type=llvm<"void (ptr, i64)">] %fill, %p, %1, %0
+    g.unreachable %2
+  ^exit(%3:state):
+}
+// ```output
+// fail:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa_offset 16
+// 	stp	x29, x30, [sp]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	movz	w1, #8
+// 	bl	fill
+// 	.cfi_endproc
+// ```

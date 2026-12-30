@@ -9,7 +9,8 @@ checks the same boundaries from its declaration and call properties.
 
 The inventory covers function entries in LLVM's `Attributes.td` and string
 attributes from Clang CodeGen, the LLVM IR passes, and the shared and x86
-backend readers. The groups in `_NO_EFFECT` say why the native code can
+backend readers. The groups in `_NO_EFFECT` and in the facts of every
+target it adds (`llvm_ir/fact_attributes.py`) say why the native code can
 ignore each accepted spelling. For example, suffix elision is part of
 sample-profile name matching before code generation. `nobuiltin` on a
 definition matters to builtin recognition at calls of that definition,
