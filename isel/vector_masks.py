@@ -122,6 +122,13 @@ class MaskTarget:
         it has no packed form."""
         raise NotImplementedError
 
+    def read_mask_bits(self, user: Operation, lanes: Value) -> Value | None:
+        """Lower a scalar bitcast, extract or reduction of the mask from
+        its all-ones or zero lanes. None keeps the shared sign-bit path.
+        The caller replaces the reader and threads its state.
+        """
+        return None
+
     def movmsk(self, width: int) -> tuple[str, VectorType] | None:
         """The intrinsic returning an `i32` with the sign bit of each lane of
         a 128-bit mask of `width`-bit lanes, and the vector type it takes;
@@ -1034,6 +1041,8 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
                 [replacement, _splat(block, typ.num_elements, bits, 1)],
                 BinOpProperties(),
             )
+    elif (handled := ctx.target.read_mask_bits(user, ctx.new[value])) is not None:
+        replacement = handled
     elif name is ops.I_ExtractElement:
         # The lane's sign bit from the mask's sign bits, which every extract
         # of the mask shares.
