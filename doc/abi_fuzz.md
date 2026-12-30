@@ -93,6 +93,11 @@ the whole ABI byte, as a C caller can. An `i1` comparison on both sides
 would discard the bits under test. The probe covers a register argument,
 a stack argument and a return value.
 
+Half of the `tail` cases that are not variadic jump through a pointer: the
+wrapper receives the function as an extra first argument, passes it to
+`abi_touch()` and then tail-calls it, so that the target crosses a call
+and has to be copied to a register the epilogue leaves alone.
+
 Each AArch64 case also passes a narrow integer in a register whose open
 bits are dirty, in both directions, since AAPCS64 leaves them to the
 sender and both compilers write clean W registers themselves. The sending

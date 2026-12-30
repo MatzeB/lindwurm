@@ -283,6 +283,9 @@ class Case:
     write_byval: bool
     function_attributes: str
     salt: int  # of the choices made while writing the modules
+    # A `tail` case whose wrapper gets the function as an argument, passes
+    # it to a call and then jumps through it.
+    target_argument: bool = False
 
     @property
     def variadic(self) -> bool:
@@ -293,7 +296,8 @@ class Case:
         arguments = ", ".join(
             ("... " if a.variadic else "") + a.parameter_type() for a in self.arguments
         )
-        return f"{self.call} {self.convention} {result} ({arguments})"
+        call = "tail through argument" if self.target_argument else self.call
+        return f"{call} {self.convention} {result} ({arguments})"
 
 
 def random_type(rng: random.Random, odd: bool, *, limit: int) -> Type:
@@ -390,6 +394,14 @@ def make_argument(rng: random.Random, name: str, typ: Type) -> Argument:
 def make_case(seed: int, number: int, cpu: str) -> Case:
     """The case `number` of `seed`. Its signature is the same for every CPU
     but for the width of its vectors."""
+    case = _make_case(seed, number, cpu)
+    if case.call == "tail" and not case.variadic:
+        side = random.Random(f"target/{case.salt}")  # noqa: S311
+        case.target_argument = side.random() < 0.5
+    return case
+
+
+def _make_case(seed: int, number: int, cpu: str) -> Case:
     rng = random.Random(f"{seed}/{number}")  # noqa: S311
     if cpu in AARCH64_CPUS:
         return make_aarch64_case(rng, number, cpu)
@@ -793,6 +805,7 @@ def store_value(w: Writer, argument: Argument, pointer: str) -> None:
 RUNTIME_DECLARATIONS = """\
 declare void @abi_check(ptr, i32, i64, i64)
 declare void @abi_aligned(ptr, ptr)
+declare void @abi_touch(ptr)
 declare void @abi_x87(ptr)
 declare void @llvm.va_start.p0(ptr)
 declare void @llvm.va_end.p0(ptr)
@@ -1036,15 +1049,23 @@ def callee_module(case: Case) -> str:
     )
 
 
-def call_text(case: Case, convention: str, callee: str, operands: list[str]) -> str:
-    """`CC TYPE CALLEE(ARGUMENTS)` of a call of the case's signature."""
+def call_text(
+    case: Case, convention: str, callee: str, operands: list[str], leading: str = ""
+) -> str:
+    """`CC TYPE CALLEE(ARGUMENTS)` of a call of the case's signature, after
+    `leading` arguments."""
     typ = result_type(case, attributes=True)
     if case.variadic:
         fixed = [a.llvm_type() for a in case.arguments if not a.variadic]
         typ += f" ({', '.join([*fixed, '...'])})"
     passed = ", ".join(
-        f"{a.parameter_type()} {operand}"
-        for a, operand in zip(case.arguments, operands, strict=True)
+        [
+            *([leading] if leading else []),
+            *(
+                f"{a.parameter_type()} {operand}"
+                for a, operand in zip(case.arguments, operands, strict=True)
+            ),
+        ]
     )
     return f"{convention} {typ} {callee}({passed})"
 
@@ -1060,16 +1081,20 @@ def wrapper(case: Case) -> str:
     passed = [f"{a.parameter_type()} %{a.name}" for a in named]
     if case.variadic:
         passed.append("...")
-    call = (
-        f"{case.call} call {case.convention} {typ} @f{case.number}({', '.join(passed)})"
-    )
+    target, parameters, before = f"@f{case.number}", definition_parameters(case), ""
+    if case.target_argument:
+        # The target arrives in a register and has to survive a call.
+        target = "%target"
+        parameters = ", ".join(p for p in ("ptr %target", parameters) if p)
+        before = "  call void @abi_touch(ptr %target)\n"
+    call = f"{case.call} call {case.convention} {typ} {target}({', '.join(passed)})"
     if case.result is None:
-        body = f"  {call}\n  ret void"
+        body = f"{before}  {call}\n  ret void"
     else:
-        body = f"  %r = {call}\n  ret {case.result.typ.text} %r"
+        body = f"{before}  %r = {call}\n  ret {case.result.typ.text} %r"
     return (
         f"define {case.wrapper_convention} {result_type(case, attributes=True)} "
-        f"@w{case.number}({definition_parameters(case)}) #0 {{\n{body}\n}}\n\n"
+        f"@w{case.number}({parameters}) #0 {{\n{body}\n}}\n\n"
     )
 
 
@@ -1103,7 +1128,8 @@ def caller_module(case: Case) -> str:
     elif case.call == "pointer":
         w.globals.append(f"@p{number} = global ptr @f{number}")
         callee = w.value(f"load volatile ptr, ptr @p{number}")
-    text = call_text(case, convention, callee, operands)
+    leading = f"ptr @f{number}" if case.target_argument else ""
+    text = call_text(case, convention, callee, operands, leading)
     result = "" if case.result is None else "%result = "
     personality = ""
     if case.call == "invoke":
@@ -1168,6 +1194,14 @@ differs:
   br label %done
 
 done:
+  ret void
+}
+
+; Takes a pointer that its caller needs afterwards, as any call may.
+@abi_touched = internal global ptr null
+
+define void @abi_touch(ptr %p) {
+  store volatile ptr %p, ptr @abi_touched
   ret void
 }
 
