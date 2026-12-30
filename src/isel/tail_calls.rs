@@ -8,6 +8,15 @@ use crate::llvm_ir::{Function, Module};
 use crate::mir::generic::TailCallKind;
 use crate::mir::{Context, GenericOp, LlvmType, MIFunction, Type};
 
+fn ends_lifetime(cx: &Context, owner: OperationId) -> bool {
+    cx.opcode(owner) == GenericOp::BuiltinCall.id()
+        && matchers::builtin_record(cx, owner).is_some_and(|call| {
+            call.callee_name
+                .as_bytes()
+                .starts_with(b"llvm.lifetime.end")
+        })
+}
+
 /// The call that can be the last thing a returning block does: the one its last state comes
 /// from, or the one whose value it returns if nothing waits for that call's state, as with
 /// a libcall on the arbitrary state. The state edges say so, not the operation list
@@ -23,6 +32,14 @@ pub(crate) fn last_call(
         }
         _ => None,
     };
+    // Lifetime ends disappear with the frame. The argument check still
+    // guards against a call that can reach an ending alloca.
+    let mut state = state;
+    while let Some(owner) = state.and_then(|v| matchers::defining_op(cx, v))
+        && ends_lifetime(cx, owner)
+    {
+        state = Some(crate::mir::state::input_state(cx, owner));
+    }
     if let Some(state) = state
         && let Some(call) = is_call(cx, state)
     {

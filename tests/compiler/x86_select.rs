@@ -429,6 +429,6 @@ fn marked_calls_jump_from_frames_unless_they_pass_a_local() {
         .unwrap()
         .into_utf8()
         .unwrap();
-    assert_eq!(asm.matches("jmp\tfill@PLT").count(), 3, "{asm}");
-    assert_eq!(asm.matches("callq\tread_first@PLT").count(), 1, "{asm}");
+    assert_eq!(asm.matches("jmp\tfill@PLT").count(), 4, "{asm}");
+    assert_eq!(asm.matches("callq\tread_first@PLT").count(), 2, "{asm}");
 }
