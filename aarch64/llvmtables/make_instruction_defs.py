@@ -34,15 +34,19 @@ _MEMORY = (
     "STRW",
     "STRX",
 )
-_MEMORY_OPCODES = tuple(
-    opcode
-    for base in _MEMORY
-    for opcode in (
-        base + "ui",
-        base[:2] + "U" + base[2:] + "i",
-        base + "roW",
-        base + "roX",
-    )
+_MEMORY_OPCODES = (
+    "STPXi",
+    "LDPXi",
+    *tuple(
+        opcode
+        for base in _MEMORY
+        for opcode in (
+            base + "ui",
+            base[:2] + "U" + base[2:] + "i",
+            base + "roW",
+            base + "roX",
+        )
+    ),
 )
 
 OPCODES = (
@@ -165,6 +169,10 @@ def write_instruction(
             specs.append(f"OP_{key}=PageOperand({key!r})")
             fields.append(key)
             types[key] = "PageReference"
+            continue
+        if kind == "simm7s8":
+            specs.append(f"OP_{key}=ImmediateOperand({key!r},7,8,signed=True)")
+            fields.append(key)
             continue
         if kind == "simm9" or kind in ("uimm12s1", "uimm12s2", "uimm12s4", "uimm12s8"):
             bits = 9 if kind == "simm9" else 12

@@ -1,0 +1,119 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macos14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @fp(i32) uwtable "frame-pointer"="all"
+declare i64 @big(i64) uwtable(sync) "frame-pointer"="all"
+declare i64 @multi(i64, i64) uwtable
+}
+g = import generic
+func @fp {
+  attributes uwtable "frame-pointer"="all"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %loc:llvm<ptr> = g.alloca [allocated_type=llvm<i32>] %1
+    %2:state = g.store [volatile=true] %x, %loc, %0
+    %a:llvm<i32>, %3:state = g.load [volatile=true] %loc, %2
+    g.return
+    > ^exit %3, %a
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// _fp:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	stp	x29, x30, [sp, #16]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	add	x1, sp, #0
+// 	str	w0, [x1]
+// 	ldr	w0, [x1]
+// 	ldp	x29, x30, [sp, #16]
+// 	.cfi_def_cfa wsp, 32
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	add	sp, sp, #32
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @big {
+  attributes uwtable(sync) "frame-pointer"="all"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[65536 x i8]>] %1
+    %2:state = g.store [volatile=true] %x, %a, %0
+    %b:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %1
+    %3:state = g.store [volatile=true] %x, %b, %2
+    %r:llvm<i64>, %4:state = g.load [volatile=true] %b, %3
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// _big:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp]
+// 	add	x29, sp, #0
+// 	sub	sp, sp, #16, lsl #12
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	add	x1, sp, #16
+// 	str	x0, [x1]
+// 	add	x1, sp, #0
+// 	str	x0, [x1]
+// 	ldr	x0, [x1]
+// 	add	sp, sp, #16, lsl #12
+// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp]
+// 	add	sp, sp, #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @multi {
+  attributes uwtable
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %1
+    %2:state = g.store [volatile=true] %a, %p, %0
+    %3:llvm<i64> = g.iconst [0]
+    %test:llvm<i1> = g.icmp [pred=$g.eq] %b, %3
+    g.br [probabilities=(0x30000000, 0x50000000)] %test
+    > ^first %2
+    > ^next %2
+  ^first(%4:state):
+    g.return
+    > ^exit %4, %b
+  ^next(%5:state):
+    %r:llvm<i64>, %6:state = g.load [volatile=true] %p, %5
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// _multi:
+// 	.cfi_startproc
+// 	sub	sp, sp, #16
+// 	.cfi_def_cfa_offset 16
+// 	add	x2, sp, #0
+// 	str	x0, [x2]
+// 	cmp	x1, #0
+// 	b.eq	LBB2_2
+// 	ldr	x0, [x2]
+// 	add	sp, sp, #16
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// LBB2_2:
+// 	.cfi_def_cfa_offset 16
+// 	mov	x0, x1
+// 	add	sp, sp, #16
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```

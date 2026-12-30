@@ -37,6 +37,7 @@ class AArch64Policy:
     features: frozenset[str]
     frame_pointer: str
     unwind_table: bool
+    async_unwind: bool
 
 
 # Facts, permissions and inlining decisions with no effect on integer code.
@@ -121,7 +122,7 @@ def policy_from_attributes(
     tune = None
     flags = ""
     frame = "non-leaf-no-reserve"
-    nounwind = uwtable = False
+    nounwind = uwtable = async_unwind = False
     for attr in attributes:
         key, value = attr.name, attr.argument
         if key in _NO_EFFECT or key in _KNOWN_GAPS:
@@ -130,6 +131,7 @@ def policy_from_attributes(
             nounwind = True
         elif key == "uwtable" and not attr.is_string:
             uwtable = True
+            async_unwind = value != "sync"
         elif key == "target-cpu" and isinstance(value, str):
             cpu = _cpu(value)
         elif key == "tune-cpu" and isinstance(value, str):
@@ -154,6 +156,7 @@ def policy_from_attributes(
         subtarget_features(cpu, flags),
         frame,
         uwtable or not nounwind,
+        async_unwind,
     )
 
 

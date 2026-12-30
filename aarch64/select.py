@@ -797,10 +797,6 @@ def aarch64_select_instructions(
         raise RefusedInputError(
             f"@{source.name}: AArch64 addresses need 64-bit indices"
         )
-    if policy.frame_pointer == "all":
-        raise RefusedInputError(
-            f"@{source.name}: unsupported AArch64 frame-pointer=all"
-        )
     ctx = isel_begin_function(Context, leaf_convention(source), source)
     ctx.function.policy = policy
     ctx.zero = ctx.entry.add_argument(FixedRegisterResult(r.R_XZR))

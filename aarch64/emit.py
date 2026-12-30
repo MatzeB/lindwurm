@@ -15,7 +15,12 @@ from ir.ir import Operation
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
-from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, MIFunction
+from mir.mifunction import (
+    BLOCKS_LAYOUTED,
+    FRAME_LOWERED,
+    REGISTERS_ASSIGNED,
+    MIFunction,
+)
 from mir.mioperation import (
     MIOperationName,
     ReadRegister,
@@ -31,6 +36,7 @@ from .gen import instructions as i
 from .gen import registers as r
 from .memory import INDEX_SHIFT
 from .operands import (
+    Displacement,
     ImmediateOperand,
     LogicalImmediateOperand,
     PageOperand,
@@ -38,6 +44,7 @@ from .operands import (
     ShiftOperand,
     decode_logical,
 )
+from .unwind import cfi_rows, register_name
 
 
 def _input(op: Operation, index: int) -> Register:
@@ -50,10 +57,6 @@ def _input(op: Operation, index: int) -> Register:
 class _Index(Protocol):
     signed: int
     doshift: int
-
-
-class _Displacement(Protocol):
-    offset: int | PageReference
 
 
 def _relocation(
@@ -104,13 +107,20 @@ def _memory(
             args.append(f"{extend} #{INDEX_SHIFT[name]}")
         elif extend != "lsl":
             args.append(extend)
-    elif offset := cast(_Displacement, props).offset:
+    elif offset := cast(Displacement, props).offset:
         args.append(
             _relocation(format, offset)
             if isinstance(offset, PageReference)
             else f"#{offset}"
         )
-    return f"{mnemonic}\t{data.asmname}, [{', '.join(args)}]"
+    registers = data.asmname
+    if name is i.I_STPXi:
+        registers += f", {_input(op, 1).asmname}"
+    elif name is i.I_LDPXi:
+        second = assigned_register(op.results[1])
+        assert second is not None
+        registers += f", {second.asmname}"
+    return f"{mnemonic}\t{registers}, [{', '.join(args)}]"
 
 
 def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
@@ -180,7 +190,7 @@ def aarch64_emit_function(
     footer: bool = True,
 ) -> None:
     """Write one allocated leaf with the module's symbol and section syntax."""
-    if function.stack_objects:
+    if function.stack_objects and not function.has_property(FRAME_LOWERED):
         raise RefusedInputError(f"@{function.name}: AArch64 stack frame needs lowering")
     decl = function.declaration
     if not function.has_property(REGISTERS_ASSIGNED) or not function.has_property(
@@ -204,6 +214,7 @@ def aarch64_emit_function(
         decl.visibility if decl else Visibility.DEFAULT,
     )
     cfi = unwind_table or function.personality is not None
+    rows = cfi_rows(function) if cfi else None
     if cfi:
         out.write("\t.cfi_startproc\n")
     branches = plan_branches(function)
@@ -215,9 +226,19 @@ def aarch64_emit_function(
     for block, group in branches.items():
         if block in targets:
             out.write(f"{labels[block]}:\n")
+        if rows is not None:
+            out.writelines(
+                f"\t{directive.assembly(register_name)}\n"
+                for directive in rows.at_top.get(block, ())
+            )
         for op in block:
             if emits_instruction(op):
                 out.write(f"\t{instruction_text(op, format)}\n")
+            if rows is not None:
+                out.writelines(
+                    f"\t{directive.assembly(register_name)}\n"
+                    for directive in rows.after.get(op, ())
+                )
         for branch in group:
             target = labels[branch.target]
             if branch.cond is None:

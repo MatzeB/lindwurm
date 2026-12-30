@@ -34,6 +34,7 @@ from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
 
 from .emit import aarch64_emit_function
+from .frame import lower_aarch64_frame
 from .gen import instructions as i
 from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
@@ -129,6 +130,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             role=StageRole.CLASSES_FINAL,
             full_after=True,
         ),
+        Stage(lower_aarch64_frame, StageContext.mir, full_after=True),
         Stage(layout_blocks, StageContext.mir, full_after=True),
         emit_stage(aarch64_emit_function),
     )

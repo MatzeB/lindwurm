@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Protocol
 
 from ir.ir import OperationName
 from mir.mioperation import MIOperandSpec, MIOperationProperties
@@ -13,6 +14,10 @@ from mir.symbol import SymbolName
 class MemoryProperties(MIOperationProperties):
     align: int = 0
     volatile: bool = False
+
+
+class Displacement(Protocol):
+    offset: int | PageReference
 
 
 @dataclass(slots=True, frozen=True)

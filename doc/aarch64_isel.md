@@ -281,3 +281,25 @@ Allocation spills the complete X register, including for a W value.
 as the value checker. Both depend on `g.frame_setup`. Scheduled order
 keeps the reload after the reaching spill. Rematerialization can recreate
 a constant, a page or a frame-relative address with no register inputs.
+
+## Frame lowering and unwind rows
+
+After allocation recognize spills of incoming X19 to X28 by following
+whole-register copies, block arguments and reloads. Save these registers
+at entry, redirect the exit edges to the restores and remove the old
+transfers. A pair instruction reads or writes two independent X values.
+Linux puts the FP/LR record below the other saves. Darwin puts it above
+them and saves adjacent pairs in descending order for compact unwind.
+
+Keep SP fixed and 16-byte aligned in the body. Put locals and ordinary
+spills below the save area. Split a large allocation to keep all save
+pairs in range. Expand large adjustments in shifted and unshifted parts.
+Reserve X16 to form a base for slots beyond the scaled load/store range.
+Lower each symbolic operation before block layout and branch relaxation.
+
+The frame table records where each saved register lives. Follow changes
+of SP and FP and match saves by offset from the incoming SP. Synchronous
+unwind tables describe the body after the prologue. Asynchronous tables
+also describe each adjustment, save and restore. The block after a return
+starts with the body rules again. The Mach-O assembler can use compact
+unwind for an encodable frame and DWARF otherwise.
