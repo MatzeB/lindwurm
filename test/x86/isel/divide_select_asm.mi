@@ -1,0 +1,129 @@
+// RUN: --start-after=llvm2mir
+// Threading a division over a select looks at an earlier division, which
+// takes state after its two operands.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @udiv(i64, i64, i64, i1)
+declare i32 @sdiv(i32, i32, i32, i1)
+declare i32 @urem(i32, i32, i32, i1)
+declare i32 @srem(i32, i32, i1)
+}
+g = import generic
+func @udiv {
+  ^entry(%0:state, %x:llvm<i64>, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i1>):
+    %q:llvm<i64>, %1:state = g.udiv %x, %a, %0
+    %2:llvm<i64> = g.iconst [1]
+    %d:llvm<i64> = g.select %c, %2, %b
+    %r:llvm<i64>, %3:state = g.udiv %q, %d, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// udiv:
+// 	.cfi_startproc
+// 	movq	%rdx, %r8
+// 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	orq	%rsi, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 2:
+// 	testb	$1, %cl
+// 	movl	$1, %ecx
+// 	cmovneq	%rcx, %r8
+// 	movq	%rax, %rdx
+// 	orq	%r8, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	divl	%r8d
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%r8
+// 2:
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sdiv {
+  ^entry(%0:state, %x:llvm<i32>, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i1>):
+    %q:llvm<i32>, %1:state = g.sdiv %x, %a, %0
+    %2:llvm<i32> = g.iconst [1]
+    %d:llvm<i32> = g.select %c, %b, %2
+    %r:llvm<i32>, %3:state = g.sdiv %q, %d, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// sdiv:
+// 	.cfi_startproc
+// 	testb	$1, %cl
+// 	movl	$1, %ecx
+// 	cmovnel	%edx, %ecx
+// 	movl	%edi, %eax
+// 	cltd
+// 	idivl	%esi
+// 	cltd
+// 	idivl	%ecx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @urem {
+  ^entry(%0:state, %x:llvm<i32>, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i1>):
+    %q:llvm<i32>, %1:state = g.urem %x, %a, %0
+    %d:llvm<i32> = g.select %c, %a, %b
+    %r:llvm<i32>, %2:state = g.urem %q, %d, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// urem:
+// 	.cfi_startproc
+// 	testb	$1, %cl
+// 	movl	%edx, %ecx
+// 	cmovnel	%esi, %ecx
+// 	xorl	%edx, %edx
+// 	movl	%edi, %eax
+// 	divl	%esi
+// 	movl	%edx, %eax
+// 	xorl	%edx, %edx
+// 	divl	%ecx
+// 	movl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @srem {
+  ^entry(%0:state, %x:llvm<i32>, %a:llvm<i32>, %c:llvm<i1>):
+    %q:llvm<i32>, %1:state = g.srem %x, %a, %0
+    %2:llvm<i32> = g.iconst [7]
+    %d:llvm<i32> = g.select %c, %a, %2
+    %r:llvm<i32>, %3:state = g.srem %q, %d, %1
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// srem:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	movl	%edx, %ecx
+// 	cltd
+// 	idivl	%esi
+// 	testb	$1, %cl
+// 	movl	$7, %ecx
+// 	cmovnel	%esi, %ecx
+// 	movl	%edx, %eax
+// 	cltd
+// 	idivl	%ecx
+// 	movl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

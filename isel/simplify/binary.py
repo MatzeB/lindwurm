@@ -302,12 +302,17 @@ def thread_over_select(
     simplified = true_result if false_result is None else false_result
     assert simplified is not None
     operation = producer(simplified, name)
-    if operation is None or property_flags(operation) & POISON_FLAGS:
+    operands = binary_operands(simplified, name)
+    if (
+        operation is None
+        or operands is None
+        or property_flags(operation) & POISON_FLAGS
+    ):
         return None
+    first, second = operands
     unsimplified = false_value if false_result is None else true_value
     other_left = unsimplified if on_left else left
     other_right = right if on_left else unsimplified
-    first, second = (operand.value for operand in operation.operands)
     if (same(first, other_left) and same(second, other_right)) or (
         name in COMMUTATIVE and same(second, other_left) and same(first, other_right)
     ):
