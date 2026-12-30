@@ -116,7 +116,7 @@ def _compile(path: Path, shard: int, shards: int, **options: Any) -> str:
     )
     function_number = 0
     for llvm_function in module.functions:
-        if not llvm_function:
+        if not llvm_function.basic_blocks:
             continue
         if function_number % shards == shard:
             cg_function(context, llvm_function, function_number)
@@ -177,7 +177,7 @@ def _compile_aarch64(path: Path, **options: Any) -> str:
         options=AArch64Options(strip_definitions=strip),
         **options,
     )
-    functions = [function for function in module.functions if function]
+    functions = [function for function in module.functions if function.basic_blocks]
     for number, llvm_function in enumerate(functions):
         cg_function(context, llvm_function, number)
     return assembly.getvalue()

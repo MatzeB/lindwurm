@@ -33,7 +33,7 @@ def _compile(source: str) -> str:
     output = StringIO()
     context = x86_context(output, {})
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(context, function, number)
     return output.getvalue()
 

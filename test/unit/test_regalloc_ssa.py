@@ -67,7 +67,7 @@ def _allocated_diamond() -> MIFunction:
 def _allocate(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    llvm_function = next(f for f in module.functions if f)
+    llvm_function = next(f for f in module.functions if f.basic_blocks)
     function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     x86_combine(function)
     place_operations(function, UNSPILLABLE_REGISTERS, X86CSE())
@@ -175,7 +175,7 @@ def test_loop_restores_execute_after_a_call_clobbers_the_original_registers(
     module = parse(StringIO(_LOOP_RESTORE))
     assert module is not None
     out = StringIO()
-    function = next(f for f in module.functions if f)
+    function = next(f for f in module.functions if f.basic_blocks)
     cg_function(x86_context(out, {}), function, 0)
     # The caller must really lose all three incoming values.
     out.write(
@@ -254,7 +254,7 @@ def test_reloaded_and_original_values_join_independently_of_original_phi(
     assert module is not None
     out = StringIO()
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(x86_context(out, {}), function, number)
     out.write(
         "\n.text\n.globl boundary_clobber\nboundary_clobber:\n"

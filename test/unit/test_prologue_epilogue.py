@@ -54,7 +54,9 @@ def _laid_out(source: str, name: str | None = None) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
     llvm_function = next(
-        f for f in module.functions if f and (name is None or f.name == name)
+        f
+        for f in module.functions
+        if f.basic_blocks and (name is None or f.name == name)
     )
     function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     x86_place_operations(function)

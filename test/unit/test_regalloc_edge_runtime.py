@@ -27,7 +27,7 @@ def test_rotating_spilled_phis(tmp_path: Path) -> None:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(x86_context(output, {}, check_regalloc=True), function, number)
     assembly, library = tmp_path / "rotate.s", tmp_path / "rotate.so"
     assembly.write_text(output.getvalue())

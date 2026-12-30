@@ -231,7 +231,7 @@ def _compile(source: str) -> str:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(x86_context(output, {}), function, number)
     return output.getvalue()
 

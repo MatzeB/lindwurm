@@ -259,7 +259,7 @@ def varargs_executable(
         assert module is not None
         output = StringIO()
         for number, function in enumerate(module.functions):
-            if function:
+            if function.basic_blocks:
                 cg_function(x86_context(output, {}), function, number)
         obj = directory / "varargs.s"
         obj.write_text(output.getvalue(), encoding="utf-8")
@@ -280,7 +280,7 @@ def test_varargs_mir_roundtrip() -> None:
     module = parse(StringIO(_source()))
     assert module is not None
     for function in module.functions:
-        if not function:
+        if not function.basic_blocks:
             continue
         output = StringIO()
         print_function(
@@ -336,7 +336,7 @@ def test_legacy_and_overloaded_intrinsics(suffix: str) -> None:
     module = parse(StringIO(source))
     assert module is not None
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(x86_context(StringIO(), {}), function, number)
 
 

@@ -37,7 +37,7 @@ def _compile(path: str) -> str:
     )
     number = 0
     for function in module.functions:
-        if function:
+        if function.basic_blocks:
             cg_function(context, function, number)
             number += 1
     return assembly.getvalue()

@@ -110,9 +110,6 @@ class Function(GlobalObject):
     def __iter__(self) -> Iterator[BasicBlock]:
         return iter(self.basic_blocks)
 
-    def __bool__(self) -> bool:
-        return bool(self.basic_blocks)
-
     def append(self, basic_block: BasicBlock) -> None:
         basic_block._parent = self
         self.basic_blocks.append(basic_block)

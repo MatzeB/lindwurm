@@ -35,7 +35,7 @@ def _compile(source: str, stop_after: str | None = None) -> str:
     assert module is not None
     output = StringIO()
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(
                 x86_context(
                     output, {}, pass_context=PassRunContext(stop_after=stop_after)
@@ -348,7 +348,7 @@ def _plans(source: str) -> list[Strategy]:
     roots = [
         plan_switch(inst, POLICY, layout=module.data_layout).root
         for fn in module.functions
-        if fn
+        if fn.basic_blocks
         for block in llvm2mir(fn)
         for inst in block
         if inst.name is ops.I_Switch

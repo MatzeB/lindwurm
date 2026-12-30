@@ -291,7 +291,7 @@ def test_codegen_report_at_schedule_stop_and_numeric_snapshot() -> None:
     """)
     )
     assert module is not None
-    function = next(fn for fn in module.functions if fn and fn.name == "f")
+    function = next(fn for fn in module.functions if fn.basic_blocks and fn.name == "f")
     out = StringIO()
     snapshots: dict[str, RegisterPressure] = {}
     cg_function(

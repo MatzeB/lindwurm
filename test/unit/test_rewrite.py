@@ -99,7 +99,7 @@ entry:
 def _function(source: str = SOURCE) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    return transfer_to_mir(next(f for f in module.functions if f))
+    return transfer_to_mir(next(f for f in module.functions if f.basic_blocks))
 
 
 def _verify(function: MIFunction) -> None:
@@ -324,7 +324,7 @@ def test_x86_stages_match_separate_family_runs_after_block_splits() -> None:
     separate, combined = _function(MIXED), _function(MIXED)
     module = parse(StringIO(MIXED))
     assert module is not None
-    policy = x86_policy(next(f for f in module.functions if f))
+    policy = x86_policy(next(f for f in module.functions if f.basic_blocks))
     for rules in (
         (partial_libcall_rule(x86_fast_sqrt),),
         memcmp_rules(memcmp_policy(policy)),

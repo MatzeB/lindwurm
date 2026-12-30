@@ -64,7 +64,9 @@ def _module(source: str) -> Module:
 
 def _function(source: str) -> MIFunction:
     module = _module(source)
-    return llvm2mir(next(function for function in module.functions if function))
+    return llvm2mir(
+        next(function for function in module.functions if function.basic_blocks)
+    )
 
 
 def _print(function: MIFunction) -> str:
@@ -103,7 +105,7 @@ def _compile(source: str, *, enabled: bool = True, scheduler: str = "current") -
     assert scheduler in ("current", "pressure")
     options_of(ctx).scheduler = scheduler
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(ctx, function, number)
     return output.getvalue()
 

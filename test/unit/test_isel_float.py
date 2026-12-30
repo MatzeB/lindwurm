@@ -317,7 +317,7 @@ def fp_library(
         assert module is not None
         output = StringIO()
         for number, function in enumerate(module.functions):
-            if function:
+            if function.basic_blocks:
                 cg_function(x86_context(output, {}), function, number)
         obj = directory / "fp.s"
         obj.write_text(output.getvalue(), encoding="utf-8")
@@ -567,7 +567,7 @@ def test_float_mir_roundtrip() -> None:
     module = parse(StringIO(_source()))
     assert module is not None
     for number, function in enumerate(module.functions):
-        if not function:
+        if not function.basic_blocks:
             continue
         output = StringIO()
         cg_function(

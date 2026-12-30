@@ -39,7 +39,7 @@ from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 def _select(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    llvm_function = next(f for f in module.functions if f)
+    llvm_function = next(f for f in module.functions if f.basic_blocks)
     return lower_to_x86(llvm_function, x86_policy(llvm_function))
 
 

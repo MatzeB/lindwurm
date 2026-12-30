@@ -151,7 +151,7 @@ def _compile(
         pass_context=PassRunContext(stop_after=stop),
     )
     for i, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(ctx, function, i)
     return out.getvalue()
 

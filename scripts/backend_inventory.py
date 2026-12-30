@@ -153,7 +153,7 @@ def check_entry(entry: dict[str, str]) -> FileResult:
     symbol_names = global_symbol_names(module.globals)
     number = 0
     for function in module.functions:
-        if not function:
+        if not function.basic_blocks:
             continue
         result.functions += 1
         failure = function_failure(function, number, symbol_names)

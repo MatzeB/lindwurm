@@ -52,7 +52,7 @@ def _verify(function: MIFunction) -> None:
 def _prepare(source: str) -> tuple[MIFunction, X86Policy]:
     module = parse(StringIO(source))
     assert module is not None
-    llvm_function = next(f for f in module.functions if f)
+    llvm_function = next(f for f in module.functions if f.basic_blocks)
     function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     policy = function_policy(function)
     for prepare in (x86_place_operations, x86_schedule, x86_split_critical_edges):
@@ -161,7 +161,7 @@ def test_unknown_frame_pointer_kind_is_refused() -> None:
     )
     assert module is not None
     with pytest.raises(UnsupportedAttributeError, match="frame-pointer"):
-        x86_policy(next(f for f in module.functions if f))
+        x86_policy(next(f for f in module.functions if f.basic_blocks))
 
 
 def test_frame_addresses_and_reserved_register() -> None:
@@ -256,7 +256,7 @@ def test_native_frame_chain_and_stack_arguments(tmp_path: Path) -> None:
     assert module is not None
     out = StringIO()
     ctx = x86_context(out, {})
-    for index, function in enumerate(f for f in module.functions if f):
+    for index, function in enumerate(f for f in module.functions if f.basic_blocks):
         cg_function(ctx, function, index)
     assembly, harness, executable = tmp_path / "f.s", tmp_path / "h.c", tmp_path / "run"
     assembly.write_text(out.getvalue(), encoding="utf-8")

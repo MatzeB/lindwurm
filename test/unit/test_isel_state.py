@@ -50,7 +50,7 @@ def _plain_divisions(function: Function) -> X86Policy:
 def _llvm(source: str) -> Function:
     module = parse(StringIO(source))
     assert module is not None
-    return next(function for function in module.functions if function)
+    return next(function for function in module.functions if function.basic_blocks)
 
 
 def _select(source: str, *, parallel: bool = True) -> MIFunction:
@@ -707,7 +707,7 @@ def test_selected_groups_execute_with_aliasing_and_calls(
         check_regalloc=True,
     )
     for i, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(context, function, i)
     cc = shutil.which("cc")
     if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":

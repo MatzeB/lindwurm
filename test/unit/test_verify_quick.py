@@ -309,7 +309,7 @@ def test_same_errors_as_the_checks_alone(
     module = parse(StringIO((TESTS / path).read_text()))
     assert module is not None
     for function in module.functions:
-        if function:
+        if function.basic_blocks:
             cg_function(x86_context(StringIO(), {}), function, 0)
     assert all(found[damage] for damage in DAMAGES)
 
@@ -337,7 +337,7 @@ def test_right_mir_needs_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
     module = parse(StringIO(source))
     assert module is not None
     for function in module.functions:
-        if function:
+        if function.basic_blocks:
             cg_function(x86_context(StringIO(), {}), function, 0)
     for question in ("operation_holds", "edges_hold", "uses_hold", "lifetimes_hold"):
         assert asked[question] > 0

@@ -411,5 +411,5 @@ def test_experimental_pipeline_verifies(filename: str) -> None:
     assert module is not None
     ctx = x86_context(StringIO(), {}, scheduler="pressure")
     for i, fn in enumerate(module.functions):
-        if fn:
+        if fn.basic_blocks:
             cg_function(ctx, fn, i)

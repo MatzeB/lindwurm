@@ -92,7 +92,7 @@ def _dump(source: str, stop: str, *, capture: bool, before: bool) -> str:
             stop_after=None if before else stop,
         ),
     )
-    cg_function(context, next(f for f in module.functions if f), 0)
+    cg_function(context, next(f for f in module.functions if f.basic_blocks), 0)
     return output.getvalue()
 
 

@@ -45,7 +45,7 @@ def cursor_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     assert module is not None
     output = StringIO()
     ctx = x86_context(output, {}, check_regalloc=True)
-    for index, function in enumerate(f for f in module.functions if f):
+    for index, function in enumerate(f for f in module.functions if f.basic_blocks):
         cg_function(ctx, function, index)
     directory = tmp_path_factory.mktemp("cursor")
     assembly, stubs, library = (

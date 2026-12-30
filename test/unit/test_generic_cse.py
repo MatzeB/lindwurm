@@ -24,7 +24,9 @@ from mir.verify import MIVerifyContext, check_function
 def _function(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    return llvm2mir(next(function for function in module.functions if function))
+    return llvm2mir(
+        next(function for function in module.functions if function.basic_blocks)
+    )
 
 
 def _verify(function: MIFunction) -> None:

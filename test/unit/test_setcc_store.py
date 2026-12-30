@@ -31,7 +31,7 @@ def _compile(source: str, stop_after: str | None = None) -> str:
         check_regalloc=True,
     )
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(context, function, number)
     return output.getvalue()
 

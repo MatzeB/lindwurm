@@ -73,7 +73,7 @@ def memory_library(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     module = _parse(source)
     output = StringIO()
     for number, function in enumerate(module.functions):
-        if function:
+        if function.basic_blocks:
             cg_function(x86_context(output, {}), function, number)
     directory = tmp_path_factory.mktemp("memory-libcalls")
     assembly, library = directory / "memory.s", directory / "memory.so"

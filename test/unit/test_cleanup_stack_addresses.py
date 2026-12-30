@@ -45,7 +45,7 @@ def test_cleanup_addresses_recreated_at_normal_and_unwind_readers() -> None:
     with path.open() as stream:
         module = parse(stream)
     assert module is not None
-    llvm = next(function for function in module.functions if function)
+    llvm = next(function for function in module.functions if function.basic_blocks)
     function = lower_to_x86(llvm, x86_policy(llvm))
     x86_combine(function)
     x86_split_critical_edges(function)

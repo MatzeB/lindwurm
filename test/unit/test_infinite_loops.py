@@ -20,7 +20,9 @@ from mir.verify import MIVerifyContext, check_function
 def _transfer(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    (source_function,) = (function for function in module.functions if function)
+    (source_function,) = (
+        function for function in module.functions if function.basic_blocks
+    )
     function = llvm2mir(source_function)
     # Normalization is part of transfer even without a driver or MIR module.
     assert function.module is None

@@ -66,7 +66,7 @@ def _source(kind: str, length: str, *, bits: int = 64, fill: str = "%byte") -> s
 
 
 def _function(module: Module) -> Function:
-    return next(function for function in module.functions if function)
+    return next(function for function in module.functions if function.basic_blocks)
 
 
 def _print(module: Module) -> str:

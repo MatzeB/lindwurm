@@ -90,7 +90,7 @@ def test_xmm_pressure_does_not_spill_integer_values(
     monkeypatch.setattr(x86.regalloc, "make_spill_slot", make_slot)
     module = parse(StringIO(source))
     assert module is not None
-    function = next(function for function in module.functions if function)
+    function = next(function for function in module.functions if function.basic_blocks)
     cg_function(x86_context(StringIO(), {}), function, 0)
     assert slots > 0
 
@@ -100,7 +100,7 @@ def test_demoted_arguments_can_live_through_an_inner_loop() -> None:
     # but no longer have incoming edge operands. Loop cleanup must skip them.
     module = parse(StringIO(_rotation_source("i64", 7, nested=True)))
     assert module is not None
-    function = next(function for function in module.functions if function)
+    function = next(function for function in module.functions if function.basic_blocks)
     cg_function(x86_context(StringIO(), {}), function, 0)
 
 

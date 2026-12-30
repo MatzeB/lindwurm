@@ -64,7 +64,7 @@ def _parse(source: str) -> Operation:
     module = parse(StringIO(source))
     assert module is not None
     for function in module.functions:
-        if function:
+        if function.basic_blocks:
             mir = llvm2mir(function)
             for block in mir:
                 for operation in block:

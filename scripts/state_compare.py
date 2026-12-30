@@ -243,7 +243,7 @@ def main() -> None:
                     failures += 1
                     continue
                 for function in module.functions:
-                    if not function:
+                    if not function.basic_blocks:
                         continue
                     metrics, error = measure(function, scheduler, parallel)
                     failures += bool(error)

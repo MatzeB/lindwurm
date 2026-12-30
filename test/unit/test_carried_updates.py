@@ -22,7 +22,7 @@ def values() -> dict[tuple[str, str], Value]:
             module = parse(file)
         assert module is not None
         for function in module.functions:
-            if not function:
+            if not function.basic_blocks:
                 continue
             graph = transfer_to_mir(function)
             for block in graph.blocks:

@@ -818,7 +818,7 @@ def main(argv: list[str] | None = None) -> None:
         definitions = (
             {f.name for f in mir_module.functions}
             if mir_module is not None
-            else {f.name for f in llvm_module.functions if f}
+            else {f.name for f in llvm_module.functions if f.basic_blocks}
         )
         missing = selected_functions - definitions
         if missing:
@@ -997,15 +997,16 @@ def main(argv: list[str] | None = None) -> None:
             return
         module_globals = list(llvm_module.globals)
         # Before code generation drops the bodies.
-        defined = {f.name for f in llvm_module.functions if f}
+        defined = {f.name for f in llvm_module.functions if f.basic_blocks}
         cg_context.data_definitions = [
             f
             for f in llvm_module.functions
-            if f and (selected_functions is None or f.name in selected_functions)
+            if f.basic_blocks
+            and (selected_functions is None or f.name in selected_functions)
         ]
         function_number = 0
         for llvm_function in llvm_module.functions:
-            if not llvm_function:
+            if not llvm_function.basic_blocks:
                 continue
             if selected_functions is None or llvm_function.name in selected_functions:
                 cg_function(cg_context, llvm_function, function_number, footer=False)

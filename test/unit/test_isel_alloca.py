@@ -22,7 +22,7 @@ from x86.policy import x86_policy
 def _select(source: str) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    llvm_function = next(f for f in module.functions if f)
+    llvm_function = next(f for f in module.functions if f.basic_blocks)
     function = lower_to_x86(llvm_function, x86_policy(llvm_function))
     verify = MIVerifyContext()
     check_function(verify, function)

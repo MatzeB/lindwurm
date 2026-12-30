@@ -185,7 +185,7 @@ def _declaration(body: str, features: str) -> Function:
             }}""")
     )
     assert module is not None
-    [function] = [function for function in module.functions if function]
+    [function] = [function for function in module.functions if function.basic_blocks]
     return function
 
 

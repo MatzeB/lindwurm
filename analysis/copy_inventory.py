@@ -303,7 +303,7 @@ def _allocated(path: Path, name: str | None) -> Iterator[MIFunction]:
     if module is None:
         raise ValueError(f"{path}: no module")
     for number, function in enumerate(module.functions):
-        if not function or (name is not None and function.name != name):
+        if not function.basic_blocks or (name is not None and function.name != name):
             continue
         captured: list[MIFunction] = []
         run = PassRunContext(stop_after=pass_name(x86_allocate_registers))
