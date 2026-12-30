@@ -457,6 +457,9 @@ def _extended(value: Value) -> tuple[Value, int] | None:
 
 
 def _binary(ctx: Context, op: Operation) -> Value:
+    if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
+        flags, cond = pair
+        return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
     if op.name is I_PtrAdd and (ref := _direct_page(ctx, op.results[0], 1)):
         page = _instruction(ctx, i.I_ADRP, label=ref)
         return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
@@ -697,7 +700,8 @@ def _compare_imm(ctx: Context, lhs: Value, number: int, width: int) -> Value | N
     return _flags(_instruction(ctx, name, lhs, imm=magnitude >> shift, shift=shift))
 
 
-def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
+def _compare_inputs(op: Operation) -> tuple[Predicate, Value, Value, bool, int | None]:
+    """Put constants on the right and extend them as the predicate requires."""
     pred = op.props(ops.CompareProperties).pred
     lhs, rhs = g.data_inputs(op)
     if g.int_constant(lhs) is not None:
@@ -707,6 +711,16 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     bits = _bits(lhs)
     signed = pred in (Predicate.SGT, Predicate.SGE, Predicate.SLT, Predicate.SLE)
     number = g.int_constant(rhs)
+    if number is not None and bits < width:
+        # i1 true is stored as 1 but compares as -1.
+        number = signed_index(number, bits) if signed else number & ((1 << bits) - 1)
+    return pred, lhs, rhs, signed, number
+
+
+def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
+    pred, lhs, rhs, signed, number = _compare_inputs(op)
+    width = _width(lhs)
+    bits = _bits(lhs)
     extended = None
     if bits < width:
         lhs = _extend(ctx, lhs, bits, width, signed)
@@ -715,11 +729,6 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
                 extended = rhs, _extension(bits, signed)
             else:
                 rhs = _extend(ctx, rhs, bits, width, signed)
-        elif signed:
-            # i1 true is stored as 1 but compares as -1.
-            number = signed_index(number, bits)
-        else:
-            number &= (1 << bits) - 1
     elif number is None:
         extended = _extended(rhs)
         if extended is None and (extended := _extended(lhs)) is not None:
@@ -825,7 +834,65 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
     return True
 
 
+# One NZCV literal satisfying each condition from EQ through LE.
+# Toggling the condition's low bit gives its inverse.
+_TRUE_FLAGS = (4, 0, 2, 0, 8, 0, 1, 0, 2, 0, 0, 8, 0, 4)
+
+
+def _conditional_compare(
+    ctx: Context, value: Value, block: Block
+) -> tuple[Value, int] | None:
+    """Test two private comparisons without materializing either boolean."""
+    if value.owner.name not in (ops.I_And, ops.I_Or) or _bits(value) != 1:
+        return None
+    op = g.operation(value)
+    if op.block is not block:
+        return None
+    a, b = g.data_inputs(op)
+    if not all(
+        g.matches(v, ops.I_ICmp) and len(v.uses) == 1 and g.operation(v).block is block
+        for v in (a, b)
+    ):
+        return None
+    either = op.name is ops.I_Or
+    for first, second in ((a, b), (b, a)):
+        pred, lhs, rhs, signed, number = _compare_inputs(g.operation(second))
+        if number is not None and abs(number) >= 32:
+            continue
+        bits = _bits(lhs)
+        width = _width(lhs)
+        # For AND compare again if the first test passed, else supply
+        # flags making the second test false. OR reverses both choices.
+        flags, cond = _icmp(ctx, g.operation(first))
+        result = _CONDITIONS[pred]
+        fallback = _TRUE_FLAGS[result if either else result ^ 1]
+        if bits < width:
+            lhs = _extend(ctx, lhs, bits, width, signed)
+        if number is None:
+            if bits < width:
+                rhs = _extend(ctx, rhs, bits, width, signed)
+            name = i.I_CCMPWr if width == 32 else i.I_CCMPXr
+            props = name.properties_type(nzcv=fallback, cond=cond ^ either)
+            inputs = (lhs, rhs, flags)
+        else:
+            if number < 0:
+                name = i.I_CCMNWi if width == 32 else i.I_CCMNXi
+            else:
+                name = i.I_CCMPWi if width == 32 else i.I_CCMPXi
+            props = name.properties_type(
+                imm=abs(number), nzcv=fallback, cond=cond ^ either
+            )
+            inputs = (lhs, flags)
+        selected = new_mi_operation(name, ctx.block, props)
+        _inputs(ctx, selected, inputs)
+        return selected.add_result(FixedRegisterResult(r.R_NZCV)), result
+    return None
+
+
 def _branch(ctx: Context, value: Value, source: Block) -> None:
+    if len(value.uses) == 1 and (pair := _conditional_compare(ctx, value, source)):
+        _flag_branch(ctx, *pair)
+        return
     # A materialized i1 can have arbitrary bits above bit zero.
     if (
         not g.matches(value, ops.I_ICmp)
@@ -843,6 +910,8 @@ def _flag_branch(ctx: Context, flags: Value, cond: int) -> None:
 
 
 def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
+    if len(value.uses) == 1 and (pair := _conditional_compare(ctx, value, block)):
+        return pair
     # Keep NZCV local and give it exactly one reader. Other uses take
     # the integer boolean. Even a passed i1 can have dirty high bits.
     if (

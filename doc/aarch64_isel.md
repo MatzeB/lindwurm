@@ -388,6 +388,15 @@ with zero and uses TST on bit zero for other i1 inputs. No NZCV lifetime
 needs to cross a block boundary. The scheduler and verifier treat the
 register as unspillable.
 
+For an i1 AND or OR of two single-use comparisons in the same block,
+keep the first result in NZCV and feed it to CCMP. Try both orders
+because the second test needs a register or a five-bit immediate
+(CCMN for a negative constant). AND runs the second test when the
+first succeeds and otherwise supplies flags making the result false.
+OR runs it when the first fails and otherwise supplies a true result.
+Branch or select directly on the final flags for one local reader.
+Materialize just the combined boolean for other uses.
+
 CSEL reads the zero register for zero. On its false arm use CSINC for
 a single-use increment, CSINV for a complement or CSNEG for negation.
 The same transforms on zero supply one or minus one. Swap arms and
