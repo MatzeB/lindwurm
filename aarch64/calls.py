@@ -21,7 +21,7 @@ from mir.traits import NO_CODE
 
 from .gen import registers as r
 
-# X18 is reserved on both systems. LR also has an explicit definition.
+# BL and BLR may clobber all volatile GPRs. LR has an explicit definition.
 _CLOBBERS = r.R_NZCV.register_units
 for _reg in (
     r.R_X0,
@@ -42,6 +42,7 @@ for _reg in (
     r.R_X15,
     r.R_X16,
     r.R_X17,
+    r.R_X18,
 ):
     _CLOBBERS |= _reg.register_units
 

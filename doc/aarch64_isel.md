@@ -92,8 +92,16 @@ in these W-input forms. ADD immediate has a 12-bit value and a shift
 of 0 or 12. MOVZ and MOVK shift a 16-bit field by multiples of 16.
 `operands.py` checks these encodings.
 
-Keep X16 and X17 available for linker stubs and reserve the platform
-register X18 on both systems. Reserve FP and LR for now, even though LLVM
+Use X17 as a volatile register and X18 likewise on Linux unless
+`+reserve-x18` is set. X18 is always reserved on Darwin. Refuse other
+`+reserve-xN` and `+call-saved-xN` requests until argument passing and
+callee saves honor them. BL and BLR clobber the linker scratch registers
+X16 and X17. A local branch cannot acquire a veneer here. A function
+stays in one section and branch planning rejects an out-of-range B,
+including one reached by expanding a conditional. Revisit both registers
+before splitting functions across sections.
+
+Reserve FP and LR for now, even though LLVM
 can allocate LR. The return convention needs the caller's LR as a fixed
 entry argument, a fixed input to RET and a value preserved through the
 exit block like other callee saves. A call clobbers LR. Frame lowering
@@ -668,7 +676,7 @@ For integer and pointer arguments and results, `fastcc` uses the same
 locations as the C convention on both systems.
 
 BL names a symbol and BLR takes a register. Both carry the call state,
-a fixed LR definition and a clobber mask for X0 through X17 and NZCV.
+a fixed LR definition and a clobber mask for X0 through X18 and NZCV.
 Fixed register operands carry the arguments and a fixed result carries
 the return value. The source and destination follow the same register
 assignment, including for an indirect call. An explicit `sret` pointer

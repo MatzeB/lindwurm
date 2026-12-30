@@ -22,10 +22,9 @@ from passes.refusal import RefusedInputError
 from .gen import registers as r
 from .gen.features import CPU_FEATURES, IMPLIES
 
-# Reserving X also keeps the overlapping W out of allocation. X16 and X17
-# are linker scratch registers and X18 is the platform register on Darwin.
-# Keep FP and the incoming return address intact for now. LLVM allocates LR.
-RESERVED = (r.R_X16, r.R_X17, r.R_X18, r.R_FP, r.R_LR, r.R_SP, r.R_XZR)
+# Reserving X also keeps the overlapping W out of allocation. Keep FP
+# and the incoming return address intact for now. LLVM allocates LR.
+RESERVED = (r.R_X16, r.R_FP, r.R_LR, r.R_SP, r.R_XZR)
 
 
 class UnsupportedAttributeError(RefusedInputError):
@@ -147,11 +146,21 @@ def policy_from_attributes(
             raise UnsupportedAttributeError(
                 f"@{name}: unsupported function attribute {spelling}"
             )
+    features = subtarget_features(cpu, flags)
+    # These change the ABI or constrain fixed argument and save registers.
+    for feature in sorted(features):
+        if (
+            feature.startswith(("call-saved-x", "reserve-x"))
+            and feature != "reserve-x18"
+        ):
+            raise UnsupportedAttributeError(
+                f"@{name}: unsupported target feature '+{feature}'"
+            )
     return AArch64Policy(
         darwin,
         cpu,
         tune or cpu,
-        subtarget_features(cpu, flags),
+        features,
         frame,
         uwtable or not nounwind,
         async_unwind,

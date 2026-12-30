@@ -33,7 +33,7 @@ from regalloc.regalloc import allocate_registers
 from .gen import instructions as i
 from .gen import registers as r
 from .moves import MOVaddr
-from .policy import RESERVED
+from .policy import RESERVED, AArch64Policy
 from .stack import (
     STACK_LOAD,
     STACK_STORE,
@@ -149,6 +149,10 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
     units = 0
     for reg in RESERVED:
         units |= reg.register_units
+    policy = function.policy
+    assert isinstance(policy, AArch64Policy)
+    if policy.darwin or "reserve-x18" in policy.features:
+        units |= r.R_X18.register_units
     modeled = {r.R_SP, r.R_XZR, r.R_FP, r.R_LR}
     ctx = RegAllocContext(
         liveness=compute_liveness(modeled, function),

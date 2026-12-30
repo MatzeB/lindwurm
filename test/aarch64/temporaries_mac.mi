@@ -1,0 +1,37 @@
+// RUN: --start-before=aarch64_allocate_registers --stop-after=aarch64_allocate_registers --verify-each --check-regalloc
+// Hold X0-X15 across three simultaneous results. The platform register
+// is available only on Linux and only without +reserve-x18.
+target triple = "arm64-apple-macos14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @temporary() nounwind
+}
+a = import aarch64
+func @temporary scheduled {
+  attributes nounwind
+  ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
+    %a:a.gpr64 = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+    %b:a.gpr64 = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+    %c:a.gpr64 = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+    %d:a.gpr64 = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+    %e:a.gpr64 = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+    %f:a.gpr64 = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
+    a.RET %lr:a.lr
+    > ^exit %s, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
+  ^exit(%state:state, %outx0:a.x0, %outx1:a.x1, %outx2:a.x2, %outx3:a.x3, %outx4:a.x4, %outx5:a.x5, %outx6:a.x6, %outx7:a.x7, %outx8:a.x8, %outx9:a.x9, %outx10:a.x10, %outx11:a.x11, %outx12:a.x12, %outx13:a.x13, %outx14:a.x14, %outx15:a.x15):
+}
+// ```output
+// func @temporary scheduled registers_assigned {
+//   attributes nounwind
+//   ^entry(%s:state, %x0:a.x0, %x1:a.x1, %x2:a.x2, %x3:a.x3, %x4:a.x4, %x5:a.x5, %x6:a.x6, %x7:a.x7, %x8:a.x8, %x9:a.x9, %x10:a.x10, %x11:a.x11, %x12:a.x12, %x13:a.x13, %x14:a.x14, %x15:a.x15, %lr:a.lr, %zr:a.xzr):
+//     %a:a.gpr64[a.x17] = a.ADDXrs [0] %x1:a.gpr64, %x2:a.gpr64
+//     %b:a.gpr64[a.x19] = a.ADDXrs [0] %x3:a.gpr64, %x4:a.gpr64
+//     %c:a.gpr64[a.x20] = a.ADDXrs [0] %x5:a.gpr64, %x6:a.gpr64
+//     %d:a.gpr64[a.x17] = a.ADDXrs [0] %a:a.gpr64, %b:a.gpr64
+//     %e:a.gpr64[a.x20] = a.ADDXrs [0] %c:a.gpr64, %d:a.gpr64
+//     %f:a.gpr64[a.x0] = a.ADDXrs [0] %x0:a.gpr64, %e:a.gpr64
+//     a.RET %lr:a.lr
+//     > ^exit %s, %f, %x1, %x2, %x3, %x4, %x5, %x6, %x7, %x8, %x9, %x10, %x11, %x12, %x13, %x14, %x15
+//   ^exit(%state:state, %outx0:a.x0, %outx1:a.x1, %outx2:a.x2, %outx3:a.x3, %outx4:a.x4, %outx5:a.x5, %outx6:a.x6, %outx7:a.x7, %outx8:a.x8, %outx9:a.x9, %outx10:a.x10, %outx11:a.x11, %outx12:a.x12, %outx13:a.x13, %outx14:a.x14, %outx15:a.x15):
+// }
+// ```

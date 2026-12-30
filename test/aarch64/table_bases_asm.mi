@@ -1,5 +1,5 @@
 // RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body --check-regalloc --verify-each
-// The 26 addresses and the destination exceed the register bank. Keep
+// The 30 addresses and the destination exceed the register bank. Keep
 // bases in preserved registers across rounds and rebuild what cannot fit.
 target triple = "aarch64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
@@ -30,6 +30,10 @@ data {
 @a23 = internal global i8 23
 @a24 = internal global i8 24
 @a25 = internal global i8 25
+@a26 = internal global i8 26
+@a27 = internal global i8 27
+@a28 = internal global i8 28
+@a29 = internal global i8 29
 @out = internal global ptr null
 declare i32 @main()
 }
@@ -38,7 +42,15 @@ func @main {
   ^entry(%0:state):
     %a0:llvm<ptr> = g.global [@a0]
     %out:llvm<ptr> = g.global [@out]
-    %1:state = g.store [volatile=true] %a0, %out, %0
+    %a26:llvm<ptr> = g.global [@a26]
+    %s0_26:state = g.store [volatile=true] %a26, %out, %0
+    %a27:llvm<ptr> = g.global [@a27]
+    %s0_27:state = g.store [volatile=true] %a27, %out, %s0_26
+    %a28:llvm<ptr> = g.global [@a28]
+    %s0_28:state = g.store [volatile=true] %a28, %out, %s0_27
+    %a29:llvm<ptr> = g.global [@a29]
+    %s0_29:state = g.store [volatile=true] %a29, %out, %s0_28
+    %1:state = g.store [volatile=true] %a0, %out, %s0_29
     %a1:llvm<ptr> = g.global [@a1]
     %2:state = g.store [volatile=true] %a1, %out, %1
     %a2:llvm<ptr> = g.global [@a2]
@@ -89,7 +101,11 @@ func @main {
     %25:state = g.store [volatile=true] %a24, %out, %24
     %a25:llvm<ptr> = g.global [@a25]
     %26:state = g.store [volatile=true] %a25, %out, %25
-    %27:state = g.store [volatile=true] %a0, %out, %26
+    %s26_26:state = g.store [volatile=true] %a26, %out, %26
+    %s26_27:state = g.store [volatile=true] %a27, %out, %s26_26
+    %s26_28:state = g.store [volatile=true] %a28, %out, %s26_27
+    %s26_29:state = g.store [volatile=true] %a29, %out, %s26_28
+    %27:state = g.store [volatile=true] %a0, %out, %s26_29
     %28:state = g.store [volatile=true] %a1, %out, %27
     %29:state = g.store [volatile=true] %a2, %out, %28
     %30:state = g.store [volatile=true] %a3, %out, %29
@@ -115,7 +131,11 @@ func @main {
     %50:state = g.store [volatile=true] %a23, %out, %49
     %51:state = g.store [volatile=true] %a24, %out, %50
     %52:state = g.store [volatile=true] %a25, %out, %51
-    %53:state = g.store [volatile=true] %a0, %out, %52
+    %s52_26:state = g.store [volatile=true] %a26, %out, %52
+    %s52_27:state = g.store [volatile=true] %a27, %out, %s52_26
+    %s52_28:state = g.store [volatile=true] %a28, %out, %s52_27
+    %s52_29:state = g.store [volatile=true] %a29, %out, %s52_28
+    %53:state = g.store [volatile=true] %a0, %out, %s52_29
     %54:state = g.store [volatile=true] %a1, %out, %53
     %55:state = g.store [volatile=true] %a2, %out, %54
     %56:state = g.store [volatile=true] %a3, %out, %55
@@ -169,80 +189,92 @@ func @main {
 // 	.cfi_offset w21, -64
 // 	.cfi_offset w20, -72
 // 	.cfi_offset w19, -80
-// 	adrp	x0, a0
-// 	add	x0, x0, :lo12:a0
+// 	adrp	x0, a26
+// 	add	x0, x0, :lo12:a26
 // 	adrp	x1, out
 // 	add	x1, x1, :lo12:out
 // 	str	x0, [x1]
-// 	adrp	x2, a1
-// 	add	x2, x2, :lo12:a1
+// 	adrp	x2, a27
+// 	add	x2, x2, :lo12:a27
 // 	str	x2, [x1]
-// 	adrp	x3, a2
-// 	add	x3, x3, :lo12:a2
+// 	adrp	x3, a28
+// 	add	x3, x3, :lo12:a28
 // 	str	x3, [x1]
-// 	adrp	x4, a3
-// 	add	x4, x4, :lo12:a3
+// 	adrp	x4, a29
+// 	add	x4, x4, :lo12:a29
 // 	str	x4, [x1]
-// 	adrp	x5, a4
-// 	add	x5, x5, :lo12:a4
+// 	adrp	x5, a0
+// 	add	x5, x5, :lo12:a0
 // 	str	x5, [x1]
-// 	adrp	x6, a5
-// 	add	x6, x6, :lo12:a5
+// 	adrp	x6, a1
+// 	add	x6, x6, :lo12:a1
 // 	str	x6, [x1]
-// 	adrp	x7, a6
-// 	add	x7, x7, :lo12:a6
+// 	adrp	x7, a2
+// 	add	x7, x7, :lo12:a2
 // 	str	x7, [x1]
-// 	adrp	x8, a7
-// 	add	x8, x8, :lo12:a7
+// 	adrp	x8, a3
+// 	add	x8, x8, :lo12:a3
 // 	str	x8, [x1]
-// 	adrp	x9, a8
-// 	add	x9, x9, :lo12:a8
+// 	adrp	x9, a4
+// 	add	x9, x9, :lo12:a4
 // 	str	x9, [x1]
-// 	adrp	x10, a9
-// 	add	x10, x10, :lo12:a9
+// 	adrp	x10, a5
+// 	add	x10, x10, :lo12:a5
 // 	str	x10, [x1]
-// 	adrp	x11, a10
-// 	add	x11, x11, :lo12:a10
+// 	adrp	x11, a6
+// 	add	x11, x11, :lo12:a6
 // 	str	x11, [x1]
-// 	adrp	x12, a11
-// 	add	x12, x12, :lo12:a11
+// 	adrp	x12, a7
+// 	add	x12, x12, :lo12:a7
 // 	str	x12, [x1]
-// 	adrp	x13, a12
-// 	add	x13, x13, :lo12:a12
+// 	adrp	x13, a8
+// 	add	x13, x13, :lo12:a8
 // 	str	x13, [x1]
-// 	adrp	x14, a13
-// 	add	x14, x14, :lo12:a13
+// 	adrp	x14, a9
+// 	add	x14, x14, :lo12:a9
 // 	str	x14, [x1]
-// 	adrp	x15, a14
-// 	add	x15, x15, :lo12:a14
+// 	adrp	x15, a10
+// 	add	x15, x15, :lo12:a10
 // 	str	x15, [x1]
-// 	adrp	x19, a15
-// 	add	x19, x19, :lo12:a15
+// 	adrp	x17, a11
+// 	add	x17, x17, :lo12:a11
+// 	str	x17, [x1]
+// 	adrp	x18, a12
+// 	add	x18, x18, :lo12:a12
+// 	str	x18, [x1]
+// 	adrp	x19, a13
+// 	add	x19, x19, :lo12:a13
 // 	str	x19, [x1]
-// 	adrp	x20, a16
-// 	add	x20, x20, :lo12:a16
+// 	adrp	x20, a14
+// 	add	x20, x20, :lo12:a14
 // 	str	x20, [x1]
-// 	adrp	x21, a17
-// 	add	x21, x21, :lo12:a17
+// 	adrp	x21, a15
+// 	add	x21, x21, :lo12:a15
 // 	str	x21, [x1]
-// 	adrp	x22, a18
-// 	add	x22, x22, :lo12:a18
+// 	adrp	x22, a16
+// 	add	x22, x22, :lo12:a16
 // 	str	x22, [x1]
-// 	adrp	x23, a19
-// 	add	x23, x23, :lo12:a19
+// 	adrp	x23, a17
+// 	add	x23, x23, :lo12:a17
 // 	str	x23, [x1]
-// 	adrp	x24, a20
-// 	add	x24, x24, :lo12:a20
+// 	adrp	x24, a18
+// 	add	x24, x24, :lo12:a18
 // 	str	x24, [x1]
-// 	adrp	x25, a21
-// 	add	x25, x25, :lo12:a21
+// 	adrp	x25, a19
+// 	add	x25, x25, :lo12:a19
 // 	str	x25, [x1]
-// 	adrp	x26, a22
-// 	add	x26, x26, :lo12:a22
+// 	adrp	x26, a20
+// 	add	x26, x26, :lo12:a20
 // 	str	x26, [x1]
-// 	adrp	x27, a23
-// 	add	x27, x27, :lo12:a23
+// 	adrp	x27, a21
+// 	add	x27, x27, :lo12:a21
 // 	str	x27, [x1]
+// 	adrp	x28, a22
+// 	add	x28, x28, :lo12:a22
+// 	str	x28, [x1]
+// 	adrp	x28, a23
+// 	add	x28, x28, :lo12:a23
+// 	str	x28, [x1]
 // 	adrp	x28, a24
 // 	add	x28, x28, :lo12:a24
 // 	str	x28, [x1]
@@ -264,6 +296,8 @@ func @main {
 // 	str	x13, [x1]
 // 	str	x14, [x1]
 // 	str	x15, [x1]
+// 	str	x17, [x1]
+// 	str	x18, [x1]
 // 	str	x19, [x1]
 // 	str	x20, [x1]
 // 	str	x21, [x1]
@@ -272,6 +306,12 @@ func @main {
 // 	str	x24, [x1]
 // 	str	x25, [x1]
 // 	str	x26, [x1]
+// 	str	x27, [x1]
+// 	adrp	x27, a22
+// 	add	x27, x27, :lo12:a22
+// 	str	x27, [x1]
+// 	adrp	x27, a23
+// 	add	x27, x27, :lo12:a23
 // 	str	x27, [x1]
 // 	adrp	x27, a24
 // 	add	x27, x27, :lo12:a24
@@ -292,6 +332,8 @@ func @main {
 // 	str	x13, [x1]
 // 	str	x14, [x1]
 // 	str	x15, [x1]
+// 	str	x17, [x1]
+// 	str	x18, [x1]
 // 	str	x19, [x1]
 // 	str	x20, [x1]
 // 	str	x21, [x1]
@@ -300,6 +342,12 @@ func @main {
 // 	str	x24, [x1]
 // 	str	x25, [x1]
 // 	str	x26, [x1]
+// 	adrp	x0, a21
+// 	add	x0, x0, :lo12:a21
+// 	str	x0, [x1]
+// 	adrp	x0, a22
+// 	add	x0, x0, :lo12:a22
+// 	str	x0, [x1]
 // 	adrp	x0, a23
 // 	add	x0, x0, :lo12:a23
 // 	str	x0, [x1]

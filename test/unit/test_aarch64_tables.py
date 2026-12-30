@@ -27,9 +27,7 @@ def test_registers() -> None:
         assert wide.sub_registers[r.AArch64SubReg.sub_32] is narrow
         assert wide.register_units & narrow.register_units == narrow.register_units
     assert not r.R_SP.register_units & r.R_XZR.register_units
-    assert all(
-        reg in RESERVED for reg in (r.R_X16, r.R_X17, r.R_X18, r.R_LR, r.R_SP, r.R_XZR)
-    )
+    assert all(reg in RESERVED for reg in (r.R_X16, r.R_LR, r.R_SP, r.R_XZR))
 
 
 def test_integer_operands() -> None:
@@ -118,4 +116,16 @@ def test_unsupported_protection(attribute: str) -> None:
     module = parse(StringIO(f"define void @f() {attribute} {{ ret void }}"))
     assert module is not None
     with pytest.raises(UnsupportedAttributeError, match=attribute.split("=")[0]):
+        aarch64_policy(module.functions[0])
+
+
+@pytest.mark.parametrize(
+    "feature", ["reserve-x1", "reserve-x28", "call-saved-x8", "call-saved-x18"]
+)
+def test_unsupported_register_feature(feature: str) -> None:
+    module = parse(
+        StringIO(f'define void @f() "target-features"="+{feature}" {{ ret void }}')
+    )
+    assert module is not None
+    with pytest.raises(UnsupportedAttributeError, match=feature):
         aarch64_policy(module.functions[0])

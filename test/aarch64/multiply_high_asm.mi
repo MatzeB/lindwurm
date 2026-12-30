@@ -64,9 +64,6 @@ func @mul_i256 {
 // ```output
 // mul_i256:
 // 	.cfi_startproc
-// 	str	x19, [sp, #-16]!
-// 	.cfi_def_cfa_offset 16
-// 	.cfi_offset w19, -16
 // 	ldp	x3, x4, [x1]
 // 	ldp	x5, x1, [x1, #16]
 // 	ldp	x6, x7, [x2]
@@ -90,8 +87,8 @@ func @mul_i256 {
 // 	add	x11, x10, x11
 // 	madd	x15, x5, x6, x11
 // 	str	x15, [x0, #16]
-// 	umulh	x19, x3, x8
-// 	madd	x3, x3, x2, x19
+// 	umulh	x17, x3, x8
+// 	madd	x3, x3, x2, x17
 // 	cmp	x13, x12
 // 	ccmp	x9, x13, #0, hs
 // 	csinc	x3, x3, x3, hs
@@ -110,7 +107,6 @@ func @mul_i256 {
 // 	add	x7, x7, x5
 // 	madd	x1, x1, x6, x7
 // 	str	x1, [x0, #24]
-// 	ldr	x19, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```
