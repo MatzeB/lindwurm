@@ -1,0 +1,422 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// A switch on a value the loop does not change: the address of its table
+// leaves the loop, away from the BR that owns the table.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @switch_in_loop(i32, i32)
+declare i32 @g(i32)
+}
+g = import generic
+func @switch_in_loop {
+  ^entry(%0:state, %1:llvm<i32>, %2:llvm<i32>):
+    %3:llvm<i32> = g.iconst [9]
+    %4:llvm<i1> = g.icmp [pred=$g.ugt] %1, %3
+    %5:llvm<i32> = g.iconst [-1]
+    %6:llvm<i32> = g.iconst [0]
+    %g:llvm<ptr> = g.global [@g]
+    %7:llvm<i32> = g.iconst [1]
+    %8:llvm<i32> = g.iconst [2]
+    %9:llvm<i32> = g.iconst [3]
+    %10:llvm<i32> = g.iconst [4]
+    %11:llvm<i32> = g.iconst [5]
+    %12:llvm<i32> = g.iconst [6]
+    %13:llvm<i32> = g.iconst [7]
+    %14:llvm<i32> = g.iconst [8]
+    %15:llvm<i32> = g.iconst [11]
+    %16:llvm<i32> = g.iconst [-13]
+    %17:llvm<i32> = g.iconst [22]
+    %18:llvm<i32> = g.iconst [-26]
+    %19:llvm<i32> = g.iconst [33]
+    %20:llvm<i32> = g.iconst [-39]
+    %21:llvm<i32> = g.iconst [44]
+    %22:llvm<i32> = g.iconst [-52]
+    %23:llvm<i32> = g.iconst [55]
+    %24:llvm<i32> = g.iconst [10]
+    %25:llvm<i32> = g.iconst [-65]
+    %26:llvm<i32> = g.iconst [66]
+    %27:llvm<i32> = g.iconst [-78]
+    %28:llvm<i32> = g.iconst [77]
+    %29:llvm<i32> = g.iconst [-91]
+    %30:llvm<i32> = g.iconst [88]
+    %31:llvm<i32> = g.iconst [-104]
+    %32:llvm<i32> = g.iconst [99]
+    %33:llvm<i32> = g.iconst [-117]
+    g.br [probabilities=(0x40000000, 0x40000000)] %4
+    > ^bb17 %0, %5
+    > ^bb1 %0
+  ^bb1(%34:state):
+    %35:llvm<i1> = g.icmp [pred=$g.sgt] %2, %6
+    g.br [probabilities=(0x50000000, 0x30000000)] %35
+    > ^bb2 %34
+    > ^bb17 %34, %6
+  ^bb2(%36:state):
+    %37:llvm<i32> = g.shl [flags=("nuw")] %2, %7
+    %38:llvm<i32> = g.mul %2, %11
+    %39:llvm<i32> = g.shl %2, %9
+    %40:llvm<i32> = g.shl %2, %8
+    %41:llvm<i32> = g.mul %2, %13
+    %42:llvm<i32> = g.mul %2, %9
+    %43:llvm<i32> = g.mul %2, %12
+    g.br
+    > ^bb3 %36, %6, %6
+  ^bb3(%44:state, %45:llvm<i32>, %46:llvm<i32>):
+    %47:llvm<i32>, %48:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %45, %44
+    %49:llvm<i32> = g.add %47, %46
+    g.switch [probabilities=(0x00000000, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd)] %1, %6, %7, %8, %9, %10, %11, %12, %13, %14, %3
+    > ^bb4 %48
+    > ^bb5 %48
+    > ^bb6 %48
+    > ^bb7 %48
+    > ^bb8 %48
+    > ^bb9 %48
+    > ^bb10 %48
+    > ^bb11 %48
+    > ^bb12 %48
+    > ^bb13 %48
+    > ^bb14 %48
+  ^bb4(%50:state):
+    g.unreachable %50
+  ^bb5(%51:state):
+    %52:llvm<i32>, %53:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %37, %51
+    %54:llvm<i32> = g.add %52, %49
+    %55:llvm<i32>, %56:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %54, %53
+    %57:llvm<i32> = g.add %54, %55
+    %58:llvm<i32> = g.mul %57, %9
+    %59:llvm<i32>, %60:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %58, %56
+    g.br
+    > ^bb15 %60, %59
+  ^bb6(%61:state):
+    %62:llvm<i32>, %63:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %38, %61
+    %64:llvm<i32> = g.xor %62, %15
+    %65:llvm<i32> = g.add %64, %49
+    %66:llvm<i32>, %67:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %65, %63
+    %68:llvm<i32> = g.add %65, %66
+    %69:llvm<i32> = g.shl %68, %9
+    %70:llvm<i32>, %71:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %69, %67
+    %72:llvm<i32> = g.add %70, %16
+    g.br
+    > ^bb15 %71, %72
+  ^bb7(%73:state):
+    %74:llvm<i32>, %75:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %39, %73
+    %76:llvm<i32> = g.xor %74, %17
+    %77:llvm<i32> = g.add %76, %49
+    %78:llvm<i32>, %79:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %77, %75
+    %80:llvm<i32> = g.add %77, %78
+    %81:llvm<i32> = g.shl %80, %8
+    %82:llvm<i32>, %83:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %81, %79
+    %84:llvm<i32> = g.add %82, %18
+    g.br
+    > ^bb15 %83, %84
+  ^bb8(%85:state):
+    %86:llvm<i32>, %87:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %40, %85
+    %88:llvm<i32> = g.xor %86, %19
+    %89:llvm<i32> = g.add %88, %49
+    %90:llvm<i32>, %91:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %89, %87
+    %92:llvm<i32> = g.add %89, %90
+    %93:llvm<i32> = g.mul %92, %3
+    %94:llvm<i32>, %95:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %93, %91
+    %96:llvm<i32> = g.add %94, %20
+    g.br
+    > ^bb15 %95, %96
+  ^bb9(%97:state):
+    %98:llvm<i32>, %99:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %41, %97
+    %100:llvm<i32> = g.xor %98, %21
+    %101:llvm<i32> = g.add %100, %49
+    %102:llvm<i32>, %103:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %101, %99
+    %104:llvm<i32> = g.add %101, %102
+    %105:llvm<i32> = g.mul %104, %11
+    %106:llvm<i32>, %107:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %105, %103
+    %108:llvm<i32> = g.add %106, %22
+    g.br
+    > ^bb15 %107, %108
+  ^bb10(%109:state):
+    %110:llvm<i32>, %111:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %42, %109
+    %112:llvm<i32> = g.xor %110, %23
+    %113:llvm<i32> = g.add %112, %49
+    %114:llvm<i32>, %115:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %113, %111
+    %116:llvm<i32> = g.add %113, %114
+    %117:llvm<i32> = g.mul %116, %24
+    %118:llvm<i32>, %119:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %117, %115
+    %120:llvm<i32> = g.add %118, %25
+    g.br
+    > ^bb15 %119, %120
+  ^bb11(%121:state):
+    %122:llvm<i32>, %123:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %43, %121
+    %124:llvm<i32> = g.xor %122, %26
+    %125:llvm<i32> = g.add %124, %49
+    %126:llvm<i32>, %127:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %125, %123
+    %128:llvm<i32> = g.add %125, %126
+    %129:llvm<i32> = g.mul %128, %12
+    %130:llvm<i32>, %131:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %129, %127
+    %132:llvm<i32> = g.add %130, %27
+    g.br
+    > ^bb15 %131, %132
+  ^bb12(%133:state):
+    %134:llvm<i32>, %135:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %37, %133
+    %136:llvm<i32> = g.xor %134, %28
+    %137:llvm<i32> = g.add %136, %49
+    %138:llvm<i32>, %139:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %137, %135
+    %140:llvm<i32> = g.add %137, %138
+    %141:llvm<i32> = g.mul %140, %15
+    %142:llvm<i32>, %143:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %141, %139
+    %144:llvm<i32> = g.add %142, %29
+    g.br
+    > ^bb15 %143, %144
+  ^bb13(%145:state):
+    %146:llvm<i32>, %147:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %38, %145
+    %148:llvm<i32> = g.xor %146, %30
+    %149:llvm<i32> = g.add %148, %49
+    %150:llvm<i32>, %151:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %149, %147
+    %152:llvm<i32> = g.add %149, %150
+    %153:llvm<i32> = g.mul %152, %13
+    %154:llvm<i32>, %155:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %153, %151
+    %156:llvm<i32> = g.add %154, %31
+    g.br
+    > ^bb15 %155, %156
+  ^bb14(%157:state):
+    %158:llvm<i32>, %159:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %39, %157
+    %160:llvm<i32> = g.xor %158, %32
+    %161:llvm<i32> = g.add %160, %49
+    %162:llvm<i32>, %163:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %161, %159
+    %164:llvm<i32> = g.add %161, %162
+    %165:llvm<i32> = g.mul %164, %9
+    %166:llvm<i32>, %167:state = g.call [argument_attributes=((Attribute(name="noundef", argument=null, is_string=false))), function_type=llvm<"i32 (i32)">, tail_kind=$g.tail_call.tail] %g, %165, %163
+    %168:llvm<i32> = g.add %166, %33
+    g.br
+    > ^bb15 %167, %168
+  ^bb15(%169:state, %170:llvm<i32>):
+    %171:llvm<i32> = g.add %45, %7
+    %172:llvm<i1> = g.icmp [pred=$g.eq] %2, %171
+    g.br [probabilities=(0x04000000, 0x7c000000)] %172
+    > ^.loopexit %169
+    > ^bb3 %169, %171, %170
+  ^.loopexit(%173:state):
+    g.br
+    > ^bb17 %173, %170
+  ^bb17(%174:state, %175:llvm<i32>):
+    g.return
+    > ^exit %174, %175
+  ^exit(%176:state, %177:llvm<i32>):
+}
+// ```output
+// switch_in_loop:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-128]!
+// 	stp	x19, x20, [sp, #16]
+// 	stp	x21, x22, [sp, #32]
+// 	stp	x23, x24, [sp, #48]
+// 	stp	x25, x26, [sp, #64]
+// 	stp	x27, x28, [sp, #80]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 128
+// 	.cfi_offset w28, -40
+// 	.cfi_offset w27, -48
+// 	.cfi_offset w26, -56
+// 	.cfi_offset w25, -64
+// 	.cfi_offset w24, -72
+// 	.cfi_offset w23, -80
+// 	.cfi_offset w22, -88
+// 	.cfi_offset w21, -96
+// 	.cfi_offset w20, -104
+// 	.cfi_offset w19, -112
+// 	.cfi_offset w30, -120
+// 	.cfi_offset w29, -128
+// 	str	x1, [sp, #96]
+// 	cmp	w0, #9
+// 	b.hi	.LBB0_17
+// 	mov	w2, wzr
+// 	cmp	w1, #0
+// 	b.le	.LBB0_18
+// 	mov	w0, w0
+// 	adrp	x19, .LJTI0_0
+// 	add	x19, x19, :lo12:.LJTI0_0
+// 	ldrsw	x3, [x19, x0, lsl #2]
+// .LJTI0_0_anchor:
+// 	adr	x19, .LJTI0_0_anchor
+// 	add	x19, x19, x3
+// 	ubfm	w20, w1, #31, #30
+// 	add	w21, w1, w1, lsl #2
+// 	ubfm	w22, w1, #30, #29
+// 	str	x20, [sp, #104]
+// 	ubfm	w20, w1, #29, #28
+// 	sub	w23, w20, w1
+// 	str	x20, [sp, #112]
+// 	add	w20, w1, w1, lsl #1
+// 	ubfm	w24, w20, #31, #30
+// 	mov	w28, w2
+// 	mov	w27, w2
+// 	ldp	x26, x25, [sp, #104]
+// 	b	.LBB0_14
+// .LBB0_3:
+// 	mov	w0, w26
+// 	bl	g
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	add	w0, w27, w27, lsl #1
+// 	bl	g
+// 	mov	w27, w0
+// 	b	.LBB0_13
+// .LBB0_4:
+// 	mov	w0, w21
+// 	bl	g
+// 	movz	w1, #11
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	ubfm	w0, w27, #29, #28
+// 	bl	g
+// 	sub	w27, w0, #13
+// 	b	.LBB0_13
+// .LBB0_5:
+// 	mov	w0, w25
+// 	bl	g
+// 	movz	w1, #22
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	ubfm	w0, w27, #30, #29
+// 	bl	g
+// 	sub	w27, w0, #26
+// 	b	.LBB0_13
+// .LBB0_6:
+// 	mov	w0, w22
+// 	bl	g
+// 	movz	w1, #33
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	add	w0, w27, w27, lsl #3
+// 	bl	g
+// 	sub	w27, w0, #39
+// 	b	.LBB0_13
+// .LBB0_7:
+// 	mov	w0, w23
+// 	bl	g
+// 	movz	w1, #44
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	add	w0, w27, w27, lsl #2
+// 	bl	g
+// 	sub	w27, w0, #52
+// 	b	.LBB0_13
+// .LBB0_8:
+// 	mov	w0, w20
+// 	bl	g
+// 	movz	w1, #55
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	add	w27, w27, w27, lsl #2
+// 	ubfm	w0, w27, #31, #30
+// 	bl	g
+// 	sub	w27, w0, #65
+// 	b	.LBB0_13
+// .LBB0_9:
+// 	mov	w0, w24
+// 	bl	g
+// 	movz	w1, #66
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	add	w27, w27, w27, lsl #1
+// 	ubfm	w0, w27, #31, #30
+// 	bl	g
+// 	sub	w27, w0, #78
+// 	b	.LBB0_13
+// .LBB0_10:
+// 	mov	w0, w26
+// 	bl	g
+// 	movz	w1, #77
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	add	w0, w27, w27, lsl #2
+// 	add	w0, w27, w0, lsl #1
+// 	bl	g
+// 	sub	w27, w0, #91
+// 	b	.LBB0_13
+// .LBB0_11:
+// 	mov	w0, w21
+// 	bl	g
+// 	movz	w1, #88
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	ubfm	w0, w27, #29, #28
+// 	sub	w0, w0, w27
+// 	bl	g
+// 	sub	w27, w0, #104
+// 	b	.LBB0_13
+// .LBB0_12:
+// 	mov	w0, w25
+// 	bl	g
+// 	movz	w1, #99
+// 	eor	w0, w0, w1
+// 	add	w27, w0, w27
+// 	mov	w0, w27
+// 	bl	g
+// 	add	w27, w27, w0
+// 	add	w0, w27, w27, lsl #1
+// 	bl	g
+// 	sub	w27, w0, #117
+// .LBB0_13:
+// 	add	w28, w28, #1
+// 	ldr	x0, [sp, #96]
+// 	cmp	w0, w28
+// 	b.eq	.LBB0_15
+// .LBB0_14:
+// 	mov	w0, w28
+// 	bl	g
+// 	add	w27, w0, w27
+// 	br	x19
+// .LBB0_15:
+// 	mov	w0, w27
+// .LBB0_16:
+// 	ldp	x27, x28, [sp, #80]
+// 	ldp	x25, x26, [sp, #64]
+// 	ldp	x23, x24, [sp, #48]
+// 	ldp	x21, x22, [sp, #32]
+// 	ldp	x19, x20, [sp, #16]
+// 	ldp	x29, x30, [sp], #128
+// 	ret
+// .LBB0_17:
+// 	movn	w0, #0
+// 	b	.LBB0_16
+// .LBB0_18:
+// 	mov	w0, w2
+// 	b	.LBB0_16
+// 	.cfi_endproc
+// .section	.rodata
+// 	.p2align	2, 0x0
+// .LJTI0_0:
+// 	.word	.LBB0_3-.LJTI0_0_anchor
+// 	.word	.LBB0_4-.LJTI0_0_anchor
+// 	.word	.LBB0_5-.LJTI0_0_anchor
+// 	.word	.LBB0_6-.LJTI0_0_anchor
+// 	.word	.LBB0_7-.LJTI0_0_anchor
+// 	.word	.LBB0_8-.LJTI0_0_anchor
+// 	.word	.LBB0_9-.LJTI0_0_anchor
+// 	.word	.LBB0_10-.LJTI0_0_anchor
+// 	.word	.LBB0_11-.LJTI0_0_anchor
+// 	.word	.LBB0_12-.LJTI0_0_anchor
+// ```

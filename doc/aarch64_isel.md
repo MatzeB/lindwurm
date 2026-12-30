@@ -794,6 +794,16 @@ Linux. Both results of the pseudo are early-clobber, as it writes them
 while it still reads the index. Branch planning counts its five
 instructions.
 
+The pseudo names its table in a property (`jt(N)` in MIR text), the
+table the BR's block owns, so that it may move away from that block:
+out of a loop when the index does not change in it, as llc's machine
+LICM does with the address. Emission takes the label from the property;
+CSE joins two only for one table. The anchor ties a table to one emitted
+pseudo, so tail duplication does not copy it and placement's clone hook
+declines it; a second user would be a second anchor, which emission
+rejects. An address that nothing reads after its BR went away is not
+emitted.
+
 What llc does better: it compresses the entries to bytes or halfwords of
 distances in steps of four from the first target block, when all targets
 lie close enough behind it, which saves table space; and it makes a

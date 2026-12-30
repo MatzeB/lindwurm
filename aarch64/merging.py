@@ -25,6 +25,7 @@ from scheduler.block_merging import CommonTails, block_visits, merge_identical_b
 from scheduler.tail_duplication import duplicate_branch_tails
 
 from .gen import instructions as i
+from .isel.jump_tables import is_jump_table_dest
 from .unwind import unwind_entry_states, unwind_state_after
 
 # x86's limits: tails of three instructions or more, the B included, for
@@ -65,9 +66,12 @@ def merge_aarch64_blocks(
         analyses.preserve_flow(am)
 
 
-def _clone_properties(op: Operation) -> MIOperationProperties:
+def _clone_properties(op: Operation) -> MIOperationProperties | None:
     # Operands carry the address registers. The remaining fields, including
     # page references, are immutable. The shared pass copies constraints.
+    # A jump table is relative to the one anchor its address emits.
+    if is_jump_table_dest(op):
+        return None
     return copy(op.props(MIOperationProperties))
 
 

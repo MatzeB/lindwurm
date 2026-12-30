@@ -9,6 +9,7 @@ from ir.ir import Operation
 from ir.print import PrintContext, format_name
 from isel import generic_print
 from mir.arbitrary import ArbitraryProperties
+from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import operation_function
 from mir.mioperation import MIOperationName
 from mir_parse.scan import quote_string
@@ -22,6 +23,7 @@ from mir_print.print import print_context as mir_print_context
 from .calls import CallProperties
 from .dialect import AARCH64_DIALECT
 from .inline_asm import AsmProperties
+from .isel.jump_tables import JumpTableDestProperties
 from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
@@ -61,6 +63,8 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
                 values.append(f"{prefix}@{format_name(value.symbol)}{suffix}")
             else:
                 values.append(str(value))
+    if isinstance(props, JumpTableDestProperties):
+        values.append(_table_name(operation, props.table.table))
     if isinstance(props, CallProperties) and props.symbol is not None:
         values.append(
             ("private " if props.private else "") + "@" + format_name(props.symbol)
@@ -79,6 +83,13 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         values.append(probabilities)
     if values:
         out.write(f" [{', '.join(values)}]")
+
+
+def _table_name(operation: Operation, table: MIJumpTable | None) -> str:
+    """`jt(N)`, N the table's place in the function's `jump_tables`."""
+    function = operation_function(operation)
+    tables = [t for _, t in jump_tables(function)] if function is not None else []
+    return f"jt({tables.index(table)})" if table in tables else "jt(?)"
 
 
 def print_context(out: TextIO) -> MIPrintContext:

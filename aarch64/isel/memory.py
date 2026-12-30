@@ -78,7 +78,12 @@ from .atomics import (
     releases,
 )
 from .context import Context, _inputs, _instruction, _materialize, _result
-from .jump_tables import JUMP_TABLE_DEST32, JUMP_TABLE_DEST64
+from .jump_tables import (
+    JUMP_TABLE_DEST32,
+    JUMP_TABLE_DEST64,
+    JumpTableDestProperties,
+    JumpTableReference,
+)
 from .matchers import _bits, _width
 from .pages import direct_page
 
@@ -310,10 +315,12 @@ def _jump_table(ctx: Context, source: Block, term: Operation) -> None:
     The table moves to the selected block, its slots the same edges."""
     table = block_jump_table(source)
     assert table is not None
-    set_block_jump_table(ctx.block, MIJumpTable(table.entries))
+    selected = MIJumpTable(table.entries)
+    set_block_jump_table(ctx.block, selected)
     index = term.operands[0].value
     name = JUMP_TABLE_DEST32 if _width(index) == 32 else JUMP_TABLE_DEST64
-    dest = new_mi_operation(name, ctx.block)
+    reference = JumpTableReference(selected)
+    dest = new_mi_operation(name, ctx.block, JumpTableDestProperties(reference))
     _inputs(ctx, dest, (index,))
     dst, scratch = name.RES_dst, name.RES_scratch
     assert isinstance(dst, WriteRegister) and isinstance(scratch, WriteRegister)

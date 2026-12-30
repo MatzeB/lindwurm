@@ -159,6 +159,13 @@ def test_with_overflow(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_jump_table_loop(tmp_path: Path) -> None:
+    """A jump table whose address leaves the loop of its BR still sends
+    every case where llc's does."""
+    _against_llc(tmp_path, "jump_table_loop")
+
+
+@needs_tools
 def test_wide_carry(tmp_path: Path) -> None:
     """i128 sums, differences, compares, a counted borrow and the overflow
     bits, on carry chains of ADDS and ADCS, SUBS and SBCS, give llc's

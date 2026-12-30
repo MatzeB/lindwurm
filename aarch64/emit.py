@@ -41,7 +41,7 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.visibility import Visibility
 from mir.block_address import block_address_symbol
 from mir.emitted_blocks import landing_block
-from mir.jump_table import jump_tables
+from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     FRAME_LOWERED,
@@ -83,7 +83,11 @@ from .instruction_lists import (
     TLS_LENGTHS,
 )
 from .isel.atomics import ATOMIC_OPCODES, BARRIERS
-from .isel.jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
+from .isel.jump_tables import (
+    JUMP_TABLE_DEST32,
+    JumpTableDestProperties,
+    is_jump_table_dest,
+)
 from .operands import (
     Displacement,
     ExtendOperand,
@@ -144,6 +148,21 @@ def _atomic(op: Operation, name: MIOperationName) -> str:
 
 def _anchor(table_label: str) -> str:
     return f"{table_label}_anchor"
+
+
+def _table_label(
+    op: Operation, labels: dict[MIJumpTable, str], used: set[MIJumpTable]
+) -> str | None:
+    """The label of the table `op` names, which its anchor makes the one
+    user of (aarch64/isel/jump_tables.py), or None for an address nothing
+    reads, left behind by a BR that went away with its table."""
+    table = op.props(JumpTableDestProperties).table.table
+    if table not in labels and not op.results[0].uses:
+        return None
+    assert table is not None and table in labels, "table of another function"
+    assert table not in used, "a second anchor for one jump table"
+    used.add(table)
+    return labels[table]
 
 
 def _jump_table_dest(op: Operation, format: AssemblyFormat, table: str) -> str:
@@ -490,6 +509,10 @@ def aarch64_emit_function(
         block: (format.private_label(f"JTI{function_number}_{n}"), table)
         for n, (block, table) in enumerate(jump_tables(function))
     }
+    # The table each JUMP_TABLE_DEST names, wherever it went, and those
+    # whose anchor has been emitted, which a table has one of.
+    labels_of = {table: label for label, table in tables.values()}
+    used: set[MIJumpTable] = set()
     text_section = ".text"
     table_section = format.constant_section
     lsda_section = lsda.section
@@ -612,7 +635,8 @@ def aarch64_emit_function(
                 )
                 asm_index += 1
             elif is_jump_table_dest(op):
-                out.write(_jump_table_dest(op, format, tables[block][0]))
+                if (label := _table_label(op, labels_of, used)) is not None:
+                    out.write(_jump_table_dest(op, format, label))
             elif plan is not None and op.has_trait(IS_CALL):
                 begin = labels[block] + f"_call{index}"
                 end = begin + "_end"

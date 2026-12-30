@@ -1,0 +1,379 @@
+// RUN: --start-after=aarch64.placement.aarch64_place_operations --asm=body --check-regalloc --verify-each
+// The address of the second table (jt(1)) moved into the block that ends in
+// the BR of the first: each JUMP_TABLE_DEST takes the label of the table it
+// names, not of its block.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @two_switches(i32, i32)
+declare i32 @g(i32 noundef)
+}
+g = import generic
+a = import aarch64
+func @two_switches {
+  ^entry(%0:state, %1:a.x0<sub_32>, %2:a.x1<sub_32>, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+    %17:state = g.frame_setup %0:state
+    %18:state = a.stack_store [stack] %14:a.lr, %17:state
+    %19:a.gpr64<sub_32>, %20:a.nzcv = a.SUBSWri [9, 0] %1:a.gpr64sp<sub_32>
+    a.Bcc [8, probabilities=(0x40000000, 0x40000000)] %20:a.nzcv
+    > ^entry_bb24
+    > ^bb1 %18
+  ^entry_bb24:
+    %21:a.gpr64<sub_32> = a.MOVNWi [0, 0]
+    a.B
+    > ^bb24 %18, %21
+  ^bb1(%22:state):
+    %23:a.gpr64<sub_32> = a.ORRWrs [0] %16:a.xzr<sub_32>, %1:a.gpr64<sub_32>
+    %101:a.gpr64<early_clobber>, %102:a.gpr64<early_clobber> = a.JUMP_TABLE_DEST64 [jt(1)] %23:a.gpr64
+    %24:a.gpr64<early_clobber>, %25:a.gpr64<early_clobber> = a.JUMP_TABLE_DEST64 [jt(0)] %23:a.gpr64
+    a.BR [probabilities=(0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd)] %24:a.gpr64
+    > ^bb2 %22
+    > ^bb3 %22
+    > ^bb4 %22
+    > ^bb5 %22
+    > ^bb6 %22
+    > ^bb7 %22
+    > ^bb8 %22
+    > ^bb9 %22
+    > ^bb10 %22
+    > ^bb11 %22
+  ^bb2(%26:state):
+    %27:a.gpr64<sub_32> = a.UBFMWri [31, 30] %2:a.gpr64<sub_32>
+    %28:state, %29:a.lr, %30:a.x0<sub_32> = a.BL [@g] %26:state, %27:a.x0<sub_32>
+    a.B
+    > ^bb13 %28, %30
+  ^bb3(%31:state):
+    %32:a.gpr64<sub_32> = a.ADDWrs [2] %2:a.gpr64<sub_32>, %2:a.gpr64<sub_32>
+    %33:state, %34:a.lr, %35:a.x0<sub_32> = a.BL [@g] %31:state, %32:a.x0<sub_32>
+    %36:a.gpr64<sub_32> = a.MOVZWi [11, 0]
+    %37:a.gpr64<sub_32> = a.EORWrs [0] %35:a.gpr64<sub_32>, %36:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %33, %37
+  ^bb4(%38:state):
+    %39:a.gpr64<sub_32> = a.UBFMWri [29, 28] %2:a.gpr64<sub_32>
+    %40:state, %41:a.lr, %42:a.x0<sub_32> = a.BL [@g] %38:state, %39:a.x0<sub_32>
+    %43:a.gpr64<sub_32> = a.MOVZWi [22, 0]
+    %44:a.gpr64<sub_32> = a.EORWrs [0] %42:a.gpr64<sub_32>, %43:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %40, %44
+  ^bb5(%45:state):
+    %46:a.gpr64<sub_32> = a.UBFMWri [30, 29] %2:a.gpr64<sub_32>
+    %47:state, %48:a.lr, %49:a.x0<sub_32> = a.BL [@g] %45:state, %46:a.x0<sub_32>
+    %50:a.gpr64<sub_32> = a.MOVZWi [33, 0]
+    %51:a.gpr64<sub_32> = a.EORWrs [0] %49:a.gpr64<sub_32>, %50:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %47, %51
+  ^bb6(%52:state):
+    %53:a.gpr64<sub_32> = a.UBFMWri [29, 28] %2:a.gpr64<sub_32>
+    %54:a.gpr64<sub_32> = a.SUBWrs [0] %53:a.gpr64<sub_32>, %2:a.gpr64<sub_32>
+    %55:state, %56:a.lr, %57:a.x0<sub_32> = a.BL [@g] %52:state, %54:a.x0<sub_32>
+    %58:a.gpr64<sub_32> = a.MOVZWi [44, 0]
+    %59:a.gpr64<sub_32> = a.EORWrs [0] %57:a.gpr64<sub_32>, %58:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %55, %59
+  ^bb7(%60:state):
+    %61:a.gpr64<sub_32> = a.ADDWrs [1] %2:a.gpr64<sub_32>, %2:a.gpr64<sub_32>
+    %62:state, %63:a.lr, %64:a.x0<sub_32> = a.BL [@g] %60:state, %61:a.x0<sub_32>
+    %65:a.gpr64<sub_32> = a.MOVZWi [55, 0]
+    %66:a.gpr64<sub_32> = a.EORWrs [0] %64:a.gpr64<sub_32>, %65:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %62, %66
+  ^bb8(%67:state):
+    %68:a.gpr64<sub_32> = a.ADDWrs [1] %2:a.gpr64<sub_32>, %2:a.gpr64<sub_32>
+    %69:a.gpr64<sub_32> = a.UBFMWri [31, 30] %68:a.gpr64<sub_32>
+    %70:state, %71:a.lr, %72:a.x0<sub_32> = a.BL [@g] %67:state, %69:a.x0<sub_32>
+    %73:a.gpr64<sub_32> = a.MOVZWi [66, 0]
+    %74:a.gpr64<sub_32> = a.EORWrs [0] %72:a.gpr64<sub_32>, %73:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %70, %74
+  ^bb9(%75:state):
+    %76:a.gpr64<sub_32> = a.UBFMWri [31, 30] %2:a.gpr64<sub_32>
+    %77:state, %78:a.lr, %79:a.x0<sub_32> = a.BL [@g] %75:state, %76:a.x0<sub_32>
+    %80:a.gpr64<sub_32> = a.MOVZWi [77, 0]
+    %81:a.gpr64<sub_32> = a.EORWrs [0] %79:a.gpr64<sub_32>, %80:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %77, %81
+  ^bb10(%82:state):
+    %83:a.gpr64<sub_32> = a.ADDWrs [2] %2:a.gpr64<sub_32>, %2:a.gpr64<sub_32>
+    %84:state, %85:a.lr, %86:a.x0<sub_32> = a.BL [@g] %82:state, %83:a.x0<sub_32>
+    %87:a.gpr64<sub_32> = a.MOVZWi [88, 0]
+    %88:a.gpr64<sub_32> = a.EORWrs [0] %86:a.gpr64<sub_32>, %87:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %84, %88
+  ^bb11(%89:state):
+    %90:a.gpr64<sub_32> = a.UBFMWri [29, 28] %2:a.gpr64<sub_32>
+    %91:state, %92:a.lr, %93:a.x0<sub_32> = a.BL [@g] %89:state, %90:a.x0<sub_32>
+    %94:a.gpr64<sub_32> = a.MOVZWi [99, 0]
+    %95:a.gpr64<sub_32> = a.EORWrs [0] %93:a.gpr64<sub_32>, %94:a.gpr64<sub_32>
+    a.B
+    > ^bb13 %91, %95
+  ^bb13(%96:state, %97:a.gpr64<sub_32>):
+    %98:state, %99:a.lr, %100:a.x0<sub_32> = a.BL [@g] %96:state, %97:a.x0<sub_32>
+    %103:a.gpr64<sub_32> = a.ADDWrs [0] %100:a.gpr64<sub_32>, %97:a.gpr64<sub_32>
+    a.BR [probabilities=(0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd, 0x0ccccccd)] %101:a.gpr64
+    > ^bb14 %98
+    > ^bb15 %98
+    > ^bb16 %98
+    > ^bb17 %98
+    > ^bb18 %98
+    > ^bb19 %98
+    > ^bb20 %98
+    > ^bb21 %98
+    > ^bb22 %98
+    > ^bb23 %98
+  ^bb14(%104:state):
+    %105:a.gpr64<sub_32> = a.ADDWrs [1] %103:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %106:state, %107:a.lr, %108:a.x0<sub_32> = a.BL [@g] %104:state, %105:a.x0<sub_32>
+    a.B
+    > ^bb24 %106, %108
+  ^bb15(%109:state):
+    %110:a.gpr64<sub_32> = a.UBFMWri [29, 28] %103:a.gpr64<sub_32>
+    %111:state, %112:a.lr, %113:a.x0<sub_32> = a.BL [@g] %109:state, %110:a.x0<sub_32>
+    %114:a.gpr64sp<sub_32> = a.SUBWri [13, 0] %113:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %111, %114
+  ^bb16(%115:state):
+    %116:a.gpr64<sub_32> = a.UBFMWri [30, 29] %103:a.gpr64<sub_32>
+    %117:state, %118:a.lr, %119:a.x0<sub_32> = a.BL [@g] %115:state, %116:a.x0<sub_32>
+    %120:a.gpr64sp<sub_32> = a.SUBWri [26, 0] %119:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %117, %120
+  ^bb17(%121:state):
+    %122:a.gpr64<sub_32> = a.ADDWrs [3] %103:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %123:state, %124:a.lr, %125:a.x0<sub_32> = a.BL [@g] %121:state, %122:a.x0<sub_32>
+    %126:a.gpr64sp<sub_32> = a.SUBWri [39, 0] %125:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %123, %126
+  ^bb18(%127:state):
+    %128:a.gpr64<sub_32> = a.ADDWrs [2] %103:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %129:state, %130:a.lr, %131:a.x0<sub_32> = a.BL [@g] %127:state, %128:a.x0<sub_32>
+    %132:a.gpr64sp<sub_32> = a.SUBWri [52, 0] %131:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %129, %132
+  ^bb19(%133:state):
+    %134:a.gpr64<sub_32> = a.ADDWrs [2] %103:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %135:a.gpr64<sub_32> = a.UBFMWri [31, 30] %134:a.gpr64<sub_32>
+    %136:state, %137:a.lr, %138:a.x0<sub_32> = a.BL [@g] %133:state, %135:a.x0<sub_32>
+    %139:a.gpr64sp<sub_32> = a.SUBWri [65, 0] %138:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %136, %139
+  ^bb20(%140:state):
+    %141:a.gpr64<sub_32> = a.ADDWrs [1] %103:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %142:a.gpr64<sub_32> = a.UBFMWri [31, 30] %141:a.gpr64<sub_32>
+    %143:state, %144:a.lr, %145:a.x0<sub_32> = a.BL [@g] %140:state, %142:a.x0<sub_32>
+    %146:a.gpr64sp<sub_32> = a.SUBWri [78, 0] %145:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %143, %146
+  ^bb21(%147:state):
+    %148:a.gpr64<sub_32> = a.ADDWrs [2] %103:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %149:a.gpr64<sub_32> = a.ADDWrs [1] %103:a.gpr64<sub_32>, %148:a.gpr64<sub_32>
+    %150:state, %151:a.lr, %152:a.x0<sub_32> = a.BL [@g] %147:state, %149:a.x0<sub_32>
+    %153:a.gpr64sp<sub_32> = a.SUBWri [91, 0] %152:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %150, %153
+  ^bb22(%154:state):
+    %155:a.gpr64<sub_32> = a.UBFMWri [29, 28] %103:a.gpr64<sub_32>
+    %156:a.gpr64<sub_32> = a.SUBWrs [0] %155:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %157:state, %158:a.lr, %159:a.x0<sub_32> = a.BL [@g] %154:state, %156:a.x0<sub_32>
+    %160:a.gpr64sp<sub_32> = a.SUBWri [104, 0] %159:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %157, %160
+  ^bb23(%161:state):
+    %162:a.gpr64<sub_32> = a.ADDWrs [1] %103:a.gpr64<sub_32>, %103:a.gpr64<sub_32>
+    %163:state, %164:a.lr, %165:a.x0<sub_32> = a.BL [@g] %161:state, %162:a.x0<sub_32>
+    %166:a.gpr64sp<sub_32> = a.SUBWri [117, 0] %165:a.gpr64sp<sub_32>
+    a.B
+    > ^bb24 %163, %166
+  ^bb24(%167:state, %168:a.gpr64<sub_32>):
+    %169:a.lr, %170:state = a.stack_load [stack] %167:state
+    a.RET %169:a.lr
+    > ^exit %170, %168, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %169, %15
+  ^exit(%171:state, %172:a.x0<sub_32>, %173:a.x19, %174:a.x20, %175:a.x21, %176:a.x22, %177:a.x23, %178:a.x24, %179:a.x25, %180:a.x26, %181:a.x27, %182:a.x28, %183:a.fp, %184:a.lr, %185:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+  jump_tables {
+    0: ^bb1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+    1: ^bb13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+  }
+}
+// ```output
+// two_switches:
+// 	.cfi_startproc
+// 	cmp	w0, #9
+// 	b.hi	.LBB0_2
+// 	stp	x29, x30, [sp, #-48]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w19, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	mov	w0, w0
+// 	adrp	x19, .LJTI0_1
+// 	add	x19, x19, :lo12:.LJTI0_1
+// 	ldrsw	x2, [x19, x0, lsl #2]
+// .LJTI0_1_anchor:
+// 	adr	x19, .LJTI0_1_anchor
+// 	add	x19, x19, x2
+// 	str	x19, [sp, #32]
+// 	adrp	x2, .LJTI0_0
+// 	add	x2, x2, :lo12:.LJTI0_0
+// 	ldrsw	x3, [x2, x0, lsl #2]
+// .LJTI0_0_anchor:
+// 	adr	x2, .LJTI0_0_anchor
+// 	add	x2, x2, x3
+// 	br	x2
+// .LBB0_2:
+// 	movn	w0, #0
+// 	ret
+// .LBB0_3:
+// 	ubfm	w0, w1, #31, #30
+// 	bl	g
+// 	mov	w19, w0
+// 	b	.LBB0_13
+// .LBB0_4:
+// 	add	w0, w1, w1, lsl #2
+// 	bl	g
+// 	movz	w1, #11
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_5:
+// 	ubfm	w0, w1, #29, #28
+// 	bl	g
+// 	movz	w1, #22
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_6:
+// 	ubfm	w0, w1, #30, #29
+// 	bl	g
+// 	movz	w1, #33
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_7:
+// 	ubfm	w0, w1, #29, #28
+// 	sub	w0, w0, w1
+// 	bl	g
+// 	movz	w1, #44
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_8:
+// 	add	w0, w1, w1, lsl #1
+// 	bl	g
+// 	movz	w1, #55
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_9:
+// 	add	w1, w1, w1, lsl #1
+// 	ubfm	w0, w1, #31, #30
+// 	bl	g
+// 	movz	w1, #66
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_10:
+// 	ubfm	w0, w1, #31, #30
+// 	bl	g
+// 	movz	w1, #77
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_11:
+// 	add	w0, w1, w1, lsl #2
+// 	bl	g
+// 	movz	w1, #88
+// 	eor	w19, w0, w1
+// 	b	.LBB0_13
+// .LBB0_12:
+// 	ubfm	w0, w1, #29, #28
+// 	bl	g
+// 	movz	w1, #99
+// 	eor	w19, w0, w1
+// .LBB0_13:
+// 	mov	w0, w19
+// 	bl	g
+// 	add	w0, w0, w19
+// 	ldr	x1, [sp, #32]
+// 	br	x1
+// .LBB0_14:
+// 	add	w0, w0, w0, lsl #1
+// 	bl	g
+// 	sub	w0, w0, #117
+// .LBB0_15:
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// .LBB0_16:
+// 	ret
+// .LBB0_17:
+// 	add	w0, w0, w0, lsl #1
+// 	bl	g
+// 	b	.LBB0_15
+// .LBB0_18:
+// 	ubfm	w0, w0, #29, #28
+// 	bl	g
+// 	sub	w0, w0, #13
+// 	b	.LBB0_15
+// .LBB0_19:
+// 	ubfm	w0, w0, #30, #29
+// 	bl	g
+// 	sub	w0, w0, #26
+// 	b	.LBB0_15
+// .LBB0_20:
+// 	add	w0, w0, w0, lsl #3
+// 	bl	g
+// 	sub	w0, w0, #39
+// 	b	.LBB0_15
+// .LBB0_21:
+// 	add	w0, w0, w0, lsl #2
+// 	bl	g
+// 	sub	w0, w0, #52
+// 	b	.LBB0_15
+// .LBB0_22:
+// 	add	w0, w0, w0, lsl #2
+// 	ubfm	w0, w0, #31, #30
+// 	bl	g
+// 	sub	w0, w0, #65
+// 	b	.LBB0_15
+// .LBB0_23:
+// 	add	w0, w0, w0, lsl #1
+// 	ubfm	w0, w0, #31, #30
+// 	bl	g
+// 	sub	w0, w0, #78
+// 	b	.LBB0_15
+// .LBB0_24:
+// 	add	w1, w0, w0, lsl #2
+// 	add	w0, w0, w1, lsl #1
+// 	bl	g
+// 	sub	w0, w0, #91
+// 	b	.LBB0_15
+// .LBB0_25:
+// 	ubfm	w1, w0, #29, #28
+// 	sub	w0, w1, w0
+// 	bl	g
+// 	sub	w0, w0, #104
+// 	b	.LBB0_15
+// 	.cfi_endproc
+// .section	.rodata
+// 	.p2align	2, 0x0
+// .LJTI0_0:
+// 	.word	.LBB0_3-.LJTI0_0_anchor
+// 	.word	.LBB0_4-.LJTI0_0_anchor
+// 	.word	.LBB0_5-.LJTI0_0_anchor
+// 	.word	.LBB0_6-.LJTI0_0_anchor
+// 	.word	.LBB0_7-.LJTI0_0_anchor
+// 	.word	.LBB0_8-.LJTI0_0_anchor
+// 	.word	.LBB0_9-.LJTI0_0_anchor
+// 	.word	.LBB0_10-.LJTI0_0_anchor
+// 	.word	.LBB0_11-.LJTI0_0_anchor
+// 	.word	.LBB0_12-.LJTI0_0_anchor
+// 	.p2align	2, 0x0
+// .LJTI0_1:
+// 	.word	.LBB0_17-.LJTI0_1_anchor
+// 	.word	.LBB0_18-.LJTI0_1_anchor
+// 	.word	.LBB0_19-.LJTI0_1_anchor
+// 	.word	.LBB0_20-.LJTI0_1_anchor
+// 	.word	.LBB0_21-.LJTI0_1_anchor
+// 	.word	.LBB0_22-.LJTI0_1_anchor
+// 	.word	.LBB0_23-.LJTI0_1_anchor
+// 	.word	.LBB0_24-.LJTI0_1_anchor
+// 	.word	.LBB0_25-.LJTI0_1_anchor
+// 	.word	.LBB0_14-.LJTI0_1_anchor
+// ```

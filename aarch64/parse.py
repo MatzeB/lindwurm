@@ -24,7 +24,17 @@ from mir.registers import Register, RegisterClass
 from mir.returns_twice import ABNORMAL_DISPATCH
 from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
-from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET, QuotedName
+from mir_parse.scan import (
+    AT,
+    COMMA,
+    GREATER,
+    LBRACKET,
+    LESS,
+    LPAREN,
+    RBRACKET,
+    RPAREN,
+    QuotedName,
+)
 
 from .calls import (
     BL,
@@ -47,7 +57,7 @@ from .inline_asm import (
     restore_ties,
 )
 from .instruction_lists import INLINE_ASM, TLS_LENGTHS
-from .isel.jump_tables import JUMP_TABLE_DESTS
+from .isel.jump_tables import JUMP_TABLE_DESTS, JumpTableDestProperties
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import (
     ImmediateOperand,
@@ -191,6 +201,8 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
             )
         )
         return props
+    if name.properties_type is JumpTableDestProperties:
+        return _jump_table_dest(parse)
     values: dict[str, int | PageReference] = {}
     for spec in name.operands_results:
         if isinstance(
@@ -243,6 +255,27 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
                     raise parse.fail("expected alignment or volatile")
         parse.expect(RBRACKET)
     return name.properties_type(**values)
+
+
+def _jump_table_dest(parse: Parser) -> JumpTableDestProperties:
+    """`[jt(N)]`, the table resolved once the function's `jump_tables` is
+    read."""
+    parse.expect(LBRACKET)
+    if parse.expect_name("jt") != "jt":
+        raise parse.fail("expected jt(N)")
+    parse.expect(LPAREN)
+    number = parse.expect_number("a jump-table ID")
+    parse.expect(RPAREN)
+    parse.expect(RBRACKET)
+    props = JumpTableDestProperties()
+    parse.defer(lambda: _resolve_table(parse, props, number))
+    return props
+
+
+def _resolve_table(parse: Parser, props: JumpTableDestProperties, number: int) -> None:
+    if number not in parse.jump_tables:
+        raise parse.fail(f"unknown jump table {number}")
+    props.table.table = parse.jump_tables[number]
 
 
 def finish_operation(parse: Parser, op: Operation) -> None:
