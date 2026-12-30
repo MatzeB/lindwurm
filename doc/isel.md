@@ -1740,6 +1740,14 @@ existing ordinary callee and normal/unwind edge representation. Inline assembly
 invokes remain unsupported. There is no generic `I_CallBr` or standalone
 inline-assembly callee-value operation.
 
+`isel/inline_asm.py` reads the LLVM constraint syntax at selection.
+Each alternative column binds the whole operation. The parser keeps output
+and indirect markers, ties, early clobbers and label operands together.
+The target resolves names, clobbers and constraint letters, then scores
+each feasible column. The first minimum wins. The same module expands
+templates at emission with the target's operand printer, comment string
+and private symbol prefix.
+
 ## Registered rewrites
 
 `isel/rewrite.py:Rewrites` dispatches unscheduled generic MIR by operation

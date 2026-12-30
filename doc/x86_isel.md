@@ -679,7 +679,7 @@ the call's arguments in order:
 | `r\|m`, `x\|m`, `=*r\|m,0` | alternatives chosen together for all operands |
 
 A comma between alternatives in a source constraint becomes a bar in
-LLVM IR. Selection tries one column at a time, repeating each leading
+LLVM IR. `isel/inline_asm.py` tries one column at a time, repeating each leading
 modifier across its row. All rows have the same length except ties,
 labels and clobbers, which do not choose. A read-write output (`+` in
 the source) comes with a matching input. The tie of `=*r|m,0` names

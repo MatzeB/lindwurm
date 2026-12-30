@@ -34,7 +34,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from ir.ir import TERMINATOR, OperationName
-from llvm_ir.keywords import decode_keyword
+from isel import inline_asm as syntax
 from mir.mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
@@ -400,30 +400,8 @@ class InlineAsmOperandError(InlineAsmRefusedError):
     register without a high byte."""
 
 
-@dataclass(slots=True)
-class Constraint:
-    """One comma-separated entry of LLVM's constraint string."""
-
-    output: bool = False
-    indirect: bool = False
-    early_clobber: bool = False
-    # A digit: the output this input shares a register with.
-    tied: int | None = None
-    # `{ax}`, or a letter naming one register such as `a`.
-    register: Register | None = None
-    codes: str = ""
-    symbolic: bool = False
-    condition: CCODE | None = None
-    # `!i`: an indirect destination of `callbr`, which takes no argument.
-    label: bool = False
-    memory_alternative: bool = False
-
-
-@dataclass(slots=True)
-class Constraints:
-    operands: list[Constraint] = field(default_factory=list)
-    clobbers: RegisterUnits = 0
-    memory_clobber: bool = False
+type Constraint = syntax.Constraint[CCODE]
+type Constraints = syntax.Constraints[CCODE]
 
 
 _LETTER_REGISTERS = {
@@ -508,134 +486,57 @@ def _clobber(name: str) -> RegisterUnits:
     return register_named(lowered).register_units
 
 
+def _codes(result: Constraints, constraint: Constraint, rest: str, entry: str) -> None:
+    if rest == "^Ws" and not (
+        constraint.output or constraint.indirect or constraint.early_clobber
+    ):
+        constraint.symbolic = True
+        return
+    if rest == "^Yk":
+        constraint.codes = rest
+        return
+    if "|" in rest or rest.startswith(("^", "!")):
+        raise InlineAsmError(f"inline asm constraint {entry}")
+    if rest.startswith("{@cc") and rest.endswith("}"):
+        condition = _FLAG_CONDITIONS.get(rest[4:-1])
+        if (
+            condition is None
+            or not constraint.output
+            or constraint.indirect
+            or constraint.early_clobber
+        ):
+            raise InlineAsmError(f"inline asm flag output constraint {entry}")
+        constraint.condition = condition
+        result.clobbers |= R_EFLAGS.register_units
+    elif len(rest) == 1 and rest in _LETTER_REGISTERS:
+        constraint.register = register_named(_LETTER_REGISTERS[rest])
+    elif rest in ("p", "ip", "pi"):
+        if constraint.output or constraint.indirect:
+            raise InlineAsmError(f"inline asm address constraint {entry}")
+        constraint.codes = rest
+    elif rest and all(
+        code in _REGISTER_CODES | _MEMORY_CODES | _IMMEDIATE_CODES | _VECTOR_CODES
+        for code in rest
+    ):
+        constraint.codes = rest
+    else:
+        raise InlineAsmError(f"inline asm constraint {entry}")
+
+
+_PARSER = syntax.ConstraintParser[CCODE](
+    InlineAsmError, register_named, _clobber, _codes
+)
+
+
+def _naked_cost(column: Constraints) -> None:
+    if not all(allows_immediate(c) for c in column.operands):
+        raise InlineAsmError("naked inline asm requires immediate inputs")
+
+
 def parse_constraints(
     raw: bytes, score: Callable[[Constraints], int] | None = None
 ) -> Constraints:
-    """Pick one column for the whole asm before building any operands.
-
-    Each column is an ordinary constraint string. A rejected code or
-    binding rules out just that column. A strict improvement keeps the
-    first on ties. Naked bodies can only use immediate inputs.
-    """
-    text = decode_keyword(raw, "inline asm constraint string")
-    if "|" not in text:
-        return _parse_column(text)
-    entries = text.split(",")
-    count = next(entry.count("|") + 1 for entry in entries if "|" in entry)
-    columns: list[list[str]] = [[] for _ in range(count)]
-    for entry in entries:
-        rest = entry.lstrip("=+&*%")
-        prefix = entry[: len(entry) - len(rest)]
-        codes = rest.split("|")
-        if rest.isdigit() or rest.startswith(("~", "!")):
-            codes = [rest] * count
-        if len(codes) != count:
-            raise InlineAsmError(
-                f"inline asm constraint '{entry}' has {len(codes)} alternatives, "
-                f"expected {count} in '{text}'"
-            )
-        for column, code in zip(columns, codes, strict=True):
-            column.append(prefix + code)
-
-    best: tuple[int, Constraints, list[str]] | None = None
-    errors: list[str] = []
-    for column in columns:
-        try:
-            candidate = _parse_column(",".join(column))
-            if score is None:
-                if not all(allows_immediate(c) for c in candidate.operands):
-                    raise InlineAsmError("naked inline asm requires immediate inputs")
-                return candidate
-            cost = score(candidate)
-        except InlineAsmError as error:
-            errors.append(str(error))
-            continue
-        if best is None or cost < best[0]:
-            best = cost, candidate, column
-    if best is None:
-        raise InlineAsmError(
-            f"inline asm constraint '{text}' has no usable alternative: "
-            + "; ".join(dict.fromkeys(errors))
-        )
-    # A later spill may change this input alone only if the other
-    # bindings stay legal. Require identical rows everywhere else.
-    _, chosen, winner = best
-    for column in columns:
-        changes = [i for i, code in enumerate(column) if code != winner[i]]
-        if len(changes) == 1 and column[changes[0]].lstrip("%") == "m":
-            # Two independent switches might not exist together.
-            operand = sum(not row.startswith("~") for row in column[: changes[0]])
-            chosen.operands[operand].memory_alternative = True
-            break
-    return chosen
-
-
-def _parse_column(text: str) -> Constraints:
-    result = Constraints()
-    if not text:
-        return result
-    for entry in text.split(","):
-        if entry.startswith("~"):
-            if not (entry.startswith("~{") and entry.endswith("}")):
-                raise InlineAsmError(f"inline asm clobber {entry}")
-            result.memory_clobber |= entry[2:-1].lower() == "memory"
-            result.clobbers |= _clobber(entry[2:-1])
-            continue
-        rest = entry.lstrip("=+&*%")
-        prefix = entry[: len(entry) - len(rest)]
-        constraint = Constraint(
-            output="=" in prefix or "+" in prefix,
-            early_clobber="&" in prefix,
-            indirect="*" in prefix,
-        )
-        if rest == "!i" and not (
-            constraint.output or constraint.indirect or constraint.early_clobber
-        ):
-            constraint.label = True
-            result.operands.append(constraint)
-            continue
-        if rest == "^Ws" and not (
-            constraint.output or constraint.indirect or constraint.early_clobber
-        ):
-            constraint.symbolic = True
-            result.operands.append(constraint)
-            continue
-        if rest == "^Yk":
-            constraint.codes = rest
-            result.operands.append(constraint)
-            continue
-        if "|" in rest or rest.startswith(("^", "!")):
-            raise InlineAsmError(f"inline asm constraint {entry}")
-        if rest.startswith("{@cc") and rest.endswith("}"):
-            condition = _FLAG_CONDITIONS.get(rest[4:-1])
-            if (
-                condition is None
-                or not constraint.output
-                or constraint.indirect
-                or constraint.early_clobber
-            ):
-                raise InlineAsmError(f"inline asm flag output constraint {entry}")
-            constraint.condition = condition
-            result.clobbers |= R_EFLAGS.register_units
-        elif rest.startswith("{") and rest.endswith("}"):
-            constraint.register = register_named(rest[1:-1])
-        elif rest.isdigit():
-            constraint.tied = int(rest)
-        elif len(rest) == 1 and rest in _LETTER_REGISTERS:
-            constraint.register = register_named(_LETTER_REGISTERS[rest])
-        elif rest in ("p", "ip", "pi"):
-            if constraint.output or constraint.indirect:
-                raise InlineAsmError(f"inline asm address constraint {entry}")
-            constraint.codes = rest
-        elif rest and all(
-            code in _REGISTER_CODES | _MEMORY_CODES | _IMMEDIATE_CODES | _VECTOR_CODES
-            for code in rest
-        ):
-            constraint.codes = rest
-        else:
-            raise InlineAsmError(f"inline asm constraint {entry}")
-        result.operands.append(constraint)
-    return result
+    return _PARSER.parse(raw, _naked_cost if score is None else score)
 
 
 def allows_register(constraint: Constraint) -> bool:
@@ -653,9 +554,6 @@ def allows_memory(constraint: Constraint) -> bool:
 def allows_immediate(constraint: Constraint) -> bool:
     return any(code in _IMMEDIATE_CODES for code in constraint.codes)
 
-
-# `$N`, `${N}`, `${N:modifier}`, `${:name}`, `$$` and the dialect markers.
-_TEMPLATE = re.compile(r"\$(?:(\d+)|\{(\d*)(?::([a-zA-Z]+))?\}|(\$)|([(|)]))")
 
 _MODIFIER_SUB_REGISTERS = {
     "b": X86SubReg.sub_8bit,
@@ -713,7 +611,7 @@ def permits_memory(template: str, number: int) -> bool:
     """
     return not any(
         braced and int(braced) == number and modifier != ""
-        for _, braced, modifier, _, _ in _TEMPLATE.findall(template)
+        for _, braced, modifier, _, _ in syntax.TEMPLATE.findall(template)
     )
 
 
@@ -729,46 +627,19 @@ def format_inline_asm(
     An Intel template changes the assembler's dialect for its own lines.
     Generated instructions outside it always use AT&T syntax.
     """
-    pieces: list[str] = []
-    position = 0
-    selected = int(intel)
-    # Inside `$(att$|intel$)`: whether the text belongs to the second variant.
-    variant: int | None = None
-    for match in _TEMPLATE.finditer(template):
-        if variant is None or variant == selected:
-            pieces.append(template[position : match.start()])
-        position = match.end()
-        number, braced, modifier, dollar, marker = match.groups()
-        if marker is not None:
-            if marker == "(":
-                variant = 0
-            elif marker == "|":
-                variant = (variant or 0) + 1
-            else:
-                variant = None
-            continue
-        if variant is not None and variant != selected:
-            continue
-        if dollar is not None:
-            if not intel:
-                pieces.append("$")
-        elif number is not None:
-            pieces.append(operand(int(number), None))
-        elif braced:
-            pieces.append(operand(int(braced), modifier))
-        elif modifier == "uid":
-            pieces.append(str(unique_id))
-        elif modifier == "comment":
-            pieces.append("#")
-        elif modifier == "private":
-            pieces.append(".L")
-        else:
-            raise InlineAsmError(f"inline asm template ${{:{modifier}}}")
-    if variant is None or variant == selected:
-        pieces.append(template[position:])
+    text = syntax.expand_template(
+        template,
+        operand,
+        unique_id,
+        error=InlineAsmError,
+        comment="#",
+        private=".L",
+        variant_index=int(intel),
+        drop_dollar=intel,
+    )
     if intel:
         yield ".intel_syntax noprefix"
-    for line in "".join(pieces).split("\n"):
+    for line in text.split("\n"):
         line = line.strip()
         if line:
             yield line
