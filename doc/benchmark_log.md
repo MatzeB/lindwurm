@@ -49,6 +49,33 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-30 — Disjoint results across single calls on x86
+
+On 0033ce905, unroll ten triples of `a = f(i); b = s(); p(a,b)` and
+repeat ten million times. The three callees each do one instruction and
+return. In one version each i is constant, in the other the sum returned
+by p feeds the next f, including across the loop back edge. Compare our
+spill of a across s with replacing just its store and reload by copies
+through RBX, saving and restoring RBX once per ten triples in place of
+the stack adjustment. A reload into the fixed argument register of p
+would otherwise cost a copy, so exchanging saves no instructions.
+
+Median user cycles per triple on Zen 5, pinned to one core with its
+sibling idle, Haswell tuned for znver4. Twelve alternating rounds at each
+of four placements, 16 bytes apart, using perf. The last column gives
+the interquartile range of paired RBX changes against the stack.
+
+| Input | Stack | RBX | llc 23.1 -O2 | RBX change |
+| --- | ---: | ---: | ---: | ---: |
+| Independent | 12.0078 | 12.0078 | 12.4078 | -0.002% to +0.003% |
+| Chained | 12.0077 | 12.0079 | 12.4077 | -0.001% to +0.006% |
+
+llc also uses RBX but calls p and returns where we tail jump on the
+last triple. With six taken branches per triple the branch rate likely
+limits both variants. Zen 5 can rename stack reloads. Calls this dense
+hide the reload even on the chain. This says little about other code
+or CPUs. Skylake was not measured. Keep the local exchange cost.
+
 ## 2026-12-30 — Carrying AArch64 loop invariants
 
 On 3c9ef6049, carrying without cloning saved 892,808,929 instructions

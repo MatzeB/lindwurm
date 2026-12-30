@@ -708,6 +708,9 @@ region plan above, one home per value across the paths.
 
 ### The exchange by the reloads it saves, now the default
 
+For disjoint results each crossing one call, sharing one save did not
+pay on Zen 5 (doc/benchmark_log.md, 2026-12-30, "Disjoint results").
+
 The default exchange, measured as the experiment `call-exchange-local`,
 keeps call-exchange's pricing but counts as the benefit only the reloads
 after the calls of the call's own block, which every path through the call
