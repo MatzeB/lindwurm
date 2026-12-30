@@ -8,10 +8,11 @@ use llparse::debuginfo::dump::UnitContext;
 use llparse::debuginfo::dwarf::{AT, ATE, FORM, TAG};
 use llparse::debuginfo::emit::{EncodedUnit, SplitUnit, write_split_units, write_units};
 use llparse::debuginfo::reader::{AttributeValue, read_object, read_units};
-use llparse::debuginfo::verify::dump_object;
+use llparse::debuginfo::verify::{code_lines, dump_object};
 use llparse::driver::{self, Options, Selection};
 use llparse::hash::HashMap;
-use llparse::x86::debug_info::{X86DebugTarget, code_lines};
+use llparse::x86::debug_info::debug_target;
+use llparse::x86::policy::ObjectFormat;
 use std::path::{Path, PathBuf};
 
 fn python_test(path: &str) -> String {
@@ -261,7 +262,7 @@ fn hand_assembly(version: i128, unit: EncodedUnit, prologue: &str) -> String {
         &mut out,
         &mut [unit],
         version,
-        &X86DebugTarget { symbols: &names },
+        &debug_target(&names, ObjectFormat::Elf).unwrap(),
     );
     out.to_str().expect("ASCII assembly").to_string()
 }
@@ -459,7 +460,7 @@ fn split_assembly(version: i128) -> String {
             ranges: None,
         }],
         version,
-        &X86DebugTarget { symbols: &names },
+        &debug_target(&names, ObjectFormat::Elf).unwrap(),
     );
     out.to_str().expect("ASCII assembly").to_string()
 }
@@ -556,7 +557,7 @@ fn split_skeletons_have_separate_string_offsets() {
         &mut out,
         &mut units,
         5,
-        &X86DebugTarget { symbols: &symbols },
+        &debug_target(&symbols, ObjectFormat::Elf).unwrap(),
     );
     let Some(object) = assemble_object(out.to_str().unwrap(), "skeleton_strings") else {
         return;
@@ -742,4 +743,24 @@ fn class_members_are_complete() {
         let first_template = function.find("DW_TAG_template_type_parameter\n").unwrap();
         assert!(last_formal < first_template, "{function}");
     }
+}
+
+#[test]
+fn debug_sections_and_function_labels_depend_on_the_format() {
+    use llparse::debuginfo::target::DebugTarget;
+    let names = HashMap::default();
+    assert!(debug_target(&names, ObjectFormat::MachO).is_none());
+    assert!(debug_target(&names, ObjectFormat::Coff).is_none());
+    let elf = debug_target(&names, ObjectFormat::Elf).unwrap();
+    let (directive, op) = elf.thread_local_location(b"tls").unwrap();
+    assert_eq!(directive.as_bytes(), b".quad\ttls@DTPOFF");
+    assert_eq!(op, 0xe0);
+    assert_eq!(
+        code_lines("Lfunc_begin0:\nf:\nLfunc_end0:\n.section\t__DWARF,__debug_info\n.data\n"),
+        ["f:"]
+    );
+    assert_eq!(
+        code_lines(".Lfunc_begin0:\nf:\n.Lfunc_end0:\n.section\t.debug_info\n.data\n"),
+        ["f:", ".Lfunc_end0:"]
+    );
 }

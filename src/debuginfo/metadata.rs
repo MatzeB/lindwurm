@@ -200,6 +200,18 @@ pub fn debug_units(module: &Module) -> Vec<MetadataId> {
     units
 }
 
+/// Compile units whose emission kind asks for debug information.
+pub fn emitted_units(module: &Module) -> Vec<MetadataId> {
+    debug_units(module)
+        .into_iter()
+        .filter(|&unit| {
+            DI::new(module, unit)
+                .keyword("emissionKind")
+                .is_some_and(|kind| kind != "NoDebug")
+        })
+        .collect()
+}
+
 /// The keys and values of the `!llvm.module.flags` entries, `!{i32 behavior, !"name", value}`.
 /// They are read as they are, without the checks of [`Module::module_flags`]: those decode
 /// every flag, a call graph profile included, which is too much to do for each function.

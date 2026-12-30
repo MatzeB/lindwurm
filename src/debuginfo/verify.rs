@@ -333,3 +333,27 @@ pub fn dump_object(data: &[u8]) -> ByteString {
         .map(|line| bformat!("{}\n", line))
         .collect()
 }
+
+/// The lines of `assembly` that debug information must not change: all but `.file`,
+/// `.loc`, the function begin labels and the debug sections, which the module writer puts
+/// last (doc/debug_info.md, "Debug info must not change code").
+pub fn code_lines(assembly: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    for line in assembly.lines() {
+        if line.starts_with(".section\t.debug_") || line.starts_with(".section\t__DWARF,") {
+            break;
+        }
+        if line.starts_with("\t.file\t") || line.starts_with("\t.loc\t") {
+            continue;
+        }
+        if (line.starts_with(".Lfunc_begin")
+            || line.starts_with("Lfunc_begin")
+            || line.starts_with("Lfunc_end"))
+            && line.ends_with(':')
+        {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines
+}

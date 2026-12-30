@@ -464,6 +464,7 @@ pub static OP: Constants = Constants {
         ("call_frame_cfa", 0x9c),
         ("bit_piece", 0x9d),
         ("implicit_value", 0x9e),
+        ("form_tls_address", 0x9b),
         ("stack_value", 0x9f),
         ("addrx", 0xa1),
         ("constx", 0xa2),

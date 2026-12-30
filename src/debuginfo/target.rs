@@ -22,7 +22,6 @@ pub trait DebugTarget {
     fn address(&self, expression: &[u8]) -> ByteString;
     /// A 4-byte directive for the offset of `label` in the debug section `section`.
     fn section_offset(&self, label: &str, section: &str) -> String;
-    /// An address-sized directive for the offset of the thread-local `symbol` in its module's
-    /// block, or None where unsupported.
-    fn thread_local_offset(&self, symbol: &[u8]) -> Option<ByteString>;
+    /// The address-sized directive and DWARF operator locating a TLS variable, if supported.
+    fn thread_local_location(&self, symbol: &[u8]) -> Option<(ByteString, u8)>;
 }

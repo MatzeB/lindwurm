@@ -13,6 +13,7 @@ pub mod builder;
 pub mod die;
 pub mod dump;
 pub mod dwarf;
+pub mod elf;
 pub mod emit;
 pub mod leb128;
 pub mod md5;

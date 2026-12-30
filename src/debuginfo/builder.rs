@@ -1425,11 +1425,11 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                 .unwrap_or_default();
             let symbol = self.target.symbol(name);
             if data.properties().thread_local.is_some() {
-                let Some(offset) = self.target.thread_local_offset(&symbol) else {
+                let Some((offset, opcode)) = self.target.thread_local_location(&symbol) else {
                     continue;
                 };
                 parts.push(Part::ConstantOperation(offset));
-                parts.push(Part::Bytes(vec![OP.get("GNU_push_tls_address") as u8]));
+                parts.push(Part::Bytes(vec![opcode]));
             } else {
                 parts.push(Part::AddressOperation(symbol));
             }

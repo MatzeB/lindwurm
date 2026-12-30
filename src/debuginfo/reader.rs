@@ -169,6 +169,11 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
     if data.len() < 0x40 || &data[..4] != b"\x7fELF" || data[4] != 2 || data[5] != 1 {
         return fail("not a little-endian ELF64 object");
     }
+    let machine = read(data, 0x12, 2)?;
+    if machine != 62 {
+        // EM_X86_64
+        return fail(format!("unsupported ELF machine {machine}"));
+    }
     let shoff = read(data, 0x28, 8)? as usize;
     let shentsize = read(data, 0x3A, 2)? as usize;
     let shnum = read(data, 0x3C, 2)? as usize;

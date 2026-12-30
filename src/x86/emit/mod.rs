@@ -110,14 +110,22 @@ impl AsmWriter {
             if let Ok(format) = assembly_format(object_format) {
                 writer.global_names = data::GlobalNames::new(ir, format);
             }
-            if object_format == crate::x86::policy::ObjectFormat::Elf {
+            let units = crate::debuginfo::metadata::emitted_units(ir);
+            if !units.is_empty()
+                && crate::x86::debug_info::debug_target(
+                    &writer.global_names.symbols.names,
+                    object_format,
+                )
+                .is_some()
+            {
                 let split = split_dwarf_file.map(|name| name.as_bytes().to_vec());
-                match crate::debuginfo::module::ModuleDebug::create_split(
+                match crate::debuginfo::module::ModuleDebug::new(
                     ir,
+                    units,
                     split,
                     module.debug_files_md5.clone(),
                 ) {
-                    Ok(debug) => writer.debug = debug,
+                    Ok(debug) => writer.debug = Some(debug),
                     Err(error) => writer.debug_error = Some(error.0),
                 }
             }
@@ -380,9 +388,9 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         writer.use_ctors,
     )?;
     if let Some(debug) = &mut writer.debug {
-        let target = crate::x86::debug_info::X86DebugTarget {
-            symbols: &writer.global_names.symbols.names,
-        };
+        let target =
+            crate::x86::debug_info::debug_target(&writer.global_names.symbols.names, object_format)
+                .expect("debug writer has a target");
         debug.finish(&mut writer.out, ir, &target);
     }
     if let Some(names) = &writer.addrsig {

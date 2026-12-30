@@ -6,12 +6,13 @@
 //! sections at the end:
 //!
 //! ```text
-//! debug = ModuleDebug::create(module)?        // None without debug info
+//! units = emitted_units(module) // skip the writer if empty
+//! debug = ModuleDebug::new(module, units, None, None)?
 //! debug.begin_function(out, module, subprogram)   // .file, .loc at the entry
 //! debug.add_function(DebugFunction { .. })
 //! debug.finish(out, module, target)            // .debug_* sections
 //! // split DWARF: a skeleton unit here, the rest in `.dwo` sections
-//! debug = ModuleDebug::create_split(module, Some(b"a.dwo".to_vec()), None)?
+//! debug = ModuleDebug::new(module, units, Some(b"a.dwo".to_vec()), None)?
 //! ```
 //!
 //! It owns the file table: the assembler builds `.debug_line` from the `.file` directives
@@ -22,7 +23,7 @@ use super::dwarf::{AT, FORM, LNCT, TAG};
 use super::emit::{
     EncodedUnit, SplitUnit, asm_string, ranges_label, write_split_units, write_units,
 };
-use super::metadata::{DI, debug_units, dwarf_version, is_kind};
+use super::metadata::{DI, dwarf_version, is_kind};
 use super::target::DebugTarget;
 use crate::bytes::ByteString;
 use crate::hash::HashMap;
@@ -123,31 +124,14 @@ pub struct ModuleDebug {
 }
 
 impl ModuleDebug {
-    /// The debug information of a module with compile units to emit, None without.
-    pub fn create(module: &Module) -> Result<Option<Self>, UnsupportedDebugInfoError> {
-        Self::create_split(module, None, None)
-    }
-
-    /// As [`Self::create`], with split DWARF when `split_dwarf_file` names the `.dwo` file.
-    ///
-    /// `files_md5` is [`all_debug_files_md5`] of the module before its debug records were
-    /// detached, where the caller took it; else it is taken of `module`.
-    pub fn create_split(
+    /// Build the writer for the nonempty list of emitted units.
+    pub fn new(
         module: &Module,
+        units: Vec<MetadataId>,
         split_dwarf_file: Option<Vec<u8>>,
         files_md5: Option<Result<bool, UnsupportedDebugInfoError>>,
-    ) -> Result<Option<Self>, UnsupportedDebugInfoError> {
-        let units: Vec<MetadataId> = debug_units(module)
-            .into_iter()
-            .filter(|&unit| {
-                DI::new(module, unit)
-                    .keyword("emissionKind")
-                    .is_some_and(|kind| kind != "NoDebug")
-            })
-            .collect();
-        if units.is_empty() {
-            return Ok(None);
-        }
+    ) -> Result<Self, UnsupportedDebugInfoError> {
+        debug_assert!(!units.is_empty());
         let version = dwarf_version(module);
         if version != 4 && version != 5 {
             return Err(UnsupportedDebugInfoError(format!(
@@ -166,7 +150,7 @@ impl ModuleDebug {
             md5 = self::md5(module, DI::new(module, unit).node("file"))?.is_some();
         }
         let md5 = md5 && files_have_md5;
-        Ok(Some(Self {
+        Ok(Self {
             version,
             files: RefCell::new(FileTable {
                 version,
@@ -181,7 +165,7 @@ impl ModuleDebug {
             rows: 0,
             has_line_table: false,
             split_dwarf_file,
-        }))
+        })
     }
 
     // ------------------------------------------------------------ functions
