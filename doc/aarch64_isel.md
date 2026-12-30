@@ -57,9 +57,11 @@ without NEON, 16 stores for a copy or move and 32 for a set, expand into
 loads and stores of up to 8 bytes with an overlapping last chunk, through
 the shared `isel/lower_memops.py`. The rest become calls of the C library,
 volatile ones too, as LLVM calls the library for a volatile one it does
-not expand; under `strict-align` every one stays a call. With vector
-registers llc's stores cover 16 bytes and the limits double in bytes. The
-`.inline` variants stay refused.
+not expand; under `strict-align` every one stays a call. llc also expands
+a volatile one of constant size; the call is correct, only slower. With
+vector registers llc's stores cover 16 bytes and the limits double in
+bytes: revisit them with the vector work. The `.inline` variants stay
+refused.
 
 A frameless leaf uses the assembler's initial unwind rules for SP and
 LR. Emit `.cfi_startproc` and `.cfi_endproc` on both systems unless the
