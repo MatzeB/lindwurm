@@ -1520,8 +1520,8 @@ def _branch(ctx: Context, value: Value, source: Block) -> None:
     # A materialized i1 can have arbitrary bits above bit zero.
     if (
         not g.matches(value, ops.I_ICmp)
-        or len(value.uses) != 1
         or g.operation(value).block is not source
+        or not _condition_readers(value, source)
     ):
         _test_bit(ctx, value, 0, True)
     elif not _compare_branch(ctx, g.operation(value)):
@@ -1533,10 +1533,34 @@ def _flag_branch(ctx: Context, flags: Value, cond: int) -> None:
     add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
 
 
+def _condition_readers(value: Value, block: Block) -> bool:
+    """Whether every reader of `value` takes it as a condition in `block`:
+    the test of a select or the block's branch. Each then compares for
+    itself, as x86 does, where a CSET would leave every reader a test of
+    the boolean; `reuse_aarch64_flags` drops a compare NZCV still holds."""
+    for use in value.uses:
+        if not isinstance(use, OpOperand) or use.owner.block is not block:
+            return False
+        owner = use.owner
+        if owner.name is ops.I_Select:
+            test, lhs, rhs = g.data_inputs(owner)
+            if test is not value or lhs is value or rhs is value:
+                return False
+        elif owner is not block.terminator() or len(block.outs) != 2:
+            return False
+    return True
+
+
 def _local_condition(
     ctx: Context, value: Value, block: Block
 ) -> tuple[Value, int] | None:
     """Keep NZCV local and give it exactly one reader."""
+    if (
+        g.matches(value, ops.I_ICmp)
+        and g.operation(value).block is block
+        and _condition_readers(value, block)
+    ):
+        return _icmp(ctx, g.operation(value))
     if len(value.uses) != 1:
         return None
     if g.matches(value, ops.I_ICmp) and g.operation(value).block is block:

@@ -64,13 +64,11 @@ func @cond2 {
 // cond2:
 // 	.cfi_startproc
 // 	cmp	w0, w1
-// 	cset	w3, gt
-// 	cmp	w3, #0
-// 	csel	w4, w0, w1, ne
+// 	csel	w3, w0, w1, gt
 // 	cmp	w1, w2
-// 	csel	w4, w4, w2, lo
-// 	cmp	w3, #0
-// 	csel	w0, w4, w0, ne
+// 	csel	w3, w3, w2, lo
+// 	cmp	w0, w1
+// 	csel	w0, w3, w0, gt
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import KeysView
 from dataclasses import fields
 from typing import Protocol, cast
 
@@ -152,14 +153,64 @@ def _reuse(block: Block, index: int, cmp: Operation) -> bool:
     return False
 
 
+def _writes_flags(op: Operation) -> bool:
+    return bool(clobbered_register_units(op) & r.R_NZCV.register_units) or any(
+        isinstance(result.type, FixedRegisterResult)
+        and result.type.register is r.R_NZCV
+        for result in op.results
+    )
+
+
+def _repeat(
+    block: Block, index: int, cmp: Operation, removed: KeysView[Operation]
+) -> bool:
+    """Drop a compare equal to the one NZCV still holds, as selection
+    repeats a compare for each reader (`_condition_readers()`). Readers in
+    between keep the flags; a B.cond keeps its own compare beside it for
+    fusion."""
+    if cmp.results[0].uses or len(cmp.results) != 2:
+        return False
+    flags = cmp.results[1]
+    if not flags.uses or any(
+        not isinstance(use, OpOperand)
+        or use.owner.block is not block
+        or use.owner.name is i.I_Bcc
+        for use in flags.uses
+    ):
+        return False
+    for pos in range(index - 1, -1, -1):
+        op = block.operations[pos]
+        if op in removed or not _writes_flags(op):
+            continue
+        if (
+            op.name is not cmp.name
+            or len(op.results) != 2
+            or any(
+                a.value is not b.value
+                for a, b in zip(op.operands, cmp.operands, strict=True)
+            )
+            or any(
+                getattr(op.properties, f.name) != getattr(cmp.properties, f.name)
+                for f in fields(op.props(MIOperationProperties))
+                if f.init
+            )
+        ):
+            return False
+        replace_uses_with(flags, op.results[1])
+        return True
+    return False
+
+
 def reuse_aarch64_flags(function: MIFunction) -> None:
-    """Extend a local flag lifetime only across instructions independent of NZCV."""
+    """Extend a local flag lifetime only across instructions independent of
+    NZCV, or across readers of the flags a repeated compare would set."""
     assert function.has_property(SCHEDULED)
     for block in function.blocks:
-        removed = [
-            op
-            for k, op in enumerate(block.operations)
-            if op.name in _COMPARE and _reuse(block, k, op)
-        ]
+        removed: dict[Operation, None] = {}
+        for k, op in enumerate(block.operations):
+            if op.name in _COMPARE and (
+                _repeat(block, k, op, removed.keys()) or _reuse(block, k, op)
+            ):
+                removed[op] = None
         for op in removed:
             invalidate_operation(op)

@@ -57,9 +57,7 @@ func @flags_read {
 // 	.cfi_startproc
 // 	movz	w3, #7
 // 	cmp	w0, #5
-// 	cset	w0, eq
-// 	cmp	w0, #0
-// 	csel	w2, w2, w3, ne
+// 	csel	w2, w2, w3, eq
 // 	mov	w3, wzr
 // 	str	w2, [x1]
 // 	mov	w0, w3
