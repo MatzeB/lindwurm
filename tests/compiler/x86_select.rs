@@ -432,3 +432,34 @@ fn marked_calls_jump_from_frames_unless_they_pass_a_local() {
     assert_eq!(asm.matches("jmp\tfill@PLT").count(), 4, "{asm}");
     assert_eq!(asm.matches("callq\tread_first@PLT").count(), 2, "{asm}");
 }
+
+#[test]
+fn abnormal_edge_keeps_a_marked_call_in_the_frame() {
+    let source = r#"target triple = "x86_64-unknown-linux-gnu"
+declare i32 @vfork() returns_twice
+declare i32 @child(ptr, ptr)
+declare void @use(ptr)
+define i32 @spawn(ptr %path, ptr %argv) noinline {
+  %b = alloca [64 x i8]
+  call void @use(ptr %b)
+  %pid = call i32 @vfork() returns_twice
+  %z = icmp eq i32 %pid, 0
+  br i1 %z, label %c, label %p
+c:
+  %r = tail call i32 @child(ptr %path, ptr %argv)
+  ret i32 %r
+p:
+  ret i32 %pid
+}
+"#;
+    for (ir, transfer) in [
+        (source.to_owned(), "callq\tchild@PLT"),
+        (source.replace(" returns_twice", ""), "jmp\tchild@PLT"),
+    ] {
+        let asm = driver::compile_llvm(ir, &Options::default())
+            .unwrap()
+            .into_utf8()
+            .unwrap();
+        assert!(asm.contains(transfer), "{asm}");
+    }
+}
