@@ -194,8 +194,7 @@ func @sincos_sum {
 // 	leaq	8(%rsp), %rsi
 // 	callq	sincos@PLT
 // 	vmovsd	(%rsp), %xmm0
-// 	vmovsd	8(%rsp), %xmm1
-// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	8(%rsp), %xmm0, %xmm0
 // 	addq	$24, %rsp
 // 	retq
 // ```

@@ -225,7 +225,7 @@ def simplify_insertvalue(
         return aggregate
     # insertvalue.extract-roundtrip
     extract = producer(value, I_ExtractValue)
-    if extract is not None and _indices(extract.properties) == indices:
+    if extract is not None and _indices(extract) == indices:
         source = extract.operands[0].value
         if term_type(source) == term_type(aggregate):
             if is_poison(aggregate) or (
@@ -260,7 +260,7 @@ def simplify_extractvalue(
         if insertion is None or any(current is other for other in seen):
             break
         seen.append(current)
-        inserted = _indices(insertion.properties)
+        inserted = _indices(insertion)
         if inserted is None:
             break
         common = min(len(inserted), len(indices))
