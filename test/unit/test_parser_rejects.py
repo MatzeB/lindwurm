@@ -255,3 +255,33 @@ def test_invalid_implicit_unary_intrinsic(
     errors = _errors(f"define void @f() {{ call {call} ret void }}", capsys)
     assert len(errors) == 1
     assert "Invalid signature for @llvm." in errors[0]
+
+
+@pytest.mark.parametrize(
+    ("flag", "linkage", "rejected"),
+    [
+        ("SemanticInterposition", "", True),
+        ("SemanticInterposition", "dso_local", False),
+        ("SemanticInterposition", "hidden", False),
+        ("PIC Level", "", False),
+        ("PIC Level", "weak", True),
+        ("PIC Level", "linkonce", True),
+        ("PIC Level", "weak_odr", False),
+    ],
+)
+def test_interposable_alias_target(
+    flag: str, linkage: str, rejected: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    errors = _errors(
+        f"""
+        @a = global i32 5
+        @c = alias i32, ptr @b
+        @b = {linkage} alias i32, ptr @a
+        !llvm.module.flags = !{{!0}}
+        !0 = !{{i32 1, !"{flag}", i32 1}}
+    """,
+        capsys,
+    )
+    assert errors == (
+        ["Alias cannot point to an interposable alias: @c"] if rejected else []
+    )

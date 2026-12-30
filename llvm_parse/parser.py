@@ -4355,6 +4355,24 @@ class Parser:
                 at_token=False,
             )
         self._check_module_flags()
+        self._check_alias_targets()
+
+    def _check_alias_targets(self) -> None:
+        """Check direct alias targets after resolving forward references and
+        module flags. PIC alone does not imply semantic interposition."""
+        interposition = self._module.module_flag("SemanticInterposition")
+        for alias in self._module.globals:
+            if not isinstance(alias, GlobalAlias):
+                continue
+            target = alias.operands[GlobalAlias.OP_aliasee]
+            if isinstance(target, GlobalAlias) and (
+                target.linkage in (Linkage.WEAK_ANY, Linkage.LINKONCE_ANY)
+                or (interposition and not target.dso_local)
+            ):
+                self._error(
+                    f"Alias cannot point to an interposable alias: @{alias.name}",
+                    at_token=False,
+                )
 
     def _check_module_flags(self) -> None:
         """Reject a module flag key that `!llvm.module.flags` holds twice,
@@ -4580,8 +4598,8 @@ def parse(
     1.0 to i32)` to `i32 1065353216` while reading), and the attributes of
     ATTRIBUTE_WORDS keep their arguments as written. A word LLVM 23 knows as
     no attribute is rejected, as LLVM rejects it. Not all that LLVM's parser
-    checks is checked, and of what LLVM's verifier does only that a module
-    flag key appears once (`Require` entries aside): an attribute is not
+    checks is checked. The reader also checks module flag keys and direct
+    alias targets. Other verifier checks are incomplete. An attribute is not
     checked to apply where it stands, `uselistorder` compares its indexes
     with the uses of function-local values only, and a phi below a landing
     pad, or one naming a block that is not a predecessor, is read without
