@@ -5,6 +5,74 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Marked tail calls from functions with stack objects
+
+Rust b2c77bae5 takes ef3551209 ahead of the pin. A call marked `tail`
+can jump even if its caller has a frame. The pass still declines if an
+argument visibly derives from an alloca or the search exceeds 64 values.
+Rust 05776642e takes fd03ca7e8, looking past `llvm.lifetime.end` between
+the call and return. The test at 2b85078ee keeps the call on a path with
+an abnormal edge from a `returns_twice` call.
+
+Each sweep compares 14,476 files with the preceding compiler, starting
+at 30a070831. Instructions are assembly instructions and text bytes are
+executable sections assembled by LLVM 23. Positive deltas mean growth.
+
+| Target | Change | Files | Functions | New jumps | Instructions | Text bytes |
+|---|---|---:|---:|---:|---:|---:|
+| Haswell, Zen 4 tuning | Marked calls | 884 | 1574 | 4033 | +3613 | +13614 |
+| Haswell, Zen 4 tuning | Lifetime end | 67 | 91 | 110 | +35 | -8 |
+| Haswell, Zen 4 tuning | Both | 929 | 1665 | 4143 | +3648 | +13606 |
+| Default | Marked calls | 884 | 1574 | 4033 | +3544 | +12744 |
+| Default | Lifetime end | 67 | 91 | 110 | +35 | +248 |
+| Default | Both | 929 | 1665 | 4143 | +3579 | +12992 |
+| Static | Marked calls | 884 | 1574 | 4037 | +3606 | +13968 |
+| Static | Lifetime end | 67 | 91 | 110 | +35 | +56 |
+| Static | Both | 929 | 1665 | 4147 | +3641 | +14024 |
+
+The final work-mode sweep changed 929 files and 1,665 functions. Of 4,143
+new jumps, 3,946 had fixed frames and 197 had dynamic frames. Every new
+target matched a marked IR call. Removing those markers throughout the
+changed functions restored the old counts per jump target. For indirect
+calls the comparison grouped indirect targets together. A control-flow
+walk of assembled code checked the return-address position, saved
+registers, argument registers across pops and unwind rows at jump exits.
+The same checks passed with default and static relocation. Four copies of
+`put_condition_code` emitted five jumps to `fputs` each under static
+relocation, four each otherwise.
+
+In each mode the changed bodies mentioned `byval` in 89 functions, `sret`
+in 72, landing pads in 22, `i128` in 14 and setjmp or returns-twice in
+seven. None of the new jumps passed those special arguments, took an
+unwind edge or targeted setjmp. No changed body mentioned `x86_fp80`.
+
+For these comparisons the Python reference was 24977ae9d with ef3551209,
+08fdee8d8 and fd03ca7e8 applied to tail-call selection and the x86 tests.
+On 50 work-mode files the Rust function filter reproduced all 295 changed
+bodies including CFI. With verification off for filtered comparisons,
+Python matched all 892 distinct before-and-after body pairs across 517
+modules. With normal verification the whole-file comparisons matched on
+200 changed work-mode inputs under 300,000 bytes and 50 changed inputs
+each with default and static relocation (seeds 87401 through 87403).
+The stack-frame run test passed at both targets with and without
+`sspstrong`, including realignment. A guard check between the call and
+return kept the call in the protected lifetime-end case.
+
+CPython 3.14.10 built from Clang 23 IR at `-O2 -march=haswell -mtune=znver4`
+ran 46,132 tests before and after the changes (seed 87940). The same six
+test files failed on both builds. A third build with Clang's own backend
+reproduced all 11 failures and five errors on those files.
+
+* `test.test_multiprocessing_fork.test_misc`,
+  `test.test_multiprocessing_forkserver.test_misc` and
+  `test.test_multiprocessing_spawn.test_misc` each failed
+  `test_forkserver_requires_writeable_tempdir` for modes 4, 5 and 2 in
+  worker processes with and without the CPU override. All three passed when run sequentially.
+* `test_cmd_line` and `test_os` failed their CPU count checks with
+  `PYTHON_CPU_COUNT=2`. Both passed without that override.
+* `test_zipfile` reported five errors on timestamps before 1980.
+  Moving those timestamps to 2000 in the scratch copies cleared all five.
+
 ## Tail calls with a stack protector
 
 The 14,476 corpus files had no functions with stack protector attributes.
