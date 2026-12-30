@@ -58,15 +58,19 @@ Frame lowering removes the markers after layout has read them.
 leaf check (`aarch64/isel/memory_calls.py`). The shared planner
 in `isel/lower_memops.py` expands up to 16 copy or move stores and
 32 fill stores. A final overlapping chunk stays within the range.
-Use Q registers for 16-byte chunks of nonconstant-source copies and
-moves when FP and NEON are enabled. Under `optsize` on ELF or `minsize`
-on either target, limit these copies to four stores. Keep scalar accesses
-for `noimplicitfloat`, Darwin fast TLS wrappers and constant sources.
-A fill still uses scalar stores. Volatile operations, strict alignment
+Use Q registers for 16-byte chunks when FP and NEON are enabled.
+Under `optsize` on ELF or `minsize` on either target, limit copies and
+moves to four stores and fills to eight. Keep scalar accesses for
+`noimplicitfloat` and Darwin fast TLS wrappers. Zero fills below 32 bytes
+use XZR. A wider fill uses MOVI for a constant or DUP for a variable byte.
+MOVI takes no register input, so allocation can rebuild it after a call.
+A copy from constant data keeps its Q load from the original object
+unless the whole chunk is zero. Late simplification leaves vector loads
+alone to avoid materializing another copy of the data. Volatile operations, strict alignment
 and sizes outside the budget take the library path.
 
 Before expansion, refuse user vector accesses. The internal `<16 x i8>`
-load has only store readers. A move joins all loads before any store.
+load or byte splat has only store readers. A move joins all loads before any store.
 Use the ordinary addresses and their actual alignment, including for stack
 objects. As in llc, a Q copy next to two X stores or loads stays wide.
 Measure store forwarding on hardware before changing that choice.

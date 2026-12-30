@@ -741,12 +741,13 @@ declare i32 @__gxx_personality_v0(...)"""
     assert ".cfi_offset b9" in pad and "bl\t_Unwind_Resume" in pad
 
 
-def test_vector_copy_is_internal() -> None:
+@pytest.mark.parametrize("attribute", ["", "noimplicitfloat"])
+def test_vector_copy_is_internal(attribute: str) -> None:
     with pytest.raises(RefusedInputError, match="unsupported AArch64 input <16 x i8>"):
         compile_leaf(
-            """define void @copy(ptr %d, ptr %s) {
+            f"""define void @copy(ptr %d, ptr %s) {attribute} {{
   %v = load <16 x i8>, ptr %s, align 1
   store <16 x i8> %v, ptr %d, align 1
   ret void
-}"""
+}}"""
         )

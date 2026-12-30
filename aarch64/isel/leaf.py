@@ -46,7 +46,7 @@ from ..gen import registers as r
 from ..policy import AArch64Policy
 from .atomics import R_DECLARE_ACQUIRING_LOAD, R_DECLARE_ATOMIC_EXTENSION
 from .boundary import GroupKind, abi_groups, abi_parts, returns_in_memory
-from .memory_calls import is_q_copy
+from .memory_calls import fill_operation, is_q_copy
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -120,6 +120,9 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
         for op in block.operations:
             if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 # Each direct output has its own constraint.
+                continue
+            if fill_operation(op):
+                needs_fp = True
                 continue
             if op.name is I_Load and is_q_copy(op.results[0]):
                 needs_fp = True

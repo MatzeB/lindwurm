@@ -377,6 +377,11 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return (
             f"adrp\t{dst}, {page}\n\tldr\t{dst}, [{dst}, {low}]\n\tldr\t{dst}, [{dst}]"
         )
+    if name is i.I_MOVIv16b_ns:
+        byte = op.props(i.MOVIv16b_nsProperties).imm8
+        return f"movi\tv{_destination(op)[1:]}.16b, #{byte}"
+    if name is i.I_DUPv16i8gpr:
+        return f"dup\tv{_destination(op)[1:]}.16b, {_input(op, 0).asmname}"
     if name is i.I_ORRv16i8:
         dst, left, right = (
             _destination(op),

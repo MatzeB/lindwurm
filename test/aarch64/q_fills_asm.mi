@@ -1,0 +1,221 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void @fill(ptr, i8)
+declare void @lit(ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+@bytes = private constant [16 x i8] c"ABCD0123456789XY", align 16
+@zeros = private constant [16 x i8] zeroinitializer
+declare void @from_constant(ptr)
+declare void @from_zeros(ptr)
+declare void @bar()
+declare void @across(ptr)
+declare void @short_zero(ptr)
+declare void @zero(ptr)
+declare void @overlap(ptr, i8)
+declare void @scalar(ptr, i8) noimplicitfloat
+declare void @large(ptr) optsize
+}
+g = import generic
+func @fill {
+  ^entry(%0:state, %d:llvm<ptr>, %b:llvm<i8>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %b, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// fill:
+// 	.cfi_startproc
+// 	dup	v0.16b, w1
+// 	stp	q0, q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @lit {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [42]
+    %2:llvm<i64> = g.iconst [32]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// lit:
+// 	.cfi_startproc
+// 	movi	v0.16b, #42
+// 	stp	q0, q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @from_constant {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %bytes:llvm<ptr> = g.global [@bytes]
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %bytes, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// from_constant:
+// 	.cfi_startproc
+// 	adrp	x1, .Lbytes
+// 	ldr	q0, [x1, :lo12:.Lbytes]
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @from_zeros {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %zeros:llvm<ptr> = g.global [@zeros]
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %zeros, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// from_zeros:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @across {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [64]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
+    %bar:llvm<ptr> = g.global [@bar]
+    %5:state = g.call [function_type=llvm<"void ()">] %bar, %4
+    %6:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// across:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	movi	v0.16b, #255
+// 	stp	q0, q0, [x0]
+// 	stp	q0, q0, [x0, #32]
+// 	str	x0, [sp, #16]
+// 	bl	bar
+// 	movi	v0.16b, #255
+// 	ldr	x0, [sp, #16]
+// 	stp	q0, q0, [x0]
+// 	stp	q0, q0, [x0, #32]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @short_zero {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// short_zero:
+// 	.cfi_startproc
+// 	stp	xzr, xzr, [x0]
+// 	str	xzr, [x0, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zero {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [32]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// zero:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	stp	q0, q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @overlap {
+  ^entry(%0:state, %d:llvm<ptr>, %byte:llvm<i8>):
+    %1:llvm<i64> = g.iconst [25]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %byte, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// overlap:
+// 	.cfi_startproc
+// 	dup	v0.16b, w1
+// 	str	q0, [x0]
+// 	stur	q0, [x0, #9]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @scalar {
+  attributes noimplicitfloat
+  ^entry(%0:state, %d:llvm<ptr>, %b:llvm<i8>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %b, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// scalar:
+// 	.cfi_startproc
+// 	and	x1, x1, #0xff
+// 	orr	x2, xzr, #0x101010101010101
+// 	madd	x1, x1, x2, xzr
+// 	stp	x1, x1, [x0]
+// 	stp	x1, x1, [x0, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @large {
+  attributes optsize
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [37]
+    %2:llvm<i64> = g.iconst [129]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %d, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// large:
+// 	.cfi_startproc
+// 	movz	w1, #37
+// 	movz	w2, #129
+// 	b	memset
+// 	.cfi_endproc
+// ```

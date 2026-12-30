@@ -114,6 +114,8 @@ from ..gen import registers as r
 from ..gen.instructions import (
     I_B,
     I_BR,
+    I_DUPv16i8gpr,
+    I_MOVIv16b_ns,
     I_SMULHrr,
     I_UMULHrr,
 )
@@ -187,7 +189,7 @@ from .memory import (
     _protect_stack,
     _transfer,
 )
-from .memory_calls import is_q_copy
+from .memory_calls import fill_byte, fill_operation, is_q_copy
 from .overflow import OVERFLOW_BIT
 from .tail_calls import find_tail_calls
 
@@ -262,6 +264,8 @@ def _check_operation(
         ABNORMAL_DISPATCH,
         LOOP_INFINITE,
     ):
+        return
+    if fill_operation(op):
         return
     if before_legalization and op.name in (I_UndefValue, I_PoisonValue):
         return
@@ -742,7 +746,15 @@ def aarch64_select_instructions(
         if result is None:
             op = g.operation(value)
             ctx.block = isel_block(ctx, op.block)
-            if op.name in CARRY_OPERATIONS:
+            if is_q_copy(value):
+                byte = fill_byte(value)
+                assert byte is not None
+                selected_value = (
+                    _instruction(ctx, I_MOVIv16b_ns, imm8=byte)
+                    if isinstance(byte, int)
+                    else _instruction(ctx, I_DUPv16i8gpr, byte)
+                )
+            elif op.name in CARRY_OPERATIONS:
                 selected_value = _carry_value(ctx, value)
             else:
                 selected_value = _RULES[op.name](ctx, op)

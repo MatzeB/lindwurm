@@ -473,7 +473,12 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             phase=GenericPhase.SCALAR_CARRIERS,
         ),
         Stage(legalize_scalar_operations, StageContext.mir, lambda _: (CARRIERS,)),
-        Stage(simplify_legalized_mir, StageContext.mir, lambda _: (CARRIERS,)),
+        Stage(
+            simplify_legalized_mir,
+            StageContext.mir,
+            lambda _: (CARRIERS,),
+            keywords=lambda _: {"fold_vector_loads": False},
+        ),
         Stage(
             raise_load_states,
             StageContext.mir,

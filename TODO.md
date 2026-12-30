@@ -90,6 +90,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 
 ## Backend coverage and next steps
 
+- AArch64 memset with an eight-byte tail after Q stores could store the D
+  subregister of the same fill, saving a scalar multiply for variable bytes.
+
 - Preserve alias scopes and tbaa.struct on memory builtins and their expanded
   accesses where valid. Check the resulting code on both targets.
 

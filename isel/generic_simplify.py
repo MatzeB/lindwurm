@@ -454,19 +454,25 @@ def simplify_legalized_mir(
     legalization: ScalarLegalizationPolicy,
     *,
     remove_unread: bool = True,
+    fold_vector_loads: bool = True,
 ) -> bool:
     """The late simplification before instruction selection: what
     in-place rewrites left simplifiable, and what needs operations built
     later (known bits, dominating conditions). New constants take the form
     `legalization` gives them. Operations that became unused go, and with
     `remove_unread` the loads that order nothing by themselves and are no
-    longer read (`unordered_load()`), as `remove_unread_loads()` does."""
+    longer read (`unordered_load()`), as `remove_unread_loads()` does.
+    A target whose selection cannot materialize a vector constant sets
+    `fold_vector_loads=False` to leave the vector load in place."""
     source = function.declaration
     ctx = simplify_context(
         function, source if isinstance(source, Function) else None, legalization
     )
     if not simplify_generic_mir(
-        function, ctx, _selectable_constant, partial(_selection_form, function)
+        function,
+        ctx,
+        _selectable_constant,
+        partial(_selection_form, function, fold_vector_loads),
     ):
         return False
     remove_dead_code(function, unordered=unordered_load if remove_unread else None)
@@ -489,13 +495,21 @@ def _selectable_constant(constant: Constant) -> bool:
     )
 
 
-def _selection_form(function: MIFunction, operation: Operation) -> bool:
+def _selection_form(
+    function: MIFunction, fold_vector_loads: bool, operation: Operation
+) -> bool:
     """An operation lowering built for selection, which simplifying would
     undo: a load from the function's constant pool, legalization's form of
     a floating-point or vector constant, which materializing the constant
     would build again; and truncations of remaining load and cast pairs,
     whose shape lets selection absorb the load into the extension."""
     if operation.name is I_Load:
+        if not fold_vector_loads:
+            result = operation.results[0].type
+            if isinstance(result, LLVMValueType) and isinstance(
+                result.llvm_type, VectorType
+            ):
+                return True
         entry = payload(operation.operands[0].value)
         return any(entry is pooled for pooled in function.constant_pool)
     if operation.name is I_Trunc:
