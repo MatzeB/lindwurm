@@ -1342,7 +1342,8 @@ use the [shared odd-width memory rule](isel.md#odd-width-integer-memory).
 Reject volatile or atomic accesses of those widths.
 
 `x86_lowering_rules(policy)` returns the local rules in first-match order:
-the `R_*` constants of x86/isel/lower_generic.py, and the rules for round,
+the `R_*` constants of x86/isel/lower_generic.py, the shared resume and
+type ID rules of isel/exceptions.py, and the rules for round,
 libm calls, `fmuladd` and `ctpop`, which it binds to the policy.
 `x86_rewrites(policy)` builds one registry of them, the thread-local rule
 and the generic rules, which `lower_x86_mir` runs through

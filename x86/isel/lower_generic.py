@@ -28,6 +28,7 @@ from isel.atomic_expand import atomic_rmw_rule
 from isel.calls import callee_name, callee_properties
 from isel.contraction import R_NEGATE_FUSED, contract_sum_rule
 from isel.divisibility import R_DIVISIBILITY_TEST
+from isel.exceptions import R_LOWER_RESUME, R_LOWER_TYPE_ID
 from isel.expand import (
     FLOAT_MINMAX_INTRINSICS,
     expand_abs_difference,
@@ -52,7 +53,6 @@ from isel.expand import (
 )
 from isel.fma_negation import fold_fma_negations
 from isel.generic_build import (
-    build,
     build_constant,
     build_fconst,
     build_iconst,
@@ -154,7 +154,6 @@ from llvm_ir.constants import (
 )
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
-from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_NINF, FLAG_NNAN, Predicate
 from llvm_ir.types import (
     ArrayType,
@@ -166,13 +165,11 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
-    typ_void,
     typ_x86_fp80,
 )
 from mir.arbitrary import arbitrary_state, is_arbitrary
 from mir.definition_order import sort_into_definition_order
-from mir.exceptions import exception_type_ids
-from mir.mifunction import MIFunction, landing_pads
+from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import input_state, type_state
 from x86.gen.features import X86Feature
@@ -959,52 +956,6 @@ R_LOWER_FLOAT_HELPERS = RewriteRule(
         "llvm.copysign.f64",
     ),
 )
-
-
-def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
-    block = operation.block
-    exception = build_value(
-        block,
-        ops.I_ExtractValue,
-        PointerType(0),
-        (operation.operands[0].value,),
-        IndicesProperties(indices=(0,)),
-    )
-    call = build_runtime_call(block, "_Unwind_Resume", typ_void, (exception,))
-    call.add_operand(input_state(operation))
-    state = call.add_result(type_state)
-    # Build a fresh terminator rather than retaining parsed Resume operand
-    # constraints after replacing its exception/state operands by one state.
-    build(block, ops.I_Unreachable, (state,), MIOperationProperties())
-    invalidate_operation(operation)
-    return True
-
-
-R_LOWER_RESUME = RewriteRule(_lower_resume, operations=(ops.I_Resume,))
-
-
-def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
-    """`llvm.eh.typeid.for` is the constant type ID of its type info, the
-    selector value a landing pad compares the unwinder's against
-    (`exception_type_ids()` in mir/exceptions.py)."""
-    function = ctx.function
-    (argument,) = g.call_arguments(operation)
-    payload = g.payload(argument)
-    if isinstance(payload, ConstantPointerNull):
-        type_info = None
-    elif isinstance(payload, GlobalValue):
-        type_info = payload.name
-    else:
-        raise ValueError(f"llvm.eh.typeid.for of {type(payload).__name__}")
-    ids = exception_type_ids(landing_pads(function))
-    # A type info no landing pad names gets the next number, as in LLVM.
-    number = ids.get(type_info, len(ids) + 1)
-    replace_pure(operation, build_iconst(function, IntegerType(32), number))
-    return True
-
-
-# The historical startswith check, including the unsuffixed name.
-R_LOWER_TYPE_ID = RewriteRule(_lower_type_id, callee_prefixes=("llvm.eh.typeid.for",))
 
 
 _FLOAT_PAIRS = tuple(

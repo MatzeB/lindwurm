@@ -1423,13 +1423,12 @@ the invoke's edge passes an ARBITRARY value, which stands for nothing the
 invoke computes, and nothing may replace the argument by it. The pad jumps
 on to the landing block with the phi inputs of the invoke's edge and the
 exception value, which that block takes as arguments like any other; several
-invokes share it, each through its pad. This is the form instruction
-selection kept making until transfer took it over (doc/x86_isel.md,
-"Landing pads"), so selection maps the pad to a block with RAX and RDX as
-its fixed-register arguments and has nothing else to build. The type IDs
-that `llvm.eh.typeid.for` lowers to count the type infos of the pads in the
-order of the blocks (`exception_type_ids()`); a pad stands in front of its
-landing block, so that is the order of the `landingpad`s, as in LLVM.
+invokes share it, each through its pad. Selection binds the pad arguments to
+the target's exception and selector registers. The shared rules in
+`isel/exceptions.py` lower `resume` to a call to `_Unwind_Resume` and
+`llvm.eh.typeid.for` to a constant. Type IDs count type infos in block
+order (`exception_type_ids()`). A pad stands in front of its landing
+block, so this matches the order of the `landingpad`s in LLVM.
 
 `catch_switch` uses
 `CatchSwitchProperties`, with a boolean `unwinds_to_caller` marker indicating
