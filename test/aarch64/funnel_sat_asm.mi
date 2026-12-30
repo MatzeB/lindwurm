@@ -82,8 +82,7 @@ func @usub {
 // ```output
 // usub:
 // 	sub	w2, w0, w1
-// 	mov	w3, wzr
 // 	cmp	w0, w1
-// 	csel	w0, w3, w2, lo
+// 	csel	w0, wzr, w2, lo
 // 	ret
 // ```

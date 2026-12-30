@@ -155,10 +155,9 @@ func @imm_edge {
 }
 // ```output
 // imm_edge:
-// 	movz	w1, #1
-// 	movz	w2, #2
+// 	movz	w1, #2
 // 	cmp	x0, #4095
-// 	csel	x1, x1, x2, hi
+// 	csinc	x1, x1, xzr, ls
 // 	movz	w2, #7
 // 	cmn	x0, #1, lsl #12
 // 	csel	x0, x1, x2, ge

@@ -862,11 +862,49 @@ def _boolean(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
 
 
+def _select_arm(value: Value) -> tuple[MIOperationName, Value | None] | None:
+    """A transform CSEL can apply to its false input, including ZR."""
+    word = _width(value) == 32
+    inc = i.I_CSINCWr if word else i.I_CSINCXr
+    inv = i.I_CSINVWr if word else i.I_CSINVXr
+    number = g.int_constant(value)
+    if number == 1:
+        return inc, None
+    if number == -1:
+        return inv, None
+    if len(value.uses) != 1:
+        return None
+    name = value.owner.name
+    if name not in (ops.I_Add, ops.I_Xor, ops.I_Sub):
+        return None
+    lhs, rhs = g.data_inputs(g.operation(value))
+    if name is ops.I_Sub:
+        if g.int_constant(lhs) == 0:
+            return (i.I_CSNEGWr if word else i.I_CSNEGXr), rhs
+        return None
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    if name is ops.I_Add and g.int_constant(rhs) == 1:
+        return inc, lhs
+    if name is ops.I_Xor and g.int_constant(rhs) == -1:
+        return inv, lhs
+    return None
+
+
 def _select(ctx: Context, op: Operation) -> Value:
     test, lhs, rhs = g.data_inputs(op)
     flags, cond = _condition(ctx, test, op.block)
     name = i.I_CSELWr if _width(lhs) == 32 else i.I_CSELXr
-    return _instruction(ctx, name, lhs, rhs, flags, cond=cond)
+    arm = _select_arm(rhs)
+    if arm is None and (arm := _select_arm(lhs)) is not None:
+        lhs = rhs
+        cond ^= 1
+    if arm is not None:
+        name, other = arm
+    else:
+        other = None if g.int_constant(rhs) == 0 else rhs
+    first = None if g.int_constant(lhs) == 0 else lhs
+    return _instruction(ctx, name, first, other, flags, cond=cond)
 
 
 def _fixed_slot(function: MIFunction, op: Operation) -> StackObject:

@@ -388,6 +388,12 @@ with zero and uses TST on bit zero for other i1 inputs. No NZCV lifetime
 needs to cross a block boundary. The scheduler and verifier treat the
 register as unspillable.
 
+CSEL reads the zero register for zero. On its false arm use CSINC for
+a single-use increment, CSINV for a complement or CSNEG for negation.
+The same transforms on zero supply one or minus one. Swap arms and
+invert the condition when the true arm has the transform. The low bits
+are sufficient for narrow results. Keep shared computations explicit.
+
 When a branch compares a zero-extended comparison with zero for equality
 or inequality, branch on the original condition or its inverse. Require
 single uses of the comparison and extension and keep NZCV local.
