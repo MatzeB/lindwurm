@@ -381,6 +381,58 @@ fn intrinsic_type_suffix(types: &TypeTable, ty: &Type) -> String {
     }
 }
 
+/// Check each function after forward group definitions have been resolved.
+/// Native edits also check these indices, but report only InvalidAttribute.
+fn check_allocsize(graph: &Module) -> Result<(), ParseError> {
+    for (_, function) in graph.functions() {
+        let grouped = function.attribute_groups().iter().flat_map(|&group| {
+            graph
+                .attribute_group(group)
+                .unwrap()
+                .attributes
+                .as_deref()
+                .unwrap_or_default()
+        });
+        for attr in function.attributes().iter().chain(grouped) {
+            let Attribute::AllocationSize {
+                element_size_argument,
+                number_of_elements_argument,
+            } = attr
+            else {
+                continue;
+            };
+            for (role, index) in [
+                ("element size", Some(*element_size_argument)),
+                ("number of elements", *number_of_elements_argument),
+            ] {
+                let Some(index) = index else { continue };
+                let reason = match function.arguments().get(index as usize) {
+                    None => "is out of bounds",
+                    Some(&arg)
+                        if matches!(
+                            graph.ty(graph.value(arg).unwrap().ty),
+                            Type::Integer(_) | Type::Byte(_)
+                        ) =>
+                    {
+                        continue;
+                    }
+                    Some(_) => "must refer to an integer parameter",
+                };
+                let name = graph
+                    .value_name(function.value)
+                    .unwrap()
+                    .map(ToString::to_string)
+                    .unwrap_or_default();
+                return Err(error(
+                    0,
+                    format!("@{name}: 'allocsize' {role} argument {reason}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn infer_intrinsic_declarations(
     graph: &mut Module,
     functions: &[PendingFunction<'_>],
@@ -2682,6 +2734,7 @@ fn finish_module(
             ),
         ));
     }
+    check_allocsize(&graph)?;
     graph.defer_metadata_scopes(false);
     graph
         .check_metadata_scopes()

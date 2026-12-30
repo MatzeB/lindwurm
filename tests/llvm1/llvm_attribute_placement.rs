@@ -334,3 +334,26 @@ fn attribute_queries_include_groups_and_report_unresolved_references() {
     assert_eq!(module.function_attributes(function).unwrap().len(), 4);
     stable(&module);
 }
+
+#[test]
+fn allocsize_errors_identify_the_parameter_role_and_group_user() {
+    for (source, message) in [
+        (
+            "define void @f() allocsize(0) {\n ret void\n}\n",
+            "@f: 'allocsize' element size argument is out of bounds",
+        ),
+        (
+            "declare ptr @ok(i32, i64) #0\ndeclare ptr @short(i32) #0\nattributes #0 = { allocsize(0, 1) }\n",
+            "@short: 'allocsize' number of elements argument is out of bounds",
+        ),
+        (
+            "declare ptr @ok(i32, i64) #0\ndeclare ptr @pointer(i32, ptr) #0\nattributes #0 = { allocsize(0, 1) }\n",
+            "@pointer: 'allocsize' number of elements argument must refer to an integer parameter",
+        ),
+    ] {
+        assert_eq!(
+            llvm_parse::parse_module(source).unwrap_err().to_string(),
+            message
+        );
+    }
+}

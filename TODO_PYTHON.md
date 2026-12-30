@@ -13,13 +13,6 @@ is removed once Python's fix is ported.
   `--asm=body` should be a view applied by the caller. The Rust port currently mirrors Python
   (filter inside `emit_function` via `AsmWriter::asm_body`) and can move once Python does.
 
-## Function attributes
-
-- [ ] `allocsize(N)` on a function whose parameter N does not exist, e.g.
-  `define void @f() allocsize(0)`: Python accepts and compiles it; LLVM's verifier refuses it
-  (`'allocsize' element size argument is out of bounds`), and so does Rust's parser
-  (`line 1: InvalidAttribute`). Found with a hand-written probe, not in a test or corpus file.
-
 ## One file for the adjustments of the TableGen dump
 
 `scripts/generate_x86_tables.py` imports Python's patching of the dump
