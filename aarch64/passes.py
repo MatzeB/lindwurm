@@ -70,7 +70,7 @@ from .memory_calls import lower_aarch64_memory_calls
 from .merging import merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .overflow import OVERFLOW_REWRITES
-from .pairs import neighbour_key, pair_aarch64_accesses
+from .pairs import UNORDERED_LOADS, neighbour_key, pair_aarch64_accesses
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
@@ -289,6 +289,7 @@ def _schedule_keywords(state: State) -> dict[str, object]:
         "pressure_banks": aarch64_pressure_banks(state.mir()),
         "carried_readers_unreached": False,
         "neighbour_key": neighbour_key,
+        "defer_carried_loads": UNORDERED_LOADS,
     }
 
 

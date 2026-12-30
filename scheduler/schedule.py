@@ -25,9 +25,11 @@ from ir.ir import (
     KEEP,
     TERMINATOR,
     Block,
+    BlockEdge,
     BlockEdgeOperand,
     Operand,
     Operation,
+    OperationName,
     OpOperand,
     Value,
     value_block,
@@ -1066,6 +1068,7 @@ def _add_loop_carried_order(
     before: dict[Operation, list[Operation]],
     index: dict[Operation, int],
     reached_readers: _ReachedReaders | None = None,
+    defer_carried_loads: frozenset[OperationName] = frozenset(),
 ) -> None:
     """Read the old value of a block argument before computing its next one.
 
@@ -1085,6 +1088,7 @@ def _add_loop_carried_order(
     list the walk would compute them, and all they read, before the operands
     that need the most registers (doc/scheduling.md, "Loop-carried values").
     """
+    promoted: list[tuple[BlockEdge, Operation, Operation]] = []
     edges = list(block.outs)
     for edge in block.outs:
         if len(edge.dest.ins) == 1 and edge.dest is not block:
@@ -1103,6 +1107,12 @@ def _add_loop_carried_order(
                     and reached_readers.skip(argument, reader, definition)
                 ):
                     before[definition].insert(0, reader)
+                    if (
+                        edge.dest is block
+                        and argument.type is type_state
+                        and reader.name in defer_carried_loads
+                    ):
+                        promoted.append((edge, definition, reader))
             _add_tied_chain_order(
                 block, definition, argument, before, index, reached_readers
             )
@@ -1136,6 +1146,25 @@ def _add_loop_carried_order(
                 if argument not in seen:
                     work.append(argument)
                     seen.add(argument)
+
+    # A load through the old index already has to precede its update.
+    # Let its data users schedule it instead of pulling all such loads
+    # ahead of the work computing the next state. Only undo preferences
+    # inserted above, never a dependency from the original operands.
+    for edge, state, load in promoted:
+        for operand in load.operands:
+            index_value = operand.value
+            if index_value.owner is not block or index_value.type is type_state:
+                continue
+            update = edge.operands[index_value.number].value.owner
+            if (
+                isinstance(update, Operation)
+                and update.block is block
+                and update is not state
+                and load in before[update]
+            ):
+                before[state].remove(load)
+                break
 
 
 def _flag_input(
@@ -1340,6 +1369,7 @@ def _schedule_dependencies(
     block: Block,
     registers: frozenset[Register],
     reached_reader_banks: tuple[PressureBank, ...] = (),
+    defer_carried_loads: frozenset[OperationName] = frozenset(),
 ) -> None:
     """Order the operations of `block` the way libfirm's "normal" scheduler
     (beschednormal.c) does; doc/scheduling.md explains it. Given banks,
@@ -1408,6 +1438,7 @@ def _schedule_dependencies(
         _ReachedReaders(block, before, registers, reached_reader_banks)
         if reached_reader_banks
         else None,
+        defer_carried_loads,
     )
     if registers:
         _add_flag_chain_order(block, before, registers)
@@ -1443,6 +1474,7 @@ def schedule_function(
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
     pressure_banks: tuple[PressureBank, ...] = (),
     carried_readers_unreached: bool = True,
+    defer_carried_loads: frozenset[OperationName] = frozenset(),
     clone_properties: CloneProperties = clone_scalar_properties,
     neighbour_key: NeighbourKey | None = None,
 ) -> None:
@@ -1460,6 +1492,9 @@ def schedule_function(
     next value depends on already where the walk puts it, where putting it
     first would leave more values waiting than a bank of `pressure_banks`
     holds (_add_loop_carried_order()).
+
+    `defer_carried_loads` lets a load already ordered before its index
+    update follow its data users instead of promoting it for state too.
 
     `clone_properties` copies the properties of a flag definition that is
     repeated; one it returns None for is not repeated.
@@ -1480,6 +1515,7 @@ def schedule_function(
             block,
             unspillable_registers,
             pressure_banks if carried_readers_unreached else (),
+            defer_carried_loads,
         )
         _fix_unspillable_register_ranges(block, unspillable_registers)
         _fix_unspillable_register_ranges(block, single_registers)

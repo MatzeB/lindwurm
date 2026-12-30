@@ -77,7 +77,7 @@ _PLAIN = {
 }
 # Loads without ordering of every addressing form: what may lie between
 # two paired loads unless volatile or chained in state to one of them.
-_LOADS = frozenset(
+UNORDERED_LOADS = frozenset(
     name
     for name in vars(i).values()
     if isinstance(name, MIOperationName)
@@ -224,7 +224,7 @@ def _memory_allows(
             continue
         if op.name is STATE_JOIN:
             continue
-        if first.load and op.name in _LOADS:
+        if first.load and op.name in UNORDERED_LOADS:
             if before_second is None:
                 before_second = _state_ancestors(
                     second.state_in, positions, positions[first.op]
@@ -415,7 +415,7 @@ def _save_slots(function: MIFunction) -> set[tuple[int, int]]:
 def neighbour_key(op: Operation) -> tuple[Hashable, int, int] | None:
     """For a load that may pair once next to another: its base value, state
     and width as group, its offset and width (`NeighbourKey`)."""
-    if op.name not in _LOADS:
+    if op.name not in UNORDERED_LOADS:
         return None
     access = _access(op, set())
     if access is None or not access.load:

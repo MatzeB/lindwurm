@@ -203,6 +203,9 @@ call can require an earlier callee save and cost an early return its
 frameless path. See the AArch64 placement entry in doc/benchmark_log.md.
 
 The generic scheduler and allocator run on the placed instructions.
+For ordinary loads already ordered before the update of a loop index,
+leave their placement to the data users (doc/scheduling.md, "Loop-carried
+values"). A run of indexed loads need not all be live at once.
 Copies use ORR with the zero register, available as a fixed entry value.
 Before frame lowering, run the shared edge-move pass (doc/block_layout.md).
 Keep a compare and its adjacent B.cond together for fusion. Hoist copies
