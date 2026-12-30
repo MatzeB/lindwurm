@@ -555,6 +555,11 @@ alignment of 16. A variable count, realignment, `inalloca` and
 `swifterror` are unsupported. A load or store retains the access alignment
 and volatility in its instruction fields. State edges order the accesses.
 
+Measure pressure in one bank of allocatable X registers. Each W view
+counts against the same slot as its X register. Filter reserved registers
+by the same unit mask as allocation. Use the bank for entry budgets and
+pressure costs, leaving loop invariants in their original SSA form.
+
 Allocation spills the complete X register, including for a W value.
 `a.stack_store` and `a.stack_load` refer to the same eight-byte object
 as the value checker. Both depend on `g.frame_setup`. Scheduled order

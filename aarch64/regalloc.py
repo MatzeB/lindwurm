@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import copy
 
+from analysis.register_pressure import PressureBank
 from ir.ir import Operation, Value
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction, operation_function
 from mir.mioperation import (
@@ -153,6 +154,13 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
         liveness=compute_liveness(modeled, function),
         unallocatable_units=units,
         unallocatable_modeled=modeled,
+        pressure_banks=(
+            PressureBank(
+                "GPR",
+                tuple(reg for reg in r.CLS_GPR64 if not reg.register_units & units),
+            ),
+        ),
+        carry_loop_invariants=False,
         make_copy=_copy,
         copy_register_class=_copy_class,
         classify=_transfer,
