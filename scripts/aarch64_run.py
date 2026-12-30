@@ -2,13 +2,14 @@
 """Link AArch64 Linux code and run it under QEMU.
 
     nix develop .#aarch64 -c python scripts/aarch64_run.py FILE...
-        [--dynamic] [-- ARGUMENT...]
+        [--dynamic] [--one-insn-per-tb] [-- ARGUMENT...]
 
 Links the files, assembly (`.s`, for the same processor), objects (`.o`)
 or LLVM IR (`.ll`, which `llc -mtriple=aarch64-linux-gnu -mcpu=neoverse-v2`
 compiles first), with the C runtime and glibc into a program, statically
 unless `--dynamic`, runs it with `qemu-aarch64` and exits with its status,
-its output passed through.
+its output passed through. `--one-insn-per-tb` has QEMU translate one
+instruction at a time, to tell a fault of QEMU's from one of the code.
 
 The tools come from the flake's `aarch64` shell, apart from the others:
 `LINDWURM_AARCH64_LINUX_CC` names the cross compiler driver that links,
@@ -75,11 +76,17 @@ def link(
 
 
 def run(
-    tools: Tools, program: Path, arguments: Sequence[str] = ()
+    tools: Tools,
+    program: Path,
+    arguments: Sequence[str] = (),
+    *,
+    one_insn_per_tb: bool = False,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run `program` under QEMU, capturing its output."""
+    """Run `program` under QEMU, capturing its output; `one_insn_per_tb`
+    makes QEMU translate one instruction at a time (doc/aarch64_testing.md)."""
+    options = ["-one-insn-per-tb"] if one_insn_per_tb else []
     return subprocess.run(
-        [tools.qemu, str(program), *arguments],
+        [tools.qemu, *options, str(program), *arguments],
         capture_output=True,
         timeout=TIME_LIMIT,
         check=False,
@@ -97,7 +104,8 @@ def main(argv: list[str] | None = None) -> int:
         at = arguments.index("--")
         arguments, program_arguments = arguments[:at], arguments[at + 1 :]
     dynamic = "--dynamic" in arguments
-    inputs = [Path(a) for a in arguments if a != "--dynamic"]
+    single = "--one-insn-per-tb" in arguments
+    inputs = [Path(a) for a in arguments if a not in ("--dynamic", "--one-insn-per-tb")]
     found = tools()
     if found is None or not inputs:
         print(__doc__, file=sys.stderr)
@@ -109,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         except subprocess.CalledProcessError as error:
             sys.stderr.buffer.write(error.stderr or b"")
             return 2
-        result = run(found, program, program_arguments)
+        result = run(found, program, program_arguments, one_insn_per_tb=single)
     sys.stdout.buffer.write(result.stdout)
     sys.stderr.buffer.write(result.stderr)
     return result.returncode

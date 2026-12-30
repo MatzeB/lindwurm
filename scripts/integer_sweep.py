@@ -4,12 +4,14 @@ refuse, and whether what we take computes llc's values.
 
     python scripts/integer_sweep.py [--target aarch64|x86] [-j N]
         [--width W]... [--only SUBSTRING]... [--keep DIR] [--no-run]
+        [--one-insn-per-tb]
 
 One function per operation and width (i1, i8, i16, i32, i64, i128 and the
 odd i33 by default): the binary operators, `icmp` with each predicate,
 `select`, `freeze`, the casts between the widths, funnel shifts, saturating
 and overflow arithmetic, min, max, abs, three-way compares, bit counting,
-`bswap`, `bitreverse` and the fixed-point intrinsics. Each is compiled on
+`bswap`, `bitreverse` and the fixed-point intrinsics; each of two operands
+also with 0, 1, -1 or 2 as the second, as `add_i32_c1`. Each is compiled on
 its own by cg_test.py, so a refusal names its function; the report lists
 the refusals by message and the crashes.
 
@@ -381,7 +383,46 @@ def functions(widths: tuple[int, ...]) -> list[Function]:
                     inputs,
                 )
             )
-    return result
+    return result + [c for f in result for c in _constant_variants(f)]
+
+
+# The constants a second operand takes besides a variable, and their tags.
+CONSTANTS = ((0, "0"), (1, "1"), (-1, "m1"), (2, "2"))
+
+
+def _constant_variants(function: Function) -> list[Function]:
+    """`function` of two operands of one type with each of CONSTANTS as its
+    second, as `add_i32_c1`: its inputs are those of the variable form
+    whose second value is that constant, so the limits that keep them clear
+    of poison and undefined behavior carry over; a constant none of them
+    takes gives no function."""
+    parameters = function.parameters
+    if len(parameters) != 2 or parameters[0] != parameters[1]:
+        return []
+    variants: list[Function] = []
+    for value, tag in CONSTANTS:
+        inputs: list[tuple[int, ...]] = sorted(
+            {(a,) for a, b, *_ in function.inputs if b == value}
+        )
+        if not inputs:
+            continue
+        name = f"{function.name}_c{tag}"
+        text = function.text.replace(f"@{function.name}(", f"@{name}(", 1)
+        text = text.replace(
+            f"{parameters[0]} %a0, {parameters[1]} %a1)", f"{parameters[0]} %a0)", 1
+        )
+        text = text.replace("%a1", str(value))
+        variants.append(
+            Function(
+                name,
+                text,
+                parameters[:1],
+                function.result,
+                inputs,
+                function.declarations,
+            )
+        )
+    return variants
 
 
 def module(header: str, members: list[Function], prefix: str = "") -> str:
@@ -505,12 +546,17 @@ def compile_one(header: str, function: Function, *, directory: Path) -> Compiled
 
 
 def _width_of(name: str) -> int:
-    match = re.search(r"_i(\d+)(?:_i\d+)?$", name)
+    match = re.search(r"_i(\d+)(?:_i\d+)?(?:_c\w+)?$", name)
     return int(match.group(1)) if match else 0
 
 
 def run_values(
-    target: str, header: str, members: list[Function], directory: Path
+    target: str,
+    header: str,
+    members: list[Function],
+    directory: Path,
+    *,
+    one_insn_per_tb: bool = False,
 ) -> tuple[int, str]:
     """Link our assembly of `members` with llc's and the checker, run it, and
     return its exit status and output."""
@@ -527,7 +573,7 @@ def run_values(
             [directory / "check.ll", directory / "reference.ll", *assembly],
             program,
         )
-        result = aarch64_run.run(tools, program)
+        result = aarch64_run.run(tools, program, one_insn_per_tb=one_insn_per_tb)
         return result.returncode, result.stdout.decode()
     llc, cc = shutil.which("llc"), shutil.which("cc")
     if llc is None or cc is None:
@@ -590,6 +636,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--keep", type=Path, help="write the modules and assembly here")
     parser.add_argument("--no-run", action="store_true", help="only list the refusals")
+    parser.add_argument(
+        "--one-insn-per-tb",
+        action="store_true",
+        help="QEMU translates one instruction at a time (scripts/aarch64_run.py)",
+    )
     args = parser.parse_args(argv)
     header = HEADERS[args.target]
     members = functions(tuple(args.width) if args.width else WIDTHS)
@@ -607,7 +658,13 @@ def main(argv: list[str] | None = None) -> int:
         print(report(compiled))
         if args.no_run or not taken:
             return 0
-        status, output = run_values(args.target, header, taken, directory)
+        status, output = run_values(
+            args.target,
+            header,
+            taken,
+            directory,
+            one_insn_per_tb=args.one_insn_per_tb,
+        )
         calls = sum(len(f.inputs) for f in taken)
         print(f"calls compared: {calls}, differences: {status}")
         if output:

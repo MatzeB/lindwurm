@@ -41,8 +41,15 @@ They stay below `test/unit/`, where the tests that compile every module of
 `test/` with the x86 backend do not look, until the backend compiles
 AArch64.
 
-QEMU runs the program correctly but says nothing about its speed, and as
-it runs the host's memory model it does not test weak memory ordering.
+QEMU says nothing about the program's speed, and as it runs the host's
+memory model it does not test weak memory ordering. Nor is it free of
+faults of its own: qemu-aarch64 11.1.1 has given a wrong condition for an
+SMULH, MADD, CMP and CSET in one translation block, whose values were
+each right when read out alone. Where a program gives other values under
+QEMU than llc's code, run it again with `--one-insn-per-tb` (QEMU's
+`-one-insn-per-tb`, one instruction per translation block, also an option
+of scripts/integer_sweep.py) before looking for the fault in the
+compiler: a difference that goes away is QEMU's.
 
 ## macOS
 
