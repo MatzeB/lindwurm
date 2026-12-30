@@ -9,7 +9,7 @@
 
 pub const NAME: &str = "lindwurm";
 pub const VERSION: &str = "0.1.0";
-/// `NAME VERSION`, spelled out so that `x86/emit/format.rs` can take it into a literal.
+/// `NAME VERSION`, spelled out so that `asm_emit/format.rs` can take it into a literal.
 pub const IDENT: &str = "lindwurm 0.1.0";
 
 #[cfg(test)]

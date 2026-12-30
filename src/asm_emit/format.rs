@@ -1,7 +1,7 @@
-//! Assembly formats and symbol naming (Python `x86/emit.py` lines ~134-433).
+//! Assembly formats and symbol naming (Python `asm_emit/format.py`).
 //!
 //! Public API:
-//! * [`assembly_format`]`(ObjectFormat) -> Result<&'static AssemblyFormat, String>`: ELF and
+//! * `assembly_format``(ObjectFormat) -> Result<&'static AssemblyFormat, String>`: ELF and
 //!   Mach-O (COFF is an error, as in Python). The struct's fields are the format strings; the
 //!   `{name}`-style templates are applied with [`fill_name`] (`{name}`), [`fill_size`]
 //!   (`{name}`, `{size}`) and [`fill_function_size`] (`{name}`, `{end_label}`);
@@ -17,7 +17,6 @@
 use crate::bytes::{ByteStr, ByteStrExt, ByteString, Raw};
 use crate::hash::HashMap;
 use crate::llvm_ir::{ComdatId, ComdatSelectionKind, Linkage, Module as IrModule, Visibility};
-use crate::x86::policy::ObjectFormat;
 
 /// Python `_StructorSections`: the sections of the functions `llvm.global_ctors` or
 /// `llvm.global_dtors` lists, which the C runtime calls before or after `main`, as LLVM's
@@ -122,7 +121,7 @@ impl AssemblyFormat {
     }
 }
 
-static ELF: AssemblyFormat = AssemblyFormat {
+pub(crate) static ELF: AssemblyFormat = AssemblyFormat {
     global_prefix: "",
     private_label_prefix: ".L",
     constant_section: ".section\t.rodata",
@@ -161,7 +160,7 @@ static ELF: AssemblyFormat = AssemblyFormat {
     eh_stubs: true,
 };
 
-static MACHO: AssemblyFormat = AssemblyFormat {
+pub(crate) static MACHO: AssemblyFormat = AssemblyFormat {
     global_prefix: "_",
     private_label_prefix: "L",
     constant_section: ".section\t__TEXT,__const",
@@ -193,14 +192,6 @@ static MACHO: AssemblyFormat = AssemblyFormat {
     lsda_encoding: 0x10,
     eh_stubs: false,
 };
-
-pub fn assembly_format(object_format: ObjectFormat) -> Result<&'static AssemblyFormat, String> {
-    match object_format {
-        ObjectFormat::Elf => Ok(&ELF),
-        ObjectFormat::MachO => Ok(&MACHO),
-        ObjectFormat::Coff => Err("x86 emission does not support coff".into()),
-    }
-}
 
 impl AssemblyFormat {
     /// A temporary label omitted from the object symbol table.
@@ -416,6 +407,74 @@ pub fn begin_function(
         type_directive,
         Raw(name)
     );
+}
+
+/// The escapes of `.ascii` strings.
+pub(crate) const ASCII_ESCAPES: &[(u8, &str)] = &[
+    (b'\\', "\\\\"),
+    (b'"', "\\\""),
+    (b'\n', "\\n"),
+    (b'\t', "\\t"),
+    (b'\r', "\\r"),
+];
+
+/// The escapes of `.ident` strings: those of `.ascii` and `\\b`, `\\f`, as llc writes them.
+const IDENT_ESCAPES: &[(u8, &str)] = &[
+    (b'\\', "\\\\"),
+    (b'"', "\\\""),
+    (b'\n', "\\n"),
+    (b'\t', "\\t"),
+    (b'\r', "\\r"),
+    (8, "\\b"),
+    (12, "\\f"),
+];
+
+/// `data` inside the quotes of an assembler string: the `escapes`, printable ASCII, else an
+/// octal escape (Python `_asm_string`).
+pub(crate) fn asm_string(data: &[u8], escapes: &[(u8, &str)]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for &byte in data {
+        if let Some((_, escape)) = escapes.iter().find(|(b, _)| *b == byte) {
+            out.push_str(escape);
+        } else if (0x20..0x7f).contains(&byte) {
+            out.push(byte as char);
+        } else {
+            write!(out, "\\{byte:03o}").unwrap();
+        }
+    }
+    out
+}
+
+/// The module footer, on ELF after the frontend's identities: the strings of `!llvm.ident` in
+/// metadata order, each once (Python `x86_emit_module_footer`).
+pub fn emit_module_footer(
+    out: &mut ByteString,
+    format: &AssemblyFormat,
+    module: Option<&crate::llvm_ir::Module>,
+) {
+    if format.is_elf()
+        && let Some(module) = module
+    {
+        let mut seen = crate::hash::HashSet::<&[u8]>::default();
+        for (_, named) in module.named_metadata_entries() {
+            if named.name.as_bytes() != b"llvm.ident" {
+                continue;
+            }
+            for &node in &named.operands {
+                if let [crate::llvm_ir::MetadataValue::String(value)] =
+                    crate::debuginfo::metadata::tuple_operands(module, node)
+                    && seen.insert(value)
+                {
+                    out.push_str(&format!(
+                        "\t.ident\t\"{}\"\n",
+                        asm_string(value, IDENT_ESCAPES)
+                    ));
+                }
+            }
+        }
+    }
+    out.push_str(format.module_footer);
 }
 
 #[cfg(test)]

@@ -17,14 +17,14 @@ use std::fmt::Write;
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
-use super::format::{
-    AssemblyFormat, StructorSections, SymbolNames, block_address_assembly_label, fill_name,
-    fill_size, quoted, symbol_directives,
-};
-use super::{ASCII_ESCAPES, asm_string};
 use crate::asm_emit::elf_sections::{
     DirectiveOptions, ElfSections, PoolFunction, SectionComdat, SectionKind, SectionSymbol,
     is_constant_expr,
+};
+use crate::asm_emit::format::{ASCII_ESCAPES, asm_string, emit_module_footer};
+use crate::asm_emit::format::{
+    AssemblyFormat, StructorSections, SymbolNames, block_address_assembly_label, fill_name,
+    fill_size, quoted, symbol_directives,
 };
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
@@ -180,7 +180,7 @@ impl GlobalNames {
             .map(|&v| (v, ir.name(v).ok().flatten().unwrap_or_default().into()))
             .collect();
         let strings: Vec<ByteString> = named.iter().map(|(_, n)| n.clone()).collect();
-        let renamed = super::format::name_unnamed_globals(&strings);
+        let renamed = crate::asm_emit::format::name_unnamed_globals(&strings);
         let mut unnamed = HashMap::default();
         for ((value, old), new) in named.iter().zip(&renamed) {
             if old.is_empty() {
@@ -1821,7 +1821,7 @@ pub fn emit_globals(
             let lines = call_graph_profile(ir, names, format)?;
             emitter.out.push_bytes(&lines);
         }
-        super::emit_module_footer(emitter.out, format, Some(ir));
+        emit_module_footer(emitter.out, format, Some(ir));
     }
     Ok(())
 }

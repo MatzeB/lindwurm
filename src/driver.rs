@@ -834,7 +834,7 @@ fn compile_llvm_marked(
             .iter()
             .map(|&v| llvm.name(v).ok().flatten().unwrap_or_default().into())
             .collect();
-        let renamed = crate::x86::emit::format::name_unnamed_globals(&names);
+        let renamed = crate::asm_emit::format::name_unnamed_globals(&names);
         for ((&value, old), new) in values.iter().zip(&names).zip(renamed) {
             if old.is_empty() {
                 llvm.set_value_name(value, Some(new.into_bytes().into()))

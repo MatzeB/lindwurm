@@ -1,13 +1,15 @@
 //! `x86_emit_function` and the module writer: the assembly text (Python `x86/emit.py`,
 //! `x86/emit_data.py`, `x86/unwind.py`, `x86/lsda.py` and the module part of `cg_test.py`).
 //!
-//! * `format`: the object formats (ELF, Mach-O, COFF), symbol names, directives.
+//! * `asm_emit::format`: the object formats (ELF, Mach-O, COFF), symbol names, directives.
 //! * `function`: one function's assembly.
 //! * `data`: globals, constants and the exception data of the module.
 //! * `unwind`, `lsda`: CFI rows and exception tables.
 
 pub mod data;
-pub mod format;
+use crate::asm_emit::format::emit_module_footer;
+use crate::asm_emit::format::{AssemblyFormat, ELF, MACHO};
+use crate::x86::policy::ObjectFormat;
 pub mod fp80;
 pub mod function;
 pub mod lsda;
@@ -85,7 +87,7 @@ impl AsmWriter {
         }
         if let Some(ir) = module.data.as_ref().or(writer.data_ir.as_ref()) {
             let object_format = crate::x86::policy::module_object_format(&module.target.triple);
-            if let Ok(format) = format::assembly_format(object_format) {
+            if let Ok(format) = assembly_format(object_format) {
                 writer.global_names = data::GlobalNames::new(ir, format);
             }
             if object_format == crate::x86::policy::ObjectFormat::Elf {
@@ -181,7 +183,7 @@ pub fn emit_function(
     }
     let policy = X86Policy::for_function(module, index)?;
     let object_format = crate::x86::policy::module_object_format(&module.target.triple);
-    let format = format::assembly_format(object_format)?;
+    let format = assembly_format(object_format)?;
     if let Some(pool) = module.functions[index].constant_pool.as_deref() {
         data::name_constant_pool(pool, &mut writer.global_names.symbols, format)?;
     }
@@ -306,7 +308,7 @@ pub fn emit_module_preamble(
 /// What follows the functions: exception data, globals, declarations' directives and the footer
 /// (Python `_emit_module`).
 pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), String> {
-    let format = format::assembly_format(crate::x86::policy::module_object_format(
+    let format = assembly_format(crate::x86::policy::module_object_format(
         &module.target.triple,
     ))?;
     if !writer.emitted {
@@ -381,70 +383,10 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
     Ok(())
 }
 
-/// The escapes of `.ascii` strings.
-pub(crate) const ASCII_ESCAPES: &[(u8, &str)] = &[
-    (b'\\', "\\\\"),
-    (b'"', "\\\""),
-    (b'\n', "\\n"),
-    (b'\t', "\\t"),
-    (b'\r', "\\r"),
-];
-
-/// The escapes of `.ident` strings: those of `.ascii` and `\\b`, `\\f`, as llc writes them.
-const IDENT_ESCAPES: &[(u8, &str)] = &[
-    (b'\\', "\\\\"),
-    (b'"', "\\\""),
-    (b'\n', "\\n"),
-    (b'\t', "\\t"),
-    (b'\r', "\\r"),
-    (8, "\\b"),
-    (12, "\\f"),
-];
-
-/// `data` inside the quotes of an assembler string: the `escapes`, printable ASCII, else an
-/// octal escape (Python `_asm_string`).
-pub(crate) fn asm_string(data: &[u8], escapes: &[(u8, &str)]) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::new();
-    for &byte in data {
-        if let Some((_, escape)) = escapes.iter().find(|(b, _)| *b == byte) {
-            out.push_str(escape);
-        } else if (0x20..0x7f).contains(&byte) {
-            out.push(byte as char);
-        } else {
-            write!(out, "\\{byte:03o}").unwrap();
-        }
+pub fn assembly_format(object_format: ObjectFormat) -> Result<&'static AssemblyFormat, String> {
+    match object_format {
+        ObjectFormat::Elf => Ok(&ELF),
+        ObjectFormat::MachO => Ok(&MACHO),
+        ObjectFormat::Coff => Err("x86 emission does not support coff".into()),
     }
-    out
-}
-
-/// The module footer, on ELF after the frontend's identities: the strings of `!llvm.ident` in
-/// metadata order, each once (Python `x86_emit_module_footer`).
-pub fn emit_module_footer(
-    out: &mut ByteString,
-    format: &format::AssemblyFormat,
-    module: Option<&crate::llvm_ir::Module>,
-) {
-    if format.is_elf()
-        && let Some(module) = module
-    {
-        let mut seen = crate::hash::HashSet::<&[u8]>::default();
-        for (_, named) in module.named_metadata_entries() {
-            if named.name.as_bytes() != b"llvm.ident" {
-                continue;
-            }
-            for &node in &named.operands {
-                if let [crate::llvm_ir::MetadataValue::String(value)] =
-                    crate::debuginfo::metadata::tuple_operands(module, node)
-                    && seen.insert(value)
-                {
-                    out.push_str(&format!(
-                        "\t.ident\t\"{}\"\n",
-                        asm_string(value, IDENT_ESCAPES)
-                    ));
-                }
-            }
-        }
-    }
-    out.push_str(format.module_footer);
 }

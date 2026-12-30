@@ -8,16 +8,17 @@ use crate::hash::{HashMap, HashSet};
 use crate::{bformat, bwrite};
 use smallvec::SmallVec;
 
-use super::format::{
-    AssemblyFormat, SymbolNames, assembly_format, begin_function, block_address_assembly_label,
-    fill_function_size, function_comdat_group, jump_table_label, quoted,
-};
+use super::assembly_format;
 use super::fp80::{RegionPlan, plan as fp80_plan};
 use super::lsda::{
     CallSite, LsdaPlan, ModuleExceptions, add_call_site, is_invoke, lsda_plan,
     personality_reference, write_lsda,
 };
 use super::unwind::{CfiDirective, CfiRows, cfi_rows, has_unwind_table};
+use crate::asm_emit::format::{
+    AssemblyFormat, SymbolNames, begin_function, block_address_assembly_label, fill_function_size,
+    function_comdat_group, jump_table_label, quoted,
+};
 use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId};
 use crate::llvm_ir::{Linkage, Visibility};
 use crate::mir::emitted_blocks::{is_empty, landing_block};
