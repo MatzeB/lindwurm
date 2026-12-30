@@ -121,7 +121,7 @@ def _emit_module(
     write_module_exception_data(
         ctx.asm_out,
         ctx.options.module_exceptions,
-        symbol=partial(eh_symbol, ctx.symbol_names),
+        symbol=partial(eh_symbol, format, ctx.symbol_names),
         private_label=format.private_label,
     )
     emit_globals(

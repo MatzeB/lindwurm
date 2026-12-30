@@ -928,7 +928,7 @@ functions. With `-data-sections`, the shared global writer chooses the
 section of each definition. These options require ELF. Mach-O uses
 `.subsections_via_symbols`.
 
-## Linux exception handling
+## Exception handling
 
 An invoke with a landing pad has a normal continuation and an exceptional
 edge. Split a multipart result in the continuation, creating a private
@@ -944,8 +944,14 @@ gaps where an exception must propagate. Mark the call instruction itself,
 before any normal-edge copies or branch. On ELF the personality reference
 is indirect through a DW.ref cell (encoding 0x9c), the LSDA pointer is
 direct (0x1c), and both use signed eight-byte PC-relative displacements.
-Group the code and its table together for COMDAT functions. Darwin landing
-pads remain unsupported.
+Group the code and its table together for COMDAT functions.
+
+On Darwin, name the personality directly with encoding 0x9b. The Mach-O
+assembler supplies the indirection and records the LSDA (encoding 0x10)
+in compact unwind for representable frames. Place the table in
+`__TEXT,__gcc_except_tab`. A type entry is a 32-bit displacement from
+a local label on the field to the type's GOT entry. The assembler emits
+an `ARM64_RELOC_POINTER_TO_GOT` relocation for it.
 
 ## Calls that return twice
 

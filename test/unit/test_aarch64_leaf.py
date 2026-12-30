@@ -349,23 +349,6 @@ def test_returns_twice_multipart_result() -> None:
 declare { i64, i64 } @multi(ptr) returns_twice""")
 
 
-def test_darwin_landing_pad() -> None:
-    with pytest.raises(RefusedInputError, match="@f: unsupported Darwin landing pad"):
-        compile_leaf(
-            """define void @f() personality ptr @personality {
-              invoke void @g() to label %done unwind label %cleanup
-            done:
-              ret void
-            cleanup:
-              %p = landingpad { ptr, i32 } cleanup
-              resume { ptr, i32 } %p
-            }
-            declare void @g()
-            declare i32 @personality(...)""",
-            "arm64-apple-macosx14.0.0",
-        )
-
-
 @pytest.mark.parametrize(
     "option",
     [

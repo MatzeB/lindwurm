@@ -86,8 +86,6 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 from passes.refusal import RefusedInputError
 
-from ..policy import AArch64Policy
-
 _I64 = IntegerType(64)
 _I128 = IntegerType(128)
 
@@ -450,10 +448,6 @@ def _split_pad(function: MIFunction, pad: Block) -> None:
 def _prepare_pads(function: MIFunction) -> None:
     """Rebuild aggregate results only after a successful invoke. Its
     normal edge can also pass the result to a phi in a shared successor."""
-    policy = function.policy
-    assert isinstance(policy, AArch64Policy)
-    if policy.darwin:
-        raise RefusedInputError(f"@{function.name}: unsupported Darwin landing pad")
     apply_rewrites(_EH_RULES, RewriteContext(function), fixpoint=False)
     normal = []
     for pad in function.blocks:

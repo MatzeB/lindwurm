@@ -138,13 +138,16 @@ class LSDAFormat:
     section: str
     # The encoding of the `.cfi_lsda` reference.
     encoding: int
-    # Whether the personality and type infos are reached through DW.ref and
-    # stubs of the module's own, as on ELF, or through the GOT, which
-    # Mach-O's assembler sets up.
-    stubs: bool
     # DW_EH_PE_indirect | DW_EH_PE_pcrel | DW_EH_PE_sdata4 or sdata8
     # for both the personality and the type info references.
     indirect: int
+    # Mach-O type entry, with the symbol and (on arm64) a local label
+    # at the displacement field. ELF uses module-local stubs instead.
+    got_entry: str | None = None
+
+    @property
+    def stubs(self) -> bool:
+        return self.got_entry is None
 
 
 def stub_name(type_info: str, private_label: Callable[[str], str]) -> str:
@@ -205,12 +208,13 @@ def write_lsda(
         return
     out.write("\t.p2align\t2, 0x0\n")
     directive = {0xB: ".long", 0xC: ".quad"}[format.indirect & 0xF]
-    for info in reversed(infos):
+    for index, info in enumerate(reversed(infos)):
         if info is None:
             out.write(f"\t{directive}\t0\n")
             continue
-        if not format.stubs:
-            out.write(f"\t.long\t{symbol(info)}@GOTPCREL+4\n")
+        if format.got_entry is not None:
+            field = private_label(f"ttref{number}_{index}")
+            out.write(format.got_entry.format(symbol=symbol(info), field=field))
             continue
         module.type_infos.add(info)
         out.write(f"\t{directive}\t{stub_name(symbol(info), private_label)}-.\n")

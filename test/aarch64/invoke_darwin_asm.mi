@@ -1,0 +1,103 @@
+// RUN: --start-after=llvm2mir --verify-each --check-regalloc --asm=full
+// The assembler attaches the personality and the LSDA to compact unwind.
+// A type entry names the GOT relative to its own displacement field.
+target triple = "arm64-apple-macosx14.0.0"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@_ZTIi = external constant ptr
+declare i32 @__gxx_personality_v0(...)
+declare void @may_throw()
+declare ptr @__cxa_begin_catch(ptr)
+declare void @__cxa_end_catch()
+declare i32 @recover() uwtable(sync) "frame-pointer"="non-leaf"
+}
+g = import generic
+func @recover {
+  attributes uwtable(sync) "frame-pointer"="non-leaf"
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state):
+    %may_throw:llvm<ptr> = g.global [@may_throw]
+    %1:llvm<{ ptr, i32 }> = g.arbitrary
+    %2:llvm<i32> = g.iconst [0]
+    %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
+    %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
+    %3:state = g.invoke [function_type=llvm<"void ()">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %0
+    > ^ok %3
+    > ^catch.pad %3, %1
+  ^ok(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^catch.pad(%5:state, %6:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTIi):
+    g.br
+    > ^catch %5
+  ^catch(%7:state):
+    %exc:llvm<ptr> = g.extract_value [indices=(0)] %6
+    %obj:llvm<ptr>, %8:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exc, %7
+    %result:llvm<i32>, %9:state = g.load %obj, %8
+    %10:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %9
+    g.return
+    > ^exit %10, %result
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_recover
+// .p2align	2
+// _recover:
+// 	.cfi_startproc
+// 	.cfi_personality 155, ___gxx_personality_v0
+// 	.cfi_lsda 16, Lexception0
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// LBB0_0_call4:
+// 	bl	_may_throw
+// LBB0_0_call4_end:
+// 	mov	w0, wzr
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// LBB0_2:
+// LBB0_2_call0:
+// 	bl	___cxa_begin_catch
+// LBB0_2_call0_end:
+// 	ldr	w0, [x0]
+// 	str	x0, [sp]
+// LBB0_2_call4:
+// 	bl	___cxa_end_catch
+// LBB0_2_call4_end:
+// 	ldr	x0, [sp]
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// .section	__TEXT,__gcc_except_tab
+// 	.p2align	2, 0x0
+// GCC_except_table0:
+// Lexception0:
+// 	.byte	255
+// 	.byte	155
+// 	.uleb128 Lttbase0-Lttbaseref0
+// Lttbaseref0:
+// 	.byte	1
+// 	.uleb128 Lcst_end0-Lcst_begin0
+// Lcst_begin0:
+// 	.uleb128 LBB0_0_call4-_recover
+// 	.uleb128 LBB0_0_call4_end-LBB0_0_call4
+// 	.uleb128 LBB0_2-_recover
+// 	.uleb128 1
+// 	.uleb128 LBB0_2_call0-_recover
+// 	.uleb128 LBB0_2_call4_end-LBB0_2_call0
+// 	.byte	0
+// 	.uleb128 0
+// Lcst_end0:
+// 	.sleb128 1
+// 	.sleb128 0
+// 	.p2align	2, 0x0
+// Lttref0_0:
+// 	.long	__ZTIi@GOT-Lttref0_0
+// Lttbase0:
+// ```

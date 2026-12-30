@@ -201,11 +201,13 @@ LSDA_FORMATS = {
     ObjectFormat.ELF: LSDAFormat(
         '.section\t.gcc_except_table,"a",@progbits',
         encoding=0x1B,
-        stubs=True,
         indirect=0x9B,
     ),
     ObjectFormat.MACHO: LSDAFormat(
-        ".section\t__TEXT,__gcc_except_tab", encoding=0x10, stubs=False, indirect=0x9B
+        ".section\t__TEXT,__gcc_except_tab",
+        encoding=0x10,
+        indirect=0x9B,
+        got_entry="\t.long\t{symbol}@GOTPCREL+4\n",
     ),
 }
 

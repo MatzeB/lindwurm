@@ -343,13 +343,20 @@ def _conditional(term: Operation, cond: int, target: str) -> str:
 _ELF_LSDA = LSDAFormat(
     '.section\t.gcc_except_table,"a",@progbits',
     encoding=0x1C,
-    stubs=True,
     indirect=0x9C,
 )
 
 
-def eh_symbol(symbols: Mapping[str, str], name: str) -> str:
-    return symbols.get(name, name)
+_MACHO_LSDA = LSDAFormat(
+    ".section\t__TEXT,__gcc_except_tab",
+    encoding=0x10,
+    indirect=0x9B,
+    got_entry="{field}:\n\t.long\t{symbol}@GOT-{field}\n",
+)
+
+
+def eh_symbol(format: AssemblyFormat, symbols: Mapping[str, str], name: str) -> str:
+    return symbols.get(name) or format.symbol_name(name, Linkage.EXTERNAL)
 
 
 def _call_site(
@@ -399,8 +406,7 @@ def aarch64_emit_function(
             f"@{function.name}: unsupported AArch64 section or comdat"
         )
     plan = lsda_plan(function)
-    if plan is not None and format.object_format is not ObjectFormat.ELF:
-        raise RefusedInputError(f"@{function.name}: unsupported Darwin landing pad")
+    lsda = _MACHO_LSDA if format.object_format is ObjectFormat.MACHO else _ELF_LSDA
     linkage = decl.linkage if decl else Linkage.EXTERNAL
     name = format.symbol_name(function.name, linkage)
     tables = {
@@ -409,7 +415,7 @@ def aarch64_emit_function(
     }
     text_section = ".text"
     table_section = format.constant_section
-    lsda_section = _ELF_LSDA.section
+    lsda_section = lsda.section
     if sections is not None and decl is not None:
         separate = sections.options.functions
         text_section = sections.for_symbol(
@@ -452,11 +458,13 @@ def aarch64_emit_function(
         out.write("\t.cfi_startproc\n")
     sites: list[CallSite] = []
     if plan is not None:
-        module.personalities.add(plan.exceptions.personality)
-        ref = personality_reference(eh_symbol(symbols, plan.exceptions.personality))
+        ref = eh_symbol(format, symbols, plan.exceptions.personality)
+        if lsda.stubs:
+            module.personalities.add(plan.exceptions.personality)
+            ref = personality_reference(ref)
         table_label = format.private_label(f"exception{function_number}")
-        out.write(f"\t.cfi_personality {_ELF_LSDA.indirect}, {ref}\n")
-        out.write(f"\t.cfi_lsda {_ELF_LSDA.encoding}, {table_label}\n")
+        out.write(f"\t.cfi_personality {lsda.indirect}, {ref}\n")
+        out.write(f"\t.cfi_lsda {lsda.encoding}, {table_label}\n")
     labels = {
         block: format.private_label(f"BB{function_number}_{index}")
         for index, block in enumerate(branches)
@@ -534,17 +542,17 @@ def aarch64_emit_function(
             sites,
             number=function_number,
             function_begin=name,
-            symbol=partial(eh_symbol, symbols),
+            symbol=partial(eh_symbol, format, symbols),
             private_label=format.private_label,
             section=lsda_section,
             module=module,
-            format=_ELF_LSDA,
+            format=lsda,
         )
         if footer:
             write_module_exception_data(
                 out,
                 module,
-                symbol=partial(eh_symbol, symbols),
+                symbol=partial(eh_symbol, format, symbols),
                 private_label=format.private_label,
             )
     if tables:
