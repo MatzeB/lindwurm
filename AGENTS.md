@@ -86,6 +86,9 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
   crossing joins, irreducible loops and calls, compiled with
   `--check-regalloc` and run against llc (doc/regalloc_fuzz.md); run it
   after a change to register allocation, edge copies or inline assembly
+- `scripts/integer_sweep.py`: every LangRef integer instruction and
+  intrinsic at i1 to i128 and i33, what we refuse and whether the rest
+  computes llc's values, for AArch64 under QEMU or x86 (its docstring)
 - `scripts/lsr_compare.py`: our strength reduction decisions against those
   of an `opt` built with assertions (`LSR_OPT=...`)
 
