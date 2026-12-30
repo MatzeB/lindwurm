@@ -134,6 +134,7 @@ pub fn requires_stack_protector(
     module: &Module,
     function: FunctionId,
     layout: &DataLayout,
+    darwin: bool,
 ) -> Result<bool> {
     let Some(level) = protection_level(module, function)? else {
         return Ok(false);
@@ -182,7 +183,7 @@ pub fn requires_stack_protector(
                 .alloca_properties()
                 .ok_or("an alloca without its record")?
                 .allocated_type);
-            if protectable_array(module, allocated, layout, size, strong)? {
+            if protectable_array(module, allocated, layout, size, strong, darwin)? {
                 return Ok(true);
             }
             if strong {
@@ -204,14 +205,15 @@ pub fn requires_stack_protector(
     Ok(false)
 }
 
-/// LLVM's `ContainsProtectableArray()` for x86 outside Darwin, where `ssp` counts only character
-/// arrays, in a struct or not.
+/// LLVM's `ContainsProtectableArray()` for `ssp`. Darwin also counts large non-character
+/// arrays outside structs.
 fn protectable_array(
     module: &Module,
     ty: &Type,
     layout: &DataLayout,
     size: u64,
     strong: bool,
+    darwin: bool,
 ) -> Result<bool> {
     let ty = match ty {
         Type::Named(_) | Type::Identified(_) => match module.resolve_type(ty) {
@@ -223,7 +225,7 @@ fn protectable_array(
     };
     match ty {
         Type::Array { element, .. } => {
-            if !matches!(module.ty(*element), Type::Integer(8)) {
+            if !darwin && !matches!(module.ty(*element), Type::Integer(8)) {
                 return Ok(strong);
             }
             Ok(strong
@@ -234,7 +236,7 @@ fn protectable_array(
         }
         Type::Struct { fields, .. } => {
             for field in fields {
-                if protectable_array(module, module.ty(*field), layout, size, strong)? {
+                if protectable_array(module, module.ty(*field), layout, size, strong, false)? {
                     return Ok(true);
                 }
             }
@@ -404,6 +406,7 @@ pub fn protect_stack(
     module: &mut Module,
     function: FunctionId,
     guard: &StackGuard,
+    darwin: bool,
 ) -> Result<bool> {
     let blocks = ir(module.function(function))?.blocks().to_vec();
     if blocks.is_empty() {
@@ -412,7 +415,7 @@ pub fn protect_stack(
     // The module's own layout, which knows its named types: the target layout alone cannot size
     // a struct.
     let layout = DataLayout::for_module(module);
-    if !requires_stack_protector(module, function, &layout)? {
+    if !requires_stack_protector(module, function, &layout, darwin)? {
         return Ok(false);
     }
     let mut namer = Namer::new(module, function)?;
@@ -738,6 +741,27 @@ entry:
 "#;
 
     #[test]
+    fn darwin_counts_non_character_arrays_only_outside_structs() {
+        for (ty, expected) in [
+            ("[2 x i32]", true),
+            ("[1 x i32]", false),
+            ("{ [2 x i32] }", false),
+        ] {
+            let module = crate::llvm_parse::parse_module(format!(
+                "define void @f() ssp {{\n  %buf = alloca {ty}\n  ret void\n}}"
+            ))
+            .unwrap();
+            let (id, _) = module.functions().next().unwrap();
+            let layout = module.data_layout().clone();
+            assert!(!requires_stack_protector(&module, id, &layout, false).unwrap());
+            assert_eq!(
+                requires_stack_protector(&module, id, &layout, true).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn requirements() {
         let module = crate::llvm_parse::parse_module(SOURCE).unwrap();
         let layout = module.data_layout().clone();
@@ -747,7 +771,7 @@ entry:
             .map(|(id, f)| {
                 (
                     module.name_str(f.value).unwrap().unwrap().to_string(),
-                    requires_stack_protector(&module, id, &layout).unwrap(),
+                    requires_stack_protector(&module, id, &layout, false).unwrap(),
                 )
             })
             .collect();
@@ -780,7 +804,7 @@ entry:
             offset: 0x28,
             ..StackGuard::default()
         };
-        assert!(protect_stack(&mut module, function, &guard).unwrap());
+        assert!(protect_stack(&mut module, function, &guard, false).unwrap());
         let names: Vec<String> = module
             .function(function)
             .unwrap()

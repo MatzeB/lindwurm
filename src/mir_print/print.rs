@@ -706,6 +706,9 @@ pub fn print_function_with_notes(
             if slot.pushed_store {
                 out.push_str(", pushed_store=true");
             }
+            if slot.protected_array != 0 {
+                write!(out, ", protected_array={}", slot.protected_array).unwrap();
+            }
             if slot.protector {
                 out.push_str(", protector=true");
             }

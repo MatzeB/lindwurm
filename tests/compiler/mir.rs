@@ -79,7 +79,7 @@ fn structured_data_types_constants_probabilities_and_frame_roundtrip() {
   > ^exit %state
 ^exit(%out:state):
   frame {
-    slot: size=32, align=16, does_not_escape=true, model=ssa, incoming=-8
+    slot: size=32, align=16, does_not_escape=true, model=ssa, incoming=-8, protected_array=2
     size=48
   }
 }
@@ -95,6 +95,13 @@ fn structured_data_types_constants_probabilities_and_frame_roundtrip() {
     );
     let f = &module.functions[0];
     assert_eq!(f.stack_objects[0].incoming_offset, Some(-8));
+    assert_eq!(again.functions[0].stack_objects[0].protected_array, 2);
+    assert!(text.contains("protected_array=2"));
+    for rank in ["0", "3", "-1"] {
+        let bad = text.replace("protected_array=2", &format!("protected_array={rank}"));
+        let err = llparse::mir_parse::parse_file(bad).err().unwrap();
+        assert_eq!(err.message, "expected array protection class 1 or 2");
+    }
     assert_eq!(f.frame_size, 48);
 }
 #[test]

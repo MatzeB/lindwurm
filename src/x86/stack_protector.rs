@@ -50,5 +50,5 @@ pub fn x86_stack_guard(module: &Module) -> Result<StackGuard, String> {
 /// Insert the stack protector into `function` where its attributes ask for one.
 pub fn x86_protect_stack(module: &mut Module, function: FunctionId) -> Result<bool, String> {
     let guard = x86_stack_guard(module)?;
-    protect_stack(module, function, &guard)
+    protect_stack(module, function, &guard, false)
 }

@@ -1198,6 +1198,24 @@ impl<'a> Parser<'a> {
         s.parse()
             .map_err(|_| self.error("expected a signed 64-bit integer"))
     }
+    fn array_class(&mut self) -> Result<u8> {
+        let token = self.bump();
+        if let Kind::Word(text) = &token.kind {
+            match unsigned(text) {
+                Some(rank @ (1 | 2)) => return Ok(rank as u8),
+                None if text.parse::<num_bigint::BigInt>().is_err() => {}
+                _ => return Err(self.error("expected array protection class 1 or 2")),
+            }
+        }
+        let got = String::from_utf8_lossy(&self.input[token.start..self.token().start]);
+        Err(Self::at(
+            &token,
+            format!(
+                "expected the array protection class, got '{}'",
+                got.trim_end()
+            ),
+        ))
+    }
     fn frame(&mut self, s: &mut FunctionState) -> Result<()> {
         self.expect('{')?;
         self.skip_lines();
@@ -1269,6 +1287,7 @@ impl<'a> Parser<'a> {
                                 _ => return Err(self.error("expected true or false")),
                             }
                         }
+                        "protected_array" => slot.protected_array = self.array_class()?,
                         "model" => {
                             slot.model = match self.name()?.as_str() {
                                 "opaque" => StackModel::Opaque,
