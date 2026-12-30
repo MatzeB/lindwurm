@@ -491,6 +491,25 @@ def _accumulate(
     return _instruction(ctx, name, lhs, rhs, addend)
 
 
+def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | None:
+    # A true comparison adds one as a zero extension, or subtracts
+    # minus one as a sign extension. CSINC increments its false arm.
+    extension = ops.I_SExt if op.name is ops.I_Sub else ops.I_ZExt
+    if extension is ops.I_ZExt and not g.matches(rhs, extension):
+        lhs, rhs = rhs, lhs
+    if not g.matches(rhs, extension) or len(rhs.uses) != 1:
+        return None
+    (test,) = g.data_inputs(g.operation(rhs))
+    if not g.matches(test, ops.I_ICmp) or len(test.uses) != 1:
+        return None
+    compare = g.operation(test)
+    if compare.block is not op.block:
+        return None
+    flags, cond = _icmp(ctx, compare)
+    name = i.I_CSINCWr if _width(lhs) == 32 else i.I_CSINCXr
+    return _instruction(ctx, name, lhs, lhs, flags, cond=cond ^ 1)
+
+
 def _binary(ctx: Context, op: Operation) -> Value:
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair
@@ -508,6 +527,8 @@ def _binary(ctx: Context, op: Operation) -> Value:
             combined = _accumulate(ctx, rhs, lhs, False)
         if combined is not None:
             return combined
+        if increment := _increment(ctx, op, lhs, rhs):
+            return increment
     if kind is not ops.I_Sub and g.int_constant(lhs) is not None:
         lhs, rhs = rhs, lhs
     if (number := g.int_constant(rhs)) is not None:

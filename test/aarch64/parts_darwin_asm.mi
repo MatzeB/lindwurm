@@ -27,8 +27,7 @@ func @add {
 // 	add	x0, x1, x3
 // 	add	x2, x2, x4
 // 	cmp	x0, x1
-// 	cset	w1, lo
-// 	add	x1, x2, x1
+// 	csinc	x1, x2, x2, hs
 // 	ret
 // ```
 func @swap {
@@ -152,8 +151,7 @@ func @calls {
 // 	ldr	x1, [sp, #48]
 // 	add	x1, x1, x2
 // 	cmp	x19, x0
-// 	cset	w0, lo
-// 	add	x0, x1, x0
+// 	csinc	x0, x1, x1, hs
 // 	movz	w5, #6
 // 	movz	w6, #7
 // 	movz	w3, #9

@@ -1,0 +1,82 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @inc(i32, i32, i32)
+declare i64 @sub_signed(i32, i32, i64)
+declare i64 @sub_unsigned(i64, i64, i64)
+declare i32 @shared(i32, i32)
+}
+g = import generic
+func @inc {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %z:llvm<i32>):
+    %b:llvm<i1> = g.icmp [pred=$g.sgt] %x, %y
+    %v:llvm<i32> = g.zext %b
+    %r:llvm<i32> = g.add %v, %z
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// inc:
+// 	.cfi_startproc
+// 	cmp	w0, w1
+// 	csinc	w0, w2, w2, le
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_signed {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %z:llvm<i64>):
+    %b:llvm<i1> = g.icmp [pred=$g.ult] %x, %y
+    %v:llvm<i64> = g.sext %b
+    %r:llvm<i64> = g.sub %z, %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sub_signed:
+// 	.cfi_startproc
+// 	cmp	w0, w1
+// 	csinc	x0, x2, x2, hs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_unsigned {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %b:llvm<i1> = g.icmp [pred=$g.ne] %x, %y
+    %v:llvm<i64> = g.zext %b
+    %r:llvm<i64> = g.sub %z, %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sub_unsigned:
+// 	.cfi_startproc
+// 	cmp	x0, x1
+// 	cset	w0, ne
+// 	sub	x0, x2, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shared {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %b:llvm<i1> = g.icmp [pred=$g.ne] %x, %y
+    %v:llvm<i32> = g.zext %b
+    %r:llvm<i32> = g.add %v, %y
+    %w:llvm<i32> = g.xor %r, %v
+    g.return
+    > ^exit %0, %w
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	cmp	w0, w1
+// 	cset	w0, ne
+// 	add	w1, w0, w1
+// 	eor	w0, w1, w0
+// 	ret
+// 	.cfi_endproc
+// ```

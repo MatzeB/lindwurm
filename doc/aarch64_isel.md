@@ -421,7 +421,11 @@ CSEL reads the zero register for zero. On its false arm use CSINC for
 a single-use increment, CSINV for a complement or CSNEG for negation.
 The same transforms on zero supply one or minus one. Swap arms and
 invert the condition when the true arm has the transform. The low bits
-are sufficient for narrow results. Keep shared computations explicit.
+are sufficient for narrow results. Adding a zero-extended comparison
+or subtracting a sign-extended one increments on true. Use CSINC with
+equal inputs and the inverse predicate for a private local comparison.
+Subtracting a zero extension decrements instead and stays a subtraction.
+Keep shared computations explicit.
 
 After scheduling, `reuse_aarch64_flags` replaces a compare with flags
 from an earlier ADD, SUB or AND in the block. Stop at every NZCV read,
