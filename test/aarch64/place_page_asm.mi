@@ -32,8 +32,7 @@ func @pages {
 // ```output
 // pages:
 // 	.cfi_startproc
-// 	sub	sp, sp, #32
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-32]!
 // 	str	x19, [sp, #16]
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 32
@@ -47,8 +46,7 @@ func @pages {
 // 	ldr	x0, [x0, :lo12:g]
 // 	add	x0, x19, x0
 // 	ldr	x19, [sp, #16]
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #32
+// 	ldp	x29, x30, [sp], #32
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -144,6 +144,9 @@ def _relocation(
     return (":got_lo12:" if ref.got else ":lo12:") + symbol
 
 
+_WRITEBACK = (i.I_STPXpre, i.I_STRXpre, i.I_LDPXpost, i.I_LDRXpost)
+
+
 def _block_address_label(
     function: MIFunction, format: AssemblyFormat, address: str
 ) -> str:
@@ -154,9 +157,24 @@ def _block_address_label(
     return label
 
 
+def _writeback(op: Operation, name: MIOperationName, mnemonic: str) -> str:
+    """`stp x29, x30, [sp, #-16]!` and `ldp x29, x30, [sp], #16`."""
+    offset = cast(Displacement, op.props(name.properties_type)).offset
+    if name in (i.I_LDPXpost, i.I_LDRXpost):
+        data = [assigned_register(result) for result in op.results[1:-1]]
+        rn = _input(op, 0)
+        registers = ", ".join(reg.asmname for reg in data if reg is not None)
+        return f"{mnemonic}\t{registers}, [{rn.asmname}], #{offset}"
+    count = 2 if name is i.I_STPXpre else 1
+    registers = ", ".join(_input(op, n).asmname for n in range(count))
+    return f"{mnemonic}\t{registers}, [{_input(op, count).asmname}, #{offset}]!"
+
+
 def _memory(
     op: Operation, name: MIOperationName, mnemonic: str, format: AssemblyFormat
 ) -> str:
+    if name in _WRITEBACK:
+        return _writeback(op, name, mnemonic)
     rt = getattr(name, "RES_Rt", None)
     if isinstance(rt, WriteRegister):
         data = encoded_register(op.results[0].type, assigned_register(op.results[0]))

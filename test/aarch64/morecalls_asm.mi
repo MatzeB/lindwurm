@@ -23,16 +23,14 @@ func @zext_result {
 // ```output
 // zext_result:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
 // 	.cfi_offset w29, -16
 // 	bl	word
 // 	mov	w0, w0
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -47,8 +45,7 @@ func @indirect {
 // ```output
 // indirect:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
@@ -58,8 +55,7 @@ func @indirect {
 // 	and	w1, w1, #0xff
 // 	blr	x2
 // 	mov	w0, w0
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -88,8 +84,7 @@ func @send {
 // ```output
 // send:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
@@ -97,8 +92,7 @@ func @send {
 // 	mov	x8, x0
 // 	mov	x0, x1
 // 	bl	fill
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```

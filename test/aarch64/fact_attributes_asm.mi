@@ -59,9 +59,8 @@ func @fail {
 // ```output
 // fail:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp, #-16]!
 // 	.cfi_def_cfa_offset 16
-// 	stp	x29, x30, [sp]
 // 	.cfi_offset w29, -16
 // 	.cfi_offset w30, -8
 // 	add	x29, sp, #0

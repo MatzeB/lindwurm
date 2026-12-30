@@ -22,8 +22,7 @@ func @end {
 // ```output
 // _end:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
@@ -53,8 +52,7 @@ func @mixed {
 // 	cbz	w0, LBB1_2
 // 	ret
 // LBB1_2:
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
@@ -72,8 +70,7 @@ func @regular {
 // ```output
 // _regular:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8

@@ -13,10 +13,12 @@ from aarch64.gen import instructions as i
 from aarch64.gen import registers as r
 from aarch64.unwind import cfi_rows, unwind_entry_states, unwind_state_after
 from asm_emit.cfi import CFIKind
+from ir.ir import Operation
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
-from mir.mistate import StateType
+from mir.mioperation import FixedRegisterOperand, FixedRegisterResult, add_mi_operand
+from mir.mistate import StateType, type_state
 from mir.registers import assigned_register
 from mir.targets import resolve_target
 from passes.driver import CGContext, cg_function
@@ -30,10 +32,19 @@ define void @f() uwtable "frame-pointer"="none" {
   ret void
 }
 """
+# A local keeps SP's adjustment apart from the save of LR.
+LOCAL = """target triple = "aarch64-unknown-linux-gnu"
+declare void @h(ptr)
+define void @f() uwtable "frame-pointer"="none" {
+  %p = alloca i64
+  call void @h(ptr %p)
+  ret void
+}
+"""
 
 
-def _laid_out() -> MIFunction:
-    module = parse(StringIO(SOURCE), resolve_target=resolve_target)
+def _laid_out(source: str = SOURCE) -> MIFunction:
+    module = parse(StringIO(source), resolve_target=resolve_target)
     assert module is not None
     stop = pass_name(layout_blocks)
     captured: list[MIFunction] = []
@@ -66,7 +77,7 @@ def test_saved_link_register_has_a_slot_at_the_call() -> None:
 
 
 def test_unsaved_link_register_at_a_call_is_reported() -> None:
-    function = _laid_out()
+    function = _laid_out(LOCAL)
     (save,) = [
         op
         for block in function.blocks
@@ -85,7 +96,7 @@ def test_states_tell_frames_and_saves_apart() -> None:
     """What block merging compares: the state behind each prologue step
     differs from the one before it, whether the step moves SP or saves a
     register, and the entry block starts from the entry state."""
-    function = _laid_out()
+    function = _laid_out(LOCAL)
     states = unwind_entry_states(function)
     entry = function.entry()
     assert set(states) >= {entry}
@@ -106,3 +117,66 @@ def test_states_tell_frames_and_saves_apart() -> None:
         function, states[entry], entry.operations[: len(prologue)]
     )
     assert again == seen[-1]
+
+
+def test_a_save_moving_the_stack_pointer_is_one_step() -> None:
+    """Without locals LR's save moves SP itself, as llc's does: one state
+    change, after which LR has its slot at the new SP."""
+    function = _laid_out()
+    entry = function.entry()
+    save = entry.operations[0]
+    assert save.name is i.I_STRXpre
+    before = unwind_entry_states(function)[entry]
+    after = unwind_state_after(function, before, [save])
+    assert after != before
+    rows = cfi_rows(function, function.blocks)
+    kinds = [d.kind for d in rows.after[save]]
+    assert kinds == [CFIKind.DEF_CFA_OFFSET, CFIKind.OFFSET]
+
+
+def test_a_save_moving_the_stack_pointer_equals_sub_and_store() -> None:
+    """Block merging compares states: the pre-indexed save leaves the same
+    state as SP's adjustment followed by the plain store would."""
+    function = _laid_out()
+    entry = function.entry()
+    save = entry.operations[0]
+    assert save.name is i.I_STRXpre
+    lr, sp, state = (operand.value for operand in save.operands)
+    sub = Operation(i.I_SUBXri, entry, i.SUBXriProperties(imm=16, shift=0))
+    add_mi_operand(sub, FixedRegisterOperand(r.R_SP), sp)
+    moved = sub.add_result(FixedRegisterResult(r.R_SP))
+    store = Operation(i.I_STRXui, entry, i.STRXuiProperties(offset=0, align=8))
+    add_mi_operand(store, FixedRegisterOperand(r.R_LR), lr)
+    add_mi_operand(store, FixedRegisterOperand(r.R_SP), moved)
+    add_mi_operand(store, type_state, state)
+    store.add_result(type_state)
+    before = unwind_entry_states(function)[entry]
+    assert unwind_state_after(function, before, [save]) == unwind_state_after(
+        function, before, [sub, store]
+    )
+
+
+def test_a_restore_moving_the_stack_pointer_equals_load_and_add() -> None:
+    """And the post-indexed restore as the plain load followed by SP's
+    adjustment, from the state before it."""
+    function = _laid_out()
+    (restore,) = [
+        op for block in function.blocks for op in block if op.name is i.I_LDRXpost
+    ]
+    block = restore.block
+    sp, state = (operand.value for operand in restore.operands)
+    load = Operation(i.I_LDRXui, block, i.LDRXuiProperties(offset=0, align=8))
+    load.add_result(FixedRegisterResult(r.R_LR))
+    add_mi_operand(load, FixedRegisterOperand(r.R_SP), sp)
+    add_mi_operand(load, type_state, state)
+    load.add_result(type_state)
+    add = Operation(i.I_ADDXri, block, i.ADDXriProperties(imm=16, shift=0))
+    add_mi_operand(add, FixedRegisterOperand(r.R_SP), sp)
+    add.add_result(FixedRegisterResult(r.R_SP))
+    position = block.operations.index(restore)
+    start = unwind_state_after(
+        function, unwind_entry_states(function)[block], block.operations[:position]
+    )
+    assert unwind_state_after(function, start, [restore]) == unwind_state_after(
+        function, start, [load, add]
+    )

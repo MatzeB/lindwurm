@@ -141,8 +141,7 @@ func @chain {
 // ```output
 // chain:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
@@ -164,8 +163,7 @@ func @chain {
 // 	b	.LBB1_2
 // .LBA5_chain_3:
 // 	movz	w0, #7
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```

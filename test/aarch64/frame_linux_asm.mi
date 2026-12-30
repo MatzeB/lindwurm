@@ -56,8 +56,7 @@ func @big {
 // ```output
 // big:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	sub	sp, sp, #16, lsl #12
 // 	sub	sp, sp, #16
@@ -71,8 +70,7 @@ func @big {
 // 	ldr	x0, [x1]
 // 	add	sp, sp, #16, lsl #12
 // 	add	sp, sp, #16
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```

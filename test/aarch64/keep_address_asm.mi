@@ -25,8 +25,7 @@ func @repeat {
 // ```output
 // repeat:
 // 	.cfi_startproc
-// 	sub	sp, sp, #32
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-32]!
 // 	str	x19, [sp, #16]
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 32
@@ -46,8 +45,7 @@ func @repeat {
 // 	mov	x0, x19
 // 	bl	send
 // 	ldr	x19, [sp, #16]
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #32
+// 	ldp	x29, x30, [sp], #32
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -64,8 +62,7 @@ func @twice {
 // ```output
 // twice:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
@@ -76,8 +73,7 @@ func @twice {
 // 	adrp	x0, msg
 // 	add	x0, x0, :lo12:msg
 // 	bl	send
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -104,8 +100,7 @@ func @many {
 // ```output
 // many:
 // 	.cfi_startproc
-// 	sub	sp, sp, #32
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-32]!
 // 	stp	x19, x28, [sp, #16]
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 32
@@ -122,8 +117,7 @@ func @many {
 // 	sub	x28, x28, #1
 // 	cbnz	x28, .LBB2_1
 // 	ldp	x19, x28, [sp, #16]
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #32
+// 	ldp	x29, x30, [sp], #32
 // 	ret
 // 	.cfi_endproc
 // ```

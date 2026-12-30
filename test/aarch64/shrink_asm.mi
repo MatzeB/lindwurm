@@ -52,20 +52,17 @@ func @shared {
 // 	cmp	x0, #4
 // 	b.gt	.LBB0_1
 // 	cbz	x0, .LBB0_5
-// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp, #-16]!
 // 	.cfi_def_cfa_offset 16
-// 	stp	x29, x30, [sp]
 // 	.cfi_offset w29, -16
 // 	.cfi_offset w30, -8
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
 // 	bl	inc
-// 	ldp	x29, x30, [sp]
-// 	.cfi_def_cfa wsp, 16
+// 	ldp	x29, x30, [sp], #16
+// 	.cfi_def_cfa wsp, 0
 // 	.cfi_restore w29
 // 	.cfi_restore w30
-// 	add	sp, sp, #16
-// 	.cfi_def_cfa_offset 0
 // .LBB0_5:
 // 	ret
 // 	.cfi_endproc
@@ -138,9 +135,8 @@ func @stop {
 // 	movz	w0, #17
 // 	ret
 // .LBB2_2:
-// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp, #-16]!
 // 	.cfi_def_cfa_offset 16
-// 	stp	x29, x30, [sp]
 // 	.cfi_offset w29, -16
 // 	.cfi_offset w30, -8
 // 	add	x29, sp, #0

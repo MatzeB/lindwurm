@@ -210,6 +210,8 @@ def finish_operation(parse: Parser, op: Operation) -> None:
             and isinstance(dst, FixedRegisterResult)
             and src.expected_register is dst.register
         ):
+            # A write-back result is the base itself.
+            dst.tied_to = spec.tied_to
             continue
         if not isinstance(src, RegisterClassOperand) or not isinstance(
             dst, RegisterClassResult

@@ -1,0 +1,95 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc --verify-each
+target triple = "arm64-apple-macosx"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @h(ptr)
+declare void @below(i64) uwtable
+declare void @limit(i64) uwtable
+declare void @nolocals() uwtable
+}
+g = import generic
+func @below {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<i64>):
+    %h:llvm<ptr> = g.global [@h]
+    %1:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr> = g.alloca [allocated_type=llvm<[60 x i64]>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %h, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _below:
+// 	.cfi_startproc
+// 	sub	sp, sp, #496
+// 	.cfi_def_cfa_offset 496
+// 	stp	x29, x30, [sp, #480]
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #480
+// 	.cfi_def_cfa w29, 16
+// 	add	x0, sp, #0
+// 	bl	_h
+// 	ldp	x29, x30, [sp, #480]
+// 	.cfi_def_cfa wsp, 496
+// 	add	sp, sp, #496
+// 	.cfi_def_cfa_offset 0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @limit {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<i64>):
+    %h:llvm<ptr> = g.global [@h]
+    %1:llvm<i32> = g.iconst [1]
+    %p:llvm<ptr> = g.alloca [allocated_type=llvm<[62 x i64]>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %h, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _limit:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	sub	sp, sp, #496
+// 	add	x0, sp, #0
+// 	bl	_h
+// 	add	sp, sp, #496
+// 	ldp	x29, x30, [sp], #16
+// 	.cfi_def_cfa wsp, 0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nolocals {
+  attributes uwtable
+  ^entry(%0:state):
+    %h:llvm<ptr> = g.global [@h]
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %h, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _nolocals:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset w29, -16
+// 	.cfi_offset w30, -8
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	mov	x0, xzr
+// 	bl	_h
+// 	ldp	x29, x30, [sp], #16
+// 	.cfi_def_cfa wsp, 0
+// 	ret
+// 	.cfi_endproc
+// ```

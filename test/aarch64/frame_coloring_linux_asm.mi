@@ -156,8 +156,7 @@ func @dense {
 // ```output
 // dense:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	stp	x29, x30, [sp]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
 // 	sub	sp, sp, #16, lsl #12
 // 	sub	sp, sp, #16
@@ -181,8 +180,7 @@ func @dense {
 // 	ldr	x0, [x0]
 // 	add	sp, sp, #16, lsl #12
 // 	add	sp, sp, #16
-// 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #16
+// 	ldp	x29, x30, [sp], #16
 // 	ret
 // 	.cfi_endproc
 // ```

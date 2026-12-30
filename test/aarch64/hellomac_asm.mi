@@ -21,9 +21,8 @@ func @main {
 // ```output
 // _main:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
+// 	stp	x29, x30, [sp, #-16]!
 // 	.cfi_def_cfa_offset 16
-// 	stp	x29, x30, [sp]
 // 	.cfi_offset w29, -16
 // 	.cfi_offset w30, -8
 // 	add	x29, sp, #0
@@ -32,10 +31,8 @@ func @main {
 // 	add	x0, x0, lmsg@PAGEOFF
 // 	bl	_puts
 // 	mov	w0, wzr
-// 	ldp	x29, x30, [sp]
-// 	.cfi_def_cfa wsp, 16
-// 	add	sp, sp, #16
-// 	.cfi_def_cfa_offset 0
+// 	ldp	x29, x30, [sp], #16
+// 	.cfi_def_cfa wsp, 0
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -5,8 +5,9 @@ bypassing the region keep the incoming stack and link registers.
 Locals and spill slots take the shared placement of
 regalloc/frame_layout.py: by density, in holes, and sharing storage by
 lifetime regions and spill contents.
-The body sees a constant SP. A large frame is allocated in two parts so
-the save area stays within a pair instruction's reach. X16 is reserved
+The body sees a constant SP. As llc, a frame of 512 bytes or more, or
+one without locals, moves SP with its first save and last restore
+(pre- and post-indexed), the rest of a large one apart. X16 is reserved
 for addresses that cannot use the load or store's own offset.
 """
 
@@ -324,7 +325,9 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
         if slot.incoming_offset is not None:
             slot.offset = size + slot.incoming_offset
     function.frame_size = size
-    local = size - _align(8 * len(slots)) if slots and size > 512 else 0
+    # From 512 bytes on, llc allocates the save area and the rest apart
+    # (its limit for one adjustment with the saves); so do we.
+    local = size - _align(8 * len(slots)) if slots and size >= 512 else 0
     entry = function.entry()
     sources = {_reg(a): a for a in entry.arguments if assigned_register(a) is not None}
     save_block = (
@@ -414,6 +417,46 @@ def _access(
     return op
 
 
+def _writeback(
+    ops: list[Operation],
+    block: Block,
+    sp: Value,
+    state: Value,
+    amount: int,
+    regs: tuple[Register, ...],
+    store: dict[Register, Value] | None = None,
+) -> Operation:
+    """Save `regs` at the new SP while moving SP by `amount` (pre-indexed),
+    or restore them from SP and then move it (post-indexed)."""
+    pair = len(regs) == 2
+    if store is not None:
+        name = i.I_STPXpre if pair else i.I_STRXpre
+    else:
+        name = i.I_LDPXpost if pair else i.I_LDRXpost
+    op = Operation(name, block, name.properties_type(offset=amount, align=8))
+    if store is not None:
+        for reg in regs:
+            add_mi_operand(op, FixedRegisterOperand(reg), store[reg])
+    base = len(op.operands)
+    add_mi_operand(op, FixedRegisterOperand(r.R_SP), sp)
+    add_mi_operand(op, type_state, state)
+    op.add_result(FixedRegisterResult(r.R_SP, early_clobber=True, tied_to=base))
+    if store is None:
+        for reg in regs:
+            op.add_result(FixedRegisterResult(reg))
+    op.add_result(type_state)
+    ops.append(op)
+    return op
+
+
+def _writes_back(frame: Frame) -> bool:
+    """Whether the first save and the last restore move SP: llc's form
+    unless locals share a single adjustment with the save area."""
+    return bool(frame.groups) and frame.size - frame.local == _align(
+        8 * len(frame.slots)
+    )
+
+
 def _offset(slot: StackObject) -> int:
     assert slot.offset is not None
     return slot.offset
@@ -429,8 +472,16 @@ def _prologue(function: MIFunction, frame: Frame) -> tuple[Value, Value]:
         function.entry().arguments[0],
     )
     ops: list[Operation] = []
-    sp = _add(ops, entry, sp, r.R_SP, frame.local - frame.size)
-    for group in frame.groups:
+    groups = frame.groups
+    if _writes_back(frame):
+        first = groups[0]
+        assert _offset(frame.slots[first[0]]) == frame.local
+        save = _writeback(ops, entry, sp, state, frame.local - frame.size, first, args)
+        sp, state = save.results[0], state_result(save)
+        groups = groups[1:]
+    else:
+        sp = _add(ops, entry, sp, r.R_SP, frame.local - frame.size)
+    for group in groups:
         offset = _offset(frame.slots[group[0]]) - frame.local
         state = state_result(_access(ops, entry, sp, state, offset, group, args))
     if frame.fp:
@@ -457,13 +508,23 @@ def _epilogue(op: Operation, sp: Value, frame: Frame) -> dict[Register, Value]:
     if frame.local:
         sp = _add(ops, block, sp, r.R_SP, frame.local)
     restored = {}
-    for group in reversed(frame.groups):
+    writes_back = _writes_back(frame)
+    groups = frame.groups[1:] if writes_back else frame.groups
+    for group in reversed(groups):
         offset = _offset(frame.slots[group[0]]) - frame.local
         load = _access(ops, block, sp, state, offset, group)
         state = state_result(load)
         for reg, result in zip(group, load.results[:-1], strict=True):
             restored[reg] = result
-    restored[r.R_SP] = _add(ops, block, sp, r.R_SP, frame.size - frame.local)
+    if writes_back:
+        first = frame.groups[0]
+        load = _writeback(ops, block, sp, state, frame.size - frame.local, first)
+        state = state_result(load)
+        restored[r.R_SP] = load.results[0]
+        for reg, result in zip(first, load.results[1:-1], strict=True):
+            restored[reg] = result
+    else:
+        restored[r.R_SP] = _add(ops, block, sp, r.R_SP, frame.size - frame.local)
     memory.set(state)
     for operand, arg in zip(edge.operands, edge.dest.arguments, strict=True):
         if (reg := assigned_register(arg)) and reg in restored:

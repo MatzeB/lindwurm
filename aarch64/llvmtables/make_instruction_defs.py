@@ -34,9 +34,13 @@ _MEMORY = (
     "STRW",
     "STRX",
 )
+# Frame setup and teardown move SP with the first save and the last
+# restore, as llc does: pre-indexed stores and post-indexed loads.
+_WRITEBACK = ("STPXpre", "LDPXpost", "STRXpre", "LDRXpost")
 _MEMORY_OPCODES = (
     "STPXi",
     "LDPXi",
+    *_WRITEBACK,
     *tuple(
         opcode
         for base in _MEMORY
@@ -215,6 +219,13 @@ def write_instruction(
     record = data[name]
     apply_effects(name, record, flags)
     ties, early, unknown = constraints(record)
+    # A write-back result is the base register, tied, and must not share a
+    # register with the transferred ones (LLVM's early clobber).
+    if name in _WRITEBACK and early == ["wback"]:
+        early = []
+        early_clobber = {"wback"}
+    else:
+        early_clobber = set()
     if early or unknown or record["isPseudo"] or not is_a(record, "AArch64Inst"):
         raise ValueError(f"{name}: unsupported instruction or constraints")
     # Branch destinations are CFG edges. RET's exit edge carries state; BR's
@@ -345,8 +356,10 @@ def write_instruction(
         if cls not in CLASSES or key is None or arg["kind"] != "def":
             raise ValueError(f"{name}: unsupported result {kind}")
         tied = inputs[ties[key]] if key in ties else None
+        clobber = ", early_clobber=True" if key in early_clobber else ""
         specs.append(
-            f"RES_{key}=WriteRegister({key!r}, {i}, r.CLS_{cls}, tied_to={tied})"
+            f"RES_{key}=WriteRegister({key!r}, {i}, r.CLS_{cls}, "
+            f"tied_to={tied}{clobber})"
         )
     for i, reg in enumerate(implicit_registers(record, "Defs"), len(outputs)):
         if reg != "NZCV":

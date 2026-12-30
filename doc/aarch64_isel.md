@@ -607,14 +607,21 @@ whose contents are never live at the same time: frame lowering rebuilds
 their contents SSA (`regalloc/stack_ssa.py`) from the spills and reloads
 first. The slots of the save area take no part; callee_saves() has taken
 them out before, and the save point is chosen from which blocks access
-slots, not from where they lie. Split a large allocation to keep all save
-pairs in range. Expand large adjustments in shifted and unshifted parts.
+slots, not from where they lie. Allocate the frame as llc does: one SUB
+and the saves at positive offsets when locals share the adjustment and
+the whole frame is below 512 bytes; otherwise the first save moves SP
+over the save area (STP or STR pre-indexed) and the last restore moves
+it back (post-indexed), with a separate adjustment for the rest. The
+512-byte limit is llc's, and keeps all save pairs in range. Expand large
+adjustments in shifted and unshifted parts.
 Reserve X16 to form a base for slots beyond the scaled load/store range.
 Lower each symbolic operation before block layout and branch relaxation.
 
 The rows come from the shared solver (`asm_emit/unwind_rows.py`,
 doc/unwind_rows.md) with the classifiers of `aarch64/unwind.py`: ADDXri
-and SUBXri move SP and FP, STR, STUR and STP relative to SP or the frame
+and SUBXri move SP and FP, and so do the write-back forms, by their
+offset (FP, when loaded, loses its distance from the CFA); STR, STUR and
+STP relative to SP or the frame
 pointer store into the frame, whole X moves, stores and reloads (pairs
 too) transfer a caller's value. X19 to X28, FP and LR are tracked; BL
 and BLR write LR, so at a call LR needs a slot. Synchronous tables, every
