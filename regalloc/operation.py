@@ -1058,6 +1058,7 @@ def _pin_fixed_and_tied(
                     _origin(state.ctx, operand_value), tied_constraint.register_class
                 )
                 and _carried_back(state, tied_result, operand_value)
+                and _read_later_in_loop(state, _origin(state.ctx, operand_value))
                 and _try_preserve(state, _origin(state.ctx, operand_value), operation)
             ):
                 _assign_register(state, tied_result, current_register)
@@ -1341,6 +1342,29 @@ def _resolve_operands(
         for value, register in dying:
             _free_register(state, value, register, " (last use)")
     return dying
+
+
+def _read_later_in_loop(state: RegAllocState, argument: Value) -> bool:
+    """A pending instruction in this loop needs the old header argument.
+
+    An exit or edge use alone need not take a preservation register here.
+    Only the current block has been partly allocated. Its cursor refers to
+    the original schedule and skips copies inserted during allocation.
+    """
+    ctx = state.ctx
+    assert ctx.flow is not None
+    members = ctx.loop_members[ctx.flow.loops.node2loop[state.block]]
+    cursor = state.next_uses
+    for use in argument.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        block = use.owner.block
+        if block is state.block:
+            if cursor.block.positions.get(use.owner, -1) > cursor.position:
+                return True
+        elif block in members and block not in ctx.allocated_blocks:
+            return True
+    return False
 
 
 def _carried_back(state: RegAllocState, result: Value, dying: Value) -> bool:

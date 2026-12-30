@@ -354,8 +354,10 @@ used to copy. Every dying candidate gets the preference; one that finds the
 register still occupied takes another, as a preference never displaces a
 live value.
 
-When a tied input lives on but its result feeds the same loop header
-argument, their preferred register can already be right. If no other
+When a tied input has a later instruction reader inside the loop and
+its result feeds the same header argument, their preferred register can
+already be right. A read only on exit can wait for edge reconciliation
+instead of taking a register each round. If no other
 operand reads the input and a free register can preserve it, copy the
 old value there for later readers. Pin the result in the original
 register immediately. Operand resolution must leave that tie alone:

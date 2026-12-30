@@ -4,6 +4,7 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
+declare i32 @exit_old(i32, i32)
 declare i64 @same(ptr, i64)
 declare i64 @alternate(ptr, ptr, i64, i64)
 }
@@ -75,6 +76,39 @@ func @alternate {
 // 	movq	%rdx, %rax
 // 	lock	cmpxchgq	%rcx, (%rsi)
 // 	jne	.LBB1_1
+// 	retq
+// 	.cfi_endproc
+// ```
+// The old value is only read on exit. Preserve its original register.
+func @exit_old {
+  ^entry(%0:state, %n:llvm<i32>, %step:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    g.br
+    > ^header %0, %n
+  ^header(%2:state, %i:llvm<i32>):
+    %next:llvm<i32> = g.sub %i, %step
+    %again:llvm<i1> = g.icmp [pred=$g.sgt] %next, %1
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^header %2, %next
+    > ^exit %2
+  ^exit(%3:state):
+    g.return
+    > ^abi_exit %3, %i
+  ^abi_exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// exit_old:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	jmp	.LBB2_2
+// 	.p2align	5
+// .LBB2_1:
+// 	movl	%ecx, %eax
+// .LBB2_2:
+// 	movq	%rax, %rcx
+// 	subl	%esi, %ecx
+// 	testl	%ecx, %ecx
+// 	jg	.LBB2_1
 // 	retq
 // 	.cfi_endproc
 // ```
