@@ -67,3 +67,45 @@ llc and by assembling it.
 What is missing for more: a Mach-O linker (only GNU ld is in the shells;
 LLVM's `ld64.lld` would do) and the SDK, whose `libSystem` stubs any
 program links against, and of course a Mac to run on.
+
+### Exception tests on a Mac
+
+Run the three modules of the exception test in
+`test/unit/test_aarch64_run.py`. Use an arm64 Mac with the command
+line tools and LLVM 23. Build the assembly in a temporary directory
+from the checkout root. The triple change is needed for both compilers.
+
+```bash
+set -e
+out=$(mktemp -d)
+for part in throw cleanup check; do
+    sed 's/aarch64-unknown-linux-gnu/arm64-apple-macosx14.0/' \
+        test/unit/aarch64_run/eh_"$part".ll > "$out/$part.ll"
+    python cg_test.py --verify-each --check-regalloc "$out/$part.ll" \
+        > "$out/$part.ours.s"
+    for mode in O0 O2; do
+        llc -"$mode" "$out/$part.ll" -o "$out/$part.$mode.s"
+    done
+done
+run_eh() {
+    xcrun clang++ -arch arm64 "$out/throw.$1.s" "$out/cleanup.$2.s" \
+        "$out/check.$3.s" -o "$out/run"
+    "$out/run"
+}
+for ref in O0 O2; do
+    run_eh "$ref" "$ref" "$ref"
+    run_eh ours "$ref" "$ref"
+    run_eh "$ref" ours "$ref"
+    run_eh "$ref" "$ref" ours
+done
+run_eh ours ours ours
+```
+
+Expect silent success each time. This tests a throw through a plain
+frame, a stack argument, a cleanup in a loop, a typed catch and rethrow.
+Also use the LLVM test suite inputs in `SingleSource/Regression/C++/EH`.
+Link `simple_throw.cpp`, `simple_rethrow.cpp` and `inlined_cleanup.cpp`
+with `xcrun clang++ -arch arm64` and compare their output and status
+against llc. On Linux, object checks alone can confirm the personality
+and LSDA relocations in `__compact_unwind` and the type references in
+`__gcc_except_tab`. They cannot test the system unwinder.
