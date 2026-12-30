@@ -561,6 +561,7 @@ fn wrong_edge_copy_after_reparse() {
         cx,
         f,
         None,
+        &[],
         &mut crate::passes::run::PassRunContext::default().analyses(),
     )
     .unwrap();
@@ -593,6 +594,7 @@ fn wrong_hoisted_argument() {
         cx,
         f,
         None,
+        &[],
         &mut crate::passes::run::PassRunContext::default().analyses(),
     )
     .unwrap();

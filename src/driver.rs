@@ -2192,6 +2192,7 @@ fn run_stage(
                     context,
                     &functions[function],
                     adjacency,
+                    &[],
                     am,
                 )
                 .map_err(Message)?;

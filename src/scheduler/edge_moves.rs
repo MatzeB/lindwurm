@@ -5,7 +5,7 @@ use crate::hash::{HashMap, HashSet};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
-use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{BlockId, EdgeId, OpId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::regalloc::support::DEFAULT_MAX_FREQUENCY;
@@ -481,6 +481,7 @@ fn hoist(
     frequencies: &crate::graph::block_frequency::BlockFrequencyInfo<BlockId>,
     live_in: &HashMap<BlockId, RegisterUnits>,
     adjacency: Adjacency,
+    no_speculation: &[OpId],
 ) -> Option<Hoisted> {
     let predecessor = conditional_source(cx, block)?;
     if !movable(cx, block) {
@@ -558,6 +559,9 @@ fn hoist(
         .copied()
         .zip(edge_values.iter().copied())
         .collect();
+    if !no_speculation.is_empty() && speculates(cx, block, &others, no_speculation) {
+        return None;
+    }
     let mut read: Vec<ValueId> = Vec::new();
     for &operation in &operations {
         for &operand in cx.operation(operation).operands() {
@@ -663,6 +667,31 @@ fn passed_values(cx: &Context, block: BlockId, edge: EdgeId) -> HashMap<ValueId,
         .collect()
 }
 
+/// The prefix through the last expensive operation must already run on every
+/// other path. Compare operands as they will appear to `merge_duplicates`.
+fn speculates(cx: &Context, block: BlockId, others: &[EdgeId], no_speculation: &[OpId]) -> bool {
+    let operations = cx.block(block).operations();
+    let Some(i) = operations[..operations.len() - 1]
+        .iter()
+        .rposition(|&op| no_speculation.contains(&cx.opcode(op)))
+    else {
+        return false;
+    };
+    let passed = passed_values(cx, block, cx.block(block).incoming()[0]);
+    let Some(key) = move_key(cx, &operations[..=i], &passed) else {
+        return true;
+    };
+    others.iter().any(|&edge| {
+        let dest = cx.block(cx.edge(edge).dest);
+        dest.incoming().len() != 1
+            || dest
+                .operations()
+                .get(..=i)
+                .and_then(|prefix| move_key(cx, prefix, &HashMap::default()))
+                .is_none_or(|other| !same_moves(cx, &key, &other))
+    })
+}
+
 /// Hoist the moves that the edge blocks of an indirect branch repeat (Python's
 /// `_hoist_indirect`): where several edge blocks of a jump table copy the same values into the
 /// same registers, one copy goes in front of the branch and the blocks are left empty. The
@@ -673,6 +702,7 @@ fn hoist_indirect(
     blocks: &[BlockId],
     frequencies: &crate::graph::block_frequency::BlockFrequencyInfo<BlockId>,
     live_in: &HashMap<BlockId, RegisterUnits>,
+    no_speculation: &[OpId],
 ) -> Option<Vec<BlockId>> {
     let weight_of = |block: BlockId| frequencies.scaled_weight(block, DEFAULT_MAX_FREQUENCY);
     for &predecessor in blocks {
@@ -737,6 +767,12 @@ fn hoist_indirect(
             continue;
         }
         let first = group[0];
+        if !others.is_empty()
+            && !no_speculation.is_empty()
+            && speculates(cx, first, &others, no_speculation)
+        {
+            continue;
+        }
         let all = cx.block(first).operations();
         let operations: Vec<OperationId> = all[..all.len() - 1].to_vec();
         let mut written = RegisterUnits::EMPTY;
@@ -921,6 +957,7 @@ pub fn hoist_edge_moves(
     cx: &mut Context,
     function: &MIFunction,
     adjacency: Adjacency,
+    no_speculation: &[OpId],
     am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     function.entry(cx).ok_or("a function without blocks")?;
@@ -935,7 +972,8 @@ pub fn hoist_edge_moves(
     let mut candidates = Candidates::new(cx, &blocks);
     loop {
         while let Some(block) = candidates.next() {
-            let Some(hoisted) = hoist(cx, block, &frequencies, &live_in, adjacency) else {
+            let Some(hoisted) = hoist(cx, block, &frequencies, &live_in, adjacency, no_speculation)
+            else {
                 continue;
             };
             let refreshed = refresh_live_in(cx, &hoisted.changed, &mut transfers, &mut live_in);
@@ -948,7 +986,8 @@ pub fn hoist_edge_moves(
                 },
             ));
         }
-        let Some(changed) = hoist_indirect(cx, &blocks, &frequencies, &live_in) else {
+        let Some(changed) = hoist_indirect(cx, &blocks, &frequencies, &live_in, no_speculation)
+        else {
             break;
         };
         refresh_live_in(cx, &changed, &mut transfers, &mut live_in);
@@ -981,4 +1020,58 @@ fn insertion_around_clobbers() {
     };
     assert_eq!(insertion_point(cx, block, user, &[], R_RCX.units()), user);
     assert_eq!(insertion_point(cx, block, user, &[], R_RBX.units()), call);
+}
+
+#[test]
+fn expensive_prefix_needs_every_path() {
+    // Treat MOV as expensive. Only the left source comes through an edge argument.
+    for (source, expected) in [("%a", [1, 0, 0]), ("%b", [0, 1, 1])] {
+        let text = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
+x = import x86
+func @moves scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %flags:x.eflags = x.TEST32rr %a:x.gr64<sub_32bit>, %a:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^left %s, %a
+    > ^right %s
+  ^left(%sl:state, %x:x.rdi):
+    %l:x.rax = x.MOV64rr %x:x.gr64
+    x.JMP_1
+    > ^join %sl, %l
+  ^right(%sr:state):
+    %r:x.rax = x.MOV64rr %source:x.gr64
+    x.JMP_1
+    > ^join %sr, %r
+  ^join(%sj:state, %v:x.rax):
+    x.RET64
+    > ^exit %sj, %v
+    ^exit(%end:state, %res:x.rax):
+}
+"#
+        .replace("%source", source);
+        let mut module = crate::mir_parse::parse_file(text).unwrap();
+        let cx = &mut module.contexts[0];
+        let function = &module.functions[0];
+        let [entry, left, right, ..] = *function.blocks(cx) else {
+            unreachable!()
+        };
+        let opcode = cx.opcode(cx.block(left).operations()[0]);
+        hoist_edge_moves(
+            cx,
+            function,
+            None,
+            &[opcode],
+            &mut crate::passes::run::PassRunContext::default().analyses(),
+        )
+        .unwrap();
+        let counts = [entry, left, right].map(|b| {
+            cx.block(b)
+                .operations()
+                .iter()
+                .filter(|&&op| cx.opcode(op) == opcode)
+                .count()
+        });
+        assert_eq!(counts, expected);
+    }
 }
