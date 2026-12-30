@@ -246,6 +246,16 @@ for the earlier trials and doc/regalloc_check.md for value flow.
 
 See doc/regalloc.md and doc/regalloc_ideas.md.
 
+- Before retrying sparse recipes on x86, check MOVABS and header copies
+  in varint main and the swap before ceval's indexed jump (handler 13151).
+  Repeat the equal-address comparison in doc/benchmark_log.md, 2026-12-29.
+- Try call-clobbered registers for loop recipes without an incoming home
+  (agrep PAT_FILE and findwinner lib and mymove).
+- Check whether free preserved registers and counting fixed reads repair
+  the x86 keep-addresses losses of 2026-11-29 in doc/benchmark_log.md.
+- In `run_bytes`, try low address registers for stores of AH, BH, CH and DH
+  or shift the byte down. Moving an R12 index for BH spills a product.
+- Time `release_sparse_recipes` on AArch64 hardware when available.
 - Count avoidable stores across calls by cause across suites. Test
   recreating constants (including BEXTR control words), thread-relative
   addresses, LEAs with surviving inputs and loads proved valid across

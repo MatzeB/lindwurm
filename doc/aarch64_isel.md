@@ -559,6 +559,11 @@ Measure pressure in one bank of allocatable X registers. Each W view
 counts against the same slot as its X register. Filter reserved registers
 by the same unit mask as allocation. Use the bank for entry budgets and
 pressure costs, leaving loop invariants in their original SSA form.
+Enable `release_sparse_recipes` (doc/regalloc.md). A switch with many
+arms can have a different MOVZ in each one. Holding all those constants
+through the loop can force the accumulator into memory on every round.
+Recreate sparse constants in the arms that read them instead, as LLVM
+does, when the bank cannot hold the peak demand.
 
 Allocation spills the complete X register, including for a W value.
 `a.stack_store` and `a.stack_load` refer to the same eight-byte object

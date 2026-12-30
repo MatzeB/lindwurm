@@ -11,6 +11,8 @@ costs."""
 
 from __future__ import annotations
 
+from math import fsum
+
 from analysis.register_pressure import (
     RegisterPressure,
 )
@@ -132,37 +134,41 @@ def _prepare_loop_costs(
 def _reads_in_place(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:
     """Whether `loop` reads `value` where it could use its register as it is.
 
-    For single-instruction recipes a read in a fixed register, a tied
-    one that the instruction overwrites,
-    and an edge operand feeding a block argument need a copy anyway, which
-    recreating the constant in their place costs no more instructions than.
-    Those do not make keeping it in a register through the loop worthwhile,
-    but for a tied read of a value whose copy is cheaper (`copy_cheaper`)
-    where the loop's peak demand leaves its bank a register for it: the
-    saving is in bytes, too little to spill another value for. With
-    keep_long_recreations, count frequent fixed or tied uses of long
-    recipes too.
+    An ordinary register read saves a recreation. Fixed or overwritten
+    operands need a copy anyway, except that a long recipe costs more
+    than a copy, and a tied read may save bytes if its bank has room.
+    Edge arguments never count.
+
+    With release_sparse_recipes, a bank over capacity drops the
+    obligation to keep a recipe at the loop header for reads
+    totalling less than a quarter of a round. Otherwise keep ordinary reads
+    even in cold arms. Fixed and tied reads of long recipes alone must
+    meet the same frequency threshold even when the bank has room.
     """
     cheaper = ctx.copy_cheaper(value) and _has_room(ctx, value, loop)
-    long = ctx.keep_long_recreations and ctx.long_recreation(value)
+    long = ctx.release_sparse_recipes and ctx.long_recreation(value)
     members = ctx.loop_members[loop]
+    ordinary = False
+    weights: list[float] = []
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block not in members:
             continue
-        if long:
-            # Even a fixed argument can take a copy instead of several
-            # instructions. Charge a full iteration only for a read on
-            # at least half the rounds, not for every cold arm of a switch.
-            header = loop.members[0]
-            assert isinstance(header, Block)
-            if 2 * _weight(ctx, use.owner.block) >= _weight(ctx, header):
-                return True
         constraint = operand_constraints(use.owner)[use.number]
         if isinstance(constraint, RegisterClassOperand) and (
             constraint.tied_to is None or cheaper
         ):
-            return True
-    return False
+            if isinstance(value.owner, Block) or not ctx.release_sparse_recipes:
+                return True
+            ordinary = True
+        elif not long:
+            continue
+        weights.append(_weight(ctx, use.owner.block))
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    return bool(weights) and (
+        4 * fsum(weights) >= _weight(ctx, header)
+        or (ordinary and _has_room(ctx, value, loop))
+    )
 
 
 def _has_room(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:

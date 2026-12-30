@@ -274,3 +274,34 @@ b:
     assert (
         f"{inverted}{prefix}BB0_0_skip\n\tb\t{prefix}BB0_2\n{prefix}BB0_0_skip:" in text
     )
+
+
+def test_loop_with_more_case_constants_than_registers() -> None:
+    # Each case needs its own MOVZ only on one round in thirty. Keeping
+    # the constants in header registers would spill the accumulator.
+    cases = range(30)
+    targets = " ".join(f"i32 {n}, label %c{n}" for n in cases)
+    arms = "\n".join(
+        f"c{n}:\n"
+        f"  %v{n} = add i64 %sum, {n + 1}\n"
+        f"  store volatile i64 {100 + n}, ptr %p\n"
+        "  br label %back"
+        for n in cases
+    )
+    incoming = ", ".join(f"[ %v{n}, %c{n} ]" for n in cases)
+    text = compile_leaf(f"""define i64 @cases(i32 %start, i64 %initial, ptr %p) {{
+entry:
+  br label %header
+header:
+  %index = phi i32 [ %start, %entry ], [ %next, %back ]
+  %sum = phi i64 [ %initial, %entry ], [ %total, %back ]
+  switch i32 %index, label %exit [ {targets} ]
+{arms}
+back:
+  %total = phi i64 {incoming}
+  %next = add i32 %index, 1
+  br label %header
+exit:
+  ret i64 %sum
+}}""")
+    assert "[sp" not in text

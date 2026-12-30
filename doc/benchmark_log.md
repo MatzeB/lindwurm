@@ -49,6 +49,60 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-29 — Keeping sparse loop constants on x86
+
+Do not enable `release_sparse_recipes` on x86. The trial drops the
+loop-header cost floor under pressure when reads total less than a
+quarter of the header weight. Switch arms often need a register to
+materialize a constant on AArch64 where x86 can encode the operand.
+On AArch64 the trial removed most stack traffic in 72 switch loops
+(1,553 loads and 772 stores to 24 each) and saved 3.59 million
+frequency-weighted instructions over 69 programs. No hardware timing
+there yet.
+
+DynamoRIO, 5f65e35b1 to 8e9299215, LLVM 23.1, haswell tuned for
+znver4, PGO train and ThinLTO. Changes in executed instructions,
+including and excluding NOPs, and RSP accesses across the selected
+workloads. The 19 include the seven default workloads, five Folly
+ones, chaos, both zstd workloads and four OpenSSL ones.
+
+| Workload | All | Without NOPs | RSP accesses |
+| --- | ---: | ---: | ---: |
+| chaos | +3,910,468 | +4,583,629 | -38,193 |
+| Folly F14 | -85,327,799 | -85,327,809 | -75,971,403 |
+| Folly varint | +17,668,640 | +18,917,512 | +105,287 |
+| Folly hash | 0 | 0 | 0 |
+| zstd ref | +3,331,127 | +3,325,724 | +3,695,685 |
+| zstd decompress | -1,300,389 | -1,316,289 | -170,465 |
+| hash2 | +59,994,001 | -5,999 | +2,001 |
+| queens | -80,978,871 | -80,978,871 | -54,351,509 |
+| All 19 | -132,078,872 | -189,956,607 | -163,536,795 |
+
+In hash2 the outer loop falls through three extra alignment NOPs at
+the two inner headers, 20 million times. In chaos the interpreter
+dispatches execute 8.94 million extra register moves. Handler 13151
+alone needs a third move to swap the instruction pointer and argument
+6.23 million times. F14 main saves 83.90 million MOVs but gains 2.19
+million MOVABS. Varint main gains 11.26 million register moves and
+recreates 0x7f0000000 and 0xaaaaaaaaaaaaaaab inside the loop.
+
+Cycles on CPU 2, 675259bd6 to trial 23cc0446b with the same options.
+Median paired percentage changes, positive slower, interquartile range
+in brackets. Alternate order and discard the warmup. The first window
+had 64 pairs. The second interleaved 32 pairs of the original builds
+and 32 of two relinks padded to match hot function addresses exactly
+(48 in chaos, 18 in F14, 10 in varint). Both Folly mains already had
+equal entry addresses. Internal instruction offsets can still differ.
+
+| Workload | First | Second | Second, equal addresses |
+| --- | --- | --- | --- |
+| chaos | +0.52 [-0.24,+1.00] | +0.64 [+0.19,+0.90] | +0.42 [-0.72,+0.92] |
+| F14 | +0.21 [-0.21,+1.10] | -0.17 [-0.68,+0.46] | +0.27 [-0.18,+1.07] |
+| varint | +1.31 [+1.05,+1.48] | +1.36 [+1.24,+1.50] | +0.97 [+0.80,+1.06] |
+
+Varint lost every pair. Chaos tended to lose despite fewer frame
+accesses. F14 showed no consistent speedup from the instruction savings.
+
 ## 2026-12-29: AArch64 placement and CSE
 
 Linux integer corpus, Clang 23.1 at -O2 for Neoverse V2 without loop or

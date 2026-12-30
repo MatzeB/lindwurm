@@ -646,6 +646,14 @@ Rematerializable invariants also have a register obligation at loop headers:
 losing their original register can require recreation on each backedge even
 when the next instruction use is conditional. Only a loop that reads the
 constant where it can save the recreation creates that obligation.
+By default any ordinary read counts. With `release_sparse_recipes`,
+when peak demand exceeds the bank's capacity, a recipe with eligible
+reads on average fewer than once every four rounds gives up that
+obligation. Summing read weights lets several rare switch arms
+together justify a register. When the bank has room, keep even a
+sparsely read ordinary operand. Carried block arguments have no recipe
+and still count any ordinary read. Fixed and tied reads alone of long
+recipes must meet the frequency threshold even when there is room.
 For long recipes even a copy can save instructions (see [Keeping
 expensive recipes across calls](#keeping-expensive-recipes-across-calls)).
 For single-instruction recipes the following rule applies.
@@ -2135,11 +2143,11 @@ the same decisions at calls.
 still holds the untouched value of the caller. This is a preference at
 the definition. Later users can still evict the value.
 
-A fixed argument read in a loop can also save instructions by copying
-a long recipe from a register. Charge the cost of keeping the value at
-the loop header in `_reads_in_place()` when the read runs at least half
-as often as the header. Otherwise every cold arm of a switch could
-claim a register for the entire loop.
+With `release_sparse_recipes`, a fixed argument read in a loop can
+also save instructions by copying
+a long recipe from a register. Include it in the combined read weight
+in `_reads_in_place()` with the same threshold. Otherwise
+every cold arm of a switch could claim a register for the entire loop.
 
 ## Measurements
 

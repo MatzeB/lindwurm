@@ -704,6 +704,8 @@ def _entry_state(
         # An invariant read only by fixed/tied operands gains nothing from
         # a header register that the loop clobbers: it forces restoration on
         # the fast backedges even when only the slow call needs its bits.
+        # A carried argument has no recipe, so even a rare ordinary
+        # read counts here: dropping the register would require a slot.
         if (
             register is None
             or (

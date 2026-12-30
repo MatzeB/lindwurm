@@ -171,6 +171,7 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
         rematerialize=_rematerialize,
         long_recreation=_long_recreation,
         keep_long_recreations=True,
+        release_sparse_recipes=True,
     )
     try:
         allocate_registers(ctx, function)

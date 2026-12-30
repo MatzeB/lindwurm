@@ -141,29 +141,35 @@ func @chain {
 // ```output
 // _chain:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-16]!
-// 	add	x29, sp, #0
+// 	stp	x20, x19, [sp, #-32]!
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
 // 	.cfi_offset w29, -16
+// 	.cfi_offset w19, -24
+// 	.cfi_offset w20, -32
+// 	adrp	x19, LBA5_chain_2@PAGE
+// 	add	x19, x19, LBA5_chain_2@PAGEOFF
+// 	adrp	x20, LBA5_chain_3@PAGE
+// 	add	x20, x20, LBA5_chain_3@PAGEOFF
 // 	adrp	x0, LBA5_chain_1@PAGE
 // 	add	x0, x0, LBA5_chain_1@PAGEOFF
 // 	bl	_next
 // 	b	LBB1_2
 // LBA5_chain_1:
-// 	adrp	x0, LBA5_chain_2@PAGE
-// 	add	x0, x0, LBA5_chain_2@PAGEOFF
+// 	mov	x0, x19
 // 	bl	_next
 // LBB1_2:
 // 	br	x0
 // LBA5_chain_2:
-// 	adrp	x0, LBA5_chain_3@PAGE
-// 	add	x0, x0, LBA5_chain_3@PAGEOFF
+// 	mov	x0, x20
 // 	bl	_next
 // 	b	LBB1_2
 // LBA5_chain_3:
 // 	movz	w0, #7
-// 	ldp	x29, x30, [sp], #16
+// 	ldp	x29, x30, [sp, #16]
+// 	ldp	x20, x19, [sp], #32
 // 	ret
 // 	.cfi_endproc
 // ```
