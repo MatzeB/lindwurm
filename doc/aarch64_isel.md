@@ -220,7 +220,9 @@ pass from treating it as an operand-free constant. Sharing one across a
 call can require an earlier callee save and cost an early return its
 frameless path. See the AArch64 placement entry in doc/benchmark_log.md.
 
-Enable `local_selects` in `cse_constants` (doc/cse.md). Sharing identical
+Run `cse_constants` before switch lowering so cases passing equal constants
+to a block argument can share one mask (doc/switch_lowering.md).
+Enable `local_selects` in that pass (doc/cse.md). Sharing identical
 selects before splitting their flag readers avoids duplicate comparisons
 and register copies for equal arguments at a join.
 

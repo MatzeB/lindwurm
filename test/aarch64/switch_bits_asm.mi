@@ -5,6 +5,7 @@ data {
 declare i32 @word(i32)
 declare i32 @double(i64)
 declare i32 @two(i32)
+declare ptr @null_edges(i32, ptr)
 }
 g = import generic
 func @word {
@@ -125,6 +126,43 @@ func @two {
 // 	ret
 // .LBB2_5:
 // 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+
+// Separate definitions on two of the three edges would split the mask.
+func @null_edges {
+  ^entry(%s:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %a:llvm<i32> = g.iconst [0]
+    %b:llvm<i32> = g.iconst [3]
+    %c:llvm<i32> = g.iconst [5]
+    %one:llvm<ptr> = g.constant [constant="ptr null"]
+    %two:llvm<ptr> = g.constant [constant="ptr null"]
+    g.switch [probabilities=(0x20000000, 0x20000000, 0x20000000, 0x20000000)] %x, %a, %b, %c
+    > ^other %s
+    > ^hit %s, %one
+    > ^hit %s, %two
+    > ^hit %s, %one
+  ^hit(%s1:state, %q:llvm<ptr>):
+    g.return
+    > ^exit %s1, %q
+  ^other(%s2:state):
+    g.return
+    > ^exit %s2, %p
+  ^exit(%s3:state, %result:llvm<ptr>):
+}
+// ```output
+// null_edges:
+// 	.cfi_startproc
+// 	cmp	w0, #5
+// 	b.hi	.LBB3_3
+// 	movz	w2, #41
+// 	lsr	w2, w2, w0
+// 	tbz	w2, #0, .LBB3_3
+// 	mov	x0, xzr
+// 	ret
+// .LBB3_3:
+// 	mov	x0, x1
 // 	ret
 // 	.cfi_endproc
 // ```
