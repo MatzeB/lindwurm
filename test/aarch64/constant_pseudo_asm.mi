@@ -1,0 +1,134 @@
+// RUN: --start-before=aarch64.boundary.split_aarch64_boundaries --asm=body
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @fill(i32)
+declare void @f64(i64)
+declare void @f32(i32)
+declare void @at_calls()
+declare void @twice(i64)
+declare i64 @single()
+}
+g = import generic
+func @at_calls {
+  ^entry(%0:state):
+    %fill:llvm<ptr> = g.global [@fill]
+    %1:llvm<i32> = g.iconst [0]
+    %2:state = g.call [function_type=llvm<"void (i32)">] %fill, %1, %0
+    %f64:llvm<ptr> = g.global [@f64]
+    %3:llvm<i64> = g.iconst [1311768467463790320]
+    %4:state = g.call [function_type=llvm<"void (i64)">] %f64, %3, %2
+    %5:llvm<i32> = g.iconst [1]
+    %6:state = g.call [function_type=llvm<"void (i32)">] %fill, %5, %4
+    %7:llvm<i64> = g.iconst [-81985529216486896]
+    %8:state = g.call [function_type=llvm<"void (i64)">] %f64, %7, %6
+    %9:llvm<i32> = g.iconst [2]
+    %10:state = g.call [function_type=llvm<"void (i32)">] %fill, %9, %8
+    %f32:llvm<ptr> = g.global [@f32]
+    %11:llvm<i32> = g.iconst [305419896]
+    %12:state = g.call [function_type=llvm<"void (i32)">] %f32, %11, %10
+    %13:llvm<i32> = g.iconst [3]
+    %14:state = g.call [function_type=llvm<"void (i32)">] %fill, %13, %12
+    %15:llvm<i64> = g.iconst [4294967297]
+    %16:state = g.call [function_type=llvm<"void (i64)">] %f64, %15, %14
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// at_calls:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	orr	x19, xzr, #0x100000001
+// 	mov	w0, wzr
+// 	bl	fill
+// 	movz	x0, #57072
+// 	movk	x0, #39612, lsl #16
+// 	movk	x0, #22136, lsl #32
+// 	movk	x0, #4660, lsl #48
+// 	bl	f64
+// 	movz	w0, #1
+// 	bl	fill
+// 	movz	x0, #12816
+// 	movk	x0, #30292, lsl #16
+// 	movk	x0, #47768, lsl #32
+// 	movk	x0, #65244, lsl #48
+// 	bl	f64
+// 	movz	w0, #2
+// 	bl	fill
+// 	movz	w0, #22136
+// 	movk	w0, #4660, lsl #16
+// 	bl	f32
+// 	movz	w0, #3
+// 	bl	fill
+// 	mov	x0, x19
+// 	bl	f64
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @twice {
+  ^entry(%0:state, %x:llvm<i64>):
+    %f64:llvm<ptr> = g.global [@f64]
+    %1:llvm<i64> = g.iconst [1311768467463790320]
+    %2:state = g.call [function_type=llvm<"void (i64)">] %f64, %1, %0
+    %fill:llvm<ptr> = g.global [@fill]
+    %3:llvm<i32> = g.iconst [0]
+    %4:state = g.call [function_type=llvm<"void (i32)">] %fill, %3, %2
+    %5:state = g.call [function_type=llvm<"void (i64)">] %f64, %1, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// twice:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	movz	x0, #57072
+// 	movk	x0, #39612, lsl #16
+// 	movk	x0, #22136, lsl #32
+// 	movk	x0, #4660, lsl #48
+// 	mov	w19, wzr
+// 	bl	f64
+// 	mov	w0, w19
+// 	bl	fill
+// 	movz	x0, #57072
+// 	movk	x0, #39612, lsl #16
+// 	movk	x0, #22136, lsl #32
+// 	movk	x0, #4660, lsl #48
+// 	bl	f64
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @single {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [81985529216486895]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// single:
+// 	.cfi_startproc
+// 	movz	x0, #52719
+// 	movk	x0, #35243, lsl #16
+// 	movk	x0, #17767, lsl #32
+// 	movk	x0, #291, lsl #48
+// 	ret
+// 	.cfi_endproc
+// ```

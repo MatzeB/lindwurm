@@ -32,7 +32,7 @@ from regalloc.regalloc import allocate_registers
 
 from .gen import instructions as i
 from .gen import registers as r
-from .moves import MOVaddr
+from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .policy import RESERVED, AArch64Policy
 from .stack import (
     STACK_LOAD,
@@ -142,7 +142,9 @@ def _rematerialize(before: Operation, value: Value) -> Value:
 
 
 def _long_recreation(value: Value) -> bool:
-    return value.owner.name is MOVaddr
+    """A page and offset, or a constant of two to four instructions: kept
+    in a register across calls where one is free rather than rebuilt."""
+    return value.owner.name in (MOVaddr, MOVi32imm, MOVi64imm)
 
 
 def _needs_scratch(function: MIFunction, live: LivenessInfo) -> bool:

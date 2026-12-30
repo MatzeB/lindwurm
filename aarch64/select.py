@@ -111,7 +111,7 @@ from .leaf import (
     only_without_code,
 )
 from .matchers import left_shift
-from .moves import MOVaddr
+from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .overflow import OVERFLOW_BIT
 from .policy import AArch64Policy
@@ -340,8 +340,14 @@ def _materialize(ctx: Context, number: int, width: int) -> Value:
         return _instruction(
             ctx, i.I_ORRWrs if width == 32 else i.I_ORRXrs, None, None, shift=0
         )
+    move_width = _move_width(number, width)
+    moves = materialize(number, move_width)
+    if len(moves) > 1:
+        # One pseudo, written out after allocation (moves.py).
+        pseudo = MOVi32imm if move_width == 32 else MOVi64imm
+        return _instruction(ctx, pseudo, imm=number & ((1 << move_width) - 1))
     prev = None
-    for move in materialize(number, _move_width(number, width)):
+    for move in moves:
         name = move.opcode
         if name in (i.I_ORRXrs, i.I_EORXrs, i.I_EONXrs):
             prev = _instruction(ctx, name, prev, prev, shift=move.shift)

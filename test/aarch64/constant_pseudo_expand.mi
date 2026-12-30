@@ -1,0 +1,157 @@
+// RUN: --run-pass=aarch64.moves.expand_aarch64_moves
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @fill(i32)
+declare void @f64(i64)
+declare void @f32(i32)
+declare void @at_calls()
+declare void @twice(i64)
+declare i64 @single()
+}
+g = import generic
+a = import aarch64
+func @at_calls scheduled registers_assigned {
+  ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+    %15:state = g.frame_setup %0:state
+    %16:state = a.stack_store [stack.0] %1:a.gpr64, %15:state
+    %17:a.gpr64sp[a.x19] = a.ORRXri [0] %14:a.xzr
+    %18:a.gpr64<sub_32>[a.x0] = a.ORRWrs [0] %14:a.xzr<sub_32>, %14:a.xzr<sub_32>
+    %19:state = a.stack_store [stack] %12:a.lr, %15:state
+    %20:state, %21:a.lr = a.BL [@fill] %19:state, %18:a.x0<sub_32>
+    %22:a.gpr64[a.x0] = a.MOVi64imm [1311768467463790320]
+    %23:state, %24:a.lr = a.BL [@f64] %20:state, %22:a.x0
+    %25:a.gpr64<sub_32>[a.x0] = a.MOVZWi [1, 0]
+    %26:state, %27:a.lr = a.BL [@fill] %23:state, %25:a.x0<sub_32>
+    %28:a.gpr64[a.x0] = a.MOVi64imm [18364758544493064720]
+    %29:state, %30:a.lr = a.BL [@f64] %26:state, %28:a.x0
+    %31:a.gpr64<sub_32>[a.x0] = a.MOVZWi [2, 0]
+    %32:state, %33:a.lr = a.BL [@fill] %29:state, %31:a.x0<sub_32>
+    %34:a.gpr64<sub_32>[a.x0] = a.MOVi32imm [305419896]
+    %35:state, %36:a.lr = a.BL [@f32] %32:state, %34:a.x0<sub_32>
+    %37:a.gpr64<sub_32>[a.x0] = a.MOVZWi [3, 0]
+    %38:state, %39:a.lr = a.BL [@fill] %35:state, %37:a.x0<sub_32>
+    %40:a.gpr64[a.x0] = a.ORRXrs [0] %14:a.xzr, %17:a.gpr64
+    %41:state, %42:a.lr = a.BL [@f64] %38:state, %40:a.x0
+    %43:a.lr, %44:state = a.stack_load [stack] %41:state
+    %45:a.gpr64[a.x19], %46:state = a.stack_load [stack.0] %15:state
+    a.RET %43:a.lr
+    > ^exit %44, %45, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %43, %13
+  ^exit(%47:state, %48:a.x19, %49:a.x20, %50:a.x21, %51:a.x22, %52:a.x23, %53:a.x24, %54:a.x25, %55:a.x26, %56:a.x27, %57:a.x28, %58:a.fp, %59:a.lr, %60:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+    stack.0: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// func @at_calls scheduled registers_assigned {
+//   ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+//     %15:state = g.frame_setup %0:state
+//     %16:state = a.stack_store [stack.0] %1:a.gpr64, %15:state
+//     %17:a.gpr64sp[a.x19] = a.ORRXri [0] %14:a.xzr
+//     %18:a.gpr64<sub_32>[a.x0] = a.ORRWrs [0] %14:a.xzr<sub_32>, %14:a.xzr<sub_32>
+//     %19:state = a.stack_store [stack] %12:a.lr, %15:state
+//     %20:state, %21:a.lr = a.BL [@fill] %19:state, %18:a.x0<sub_32>
+//     %22:a.x0 = a.MOVZXi [57072, 0]
+//     %23:a.x0 = a.MOVKXi [39612, 16] %22:a.x0
+//     %24:a.x0 = a.MOVKXi [22136, 32] %23:a.x0
+//     %25:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %24:a.x0
+//     %26:state, %27:a.lr = a.BL [@f64] %20:state, %25:a.x0
+//     %28:a.gpr64<sub_32>[a.x0] = a.MOVZWi [1, 0]
+//     %29:state, %30:a.lr = a.BL [@fill] %26:state, %28:a.x0<sub_32>
+//     %31:a.x0 = a.MOVZXi [12816, 0]
+//     %32:a.x0 = a.MOVKXi [30292, 16] %31:a.x0
+//     %33:a.x0 = a.MOVKXi [47768, 32] %32:a.x0
+//     %34:a.gpr64[a.x0] = a.MOVKXi [65244, 48] %33:a.x0
+//     %35:state, %36:a.lr = a.BL [@f64] %29:state, %34:a.x0
+//     %37:a.gpr64<sub_32>[a.x0] = a.MOVZWi [2, 0]
+//     %38:state, %39:a.lr = a.BL [@fill] %35:state, %37:a.x0<sub_32>
+//     %40:a.x0<sub_32> = a.MOVZWi [22136, 0]
+//     %41:a.gpr64<sub_32>[a.x0] = a.MOVKWi [4660, 16] %40:a.x0<sub_32>
+//     %42:state, %43:a.lr = a.BL [@f32] %38:state, %41:a.x0<sub_32>
+//     %44:a.gpr64<sub_32>[a.x0] = a.MOVZWi [3, 0]
+//     %45:state, %46:a.lr = a.BL [@fill] %42:state, %44:a.x0<sub_32>
+//     %47:a.gpr64[a.x0] = a.ORRXrs [0] %14:a.xzr, %17:a.gpr64
+//     %48:state, %49:a.lr = a.BL [@f64] %45:state, %47:a.x0
+//     %50:a.lr, %51:state = a.stack_load [stack] %48:state
+//     %52:a.gpr64[a.x19], %53:state = a.stack_load [stack.0] %15:state
+//     a.RET %50:a.lr
+//     > ^exit %51, %52, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %50, %13
+//   ^exit(%54:state, %55:a.x19, %56:a.x20, %57:a.x21, %58:a.x22, %59:a.x23, %60:a.x24, %61:a.x25, %62:a.x26, %63:a.x27, %64:a.x28, %65:a.fp, %66:a.lr, %67:a.sp):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+func @twice scheduled registers_assigned {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:state = g.frame_setup %0:state
+    %17:a.gpr64[a.x0] = a.MOVi64imm [1311768467463790320]
+    %18:state = a.stack_store [stack.0] %2:a.gpr64, %16:state
+    %19:a.gpr64<sub_32>[a.x19] = a.ORRWrs [0] %15:a.xzr<sub_32>, %15:a.xzr<sub_32>
+    %20:state = a.stack_store [stack] %13:a.lr, %16:state
+    %21:state, %22:a.lr = a.BL [@f64] %20:state, %17:a.x0
+    %23:a.gpr64<sub_32>[a.x0] = a.ORRWrs [0] %15:a.xzr<sub_32>, %19:a.gpr64<sub_32>
+    %24:state, %25:a.lr = a.BL [@fill] %21:state, %23:a.x0<sub_32>
+    %26:a.gpr64[a.x0] = a.MOVi64imm [1311768467463790320]
+    %27:state, %28:a.lr = a.BL [@f64] %24:state, %26:a.x0
+    %29:a.lr, %30:state = a.stack_load [stack] %27:state
+    %31:a.gpr64[a.x19], %32:state = a.stack_load [stack.0] %16:state
+    a.RET %29:a.lr
+    > ^exit %30, %31, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %29, %14
+  ^exit(%33:state, %34:a.x19, %35:a.x20, %36:a.x21, %37:a.x22, %38:a.x23, %39:a.x24, %40:a.x25, %41:a.x26, %42:a.x27, %43:a.x28, %44:a.fp, %45:a.lr, %46:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+    stack.0: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// func @twice scheduled registers_assigned {
+//   ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+//     %16:state = g.frame_setup %0:state
+//     %17:a.x0 = a.MOVZXi [57072, 0]
+//     %18:a.x0 = a.MOVKXi [39612, 16] %17:a.x0
+//     %19:a.x0 = a.MOVKXi [22136, 32] %18:a.x0
+//     %20:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %19:a.x0
+//     %21:state = a.stack_store [stack.0] %2:a.gpr64, %16:state
+//     %22:a.gpr64<sub_32>[a.x19] = a.ORRWrs [0] %15:a.xzr<sub_32>, %15:a.xzr<sub_32>
+//     %23:state = a.stack_store [stack] %13:a.lr, %16:state
+//     %24:state, %25:a.lr = a.BL [@f64] %23:state, %20:a.x0
+//     %26:a.gpr64<sub_32>[a.x0] = a.ORRWrs [0] %15:a.xzr<sub_32>, %22:a.gpr64<sub_32>
+//     %27:state, %28:a.lr = a.BL [@fill] %24:state, %26:a.x0<sub_32>
+//     %29:a.x0 = a.MOVZXi [57072, 0]
+//     %30:a.x0 = a.MOVKXi [39612, 16] %29:a.x0
+//     %31:a.x0 = a.MOVKXi [22136, 32] %30:a.x0
+//     %32:a.gpr64[a.x0] = a.MOVKXi [4660, 48] %31:a.x0
+//     %33:state, %34:a.lr = a.BL [@f64] %27:state, %32:a.x0
+//     %35:a.lr, %36:state = a.stack_load [stack] %33:state
+//     %37:a.gpr64[a.x19], %38:state = a.stack_load [stack.0] %16:state
+//     a.RET %35:a.lr
+//     > ^exit %36, %37, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %35, %14
+//   ^exit(%39:state, %40:a.x19, %41:a.x20, %42:a.x21, %43:a.x22, %44:a.x23, %45:a.x24, %46:a.x25, %47:a.x26, %48:a.x27, %49:a.x28, %50:a.fp, %51:a.lr, %52:a.sp):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+func @single scheduled registers_assigned {
+  ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+    %15:a.gpr64[a.x0] = a.MOVi64imm [81985529216486895]
+    a.RET %12:a.lr
+    > ^exit %0, %15, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13
+  ^exit(%16:state, %17:a.x0, %18:a.x19, %19:a.x20, %20:a.x21, %21:a.x22, %22:a.x23, %23:a.x24, %24:a.x25, %25:a.x26, %26:a.x27, %27:a.x28, %28:a.fp, %29:a.lr, %30:a.sp):
+}
+// ```output
+// func @single scheduled registers_assigned {
+//   ^entry(%0:state, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+//     %15:a.x0 = a.MOVZXi [52719, 0]
+//     %16:a.x0 = a.MOVKXi [35243, 16] %15:a.x0
+//     %17:a.x0 = a.MOVKXi [17767, 32] %16:a.x0
+//     %18:a.gpr64[a.x0] = a.MOVKXi [291, 48] %17:a.x0
+//     a.RET %12:a.lr
+//     > ^exit %0, %18, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13
+//   ^exit(%19:state, %20:a.x0, %21:a.x19, %22:a.x20, %23:a.x21, %24:a.x22, %25:a.x23, %26:a.x24, %27:a.x25, %28:a.x26, %29:a.x27, %30:a.x28, %31:a.fp, %32:a.lr, %33:a.sp):
+// }
+// ```

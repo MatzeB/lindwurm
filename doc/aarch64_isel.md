@@ -745,6 +745,21 @@ into a memory access still uses a separate ADRP, as does a GOT load.
 After allocation `expand_aarch64_moves` writes ADRP and ADD into the
 same register. Only the final result can have external users.
 
+An integer that takes two to four instructions is one input-free
+`a.MOVi32imm` or `a.MOVi64imm`, as LLVM's pseudos of those names, with
+the value as its immediate. As a chain of MOVZ and MOVK, the scheduler
+saw operations without inputs and put them ahead of the state chain of
+earlier calls: a function calling with a large constant fourteen times
+built all fourteen at the entry and spilled them. The pseudo stays at
+its reader like a single move, and allocation recreates it instead of
+spilling it, as llc does with its pseudos. It counts as a long
+recreation, like an address, so a value read across calls may keep a
+preserved register when one is free. `expand_aarch64_moves` writes
+`constants.materialize`'s sequence after allocation, every instruction
+into the final register and next to each other, so MOVZ and MOVK stay
+adjacent for fusion, and branch distances count the real instructions.
+A constant of one instruction stays that instruction.
+
 Enable the preference for keeping expensive values across calls
 (doc/regalloc.md). A complete address qualifies. Copying it from a
 preserved register costs one move, while recreating it costs two

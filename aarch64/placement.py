@@ -20,7 +20,7 @@ from passes.run import managed_pass
 
 from .gen import instructions as i
 from .gen import registers as r
-from .moves import MOVaddr
+from .moves import MOVaddr, MOVi32imm, MOVi64imm
 
 _DIVISIONS = (i.I_SDIVWr, i.I_SDIVXr, i.I_UDIVWr, i.I_UDIVXr)
 
@@ -29,6 +29,8 @@ _PURE = frozenset(
     (
         i.I_ADRP,
         MOVaddr,
+        MOVi32imm,
+        MOVi64imm,
         i.I_ADDWrs,
         i.I_ADDXrs,
         i.I_ADDWrx,

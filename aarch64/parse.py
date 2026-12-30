@@ -28,7 +28,7 @@ from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
 from .jump_tables import JUMP_TABLE_DESTS
-from .moves import MOVaddr
+from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
@@ -240,6 +240,8 @@ def parse_context() -> ParseContext:
                 BLR.name: BLR,
                 STACK_LOAD.name: STACK_LOAD,
                 MOVaddr.name: MOVaddr,
+                MOVi32imm.name: MOVi32imm,
+                MOVi64imm.name: MOVi64imm,
                 STACK_ADDRESS.name: STACK_ADDRESS,
                 STACK_STORE.name: STACK_STORE,
                 LIFETIME_START.name: LIFETIME_START,
