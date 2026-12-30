@@ -39,6 +39,8 @@ OPCODES = (
     "ORRXri",
     "EORWrs",
     "EORXrs",
+    "ORNWrs",
+    "ORNXrs",
     "EONXrs",
     "EORWri",
     "EORXri",

@@ -1,0 +1,113 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @sext8to64(i8)
+declare i32 @zext16to32(i16)
+declare i64 @zext32to64(i32)
+declare i32 @trunc64to32(i64)
+declare i64 @narrow_sum(i32, i32)
+declare i64 @zero_high(i64)
+declare signext i8 @sign_high(i8, i8)
+}
+g = import generic
+func @sext8to64 {
+  ^entry(%0:state, %a:llvm<i8>):
+    %s:llvm<i64> = g.sext %a
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sext8to64:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #0, #7
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext16to32 {
+  ^entry(%0:state, %a:llvm<i16>):
+    %s:llvm<i32> = g.zext %a
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// zext16to32:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xffff
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext32to64 {
+  ^entry(%0:state, %a:llvm<i32>):
+    %s:llvm<i64> = g.zext %a
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// zext32to64:
+// 	.cfi_startproc
+// 	mov	w0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @trunc64to32 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %s:llvm<i32> = g.trunc %a
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// trunc64to32:
+// 	.cfi_startproc
+// 	ret
+// 	.cfi_endproc
+// ```
+func @narrow_sum {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %s:llvm<i32> = g.add %a, %b
+    %r:llvm<i64> = g.zext %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// narrow_sum:
+// 	.cfi_startproc
+// 	add	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zero_high {
+  ^entry(%0:state, %x:llvm<i64>):
+    %s:llvm<i32> = g.trunc %x
+    %r:llvm<i64> = g.zext %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// zero_high:
+// 	.cfi_startproc
+// 	mov	w0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sign_high {
+  ^entry(%0:state, %x:llvm<i8>, %y:llvm<i8>):
+    %v:llvm<i8> = g.add %x, %y
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i8>):
+}
+// ```output
+// sign_high:
+// 	.cfi_startproc
+// 	add	w0, w0, w1
+// 	sbfm	w0, w0, #0, #7
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -46,7 +46,7 @@ def _width(function: MIFunction, where: str, value: Value) -> int:
         typ = typ.source_type
     else:
         raise RefusedInputError(f"@{function.name}: expected a generic {where}")
-    if isinstance(typ, IntegerType) and typ.bits in (32, 64):
+    if isinstance(typ, IntegerType) and 1 <= typ.bits <= 64:
         return typ.bits
     raise RefusedInputError(
         f"@{function.name}: unsupported AArch64 {where} type {type_text(typ)}"

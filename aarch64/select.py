@@ -9,6 +9,7 @@ from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.isel import (
+    Forward,
     ISelContext,
     WorklistSSAValue,
     isel_add_callee_save_return_operands,
@@ -16,7 +17,7 @@ from isel.isel import (
     isel_set_or_enqueue,
 )
 from isel.phases import GenericPhase
-from mir.arbitrary import ARBITRARY_STATE
+from mir.arbitrary import ARBITRARY, ARBITRARY_STATE
 from mir.definition_order import definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -34,9 +35,11 @@ from mir.mistate import STATE_JOIN
 from mir.registers import RegisterClass, assigned_register
 from passes.refusal import RefusedInputError
 
+from .constants import materialize
 from .gen import instructions as i
 from .gen import registers as r
 from .leaf import boundary, check_leaf_types, leaf_convention
+from .operands import LogicalImmediateOperand, encode_logical
 from .policy import AArch64Policy
 
 
@@ -92,16 +95,249 @@ def _instruction(
     return op.add_result(result)
 
 
-def _add(ctx: Context, op: Operation) -> Value:
+def _constant(ctx: Context, op: Operation) -> Value:
+    value = op.results[0]
+    number = g.int_constant(value)
+    assert number is not None
+    if g.integer_bits(value) < 32:
+        number &= (1 << g.integer_bits(value)) - 1
+    return _materialize(ctx, number, _width(value))
+
+
+def _move_width(number: int, width: int) -> int:
+    return 32 if 0 <= number < 1 << 32 else width
+
+
+def _materialize(ctx: Context, number: int, width: int) -> Value:
+    if not number:
+        return _instruction(
+            ctx, i.I_ORRWrs if width == 32 else i.I_ORRXrs, None, None, shift=0
+        )
+    prev = None
+    for move in materialize(number, _move_width(number, width)):
+        name = move.opcode
+        if name in (i.I_ORRXrs, i.I_EORXrs, i.I_EONXrs):
+            prev = _instruction(ctx, name, prev, prev, shift=move.shift)
+        elif isinstance(name.OP_imm, LogicalImmediateOperand):
+            prev = _instruction(ctx, name, prev, imm=move.imm)
+        else:
+            prev = _instruction(ctx, name, prev, imm=move.imm, shift=move.shift)
+    assert prev is not None
+    return prev
+
+
+_REG: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
+    ops.I_Add: (i.I_ADDWrs, i.I_ADDXrs),
+    ops.I_Sub: (i.I_SUBWrs, i.I_SUBXrs),
+    ops.I_And: (i.I_ANDWrs, i.I_ANDXrs),
+    ops.I_Or: (i.I_ORRWrs, i.I_ORRXrs),
+    ops.I_Xor: (i.I_EORWrs, i.I_EORXrs),
+}
+_IMM: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
+    ops.I_Add: (i.I_ADDWri, i.I_ADDXri),
+    ops.I_Sub: (i.I_SUBWri, i.I_SUBXri),
+    ops.I_And: (i.I_ANDWri, i.I_ANDXri),
+    ops.I_Or: (i.I_ORRWri, i.I_ORRXri),
+    ops.I_Xor: (i.I_EORWri, i.I_EORXri),
+}
+_SHIFT: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
+    ops.I_Shl: (i.I_LSLVWr, i.I_LSLVXr),
+    ops.I_LShr: (i.I_LSRVWr, i.I_LSRVXr),
+    ops.I_AShr: (i.I_ASRVWr, i.I_ASRVXr),
+}
+_SHIFT_CODE: dict[OperationName, int] = {ops.I_Shl: 0, ops.I_LShr: 64, ops.I_AShr: 128}
+
+
+def _shifted(value: Value) -> tuple[Value, int] | None:
+    name = value.owner.name
+    if name not in _SHIFT or len(value.uses) != 1:
+        return None
+    if name is not ops.I_Shl and g.integer_bits(value) != _width(value):
+        return None
+    source, amount = g.data_inputs(g.operation(value))
+    n = g.int_constant(amount)
+    if n is None or not 0 <= n < _width(value):
+        return None
+    return source, _SHIFT_CODE[name] + n
+
+
+def _arithmetic(
+    ctx: Context, kind: OperationName, lhs: Value, rhs: Value, number: int
+) -> Value | None:
+    width = _width(lhs)
+    x = int(width == 64)
+    magnitude = abs(number)
+    add = (kind is ops.I_Add) == (number >= 0)
+    name = _IMM[ops.I_Add if add else ops.I_Sub][x]
+    if magnitude < 4096:
+        return _instruction(ctx, name, lhs, imm=magnitude, shift=0)
+    if magnitude < 1 << 24 and not magnitude & 4095:
+        return _instruction(ctx, name, lhs, imm=magnitude >> 12, shift=12)
+    if len(rhs.uses) != 1:
+        return None
+    # LLVM's splitAddSubImm: check the positive magnitude at the
+    # instruction width, before considering the W form of a constant.
+    if magnitude < 1 << 24 and len(materialize(magnitude, width)) > 1:
+        high = _instruction(ctx, name, lhs, imm=magnitude >> 12, shift=12)
+        return _instruction(ctx, name, high, imm=magnitude & 4095, shift=0)
+    # LLVM canonicalizes subtraction to addition. Keep the cheaper
+    # materialization if negating changes its length.
+    cost = len(materialize(number, _move_width(number, width)))
+    inverse = len(materialize(-number, _move_width(-number, width)))
+    if inverse < cost or (inverse == cost and kind is ops.I_Sub):
+        other = ops.I_Add if kind is ops.I_Sub else ops.I_Sub
+        return _instruction(
+            ctx, _REG[other][x], lhs, _materialize(ctx, -number, width), shift=0
+        )
+    return None
+
+
+def _logical(
+    ctx: Context, kind: OperationName, lhs: Value, rhs: Value, number: int
+) -> Value | None:
+    width = _width(lhs)
+    x = int(width == 64)
+    if kind is ops.I_Xor and number == -1:
+        return _instruction(ctx, i.I_ORNXrs if x else i.I_ORNWrs, None, lhs, shift=0)
+    name = _IMM[kind][x]
+    mask = (1 << width) - 1
+    bits = number & mask
+    if (imm := encode_logical(bits, width)) is not None:
+        return _instruction(ctx, name, lhs, imm=imm)
+    if len(rhs.uses) != 1 or len(materialize(bits, width)) == 1:
+        return None
+    # LLVM splitBitmaskImm and splitDisjointBitmaskImm. AND first
+    # keeps the entire span, then clears its holes. OR and XOR first
+    # take the lowest run of ones, then the remaining disjoint bits.
+    low = bits & -bits
+    if kind is ops.I_And:
+        first = (1 << bits.bit_length()) - low
+        second = bits | (mask ^ first)
+    else:
+        first = bits & ~(bits + low)
+        second = bits ^ first
+    a = encode_logical(first, width)
+    b = encode_logical(second, width)
+    if a is None or b is None:
+        return None
+    tmp = _instruction(ctx, name, lhs, imm=a)
+    return _instruction(ctx, name, tmp, imm=b)
+
+
+def _binary(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
-    name = i.I_ADDWrs if _width(lhs) == 32 else i.I_ADDXrs
-    return _instruction(ctx, name, lhs, rhs, shift=0)
+    width = _width(lhs)
+    x = int(width == 64)
+    kind = op.name
+    if kind is not ops.I_Sub and g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    if (number := g.int_constant(rhs)) is not None:
+        immediate = _arithmetic if kind in (ops.I_Add, ops.I_Sub) else _logical
+        if (result := immediate(ctx, kind, lhs, rhs, number)) is not None:
+            return result
+    name = _REG[kind][x]
+    shift = 0
+    if folded := _shifted(rhs):
+        rhs, shift = folded
+    elif kind is not ops.I_Sub and (folded := _shifted(lhs)):
+        lhs = rhs
+        rhs, shift = folded
+    return _instruction(
+        ctx,
+        name,
+        None if kind is ops.I_Sub and g.int_constant(lhs) == 0 else lhs,
+        rhs,
+        shift=shift,
+    )
 
 
-_RULES: dict[OperationName, Callable[[Context, Operation], Value]] = {ops.I_Add: _add}
+def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) -> Value:
+    if signed:
+        name = i.I_SBFMWri if width == 32 else i.I_SBFMXri
+        return _instruction(ctx, name, source, immr=0, imms=bits - 1)
+    imm = encode_logical((1 << bits) - 1, width)
+    assert imm is not None
+    return _instruction(ctx, i.I_ANDWri if width == 32 else i.I_ANDXri, source, imm=imm)
 
 
-def _check_leaf(function: MIFunction) -> None:
+def _cast(ctx: Context, op: Operation) -> Value | Forward:
+    (source,) = g.data_inputs(op)
+    dest = op.results[0]
+    if op.name is ops.I_Trunc:
+        return Forward(source)
+    # Truncation does not write W, and an incoming W register has
+    # unspecified high bits. Every other i32 definition writes W.
+    if op.name is ops.I_ZExt and g.integer_bits(source) == 32:
+        if isinstance(source.owner, Operation) and source.owner.name is not ops.I_Trunc:
+            return Forward(source)
+        return _instruction(ctx, i.I_ORRWrs, None, source, shift=0)
+    return _extend(
+        ctx, source, g.integer_bits(source), _width(dest), op.name is ops.I_SExt
+    )
+
+
+def _shift(ctx: Context, op: Operation) -> Value:
+    lhs, rhs = g.data_inputs(op)
+    width = _width(lhs)
+    bits = g.integer_bits(lhs)
+    signed = op.name is ops.I_AShr
+    n = g.int_constant(rhs)
+    if n is None:
+        # W shifts read five bits. Above a narrower logical amount the
+        # register can hold anything, even for a defined LLVM shift.
+        if bits < 5:
+            rhs = _extend(ctx, rhs, bits, width, False)
+        if bits < width and op.name is not ops.I_Shl:
+            lhs = _extend(ctx, lhs, bits, width, signed)
+        return _instruction(ctx, _SHIFT[op.name][int(width == 64)], lhs, rhs)
+    n %= width
+    if signed:
+        name = i.I_SBFMWri if width == 32 else i.I_SBFMXri
+    else:
+        name = i.I_UBFMWri if width == 32 else i.I_UBFMXri
+    if op.name is ops.I_Shl:
+        return _instruction(ctx, name, lhs, immr=-n % width, imms=width - 1 - n)
+    return _instruction(ctx, name, lhs, immr=n, imms=bits - 1)
+
+
+def _multiply(ctx: Context, op: Operation) -> Value:
+    lhs, rhs = g.data_inputs(op)
+    return _instruction(
+        ctx, i.I_MADDWrrr if _width(lhs) == 32 else i.I_MADDXrrr, lhs, rhs, None
+    )
+
+
+def _divide(ctx: Context, op: Operation) -> Value:
+    # Division never traps here. The generic state chain prevents speculating
+    # a division where zero or overflow traps on the target.
+    lhs, rhs = g.data_inputs(op)
+    width = _width(lhs)
+    signed = op.name is ops.I_SDiv
+    if (bits := g.integer_bits(lhs)) < width:
+        lhs = _extend(ctx, lhs, bits, width, signed)
+        rhs = _extend(ctx, rhs, bits, width, signed)
+    if signed:
+        name = i.I_SDIVWr if width == 32 else i.I_SDIVXr
+    else:
+        name = i.I_UDIVWr if width == 32 else i.I_UDIVXr
+    return _instruction(ctx, name, lhs, rhs)
+
+
+_RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
+    ops.I_IConst: _constant,
+    ARBITRARY: lambda ctx, op: _materialize(ctx, 0, _width(op.results[0])),
+    **dict.fromkeys(_REG, _binary),
+    **dict.fromkeys(_SHIFT, _shift),
+    ops.I_Mul: _multiply,
+    ops.I_SDiv: _divide,
+    ops.I_UDiv: _divide,
+    ops.I_Trunc: _cast,
+    ops.I_SExt: _cast,
+    ops.I_ZExt: _cast,
+}
+
+
+def _check_leaf(function: MIFunction, *, before_legalization: bool) -> None:
     """Reject unsupported consumers before their address or global operands.
     A standalone selection may have skipped the earlier check."""
     term = function.entry().terminator()
@@ -113,6 +349,8 @@ def _check_leaf(function: MIFunction) -> None:
     for op in reversed(definition_order(function.blocks)[function.entry()]):
         if op.name in (ops.I_Return, STATE_JOIN, ARBITRARY_STATE):
             continue
+        if before_legalization and op.name in (ops.I_UndefValue, ops.I_PoisonValue):
+            continue
         if op.name not in _RULES:
             raise RefusedInputError(
                 f"@{function.name}: unsupported AArch64 operation {op.name.name}"
@@ -122,7 +360,7 @@ def _check_leaf(function: MIFunction) -> None:
 
 def check_aarch64_leaf(function: MIFunction) -> None:
     GenericPhase.VECTOR_PIECES.enter(function)
-    _check_leaf(function)
+    _check_leaf(function, before_legalization=True)
 
 
 def _return(ctx: Context) -> None:
@@ -137,6 +375,22 @@ def _return(ctx: Context) -> None:
     edge = ctx.entry.add_successor(ctx.exit, [ctx.entry_state])
     for operand in ctx.source.entry().outs[0].operands[1:]:
         source = operand.value
+        decl = ctx.source.declaration
+        bits = g.integer_bits(source)
+        if bits < _width(source) and decl is not None:
+            extension = next(
+                (
+                    a.name
+                    for a in decl.return_attributes
+                    if a.name in ("signext", "zeroext")
+                ),
+                None,
+            )
+            if extension is not None:
+                edge.add_operand(
+                    _extend(ctx, source, bits, _width(source), extension == "signext")
+                )
+                continue
         isel_set_or_enqueue(ctx, edge.add_operand(), source)
     isel_add_callee_save_return_operands(ctx, edge)
 
@@ -146,7 +400,7 @@ def aarch64_select_instructions(
 ) -> MIFunction:
     """Only pure arithmetic may precede RET. No instruction consumes state."""
     GenericPhase.SCALAR_CARRIERS.require(source, "aarch64_select_instructions")
-    _check_leaf(source)
+    _check_leaf(source, before_legalization=False)
     if policy.frame_pointer == "all":
         raise RefusedInputError(
             f"@{source.name}: unsupported AArch64 frame-pointer=all"
@@ -166,7 +420,11 @@ def aarch64_select_instructions(
         result = ctx.value_map.get(value)
         if result is None:
             op = g.operation(value)
-            result = _RULES[op.name](ctx, op)
+            selected_value = _RULES[op.name](ctx, op)
+            if isinstance(selected_value, Forward):
+                isel_set_or_enqueue(ctx, item.operand, selected_value.source_value)
+                continue
+            result = selected_value
             ctx.value_map[value] = result
         assert isinstance(result, Value)
         item.operand.set(result)

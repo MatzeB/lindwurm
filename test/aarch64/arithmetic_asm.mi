@@ -4,6 +4,14 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i6
 data {
 declare i32 @add32(i32, i32)
 declare i64 @add64(i64, i64)
+declare i16 @sub16imm4097(i16)
+declare i32 @sub32imm16711935(i32)
+declare i64 @add64imm4096(i64)
+declare i64 @sub64imm16711935(i64)
+declare i8 @mul8(i8, i8)
+declare i64 @mul64(i64, i64)
+declare i16 @sdiv16(i16, i16)
+declare i64 @udiv64(i64, i64)
 }
 g = import generic
 func @add32 {
@@ -31,6 +39,127 @@ func @add64 {
 // add64:
 // 	.cfi_startproc
 // 	add	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub16imm4097 {
+  ^entry(%0:state, %a:llvm<i16>):
+    %1:llvm<i16> = g.iconst [4097]
+    %s:llvm<i16> = g.sub %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// sub16imm4097:
+// 	.cfi_startproc
+// 	movn	w1, #4096
+// 	add	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub32imm16711935 {
+  ^entry(%0:state, %a:llvm<i32>):
+    %1:llvm<i32> = g.iconst [16711935]
+    %s:llvm<i32> = g.sub %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sub32imm16711935:
+// 	.cfi_startproc
+// 	orr	w1, wzr, #0xff00ff
+// 	sub	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add64imm4096 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4096]
+    %s:llvm<i64> = g.add %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// add64imm4096:
+// 	.cfi_startproc
+// 	add	x0, x0, #1, lsl #12
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub64imm16711935 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16711935]
+    %s:llvm<i64> = g.sub %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sub64imm16711935:
+// 	.cfi_startproc
+// 	sub	x0, x0, #4080, lsl #12
+// 	sub	x0, x0, #255
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mul8 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %s:llvm<i8> = g.mul %a, %b
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i8>):
+}
+// ```output
+// mul8:
+// 	.cfi_startproc
+// 	madd	w0, w0, w1, wzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mul64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64> = g.mul %a, %b
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// mul64:
+// 	.cfi_startproc
+// 	madd	x0, x0, x1, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv16 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %s:llvm<i16>, %1:state = g.sdiv %a, %b, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// sdiv16:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #15
+// 	sbfm	w1, w1, #0, #15
+// 	sdiv	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv64 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64>, %1:state = g.udiv %a, %b, %0
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// udiv64:
+// 	.cfi_startproc
+// 	udiv	x0, x0, x1
 // 	ret
 // 	.cfi_endproc
 // ```

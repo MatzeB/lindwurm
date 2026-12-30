@@ -144,3 +144,38 @@ Copies use ORR with the zero register, available as a fixed entry value.
 Allocation that would spill is refused until frames are supported. The
 emitter writes the allocated instructions between the common function
 header and the object format's size and footer directives.
+
+### Word writes and narrow integers
+
+A W instruction allocates the containing X register and names its low
+half with `sub_32` on reads and results. The allocator can thus carry the
+whole physical value to a later X read. Every W write clears the high
+half. A truncation only forwards the value, so an extension from i32 to
+i64 after truncation or from a function argument still needs a W write.
+A W producer already provided that write. This also lets a constant
+below 2^32 use the W move sequence even when its consumer reads X.
+
+Arithmetic that needs only the low bits can run in a wider carrier.
+Signed division needs both inputs sign extended and unsigned division
+needs them zero extended. Neither traps. An immediate right shift of a
+narrow value extracts just the significant field with SBFM or UBFM.
+For a variable right shift extend the input first. W shifts read five
+amount bits. Mask the count for i1 through i4 because the higher bits
+of an argument or a truncated value can be arbitrary. Explicit return
+attributes can also require an extension.
+
+### Combining one-use operands
+
+ADD, SUB and the logical operations can absorb a constant shift of one
+input. A right shift must already be at carrier width. Only commute when
+the operation permits it. An immediate ADD or SUB takes either twelve
+low bits or twelve bits shifted left by twelve. Negating a constant can
+exchange ADD and SUB. Prefer the cheaper materialization, with addition
+winning ties.
+
+As in LLVM's AArch64 machine peepholes, split a private constant that
+needs multiple moves into two immediate operations when possible.
+For addition and subtraction split the positive magnitude at bit twelve
+and use the high part first. For AND keep the span from lowest to highest
+set bit and then clear the holes. For OR and XOR use the lowest run of
+ones and the disjoint remainder. Both masks must be encodable.

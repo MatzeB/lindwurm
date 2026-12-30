@@ -1,0 +1,105 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i8 @and8immneg17(i8)
+declare i64 @and64imm16711935(i64)
+declare i64 @or64imm16711935(i64)
+declare i64 @xor64imm16711935(i64)
+declare i32 @xor32immneg1(i32)
+declare i32 @and32imm4095(i32)
+}
+g = import generic
+func @and8immneg17 {
+  ^entry(%0:state, %a:llvm<i8>):
+    %1:llvm<i8> = g.iconst [-17]
+    %s:llvm<i8> = g.and %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// and8immneg17:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xffffffef
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and64imm16711935 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16711935]
+    %s:llvm<i64> = g.and %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// and64imm16711935:
+// 	.cfi_startproc
+// 	and	x0, x0, #0xffffff
+// 	and	x0, x0, #0xffffffffffff00ff
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or64imm16711935 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16711935]
+    %s:llvm<i64> = g.or %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// or64imm16711935:
+// 	.cfi_startproc
+// 	orr	x0, x0, #0xff
+// 	orr	x0, x0, #0xff0000
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor64imm16711935 {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16711935]
+    %s:llvm<i64> = g.xor %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// xor64imm16711935:
+// 	.cfi_startproc
+// 	eor	x0, x0, #0xff
+// 	eor	x0, x0, #0xff0000
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor32immneg1 {
+  ^entry(%0:state, %a:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %s:llvm<i32> = g.xor %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// xor32immneg1:
+// 	.cfi_startproc
+// 	orn	w0, wzr, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and32imm4095 {
+  ^entry(%0:state, %a:llvm<i32>):
+    %1:llvm<i32> = g.iconst [4095]
+    %s:llvm<i32> = g.and %a, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// and32imm4095:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xfff
+// 	ret
+// 	.cfi_endproc
+// ```
