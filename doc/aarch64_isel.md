@@ -158,7 +158,9 @@ below 2^32 use the W move sequence even when its consumer reads X.
 
 Arithmetic that needs only the low bits can run in a wider carrier.
 Signed division needs both inputs sign extended and unsigned division
-needs them zero extended. Neither traps. An immediate right shift of a
+needs them zero extended. Neither traps. For a remainder, MSUB subtracts
+the product of quotient and divisor from the dividend. It uses the same
+extended operands as the division. An immediate right shift of a
 narrow value extracts just the significant field with SBFM or UBFM.
 For a variable right shift extend the input first. W shifts read five
 amount bits. Mask the count for i1 through i4 because the higher bits

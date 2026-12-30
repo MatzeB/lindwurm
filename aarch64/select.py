@@ -459,12 +459,15 @@ def _multiply(ctx: Context, op: Operation) -> Value:
     )
 
 
+_DIVISION = (ops.I_SDiv, ops.I_UDiv, ops.I_SRem, ops.I_URem)
+
+
 def _divide(ctx: Context, op: Operation) -> Value:
     # Division never traps here. The generic state chain prevents speculating
     # a division where zero or overflow traps on the target.
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
-    signed = op.name is ops.I_SDiv
+    signed = op.name in (ops.I_SDiv, ops.I_SRem)
     if (bits := g.integer_bits(lhs)) < width:
         lhs = _extend(ctx, lhs, bits, width, signed)
         rhs = _extend(ctx, rhs, bits, width, signed)
@@ -472,7 +475,11 @@ def _divide(ctx: Context, op: Operation) -> Value:
         name = i.I_SDIVWr if width == 32 else i.I_SDIVXr
     else:
         name = i.I_UDIVWr if width == 32 else i.I_UDIVXr
-    return _instruction(ctx, name, lhs, rhs)
+    quotient = _instruction(ctx, name, lhs, rhs)
+    if op.name in (ops.I_SRem, ops.I_URem):
+        msub = i.I_MSUBWrrr if width == 32 else i.I_MSUBXrrr
+        return _instruction(ctx, msub, quotient, rhs, lhs)
+    return quotient
 
 
 # ARM encodes a condition and its inverse in adjacent slots.
@@ -614,8 +621,7 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     **dict.fromkeys(_REG, _binary),
     **dict.fromkeys(_SHIFT, _shift),
     ops.I_Mul: _multiply,
-    ops.I_SDiv: _divide,
-    ops.I_UDiv: _divide,
+    **dict.fromkeys(_DIVISION, _divide),
     ops.I_Trunc: _cast,
     ops.I_SExt: _cast,
     ops.I_ZExt: _cast,
@@ -893,7 +899,7 @@ def _effects(
             state = arbitrary_state(ctx.function)
         elif op.name in (ops.I_Load, ops.I_Store):
             state = _transfer(ctx, op, states[input_state(op)])
-        elif op.name in (ops.I_SDiv, ops.I_UDiv) and len(op.results) == 2:
+        elif op.name in _DIVISION and len(op.results) == 2:
             state = states[input_state(op)]
         else:
             continue
