@@ -1524,3 +1524,6 @@ masks), or FMOV for matching bit patterns. LLVM's Neoverse V2 model gives
 each immediate move two cycles of latency and a Q load six. Load other
 constants from the function's pool at their natural alignment, eight or
 sixteen bytes. Pool loads keep their state edge through selection.
+For D constants and 32- or 64-bit splats this can mean a pool load where
+llc uses DUP or FMOV from a GPR. Compare the two on hardware before
+changing that choice.
