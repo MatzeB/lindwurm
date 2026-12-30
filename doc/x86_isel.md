@@ -653,6 +653,11 @@ may write its clobbers before reading its operands, so the allocator keeps
 its operands and results out of them unless a constraint fixes one there
 (doc/regalloc.md, "Operands and results of inline assembly").
 
+Without AVX-512VL, a fixed XMM or YMM register above 15 takes a vector
+or floating-point input through a ZMM copy. The asm names the requested
+view and defines the whole register. An extract takes the low 128 or
+256 bits of a result. The ZMM transfer is visible to vzeroupper insertion.
+
 LLVM numbers the constraints outputs first. A direct output is a result,
 a struct of results where there are several (the parts of the call, as for
 the overflow intrinsics); an indirect output (`=*m`) and each input take

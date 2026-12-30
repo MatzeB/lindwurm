@@ -1,0 +1,117 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --verify-each --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @v0(float) "target-features"="+avx512f"
+declare double @v1(double) "target-features"="+avx512f"
+declare <4 x i32> @v2(<4 x i32>) "target-features"="+avx512f"
+declare <8 x i32> @v3(<8 x i32>) "target-features"="+avx512f"
+declare void @sink()
+declare void @call_after(float) "target-features"="+avx512f"
+}
+g = import generic
+func @v0 {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<float>):
+    %b:llvm<float>, %1:state = g.inline_asm_call [asm_string=b"# $0 $1 ${0:g}", constraints=b"={xmm19},0", function_type=llvm<"float (float)">] %a, %0
+    g.return
+    > ^exit %1, %b
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// v0:
+// 	.cfi_startproc
+// 	vmovaps	%zmm0, %zmm19
+// 	#APP
+// 	# %xmm19 %xmm19 %zmm19
+// 	#NO_APP
+// 	vextractf32x4	$0, %zmm19, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @v1 {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<double>):
+    %b:llvm<double>, %1:state = g.inline_asm_call [asm_string=b"# $0 $1 ${0:g}", constraints=b"={xmm19},0", function_type=llvm<"double (double)">] %a, %0
+    g.return
+    > ^exit %1, %b
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// v1:
+// 	.cfi_startproc
+// 	vmovaps	%zmm0, %zmm19
+// 	#APP
+// 	# %xmm19 %xmm19 %zmm19
+// 	#NO_APP
+// 	vextractf32x4	$0, %zmm19, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @v2 {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<<4 x i32>>):
+    %b:llvm<<4 x i32>>, %1:state = g.inline_asm_call [asm_string=b"# $0 $1 ${0:g}", constraints=b"={xmm19},0", function_type=llvm<"<4 x i32> (<4 x i32>)">] %a, %0
+    g.return
+    > ^exit %1, %b
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// v2:
+// 	.cfi_startproc
+// 	vmovaps	%zmm0, %zmm19
+// 	#APP
+// 	# %xmm19 %xmm19 %zmm19
+// 	#NO_APP
+// 	vextractf32x4	$0, %zmm19, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @v3 {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<<8 x i32>>):
+    %b:llvm<<8 x i32>>, %1:state = g.inline_asm_call [asm_string=b"# $0 $1 ${0:g}", constraints=b"={ymm19},0", function_type=llvm<"<8 x i32> (<8 x i32>)">] %a, %0
+    g.return
+    > ^exit %1, %b
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// v3:
+// 	.cfi_startproc
+// 	vmovaps	%zmm0, %zmm19
+// 	#APP
+// 	# %ymm19 %ymm19 %zmm19
+// 	#NO_APP
+// 	vextractf64x4	$0, %zmm19, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_after {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.inline_asm_call [asm_string=b"# $0", constraints=b"{xmm17}", function_type=llvm<"void (float)">, side_effects=true] %a, %0
+    %sink:llvm<ptr> = g.global [@sink]
+    %2:state = g.call [function_type=llvm<"void ()">, tail_kind=$g.tail_call.notail] %sink, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// call_after:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	vmovaps	%zmm0, %zmm17
+// 	#APP
+// 	# %xmm17
+// 	#NO_APP
+// 	vzeroupper
+// 	callq	sink@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

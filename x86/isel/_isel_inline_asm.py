@@ -64,7 +64,12 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import join_states
-from mir.registers import Register, RegisterClass, get_recursive_sub_register
+from mir.registers import (
+    Register,
+    RegisterClass,
+    get_recursive_sub_register,
+    outer_register,
+)
 from mir.symbol import SymbolName
 
 from .. import isel
@@ -84,7 +89,10 @@ from ..gen.instructions import (
     I_MOVPQIto64rr,
     I_SHL32ri,
     I_SHR32ri,
+    I_VEXTRACTF32X4Zrri,
+    I_VEXTRACTF64X4Zrri,
     I_VMOV64toPQIZrr,
+    I_VMOVAPSZrr,
     I_VMOVDI2PDIZrr,
     I_VMOVPDI2DIZrr,
     I_VMOVPQIto64Zrr,
@@ -334,6 +342,23 @@ def _resolve_register(
     bits = _bits(typ)
     if constraint.register is not None:
         location, part = _fixed(constraint.register, typ, bits)
+        if _vector(typ) and X86Feature.FeatureVLX not in ctx.policy.features:
+            # Without VL a high XMM or YMM register is only reachable
+            # through its enclosing ZMM. Keep the view for the template.
+            if location in CLS_VR128X and location not in CLS_VR128:
+                part, extract = X86SubReg.sub_xmm, I_VEXTRACTF32X4Zrri
+            elif location in CLS_VR256X and location not in CLS_VR256:
+                part, extract = X86SubReg.sub_ymm, I_VEXTRACTF64X4Zrri
+            else:
+                return _binding_for(location, part, typ, bits)
+            return _RegisterBinding(
+                outer_register(location, CLS_VR512),
+                part,
+                typ,
+                bits,
+                I_VMOVAPSZrr,
+                extract,
+            )
         return _binding_for(location, part, typ, bits)
     register_class = _register_class(constraint, typ, bits)
     part = gpr_subregister(bits) if register_class in GPR_CLASSES else None
@@ -377,6 +402,14 @@ def _register_input(
     argument: Value,
 ) -> OpOperand:
     move = binding.read
+    if move is I_VMOVAPSZrr:
+        copy = new_mi_operation(move, operation.block)
+        source = RegisterClassOperand(
+            CLS_VR128 if binding.part == X86SubReg.sub_xmm else CLS_VR256
+        )
+        source.outer_class = CLS_VR512
+        isel._isel_reg_op_direct(ctx, copy, source, argument)
+        return add_mi_operand(operation, constraint, add_reg_res(copy, move.RES_dst))
     if move is I_SHL32ri:
         # Fixed-register transfers copy the enclosing register. Put the
         # byte in its high position before the transfer (even with a REX
@@ -711,6 +744,11 @@ def select_inline_asm(
                 raise InlineAsmError("asm goto output that needs code behind it")
             if move is None:
                 results.append(result)
+            elif move is I_VEXTRACTF32X4Zrri or move is I_VEXTRACTF64X4Zrri:
+                extract = new_mi_operation(move, block, move.properties_type(idx=0))
+                add_reg_op(extract, move.OP_src1, result)
+                low = CLS_VR128 if move is I_VEXTRACTF32X4Zrri else CLS_VR256
+                results.append(add_reg_res_direct(extract, RegisterClassResult(low)))
             elif move is I_SHR32ri:
                 results.append(_shift_high_byte(ctx, block, move, result))
             else:

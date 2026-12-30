@@ -1038,6 +1038,8 @@ def _inline_asm_operand(
             register = sub_register
     elif modifier is not None:
         register = _vector_register_width(register, modifier)
+    elif register in CLS_VR512 and (binding := entry.constraint(operation)) is not None:
+        register = _selected(register, binding.subregister_index)
     return register.asmname if intel else _att_register(register)
 
 
