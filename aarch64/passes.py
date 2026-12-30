@@ -53,6 +53,7 @@ from .gen import instructions as i
 from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
 from .memory_calls import lower_aarch64_memory_calls
+from .moves import expand_aarch64_moves
 from .placement import aarch64_place_operations
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers
@@ -242,6 +243,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             StageContext.mir,
             keywords=lambda _: {"should_schedule_adjacent": _compare_branch},
         ),
+        Stage(expand_aarch64_moves, StageContext.mir),
         Stage(lower_aarch64_frame, StageContext.mir, full_after=True),
         Stage(layout_blocks, StageContext.mir, full_after=True),
         emit_stage(aarch64_emit_function),

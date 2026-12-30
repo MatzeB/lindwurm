@@ -27,6 +27,7 @@ from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 from .calls import BL, BLR, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
+from .moves import MOVaddr
 from .operands import (
     ImmediateOperand,
     LogicalImmediateOperand,
@@ -213,6 +214,7 @@ def parse_context() -> ParseContext:
                 TRAP.name: TRAP,
                 BLR.name: BLR,
                 STACK_LOAD.name: STACK_LOAD,
+                MOVaddr.name: MOVaddr,
                 STACK_ADDRESS.name: STACK_ADDRESS,
                 STACK_STORE.name: STACK_STORE,
             },

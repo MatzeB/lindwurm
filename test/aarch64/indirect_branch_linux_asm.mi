@@ -141,37 +141,31 @@ func @chain {
 // ```output
 // chain:
 // 	.cfi_startproc
-// 	sub	sp, sp, #32
+// 	sub	sp, sp, #16
 // 	stp	x29, x30, [sp]
-// 	stp	x19, x20, [sp, #16]
 // 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 32
-// 	.cfi_offset w20, -8
-// 	.cfi_offset w19, -16
-// 	.cfi_offset w30, -24
-// 	.cfi_offset w29, -32
-// 	adrp	x0, .LBA5_chain_2
-// 	add	x19, x0, :lo12:.LBA5_chain_2
-// 	adrp	x0, .LBA5_chain_3
-// 	add	x20, x0, :lo12:.LBA5_chain_3
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
 // 	adrp	x0, .LBA5_chain_1
 // 	add	x0, x0, :lo12:.LBA5_chain_1
 // 	bl	next
 // 	b	.LBB1_2
 // .LBA5_chain_1:
-// 	mov	x0, x19
+// 	adrp	x0, .LBA5_chain_2
+// 	add	x0, x0, :lo12:.LBA5_chain_2
 // 	bl	next
 // .LBB1_2:
 // 	br	x0
 // .LBA5_chain_2:
-// 	mov	x0, x20
+// 	adrp	x0, .LBA5_chain_3
+// 	add	x0, x0, :lo12:.LBA5_chain_3
 // 	bl	next
 // 	b	.LBB1_2
 // .LBA5_chain_3:
 // 	movz	w0, #7
-// 	ldp	x19, x20, [sp, #16]
 // 	ldp	x29, x30, [sp]
-// 	add	sp, sp, #32
+// 	add	sp, sp, #16
 // 	ret
 // 	.cfi_endproc
 // ```

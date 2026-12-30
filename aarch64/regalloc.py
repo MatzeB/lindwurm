@@ -31,6 +31,7 @@ from regalloc.regalloc import allocate_registers
 
 from .gen import instructions as i
 from .gen import registers as r
+from .moves import MOVaddr
 from .policy import RESERVED
 from .stack import (
     STACK_LOAD,
@@ -139,6 +140,10 @@ def _rematerialize(before: Operation, value: Value) -> Value:
     return result
 
 
+def _long_recreation(value: Value) -> bool:
+    return value.owner.name is MOVaddr
+
+
 def aarch64_allocate_registers(function: MIFunction) -> None:
     units = 0
     for reg in RESERVED:
@@ -156,6 +161,8 @@ def aarch64_allocate_registers(function: MIFunction) -> None:
         spill=spill,
         reload=reload,
         rematerialize=_rematerialize,
+        long_recreation=_long_recreation,
+        keep_long_recreations=True,
     )
     try:
         allocate_registers(ctx, function)

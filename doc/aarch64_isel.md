@@ -402,6 +402,18 @@ as the value checker. Both depend on `g.frame_setup`. Scheduled order
 keeps the reload after the reaching spill. Rematerialization can recreate
 a constant, a page or a frame-relative address with no register inputs.
 
+Keep a complete direct symbol or block address in one input-free
+`a.MOVaddr` through placement, allocation and edge moves. CSE compares
+the entire reference, including its addend. A low relocation folded
+into a memory access still uses a separate ADRP, as does a GOT load.
+After allocation `expand_aarch64_moves` writes ADRP and ADD into the
+same register. Only the final result can have external users.
+
+Enable the preference for keeping expensive values across calls
+(doc/regalloc.md). A complete address qualifies. Copying it from a
+preserved register costs one move, while recreating it costs two
+instructions. A page alone takes one instruction and does not qualify.
+
 ## Frame lowering and unwind rows
 
 After allocation recognize spills of incoming X19 to X28 by following

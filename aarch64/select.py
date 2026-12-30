@@ -79,6 +79,7 @@ from .leaf import (
     leaf_convention,
     only_without_code,
 )
+from .moves import MOVaddr
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
 from .stack import (
@@ -206,9 +207,9 @@ def _reference(ctx: Context, source: Operation) -> PageReference:
 
 def _global(ctx: Context, source: Operation) -> Value:
     ref = _reference(ctx, source)
-    page = _instruction(ctx, i.I_ADRP, label=ref)
     if not ref.got:
-        return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
+        return _instruction(ctx, MOVaddr, label=ref)
+    page = _instruction(ctx, i.I_ADRP, label=ref)
     # A GOT entry is invariant throughout the function.
     load = new_mi_operation(i.I_LDRXui, ctx.block, i.LDRXuiProperties(ref, align=8))
     _inputs(ctx, load, (page,))
@@ -227,8 +228,7 @@ def _block_address(ctx: Context, source: Operation) -> Value:
     assert isinstance(constant, BlockAddress)
     symbol = constant_block_address_symbol(constant)
     ref = PageReference(symbol, private=True)
-    page = _instruction(ctx, i.I_ADRP, label=ref)
-    return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
+    return _instruction(ctx, MOVaddr, label=ref)
 
 
 def _is_block_address(op: Operation) -> bool:
