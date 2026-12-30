@@ -625,8 +625,15 @@ def make_value(w: Writer, argument: Argument) -> str:
         for leaf, value in zip(leaves(typ), values, strict=True)
     ]
     if not typ.members:
-        name = w.constant_global(typ, parts[0][1])
-        return w.value(f"load volatile {typ.text}, ptr {name}, align 16")
+        if typ.kind != "int" or typ.bits in (8, 16, 32, 64, 128):
+            name = w.constant_global(typ, parts[0][1])
+            return w.value(f"load volatile {typ.text}, ptr {name}, align 16")
+        # A volatile access of an odd width may be refused (AArch64 does);
+        # a whole memory width, truncated, keeps the value just as opaque.
+        wide = integer(next(b for b in (8, 16, 32, 64, 128, 256) if b >= typ.bits))
+        name = w.constant_global(wide, scalar_literal(wide, values[0]))
+        loaded = w.value(f"load volatile {wide.text}, ptr {name}, align 16")
+        return w.value(f"trunc {wide.text} {loaded} to {typ.text}")
     for index, (leaf, text) in enumerate(parts):
         if w.rng.random() < 0.5:
             name = w.constant_global(leaf.scalar, text)
