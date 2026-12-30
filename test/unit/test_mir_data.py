@@ -31,6 +31,7 @@ HEADER = """target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
 data {
 @counter = internal global i32 0
+@ordinary = alias i32, ptr @counter
 @tls = external thread_local(initialexec) global i32
 }
 g = import generic
@@ -59,6 +60,14 @@ def test_payloads_are_the_data_globals() -> None:
     assert isinstance(nested, Constant) and nested.operands[0] is direct
     assert isinstance(tls, GlobalVariable)
     assert tls.thread_local_mode is ThreadLocalMode.INITIAL_EXEC
+
+
+def test_tls_rejects_ordinary_alias() -> None:
+    with pytest.raises(ParseError, match="@ordinary is not thread-local"):
+        _payloads(
+            "  %a:ptr = g.thread_local [@ordinary]\n"
+            "  g.return\n  > ^exit %0\n^exit(%1:state):\n}\n"
+        )
 
 
 def test_data_globals_take_no_attributes() -> None:

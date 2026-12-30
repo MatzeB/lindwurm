@@ -41,7 +41,7 @@ from llvm_ir.float_format import (
     parse_float_literal,
     with_hex_point,
 )
-from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.globals import GlobalAlias, GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
     FLAG_KEYWORDS,
     MetadataAsValue,
@@ -575,7 +575,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
                         f"the attributes of @{payload.name} are in the data block"
                     )
                 if name is ops.I_ThreadLocal and not (
-                    isinstance(payload, GlobalVariable)
+                    isinstance(payload, (GlobalVariable, GlobalAlias))
                     and payload.thread_local_mode is not None
                 ):
                     raise parse.fail(f"@{payload.name} is not thread-local")
