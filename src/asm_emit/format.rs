@@ -468,15 +468,6 @@ pub fn emit_module_footer(
     out.push_str(format.module_footer);
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn elf_footer_names_the_code_generator() {
-        let ident = format!(".ident\t\"{}\"\n", crate::version::IDENT);
-        assert!(super::ELF.module_footer.starts_with(&ident));
-    }
-}
-
 /// ELF code, jump tables and LSDA in one section group. The group includes the
 /// quoted key and the comdat marker.
 pub fn comdat_sections(name: &[u8], group: &ByteString) -> (ByteString, ByteString, ByteString) {
@@ -497,4 +488,13 @@ pub fn comdat_sections(name: &[u8], group: &ByteString) -> (ByteString, ByteStri
         group
     );
     (text_section, table_section, lsda_section)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn elf_footer_names_the_code_generator() {
+        let ident = format!(".ident\t\"{}\"\n", crate::version::IDENT);
+        assert!(super::ELF.module_footer.starts_with(&ident));
+    }
 }

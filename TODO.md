@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,044 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,046 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,148 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8751, 8752 and 8753 each match on all 100 files
-(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 8754
+With default debug verification, seeds 8741, 8742 and 8743 each match on all 100 files
+(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 8744
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,8 +21,8 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-The pins through `0b318064b` kept assembly, diagnostics and exit status identical
-to `0b7d80c0d` in all three modes.
+The pins through `cc855fc2c` kept assembly, diagnostics and exit status identical
+to `7fe5a9030` in all three modes.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -131,6 +131,7 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
   lower bound from LLVM GEPs and memory instructions through generic MIR, aggregates,
   odd memory accesses and wide integers to memory disambiguation. Remove both entries
   from `DEFERRED_FIELDS` in `scripts/generate_generic_mir_tables.py` when porting the field.
+- `980ede1a7` shares dynamic stack lowering. For AArch64 add the size_error override and explicit_state option in `src/isel/dynamic_stack.rs`.
 - `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
 
 - `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
