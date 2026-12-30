@@ -17,6 +17,14 @@ or under pressure, and is rematerialized in front of each use.
 Rematerialization is block-local, so a loop of several blocks rebuilt the same
 global address in every block (Shootout/sieve).
 
+Before selection, `sink_definitions` can place operand-free values that
+will acquire a state dependency. It takes the current MIR dominators
+and block frequencies from a fresh analysis manager. Start at each
+definition's block and choose the least frequent dominator of its
+readers below or at that block. Count an edge use at its source.
+As in ordinary placement, the abnormal dispatch emits no code and
+cannot host a definition.
+
 Where an operation may go is not a matter of where it was selected, though,
 but of the values it reads and of who reads its own: anywhere on the path of
 the dominator tree from the deepest definition among its operands down to the

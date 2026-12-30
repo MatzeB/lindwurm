@@ -1334,6 +1334,44 @@ def _may_merge_argument(exit_block: Block, argument: Value) -> bool:
     )
 
 
+def _placement_frequencies(
+    function: MIFunction, am: AnalysisManager[MIFunction]
+) -> BlockFrequencyInfo[Block]:
+    frequencies = am.get_analysis(analyses.frequencies)
+    dispatch = dispatch_block(function)
+    if dispatch is not None:
+        # Nothing is emitted for it, so it is never the place for code, as
+        # rare as it is (doc/returns_twice.md).
+        # Keep this local penalty out of other consumers' cached weights.
+        frequencies = BlockFrequencyInfo(
+            frequencies.branches, dict(frequencies.frequencies)
+        )
+        frequencies.frequencies[dispatch] = inf
+    return frequencies
+
+
+def sink_definitions(function: MIFunction, definitions: list[Operation]) -> None:
+    """Sink operand-free definitions before selection pins them to the state.
+
+    Use the same minimum-frequency dominator as ordinary placement. Visit
+    in caller order. Starting from the defining block keeps local definitions
+    inside their dominance region even if they occur in a landing pad.
+    """
+    if not definitions:
+        return
+    am = AnalysisManager(function)
+    tree = am.get_analysis(analyses.dominators)
+    paths = _DominatorPathMinimum(tree, _placement_frequencies(function, am))
+    for operation in definitions:
+        assert not operation.operands
+        uses = _use_blocks(operation, tree)
+        if uses:
+            late = _common_dominator(uses, tree)
+            best = paths.sink_below(operation.block, late, unspillable=False)
+            if best is not operation.block:
+                _move(operation, best)
+
+
 def place_operations(
     function: MIFunction,
     unspillable_registers: frozenset[Register] = frozenset(),
@@ -1382,16 +1420,7 @@ def place_operations(
     tree = am.get_analysis(analyses.dominators)
     _hoist(function, tree, unspillable_registers, parked)
     loops = am.get_analysis(analyses.loops)
-    frequencies = am.get_analysis(analyses.frequencies)
-    dispatch = dispatch_block(function)
-    if dispatch is not None:
-        # Nothing is emitted for it, so it is never the place for code, as
-        # rare as it is (doc/returns_twice.md).
-        # Keep this local penalty out of other consumers' cached weights.
-        frequencies = BlockFrequencyInfo(
-            frequencies.branches, dict(frequencies.frequencies)
-        )
-        frequencies.frequencies[dispatch] = inf
+    frequencies = _placement_frequencies(function, am)
     path_minimum = _DominatorPathMinimum(tree, frequencies)
     policy = cse_policy if cse_policy is not None else StructuralCSE()
     rounds = 0
