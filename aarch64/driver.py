@@ -1,0 +1,121 @@
+"""AArch64 integer leaves in the shared LLVM and MIR compile flow."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from typing import TYPE_CHECKING
+
+from asm_emit.format import (
+    ASSEMBLY_FORMATS,
+    GENERIC_SYNTAX,
+    ObjectFormat,
+    TargetSyntax,
+    emit_module_footer,
+    global_symbol_names,
+)
+from llvm_ir.function import Function
+from llvm_ir.target import is_darwin
+from mir.mifunction import MIFunction
+from mir.mitarget import MITarget
+from mir.verify import MIVerifyContext
+from passes.driver import CGContext, TargetDriver, mark_output
+from passes.refusal import RefusedInputError
+from passes.stages import AnyStageContext
+
+from .dialect import AARCH64_DIALECT
+from .emit import aarch64_emit_function
+from .leaf import CARRIERS, plan_aarch64_abi
+from .parse import parse_mir
+from .passes import AArch64Options, pipeline_stages
+from .policy import AArch64Policy, aarch64_policy, policy_from_attributes
+from .print import print_context
+from .target import resolve_target
+
+if TYPE_CHECKING:
+    from llvm_ir.globals import GlobalValue
+    from llvm_ir.module import Module
+
+
+ELF = ASSEMBLY_FORMATS[ObjectFormat.ELF].with_syntax(GENERIC_SYNTAX)
+MACHO = ASSEMBLY_FORMATS[ObjectFormat.MACHO].with_syntax(
+    TargetSyntax(GENERIC_SYNTAX.data_directives, private_global_prefix="l")
+)
+
+
+def _module_target(module: Module) -> MITarget:
+    triple, layout = resolve_target(
+        module.target_triple, module.data_layout.specification_bytes
+    )
+    return MITarget(triple.decode(), layout.specification_bytes.decode())
+
+
+def _mir_policy(_ctx: CGContext, function: MIFunction) -> AArch64Policy:
+    assert function.module is not None
+    return policy_from_attributes(
+        function.attributes,
+        name=function.name,
+        triple=function.module.target.triple.encode(),
+    )
+
+
+def _verify_context(_function: MIFunction, _full: bool, final: bool) -> MIVerifyContext:
+    return MIVerifyContext(
+        dialect=AARCH64_DIALECT, scalar_policy=CARRIERS, final_register_classes=final
+    )
+
+
+def _emit_function(ctx: CGContext, state: AnyStageContext) -> None:
+    assert isinstance(state.policy, AArch64Policy)
+    mark_output(ctx, state.mir().name)
+    aarch64_emit_function(
+        ctx.asm_out,
+        state.mir(),
+        MACHO if state.policy.darwin else ELF,
+        state.function_number,
+        unwind_table=state.policy.unwind_table,
+        footer=state.footer,
+    )
+    state.emitted = ctx.emitted = True
+
+
+def _emit_module(
+    ctx: CGContext,
+    module: Module,
+    _defined: Collection[str],
+    globals_: list[GlobalValue] | None = None,
+) -> None:
+    for global_ in module.globals if globals_ is None else globals_:
+        if isinstance(global_, Function):
+            continue
+        raise RefusedInputError(f"@{global_.name}: unsupported AArch64 global")
+    mark_output(ctx, None)
+    emit_module_footer(
+        ctx.asm_out, MACHO if is_darwin(module.target_triple) else ELF, module
+    )
+
+
+AARCH64_DRIVER = TargetDriver(
+    name="aarch64",
+    options=lambda args, _: AArch64Options(
+        check_regalloc=args.check_regalloc, strip_definitions=True
+    ),
+    symbol_names=lambda globals_, fmt: global_symbol_names(
+        globals_, MACHO if fmt is ObjectFormat.MACHO else ELF
+    ),
+    debug_target=None,
+    pipeline=pipeline_stages,  # ty: ignore[invalid-argument-type]
+    print_context=print_context,
+    parse_mir=parse_mir,
+    module_target=_module_target,
+    llvm_policy=lambda _, f: aarch64_policy(f),
+    mir_policy=_mir_policy,
+    naked=lambda _: False,
+    plan_abi=plan_aarch64_abi,
+    verify_context=_verify_context,
+    observe=lambda _: None,
+    emit_function=_emit_function,
+    emit_module=_emit_module,
+    capture_arguments=lambda _: [],
+    pass_aliases={},
+    analyses={},
+)

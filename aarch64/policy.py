@@ -34,6 +34,7 @@ class AArch64Policy:
     tune_cpu: str
     features: frozenset[str]
     frame_pointer: str
+    unwind_table: bool
 
 
 # Facts, permissions and inlining decisions with no effect on integer code.
@@ -43,7 +44,6 @@ _NO_EFFECT = frozenset(
         "nofree",
         "norecurse",
         "nosync",
-        "nounwind",
         "willreturn",
         "memory",
         "vscale_range",
@@ -62,7 +62,6 @@ _KNOWN_GAPS = frozenset(
         "ssp",
         "sspstrong",
         "stack-protector-buffer-size",
-        "uwtable",
         "optnone",
         "optsize",
         "minsize",
@@ -103,11 +102,16 @@ def policy_from_attributes(
     tune = None
     flags = ""
     frame = "non-leaf-no-reserve"
+    nounwind = uwtable = False
     for attr in attributes:
         key, value = attr.name, attr.argument
         if key in _NO_EFFECT or key in _KNOWN_GAPS:
             continue
-        if key == "target-cpu" and isinstance(value, str):
+        if key == "nounwind" and not attr.is_string:
+            nounwind = True
+        elif key == "uwtable" and not attr.is_string:
+            uwtable = True
+        elif key == "target-cpu" and isinstance(value, str):
             cpu = _cpu(value)
         elif key == "tune-cpu" and isinstance(value, str):
             tune = _cpu(value)
@@ -125,7 +129,12 @@ def policy_from_attributes(
                 f"@{name}: unsupported function attribute {spelling}"
             )
     return AArch64Policy(
-        darwin, cpu, tune or cpu, subtarget_features(cpu, flags), frame
+        darwin,
+        cpu,
+        tune or cpu,
+        subtarget_features(cpu, flags),
+        frame,
+        uwtable or not nounwind,
     )
 
 

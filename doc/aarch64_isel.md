@@ -29,13 +29,18 @@ The writers in `aarch64/llvmtables/` emit the following modules in
 
 ## Function attributes
 
-Register-only leaves accept `uwtable`, `optnone`, `optsize` and `minsize`
+Register-only leaves accept `optnone`, `optsize` and `minsize`
 without acting on them yet. Clang requests `ssp` even on macOS functions
 without a stack frame. Neither `ssp` nor `sspstrong` needs a guard on
 these leaves. When lowering starts accepting allocas it must refuse any
 function that needs a guard until it can emit one. The unconditional
 request `sspreq`, stack probing (`probe-stack`) and register clearing
 (`zero-call-used-regs`) are refused by name.
+
+A frameless leaf uses the assembler's initial unwind rules for SP and
+LR. Emit `.cfi_startproc` and `.cfi_endproc` on both systems unless the
+function has `nounwind`, no `uwtable` and no personality. Refuse `naked`
+functions before transfer.
 
 ## Registers and operands
 
@@ -117,3 +122,25 @@ for each when LLVM input omits it. The architecture alone does not imply
 a supported ABI. Standalone MIR has the same restrictions on its triple
 and layout. The generic and machine operations in a file both have MIR
 opcode descriptions, so the namespace chooses the property syntax.
+
+## Integer leaves
+
+The pipeline in `aarch64/passes.py` starts with debug and probe detachment
+and transfer. It runs no loop strength reduction. After aggregate splitting
+the leaf check refuses unsupported types and control flow. This establishes
+the vector phase. The ordinary constant, wide-integer and scalar stages
+can then use the same phase checks as other targets.
+
+For now integer arguments occupy W0 through W7 or their X registers,
+and a result uses W0 or X0. The ABI stage marks the boundary arguments.
+Selection recovers the assignment from a standalone function too. It starts
+at the return edge, requests its operands on the shared worklist and
+selects each demanded value once. Only register arithmetic can precede the
+return, so the entry state goes directly to the exit. Reject any other
+operation even when its result is unused.
+
+The generic scheduler and allocator run on the selected instructions.
+Copies use ORR with the zero register, available as a fixed entry value.
+Allocation that would spill is refused until frames are supported. The
+emitter writes the allocated instructions between the common function
+header and the object format's size and footer directives.

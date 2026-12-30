@@ -1,0 +1,124 @@
+"""Run integer leaves through the shared compile flow, including MIR resume."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from io import StringIO
+from pathlib import Path
+
+import pytest
+
+from aarch64.driver import AARCH64_DRIVER
+from aarch64.passes import AArch64Options
+from llvm_parse.parser import parse
+from mir.targets import resolve_target
+from passes.driver import CGContext, cg_function
+from passes.refusal import RefusedInputError
+
+
+def compile_leaf(body: str, triple: str = "aarch64-unknown-linux-gnu") -> str:
+    module = parse(
+        StringIO(f'target triple = "{triple}"\n{body}\n'), resolve_target=resolve_target
+    )
+    assert module is not None
+    out = StringIO()
+    ctx = CGContext(
+        out,
+        {},
+        target=AARCH64_DRIVER,
+        options=AArch64Options(check_regalloc=True),
+        verify_each=True,
+        reparse_after=("all",),
+        check_reparse=True,
+    )
+    cg_function(ctx, module.functions[0], 0)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(("bits", "reg"), [(32, "w"), (64, "x")])
+@pytest.mark.parametrize(
+    ("triple", "prefix"), [("aarch64-linux-gnu", ""), ("arm64-apple-macosx14.0.0", "_")]
+)
+def test_add(bits: int, reg: str, triple: str, prefix: str) -> None:
+    body = """define iN @sum(iN %a, iN %b) {
+  %s = add iN %a, %b
+  ret iN %s
+}"""
+    text = compile_leaf(body.replace("iN", f"i{bits}"), triple)
+    assert (
+        f"{prefix}sum:\n\t.cfi_startproc\n\tadd\t{reg}0, {reg}0, {reg}1\n\tret\n"
+        in text
+    )
+    assert (".size" in text) == (prefix == "")
+
+
+def test_return_copy() -> None:
+    text = compile_leaf("define i32 @second(i32 %a, i32 %b) {\n  ret i32 %b\n}")
+    assert "\tmov\tw0, w1\n\tret\n" in text
+
+
+@pytest.mark.parametrize("typ", ["double", "i128", "<4 x i32>"])
+def test_unsupported_type(typ: str) -> None:
+    with pytest.raises(RefusedInputError, match=f"@f: .*{typ}"):
+        compile_leaf(f"define {typ} @f({typ} %x) {{\n  ret {typ} %x\n}}")
+
+
+def test_unsupported_operation() -> None:
+    with pytest.raises(RefusedInputError, match=r"@f: .*srem"):
+        compile_leaf(
+            "define i32 @f(i32 %x,i32 %y) {\n  %r = srem i32 %x,%y\n  ret i32 %r\n}"
+        )
+
+
+def test_refuse_call_before_its_address() -> None:
+    with pytest.raises(RefusedInputError, match=r"@f: .*operation call"):
+        compile_leaf("""define i32 @f() {
+  %v = call i32 @callee()
+  ret i32 %v
+}
+declare i32 @callee()""")
+
+
+def test_no_stack_arguments() -> None:
+    args = ", ".join(f"i32 %a{n}" for n in range(9))
+    with pytest.raises(RefusedInputError, match=r"@f: .*stack arguments"):
+        compile_leaf(f"define i32 @f({args}) {{\n  ret i32 %a8\n}}")
+
+
+@pytest.mark.parametrize("script", ["cg_test.py", "llpc_backend.py"])
+def test_driver_selects_aarch64(script: str, tmp_path: Path) -> None:
+    """Accepting the triple must never let the default x86 pipeline run."""
+    source = tmp_path / "sum.ll"
+    source.write_text(
+        """target triple = "aarch64-unknown-linux-gnu"
+define i64 @sum(i64 %a, i64 %b) {
+  %s = add i64 %a, %b
+  ret i64 %s
+}
+"""
+    )
+    output = tmp_path / "sum.s"
+    driver = Path(__file__).resolve().parents[2] / script
+    subprocess.run([sys.executable, driver, source, "-o", output], check=True)
+    assert "sum:\n\t.cfi_startproc\n\tadd\tx0, x0, x1\n\tret\n" in output.read_text()
+
+
+@pytest.mark.parametrize("triple", ["aarch64-linux-gnu", "arm64-apple-macosx14.0.0"])
+@pytest.mark.parametrize(
+    ("attrs", "cfi"),
+    [
+        ("", True),
+        ("nounwind", False),
+        ("nounwind uwtable", True),
+        ("uwtable(sync)", True),
+    ],
+)
+def test_leaf_unwind(triple: str, attrs: str, cfi: bool) -> None:
+    asm = compile_leaf(f"define void @leaf() {attrs} {{\n  ret void\n}}", triple)
+    assert asm.count(".cfi_startproc") == asm.count(".cfi_endproc") == int(cfi)
+
+
+def test_naked_refused() -> None:
+    with pytest.raises(RefusedInputError, match=r"@naked_leaf: .*naked"):
+        compile_leaf("define void @naked_leaf() naked {\n  ret void\n}")

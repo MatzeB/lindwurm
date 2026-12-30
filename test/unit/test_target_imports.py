@@ -292,3 +292,27 @@ def test_a_driver_without_debug_target_refuses_debug_info(
         match="the x86 backend cannot write debug information yet",
     ):
         cg_test.main([str(source), "-o", str(output)])
+
+
+def test_aarch64_leaf_loads_nothing_of_x86() -> None:
+    loaded = _run(
+        """
+        import io
+        from aarch64.driver import AARCH64_DRIVER
+        from aarch64.passes import AArch64Options
+        from llvm_parse.parser import parse
+        from mir.targets import resolve_target
+        from passes.driver import CGContext, cg_function
+        source = io.StringIO(
+            'target triple = "aarch64-unknown-linux-gnu"\\n'
+            'define i64 @f(i64 %x) {\\n  ret i64 %x\\n}\\n'
+        )
+        module = parse(source, resolve_target=resolve_target)
+        out = io.StringIO()
+        ctx = CGContext(out, {}, target=AARCH64_DRIVER, options=AArch64Options())
+        cg_function(ctx, module.functions[0], 0)
+        assert "\\tret\\n" in out.getvalue()
+        """,
+        "x86",
+    )
+    assert "aarch64.target" in loaded

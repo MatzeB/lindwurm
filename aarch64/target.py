@@ -15,6 +15,7 @@ from .parse import parse_context
 
 if TYPE_CHECKING:
     from mir.mimodule import MIModule
+    from passes.driver import TargetDriver
 
 # Clang's default layouts, including its non-default pointer address spaces.
 _LINUX = (
@@ -50,11 +51,17 @@ def _complete_parsed_module(module: MIModule) -> None:
         raise ParseError(str(error)) from None
 
 
+def _driver() -> TargetDriver:
+    from .driver import AARCH64_DRIVER  # noqa: PLC0415
+
+    return AARCH64_DRIVER
+
+
 TARGET = Target(
     name="aarch64",
     dialect=AARCH64_DIALECT,
     parse_context=parse_context,
     complete_parsed_module=_complete_parsed_module,
     resolve_target=resolve_target,
-    driver=None,
+    driver=_driver,
 )

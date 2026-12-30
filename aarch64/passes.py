@@ -1,0 +1,87 @@
+"""Numbered integer leaf pipeline. No strength reduction before transfer."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from isel.aggregates import split_aggregates
+from isel.cse import cse_constants
+from isel.generic_simplify import simplify_legalized_mir
+from isel.legalize import legalize_scalar_operations, legalize_scalar_types
+from isel.phases import GenericPhase
+from isel.wide_integers import lower_wide_integers
+from mir.mifunction import MIFunction
+from passes.pipeline import Stage, StageRole, number_stages, phase_stages
+from passes.stages import (
+    StageContext,
+    detach_stage,
+    emit_stage,
+    select_stage,
+    transfer_stage,
+)
+from scheduler.schedule import schedule_function
+
+from .emit import aarch64_emit_function
+from .leaf import CARRIERS, plan_aarch64_abi
+from .policy import AArch64Policy
+from .regalloc import aarch64_allocate_registers
+from .select import aarch64_select_instructions, check_aarch64_leaf
+
+
+@dataclass(slots=True)
+class AArch64Options:
+    check_regalloc: bool = False
+    strip_definitions: bool = False
+
+
+type State = StageContext[AArch64Options, AArch64Policy]
+
+
+def _policy(function: MIFunction) -> AArch64Policy:
+    assert isinstance(function.policy, AArch64Policy)
+    return function.policy
+
+
+def pipeline_stages() -> tuple[Stage[State], ...]:
+    return _PIPELINE
+
+
+_PIPELINE: tuple[Stage[State], ...] = number_stages(
+    (
+        detach_stage(),
+        transfer_stage(
+            lambda _: {"simplify": True},
+            lambda _, p: p,
+            lambda: PHASE_STAGES,
+            lambda state: state.options.strip_definitions,
+        ),
+        Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
+        Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
+        Stage(cse_constants, StageContext.mir),
+        Stage(
+            lower_wide_integers,
+            StageContext.mir,
+            phase=GenericPhase.WIDE_INTEGERS_LOWERED,
+        ),
+        Stage(plan_aarch64_abi, StageContext.mir, role=StageRole.PLAN_ABI),
+        Stage(
+            legalize_scalar_types,
+            StageContext.mir,
+            lambda _: (CARRIERS,),
+            phase=GenericPhase.SCALAR_CARRIERS,
+        ),
+        Stage(legalize_scalar_operations, StageContext.mir, lambda _: (CARRIERS,)),
+        Stage(simplify_legalized_mir, StageContext.mir, lambda _: (CARRIERS,)),
+        select_stage(aarch64_select_instructions, _policy),
+        Stage(schedule_function, StageContext.mir, full_after=True),
+        Stage(
+            aarch64_allocate_registers,
+            StageContext.mir,
+            keywords=lambda state: {"check": state.options.check_regalloc},
+            role=StageRole.CLASSES_FINAL,
+            full_after=True,
+        ),
+        emit_stage(aarch64_emit_function),
+    )
+)
+PHASE_STAGES = phase_stages(_PIPELINE)

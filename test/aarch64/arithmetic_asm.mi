@@ -1,0 +1,36 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @add32(i32, i32)
+declare i64 @add64(i64, i64)
+}
+g = import generic
+func @add32 {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %r:llvm<i32> = g.add %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// add32:
+// 	.cfi_startproc
+// 	add	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add64 {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %r:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// add64:
+// 	.cfi_startproc
+// 	add	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
