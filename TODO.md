@@ -93,6 +93,8 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 - Try object offset bounds on x86 over the full corpus. The quick sample
   gave identical assembly in 172 compiles (doc/memory_disambiguation.md).
 
+- With AArch64 FP support, save D0–D7 and D16–D31 as well as the extra
+  GPRs over calls in Darwin cxx_fast_tlscc dynamic initializers.
 - Fold an AArch64 TLS descriptor result plus the thread pointer into
   a single register-offset access of 4 or 8 bytes with no displacement.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV

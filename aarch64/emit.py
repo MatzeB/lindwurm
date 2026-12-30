@@ -85,7 +85,14 @@ from .operands import (
     decode_logical,
 )
 from .stack import READ_SP, SAVE_VARARG_Q, VARARG_Q_PAIRS, WRITE_SP
-from .thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
+from .thread_local import (
+    THREAD_POINTER,
+    TLS_IE,
+    TLS_LE,
+    TLSDESC_CALLSEQ,
+    TLV_CALL,
+    check_tls_calls,
+)
 from .unwind import cfi_rows, register_name
 
 
@@ -464,6 +471,7 @@ def aarch64_emit_function(
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 section or comdat"
         )
+    check_tls_calls(function)
     plan = lsda_plan(function)
     lsda = _MACHO_LSDA if format.object_format is ObjectFormat.MACHO else _ELF_LSDA
     linkage = decl.linkage if decl is not None else Linkage.EXTERNAL

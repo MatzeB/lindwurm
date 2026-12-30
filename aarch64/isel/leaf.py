@@ -27,11 +27,12 @@ from isel.legalize import (
 )
 from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.attributes import Attribute
-from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, FAST, C
+from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, CXX_FAST_TLS, FAST, C
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.fact_attributes import FACT_PARAMETER_ATTRIBUTES
 from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
+from llvm_ir.target import is_darwin
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.types import Type as LLVMType
 from mir.mifunction import MIFunction
@@ -195,13 +196,32 @@ def _locations(
     fixed: int | None = None,
 ) -> list[Register | StackBlock]:
     """One location for each part of `types` (aarch64/isel/boundary.py)."""
+    policy = function.policy
+    # The driver restores the ABI plan before attaching the policy
+    # when it reads a capture between ABI planning and selection.
+    darwin = (
+        policy.darwin
+        if isinstance(policy, AArch64Policy)
+        else (
+            function.module is not None
+            and is_darwin(function.module.target.triple.encode())
+        )
+    )
+    if convention == CXX_FAST_TLS and darwin:
+        if (
+            types
+            or fixed is not None
+            or not (isinstance(result, PointerType) or result is typ_void)
+        ):
+            raise RefusedInputError(
+                f"@{function.name}: unsupported cxx_fast_tlscc signature"
+            )
+        return []
     if convention not in (C, FAST):
         name = CALLING_CONVENTION_NAMES.get(convention, str(convention))
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 calling convention {name}"
         )
-    policy = function.policy
-    darwin = isinstance(policy, AArch64Policy) and policy.darwin
     # A result in memory takes its pointer in X8 in front of the arguments.
     regs: list[Register | StackBlock] = (
         [r.R_X8] if returns_in_memory(function.name, result) else []
@@ -326,6 +346,7 @@ def leaf_convention(function: MIFunction) -> CallingConvention:
             tuple(typ.parameter_types),
             typ.return_type,
             [a.attributes for a in decl.arguments],
+            len(decl.arguments) if typ.variable_arguments else None,
         )
     else:
         inputs = _locations(

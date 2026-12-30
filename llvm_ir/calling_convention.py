@@ -8,6 +8,7 @@ FAST = 8
 COLD = 9
 PRESERVE_MOST = 14
 PRESERVE_ALL = 15
+CXX_FAST_TLS = 17
 PRESERVE_NONE = 21
 X86_64_SYSV = 78
 
@@ -20,7 +21,7 @@ CALLING_CONVENTION_KEYWORDS: dict[str, int] = {
     "preserve_mostcc": PRESERVE_MOST,
     "preserve_allcc": PRESERVE_ALL,
     "swiftcc": 16,
-    "cxx_fast_tlscc": 17,
+    "cxx_fast_tlscc": CXX_FAST_TLS,
     "tailcc": 18,
     "cfguard_checkcc": 19,
     "swifttailcc": 20,

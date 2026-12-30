@@ -50,7 +50,7 @@ from .stack import (
     reload,
     spill,
 )
-from .thread_local import TLS_IE
+from .thread_local import TLS_IE, fast_tls
 
 
 def _copy_class(value: Value) -> RegisterClass | None:
@@ -189,6 +189,26 @@ def _needs_scratch(function: MIFunction, live: LivenessInfo) -> bool:
     return False
 
 
+# CSR_Darwin_AArch64_CXX_TLS adds these to the usual C saves. Reserve
+# them in the wrapper. All D0-D31 must survive too. Integer code leaves
+# them untouched and check_tls_calls allows only the stronger TLV stub.
+_FAST_TLS_SAVED = (
+    r.R_X1,
+    r.R_X2,
+    r.R_X3,
+    r.R_X4,
+    r.R_X5,
+    r.R_X6,
+    r.R_X7,
+    r.R_X8,
+    r.R_X10,
+    r.R_X11,
+    r.R_X12,
+    r.R_X13,
+    r.R_X14,
+)
+
+
 def _policy_units(function: MIFunction) -> int:
     """The registers no value of `function` may take, whatever its frame."""
     units = 0
@@ -196,6 +216,9 @@ def _policy_units(function: MIFunction) -> int:
         units |= reg.register_units
     policy = function.policy
     assert isinstance(policy, AArch64Policy)
+    if fast_tls(function):
+        for reg in _FAST_TLS_SAVED:
+            units |= reg.register_units
     if policy.darwin or "reserve-x18" in policy.features:
         units |= r.R_X18.register_units
     return units
@@ -233,7 +256,7 @@ def _check_asm_registers(function: MIFunction, reserved: int) -> None:
                     fixed |= result.type.register.register_units
             clobbers = op.props(AsmProperties).clobbers
             touched = reserved & (fixed | (clobbers & ~r.R_X16.register_units))
-            for reg in (r.R_X16, r.R_X18, r.R_FP):
+            for reg in (r.R_X16, r.R_X18, r.R_FP, *_FAST_TLS_SAVED):
                 if touched & reg.register_units:
                     raise RefusedInputError(
                         f"@{function.name}: reserved inline asm register {reg.asmname}"

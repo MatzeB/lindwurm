@@ -1,0 +1,103 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@counter = thread_local global i64 42
+declare cxx_fast_tlscc ptr @external()
+declare ptr @llvm.threadlocal.address.p0(ptr)
+declare cxx_fast_tlscc ptr @wrapper()
+declare cxx_fast_tlscc void @initialize()
+declare i64 @caller(i64)
+}
+g = import generic
+func @wrapper {
+  ^entry(%0:state):
+    %counter:llvm<ptr> = g.thread_local [@counter]
+    g.return
+    > ^exit %0, %counter
+  ^exit(%1:state, %2:llvm<ptr>):
+}
+// ```output
+// .text
+// .globl	_wrapper
+// .p2align	2
+// _wrapper:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x0, _counter@TLVPPAGE
+// 	ldr	x0, [x0, _counter@TLVPPAGEOFF]
+// 	ldr	x16, [x0]
+// 	blr	x16
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @initialize {
+  ^entry(%0:state):
+    %counter:llvm<ptr> = g.thread_local [@counter]
+    %v:llvm<i64>, %1:state = g.load %counter, %0
+    %2:llvm<i64> = g.iconst [1]
+    %next:llvm<i64> = g.add %v, %2
+    %3:state = g.store %next, %counter, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// .text
+// .globl	_initialize
+// .p2align	2
+// _initialize:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x0, _counter@TLVPPAGE
+// 	ldr	x0, [x0, _counter@TLVPPAGEOFF]
+// 	ldr	x16, [x0]
+// 	blr	x16
+// 	ldr	x9, [x0]
+// 	add	x9, x9, #1
+// 	str	x9, [x0]
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @caller {
+  ^entry(%0:state, %n:llvm<i64>):
+    %external:llvm<ptr> = g.global [@external]
+    %p:llvm<ptr>, %1:state = g.call [calling_convention=17, function_type=llvm<"ptr ()">] %external, %0
+    %v:llvm<i64>, %2:state = g.load %p, %1
+    %sum:llvm<i64> = g.add %v, %n
+    g.return
+    > ^exit %2, %sum
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	_caller
+// .p2align	2
+// _caller:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	x0, [sp]
+// 	bl	_external
+// 	ldr	x0, [x0]
+// 	ldr	x1, [sp]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```

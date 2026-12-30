@@ -1210,6 +1210,14 @@ Emulated TLS is unsupported.
   variadic arguments. The call chain orders them before LR restoration.
   Branch relaxation counts the instructions of each sequence.
 
+Darwin C++ uses `cxx_fast_tlscc` for a thread-local wrapper with
+no arguments and a pointer or void result. Use C clobbers conservatively
+at callers. In the wrapper leave X1–X8 and X10–X14 unallocated alongside
+the ordinary C saves. The low 64 bits of every vector register must also
+survive. Integer code and the TLV stub satisfy that promise. Refuse other
+calls, including invokes and helpers introduced by lowering, until we can
+save these registers around a dynamic initializer.
+
 ## Integer inline assembly
 
 `aarch64/isel/inline_asm.py` uses the shared LLVM syntax in

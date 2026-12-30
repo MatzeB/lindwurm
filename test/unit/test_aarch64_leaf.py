@@ -511,3 +511,44 @@ def test_darwin_comdat_refused() -> None:
             "$same = comdat any\ndefine linkonce_odr void @same() comdat { ret void }",
             "arm64-apple-macosx14",
         )
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("define cxx_fast_tlscc void @f(i32 %x) { ret void }", "signature"),
+        ("define cxx_fast_tlscc void @f(...) { ret void }", "signature"),
+        ("define cxx_fast_tlscc i64 @f() { ret i64 0 }", "signature"),
+        (
+            "define cxx_fast_tlscc void @f() { "
+            'call void asm sideeffect "", "~{x14}"()\n ret void }',
+            "register x14",
+        ),
+        (
+            "define cxx_fast_tlscc void @f() { call void @init()\n ret void }\n"
+            "declare void @init()",
+            "dynamic initializer",
+        ),
+        (
+            """define cxx_fast_tlscc void @f() personality ptr @__gxx_personality_v0 {
+  invoke void @init() to label %done unwind label %caught
+done:
+  ret void
+caught:
+  %ex = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %ex
+}
+declare void @init()
+declare i32 @__gxx_personality_v0(...)""",
+            "dynamic initializer",
+        ),
+    ],
+)
+def test_cxx_fast_tls_refusals(body: str, message: str) -> None:
+    with pytest.raises(RefusedInputError, match=message):
+        compile_leaf(body, "arm64-apple-macosx14")
+
+
+def test_cxx_fast_tls_requires_darwin() -> None:
+    with pytest.raises(RefusedInputError, match="cxx_fast_tlscc"):
+        compile_leaf("define cxx_fast_tlscc ptr @f() { ret ptr null }")

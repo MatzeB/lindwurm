@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from llvm_ir.calling_convention import CXX_FAST_TLS
+from mir.mifunction import MIFunction
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
@@ -12,6 +14,7 @@ from mir.mioperation import (
     WriteState,
     mioperation_name,
 )
+from passes.refusal import RefusedInputError
 
 from .gen import registers as r
 from .gen.instructions import ADRPProperties
@@ -92,3 +95,20 @@ TLV_CALL = mioperation_name(
     RES_LR=WriteRegister(None, 1, r.R_LR),
     RES_X0=WriteRegister(None, 2, r.R_X0),
 )
+
+
+def fast_tls(function: MIFunction) -> bool:
+    decl = function.declaration
+    return decl is not None and decl.calling_convention == CXX_FAST_TLS
+
+
+def check_tls_calls(function: MIFunction) -> None:
+    """Check selected calls and repeat at emission for late helpers."""
+    if fast_tls(function):
+        for block in function.blocks:
+            for op in block:
+                if op.has_trait(IS_CALL) and op.name is not TLV_CALL:
+                    raise RefusedInputError(
+                        f"@{function.name}: unsupported call in cxx_fast_tlscc "
+                        "(dynamic initializer of a thread_local)"
+                    )

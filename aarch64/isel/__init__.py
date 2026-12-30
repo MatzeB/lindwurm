@@ -117,6 +117,7 @@ from ..gen.instructions import (
 )
 from ..instruction_lists import LOADS
 from ..policy import AArch64Policy
+from ..thread_local import check_tls_calls
 from .arithmetic import (
     _DIVISION,
     _REG,
@@ -632,6 +633,7 @@ def aarch64_select_instructions(
     for asm in ctx.asm_gotos:
         if len(asm.results) > 1:
             pass_results(asm.block, asm.results[1:])
+    check_tls_calls(ctx.function)
     _discard_unused_lifetimes(ctx.function)
     source.module.replace(source, ctx.function)
     return ctx.function
