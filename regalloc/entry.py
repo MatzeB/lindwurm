@@ -1963,6 +1963,10 @@ def _carried_preferences(
     itself dies before the call, as when the loop's first instruction
     updates the counter it carries.
 
+    If every pending edge can recreate its input at the transfer, no
+    register has to survive from the original definition. Keep the
+    preferences of any other inputs when the edges disagree.
+
     The register the carried value is defined in counts too, as often as
     the edge runs (`_defined_registers()`): a loop that carries a call's
     result, as ackermann's does, wants the argument in the call's result
@@ -1997,6 +2001,24 @@ def _carried_preferences(
             for hint in carried.hints
             if not _clobbered(carried.may_clobber, hint.register)
         )
+    if units:
+        loop = ctx.flow.loops.node2loop[block]
+        # An invariant used only on edges, without a register obligation
+        # at the header, can be recreated after the last clobber. Charging
+        # that clobber can force a copy into a call argument every round.
+        pending = dict.fromkeys(
+            edge.operands[argument.number].value
+            for edge in block.ins
+            if edge.source not in allocated
+        )
+        if all(
+            _is_rematerializable(value)
+            and value_block(value) not in ctx.loop_members[loop]
+            and loop not in ctx.loop_rematerialization.get(value, {})
+            and all(isinstance(use, BlockEdgeOperand) for use in value.uses)
+            for value in pending
+        ):
+            units = 0
     return units, tuple(hints)
 
 

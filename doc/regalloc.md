@@ -1647,7 +1647,16 @@ fixed-register use at least half as frequent as the header, or one a back
 edge delivers its next value in (`_loop_entry_claims()`). A register the
 loop clobbers is no claim: the value is placed in it afresh on every
 round whatever it enters in, so the entry serves the first round only.
-Nor does a carried value lend its argument a preference for a register it
+
+A clobber between the definition of a carried value and the back edge
+normally counts against the argument's register. Drop that cost if
+every pending input is an invariant recipe used only on edges and the
+loop does not require it in a register. It can be recreated on the
+edge, after the clobber. This lets an argument consumed by a call
+arrive in the call's input register even when the same call overwrites
+it. The argument's own live range still counts in full.
+
+A carried value also withholds a preference for a register it
 cannot keep until the back edge (`_carried_preferences()`): mandel's inner
 loop passes its next coordinates to `hypot` in XMM0 and XMM1 every round,
 which that call then clobbers, and the arguments followed those hints out

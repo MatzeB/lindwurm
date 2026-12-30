@@ -1,0 +1,52 @@
+// RUN: --start-before=aarch64.regalloc.aarch64_allocate_registers --asm=body --verify-each --check-regalloc
+// Only the back edge uses the constant. Recreate it in X0 there.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @execute(i64)
+declare i64 @repeat(i64)
+}
+g = import generic
+a = import aarch64
+func @repeat scheduled {
+  ^entry(%0:state, %x:a.x0, %1:a.x19, %2:a.x20, %3:a.x21, %4:a.x22, %5:a.x23, %6:a.x24, %7:a.x25, %8:a.x26, %9:a.x27, %10:a.x28, %11:a.fp, %12:a.lr, %13:a.sp, %14:a.xzr):
+    %15:state = g.frame_setup %0:state
+    %17:state = a.stack_store [stack] %12:a.lr, %15:state
+    %one:a.gpr64 = a.MOVZXi [1, 0]
+    a.B
+    > ^head %17, %x
+  ^head(%s:state, %arg:a.gpr64):
+    %18:state, %19:a.lr, %i:a.x0 = a.BL [@execute] %s:state, %arg:a.x0
+    a.CBZX %i:a.gpr64
+    > ^done
+    > ^again
+  ^again:
+    a.B
+    > ^head %18, %one
+  ^done:
+    %22:a.lr, %23:state = a.stack_load [stack] %18:state
+    a.RET %22:a.lr
+    > ^exit %23, %i, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %22, %13
+  ^exit(%24:state, %25:a.x0, %26:a.x19, %27:a.x20, %28:a.x21, %29:a.x22, %30:a.x23, %31:a.x24, %32:a.x25, %33:a.x26, %34:a.x27, %35:a.x28, %36:a.fp, %37:a.lr, %38:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// repeat:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	b	.LBB0_2
+// .LBB0_1:
+// 	movz	x0, #1
+// .LBB0_2:
+// 	bl	execute
+// 	cbnz	x0, .LBB0_1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
