@@ -1183,13 +1183,15 @@ def aarch64_tools():  # noqa: ANN201 - aarch64_run.Tools, imported late
 
 
 def assemble(tools: Tools, source: Path, cpu: str = "x86-64") -> str | None:
-    cc = tools.cc
+    command = [tools.cc]
     if cpu in AARCH64_CPUS:
         cross = aarch64_tools()
         assert cross is not None
-        cc = cross.cc
+        import aarch64_run  # noqa: PLC0415 - on the path since aarch64_tools()
+
+        command = [cross.cc, *aarch64_run.CC_OPTIONS]
     run = subprocess.run(
-        [cc, "-w", "-c", source.name, "-o", source.stem + ".o"],
+        [*command, "-w", "-c", source.name, "-o", source.stem + ".o"],
         cwd=source.parent,
         capture_output=True,
         text=True,

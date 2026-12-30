@@ -4,10 +4,11 @@
     nix develop .#aarch64 -c python scripts/aarch64_run.py FILE...
         [--dynamic] [-- ARGUMENT...]
 
-Links the files, assembly (`.s`), objects (`.o`) or LLVM IR (`.ll`, which
-`llc -mtriple=aarch64-linux-gnu -mcpu=neoverse-v2` compiles first), with the
-C runtime and glibc into a program, statically unless `--dynamic`, runs it
-with `qemu-aarch64` and exits with its status, its output passed through.
+Links the files, assembly (`.s`, for the same processor), objects (`.o`)
+or LLVM IR (`.ll`, which `llc -mtriple=aarch64-linux-gnu -mcpu=neoverse-v2`
+compiles first), with the C runtime and glibc into a program, statically
+unless `--dynamic`, runs it with `qemu-aarch64` and exits with its status,
+its output passed through.
 
 The tools come from the flake's `aarch64` shell, apart from the others:
 `LINDWURM_AARCH64_LINUX_CC` names the cross compiler driver that links,
@@ -29,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 LLC_OPTIONS = ("-mtriple=aarch64-linux-gnu", "-mcpu=neoverse-v2", "-filetype=obj")
+# Neoverse V2's architecture: the GCC driver passes no `-mcpu` to GNU as.
+CC_OPTIONS = ("-march=armv9-a",)
 TIME_LIMIT = 60
 
 
@@ -66,7 +69,9 @@ def link(
         else:
             objects.append(str(path))
     static = [] if dynamic else ["-static", f"-L{tools.static_libraries}"]
-    _run([tools.cc, *static, *objects, "-o", str(output)])
+    # The assembler takes the instructions of the processor llc and our
+    # backend compile for, LSE and RCPC among them.
+    _run([tools.cc, *CC_OPTIONS, *static, *objects, "-o", str(output)])
 
 
 def run(
