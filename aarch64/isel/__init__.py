@@ -290,6 +290,12 @@ def _check_operation(
         op.results[0]
     ):
         return
+    if op.name in (I_PtrToAddr, I_PtrToInt, I_IntToPtr) and vector_width(op.results[0]):
+        if vector_width(op.operands[0].value) != vector_width(op.results[0]):
+            raise RefusedInputError(
+                f"@{function.name}: unsupported AArch64 vector pointer width"
+            )
+        return
     if op.name is I_BitCast:
         src, dst = op.operands[0].value, op.results[0]
         if not (vector_width(src) or vector_width(dst)) or not all(

@@ -183,6 +183,7 @@ from .matchers import (
     native_funnel,
 )
 from .pages import direct_page
+from .vectors import vector_width
 
 
 def _global(ctx: Context, source: Operation) -> Value:
@@ -517,6 +518,9 @@ def _binary(ctx: Context, op: Operation) -> Value:
 def _cast(ctx: Context, op: Operation) -> Value | Forward:
     (source,) = g.data_inputs(op)
     dest = op.results[0]
+    if vector_width(dest):
+        # Pointer pairs and v2i64 have identical lanes.
+        return Forward(source)
     if op.name is I_ZExt and _clears_high_bits(ctx, source):
         return Forward(source)
     if op.name in (I_Trunc, I_PtrToAddr, I_PtrToInt):

@@ -10,11 +10,10 @@ from isel.generic_build import build_constant
 from isel.generic_ops import I_Constant, I_Load, LLVMValueType, LoadProperties
 from isel.pool_entries import vector_pool_entry
 from isel.rewrite_utils import append_operation
+from isel.vector_constants import constant_number
 from llvm_ir.constants import (
     ConstantAggregateZero,
-    ConstantInt,
     ConstantVector,
-    UndefValue,
 )
 from llvm_ir.types import IntegerType, VectorType
 from mir.arbitrary import ARBITRARY_STATE
@@ -27,21 +26,25 @@ from ..gen.instructions import I_MOVID, I_FMOVDi
 from ..instruction_lists import VECTOR_MOVE
 from ..operands import encode_fp_immediate
 from .context import Context, _instruction
-from .vector_legalize import native_integer_vector
+from .vector_legalize import native_integer_vector, pointer_pair
 
 
 def vector_width(value: Value) -> int:
     typ = value.type
     if isinstance(typ, LLVMValueType):
         vector = typ.llvm_type
-        if isinstance(vector, VectorType) and native_integer_vector(vector):
+        if not isinstance(vector, VectorType):
+            return 0
+        if pointer_pair(vector):
+            return 128
+        if native_integer_vector(vector):
             lane = vector.element_type
             assert isinstance(lane, IntegerType)
             return vector.num_elements * lane.bits
     return 0
 
 
-def _bits(value: Value) -> int:
+def _bits(function: MIFunction, value: Value) -> int:
     if value.owner.name is not I_Constant:
         return 0  # Choose zero for undef and poison, including under freeze.
     literal = g.payload(value)
@@ -49,14 +52,17 @@ def _bits(value: Value) -> int:
         return 0
     if isinstance(literal, ConstantVector):
         bits = 0
+        layout = function.data_layout
+        typ = g.value_type(value)
+        assert isinstance(typ, VectorType)
+        width = layout.size_in_bits(typ.element_type)
         for i, lane in enumerate(literal.operands):
-            if isinstance(lane, UndefValue):
-                continue
-            if not isinstance(lane, ConstantInt):
-                raise RefusedInputError("unsupported AArch64 vector constant lane")
-            assert isinstance(lane.type, IntegerType)
-            width = lane.type.bits
-            bits |= (lane.value & ((1 << width) - 1)) << (width * i)
+            number = constant_number(lane, layout)
+            if number is None:
+                raise RefusedInputError(
+                    f"@{function.name}: unsupported AArch64 symbolic vector lane"
+                )
+            bits |= number << (width * i)
         return bits
     raise RefusedInputError("unsupported AArch64 vector constant")
 
@@ -102,7 +108,7 @@ def _immediate(bits: int, size: int) -> Immediate | None:
 
 def pool_vector(function: MIFunction, op: Operation, size: int) -> None:
     value = op.results[0]
-    bits = _bits(value)
+    bits = _bits(function, value)
     if _immediate(bits, size) is not None:
         return
     entry = vector_pool_entry(function, bits, size)
@@ -118,7 +124,7 @@ def pool_vector(function: MIFunction, op: Operation, size: int) -> None:
 
 
 def vector_constant(ctx: Context, value: Value) -> Value:
-    form = _immediate(_bits(value), vector_width(value))
+    form = _immediate(_bits(ctx.source, value), vector_width(value))
     assert form is not None
     name, byte, shift = form
     if name is I_FMOVDi:

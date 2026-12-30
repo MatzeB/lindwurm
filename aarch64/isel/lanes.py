@@ -11,6 +11,7 @@ from passes.refusal import RefusedInputError
 from ..gen.instructions import I_FMOVXDr
 from ..instruction_lists import LANE_FORMS
 from .context import Context, _instruction
+from .vector_legalize import pointer_pair
 from .vectors import vector_width
 
 
@@ -25,6 +26,8 @@ def shuffle_mask(value: Value) -> bool:
 def _lane_bits(value: Value) -> int:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
+    if pointer_pair(typ):
+        return 64
     assert isinstance(typ.element_type, IntegerType)
     return typ.element_type.bits
 

@@ -1536,3 +1536,8 @@ register over a call. Use DUP for a lane splat, directly from the scalar
 when the shuffle reads a lane just inserted. The LLVM Neoverse V2
 scheduling model gives DUP from a lane two cycles, DUP from a general
 register three and INS from a general register five.
+
+A pair of address-space-zero pointers uses the same Q layout as two
+64-bit integers. Each conversion between those two representations
+forwards the register. Different integer widths need a separate lane
+conversion. Keep symbolic addresses out of numeric literal pools.

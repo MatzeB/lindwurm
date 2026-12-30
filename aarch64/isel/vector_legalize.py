@@ -16,7 +16,7 @@ from isel.vector_legalize import (
     VectorLegalizationPolicy,
 )
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import IntegerType, VectorType
+from llvm_ir.types import IntegerType, PointerType, VectorType
 
 
 def native_integer_vector(typ: VectorType) -> bool:
@@ -30,12 +30,24 @@ def native_integer_vector(typ: VectorType) -> bool:
     )
 
 
+def pointer_pair(typ: VectorType) -> bool:
+    """Two integral addresses in a Q register, in address space zero."""
+    return (
+        not typ.scalable
+        and typ.num_elements == 2
+        and isinstance(typ.element_type, PointerType)
+        and typ.element_type.address_space_id == 0
+    )
+
+
 class NeonPolicy(VectorLegalizationPolicy):
     """Use independent Q pieces and the smallest register for a tail."""
 
     __slots__ = ()
 
     def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
+        if pointer_pair(typ):
+            return TypeAction.LEGAL
         lane = typ.element_type
         if (
             typ.scalable
