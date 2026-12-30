@@ -49,6 +49,25 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-30 — AArch64 branch tails after layout
+
+Trials on `acd42b75f`, the 71 integer programs under QEMU, guest functions
+only. The base executed 244,467,873,905 instructions in 479,032 bytes
+of code. Geometric mean of instructions relative to llc 23.1 -O2 was
+1.03069. Copy a conditional tail into a jumping predecessor in a loop
+if the predecessor runs at least a quarter as often as the tail.
+
+| Limit including branch | Instructions saved | Bytes added | Geomean |
+| --- | ---: | ---: | ---: |
+| 2 (LLVM -O2 limit) | 23,917,474 | 668 | 1.03060 |
+| 4 (LLVM -O3 limit) | 1,188,851,959 | 3,304 | 1.02833 |
+| 6 | 1,196,458,599 | 4,524 | 1.02801 |
+
+Four covers the hot ReedSolomon loops. Six adds another 1,220 bytes
+mostly for gains in spiff and qbsort. Duplicating jump targets alone
+at limit two saved only 47 instructions in spiff for 24 bytes overall.
+Keep only conditional tails at four.
+
 ## 2026-12-30 — Disjoint results across single calls on x86
 
 On 0033ce905, unroll ten triples of `a = f(i); b = s(); p(a,b)` and

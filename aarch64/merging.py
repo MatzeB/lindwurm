@@ -1,24 +1,28 @@
-"""What block merging (scheduler/block_merging.py) takes from AArch64.
+"""Block merging and conditional tail duplication on AArch64.
 
 `merge_aarch64_blocks()` runs after frame lowering, before block layout.
 Two blocks share instructions only when the unwinder sees the same frame
 and saves at their tops, and a shared tail only where it sees the same in
 front of it: `unwind_entry_states()` and `unwind_state_after()` of
 aarch64/unwind.py. Shared tails end in B. See doc/block_merging.md and
-doc/aarch64_isel.md, "Block merging".
+doc/aarch64_isel.md, "Block merging". After layout, copy short conditional
+tails into loop paths that still jump to them (doc/tail_duplication.md).
 """
 
 from __future__ import annotations
 
+from copy import copy
 from functools import partial
 
 from ir.ir import Block, Operation
 from mir import analyses
-from mir.mifunction import MIFunction
-from mir.mioperation import new_mi_operation
+from mir.arbitrary import localize_unallocated_arbitrary
+from mir.mifunction import COLD, MIFunction
+from mir.mioperation import MIOperationProperties, new_mi_operation
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 from scheduler.block_merging import CommonTails, block_visits, merge_identical_blocks
+from scheduler.tail_duplication import duplicate_branch_tails
 
 from .gen import instructions as i
 from .unwind import unwind_entry_states, unwind_state_after
@@ -59,3 +63,20 @@ def merge_aarch64_blocks(
     )
     if not removed:
         analyses.preserve_flow(am)
+
+
+def _clone_properties(op: Operation) -> MIOperationProperties:
+    # Operands carry the address registers. The remaining fields, including
+    # page references, are immutable. The shared pass copies constraints.
+    return copy(op.props(MIOperationProperties))
+
+
+def duplicate_aarch64_branch_tails(function: MIFunction) -> None:
+    """Copy through four instructions including the branch, as at LLVM -O3."""
+    if function.has_property(COLD) or any(
+        a.name in ("minsize", "optsize", "cold") and not a.is_string
+        for a in function.attributes
+    ):
+        return
+    duplicate_branch_tails(function, _clone_properties, 4, 0.25, skip_cold=True)
+    localize_unallocated_arbitrary(function)

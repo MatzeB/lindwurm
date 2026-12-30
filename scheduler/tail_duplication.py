@@ -114,6 +114,7 @@ from ir.ssa_construction import (
 from mir import analyses
 from mir.block_address import is_block_address_branch
 from mir.branch_probability import mir_branch_probabilities
+from mir.cold_blocks import is_cold_frequency
 from mir.definition_order import sort_incoming_edges
 from mir.emitted_blocks import emitted_blocks
 from mir.jump_table import block_jump_table
@@ -476,11 +477,14 @@ def duplicate_branch_tails(
     clone_properties: CloneProperties,
     limit: int,
     share: float,
+    *,
+    skip_cold: bool = False,
 ) -> None:
     """After layout, copy each small block in a loop that ends in a two-way
     conditional branch into the predecessors that jump to it, where it does
     not come next, and run at least `share` times as often as it (see the
-    module documentation)."""
+    module documentation). With skip_cold, neither end of the jump may
+    be cold according to the profile."""
     assert function.has_property(BLOCKS_LAYOUTED)
     if limit <= 0:
         return
@@ -508,6 +512,7 @@ def duplicate_branch_tails(
             or any(edge.dest is block for edge in block.outs)
             or block.terminator().results
             or instruction_count(block) > limit
+            or (skip_cold and is_cold_frequency(function, frequency(block)))
         ):
             continue
         threshold = share * frequency(block)
@@ -515,6 +520,7 @@ def duplicate_branch_tails(
             (predecessor, values)
             for predecessor, values in _jump_predecessors(block, forward)
             if frequency(predecessor) >= threshold
+            and not (skip_cold and is_cold_frequency(function, frequency(predecessor)))
             # A predecessor that falls into the block saves nothing.
             and following.get(predecessor) is not block
         ]

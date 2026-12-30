@@ -644,9 +644,13 @@ the data register. The scheduler can place an unrelated flag definition between
 the producer and the branch. If the producer is a call, an edge copy
 into a clobbered register must stay below the call.
 
-The final MIR pass is generic block layout. It forwards empty edge
-blocks once no more copies can appear in them. Require the resulting
-layout order at emission before planning branches.
+Generic block layout forwards empty edge blocks once no more copies
+can appear in them. After layout, duplicate short conditional tails
+inside loops (doc/tail_duplication.md). A predecessor that still jumps
+to the tail and runs at least a quarter as often may take a copy of
+up to four instructions, including the conditional branch. Skip cold
+functions, functions compiled for size and jumps from or to blocks the
+profile calls cold. Plan branches at emission on the final layout.
 
 Conditional branches take edge zero when true. At emission invert
 the condition if that edge can fall through. An unconditional edge to the

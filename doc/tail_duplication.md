@@ -312,7 +312,9 @@ keeps its count, and neither runs more instructions. What grows is code:
 the block's size per copy. The limit counts the block's emitted
 instructions, the branch included; a predecessor runs at least a quarter as
 often as the block, so cold paths keep jumping to the original. Only blocks
-inside loops are copied, where the saved jump repeats.
+inside loops are copied, where the saved jump repeats. A target that
+sets `skip_cold` also excludes a jump if the profile marks either end
+cold. Without a profile the extra test excludes no blocks.
 
 ## Conditional tails before allocation: a design
 

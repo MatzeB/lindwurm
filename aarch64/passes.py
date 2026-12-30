@@ -71,7 +71,7 @@ from .gen import instructions as i
 from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
 from .memory_calls import lower_aarch64_memory_calls
-from .merging import merge_aarch64_blocks
+from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .overflow import OVERFLOW_REWRITES
 from .pairs import (
@@ -385,7 +385,8 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(lower_aarch64_frame, StageContext.mir, full_after=True),
         Stage(pair_aarch64_accesses, StageContext.mir),
         Stage(merge_aarch64_blocks, StageContext.mir),
-        Stage(layout_blocks, StageContext.mir, full_after=True),
+        Stage(layout_blocks, StageContext.mir),
+        Stage(duplicate_aarch64_branch_tails, StageContext.mir, full_after=True),
         emit_stage(aarch64_emit_function),
     )
 )

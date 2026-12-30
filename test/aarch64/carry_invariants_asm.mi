@@ -61,7 +61,8 @@ func @walk {
 // 	and	w1, w0, #0xff
 // 	cbz	w1, .LBB0_1
 // 	bl	consume
-// 	b	.LBB0_1
+// 	sub	x28, x28, #1
+// 	cbnz	x28, .LBB0_2
 // .LBB0_4:
 // 	ldp	x27, x28, [sp, #16]
 // 	ldp	x29, x30, [sp], #32

@@ -1,0 +1,113 @@
+// RUN: --start-after=layout_blocks --asm=body --verify-each
+// Copy the shared latch onto the path that jumps over it, except at minsize.
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @loop(i64, ptr)
+declare i64 @small(i64, ptr) minsize
+}
+a = import aarch64
+func @loop scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %14:a.lr, %15:a.sp, %16:a.xzr):
+    a.B
+    > ^head %0, %1, %2
+  ^right(%17:state):
+    %18:a.gpr64sp[a.x3] = a.ADDXri [1, 0] %25:a.gpr64sp
+    %19:state = a.STRXui [0, align 8] %18:a.gpr64, %24:a.gpr64sp, %17:state
+    a.B
+    > ^next %19
+  ^next(%20:state):
+    %21:a.gpr64sp[a.x0] = a.SUBXri [1, 0] %23:a.gpr64sp
+    a.CBZX %21:a.gpr64
+    > ^end %20
+    > ^head %20, %21, %24
+  ^head(%22:state, %23:a.gpr64[a.x0], %24:a.gpr64[a.x1]):
+    %25:a.gpr64[a.x2], %26:state = a.LDRXui [0, align 8] %24:a.gpr64sp, %22:state
+    %27:a.gpr64[a.x3], %28:a.nzcv = a.SUBSXrs [0] %25:a.gpr64, %23:a.gpr64
+    a.Bcc [3] %28:a.nzcv
+    > ^left %26
+    > ^right %26
+  ^left(%29:state):
+    %30:state = a.STRXui [0, align 8] %23:a.gpr64, %24:a.gpr64sp, %29:state
+    a.B
+    > ^next %30
+  ^end(%31:state):
+    %32:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %25:a.gpr64
+    a.RET %14:a.lr
+    > ^exit %31, %32, %14, %15
+  ^exit(%33:state, %34:a.x0, %46:a.lr, %47:a.sp):
+}
+// ```output
+// loop:
+// 	.cfi_startproc
+// 	b	.LBB0_3
+// .LBB0_1:
+// 	add	x3, x2, #1
+// 	str	x3, [x1]
+// 	sub	x0, x0, #1
+// 	cbz	x0, .LBB0_5
+// .LBB0_3:
+// 	ldr	x2, [x1]
+// 	cmp	x2, x0
+// 	b.hs	.LBB0_1
+// 	str	x0, [x1]
+// 	sub	x0, x0, #1
+// 	cbnz	x0, .LBB0_3
+// .LBB0_5:
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+
+func @small scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes minsize
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %14:a.lr, %15:a.sp, %16:a.xzr):
+    a.B
+    > ^head %0, %1, %2
+  ^right(%17:state):
+    %18:a.gpr64sp[a.x3] = a.ADDXri [1, 0] %25:a.gpr64sp
+    %19:state = a.STRXui [0, align 8] %18:a.gpr64, %24:a.gpr64sp, %17:state
+    a.B
+    > ^next %19
+  ^next(%20:state):
+    %21:a.gpr64sp[a.x0] = a.SUBXri [1, 0] %23:a.gpr64sp
+    a.CBZX %21:a.gpr64
+    > ^end %20
+    > ^head %20, %21, %24
+  ^head(%22:state, %23:a.gpr64[a.x0], %24:a.gpr64[a.x1]):
+    %25:a.gpr64[a.x2], %26:state = a.LDRXui [0, align 8] %24:a.gpr64sp, %22:state
+    %27:a.gpr64[a.x3], %28:a.nzcv = a.SUBSXrs [0] %25:a.gpr64, %23:a.gpr64
+    a.Bcc [3] %28:a.nzcv
+    > ^left %26
+    > ^right %26
+  ^left(%29:state):
+    %30:state = a.STRXui [0, align 8] %23:a.gpr64, %24:a.gpr64sp, %29:state
+    a.B
+    > ^next %30
+  ^end(%31:state):
+    %32:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %25:a.gpr64
+    a.RET %14:a.lr
+    > ^exit %31, %32, %14, %15
+  ^exit(%33:state, %34:a.x0, %46:a.lr, %47:a.sp):
+}
+// ```output
+// small:
+// 	.cfi_startproc
+// 	b	.LBB1_3
+// .LBB1_1:
+// 	add	x3, x2, #1
+// 	str	x3, [x1]
+// .LBB1_2:
+// 	sub	x0, x0, #1
+// 	cbz	x0, .LBB1_5
+// .LBB1_3:
+// 	ldr	x2, [x1]
+// 	cmp	x2, x0
+// 	b.hs	.LBB1_1
+// 	str	x0, [x1]
+// 	b	.LBB1_2
+// .LBB1_5:
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
