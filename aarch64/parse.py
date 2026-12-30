@@ -37,7 +37,14 @@ from .operands import (
     PageReference,
     ShiftOperand,
 )
-from .stack import STACK_ADDRESS, STACK_LOAD, STACK_STORE, StackProperties
+from .stack import (
+    LIFETIME_END,
+    LIFETIME_START,
+    STACK_ADDRESS,
+    STACK_LOAD,
+    STACK_STORE,
+    StackProperties,
+)
 
 _REGISTERS = {
     v.name.lower(): v for v in vars(registers).values() if isinstance(v, Register)
@@ -117,7 +124,14 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         key = parse.expect_name("stack slot")
         parse.expect(RBRACKET)
         props = StackProperties()
-        parse.defer(lambda: _resolve_slot(parse, props, key, name is STACK_ADDRESS))
+        parse.defer(
+            lambda: _resolve_slot(
+                parse,
+                props,
+                key,
+                name in (STACK_ADDRESS, LIFETIME_START, LIFETIME_END),
+            )
+        )
         return props
     values: dict[str, int | PageReference] = {}
     for spec in name.operands_results:
@@ -217,6 +231,8 @@ def parse_context() -> ParseContext:
                 MOVaddr.name: MOVaddr,
                 STACK_ADDRESS.name: STACK_ADDRESS,
                 STACK_STORE.name: STACK_STORE,
+                LIFETIME_START.name: LIFETIME_START,
+                LIFETIME_END.name: LIFETIME_END,
             },
         },
         parse_constraint=parse_constraint,

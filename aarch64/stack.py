@@ -2,6 +2,7 @@
 
 Keep the whole X register even for a W use. Scheduled order fixes a reload
 after the store that reaches it. Both depend on the frame-ready state.
+Lifetime markers of allocas travel with the stack pseudos to frame layout.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.stack_model import StackModel
+from mir.traits import NO_CODE
 
 from .gen import registers as r
 
@@ -65,6 +67,30 @@ STACK_LOAD = mioperation_name(
     OP_state=ReadState(None, 0),
     RES_state=WriteState(None, 1),
 )
+
+
+# Whole-object lifetime boundaries of a static alloca, kept for frame
+# layout: objects with disjoint proven regions share storage
+# (regalloc/frame_layout.py). They emit nothing; frame lowering removes them.
+LIFETIME_START = mioperation_name(
+    "LIFETIME_START",
+    None,
+    StackProperties,
+    (NO_CODE,),
+    namespace="aarch64",
+    OP_state=ReadState(None, 0),
+    RES_state=WriteState(None, 0),
+)
+LIFETIME_END = mioperation_name(
+    "LIFETIME_END",
+    None,
+    StackProperties,
+    (NO_CODE,),
+    namespace="aarch64",
+    OP_state=ReadState(None, 0),
+    RES_state=WriteState(None, 0),
+)
+LIFETIME_MARKERS = (LIFETIME_START, LIFETIME_END)
 
 
 def make_spill_slot(_: Value) -> StackObject:

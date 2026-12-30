@@ -46,10 +46,17 @@ request `sspreq`, stack probing (`probe-stack`) and register clearing
 (`zero-call-used-regs`) are refused by name.
 
 Intrinsics that make no code, `llvm.assume` and the others of
-`isel/discarded_intrinsics.py`, and the lifetime markers are dropped as on
-x86: selection passes their state on, and a value only they read (the
-metadata of a scope declaration, a condition) is neither checked nor
-selected. Stack coloring does not read the markers yet.
+`isel/discarded_intrinsics.py`, are dropped as on x86: selection passes
+their state on, and a value only they read (the metadata of a scope
+declaration, a condition) is neither checked nor selected.
+
+Lifetime markers of a whole alloca become `LIFETIME_START` and
+`LIFETIME_END` in state order, carrying the slot, as on x86; markers of
+other pointers or of part of an object pass their state on. Each alloca's
+slot carries the proof of `isel/alloca_lifetime.py`, the x86 rule as it
+is: `lifetime_scoped` when every access lies within its regions, and
+`does_not_escape`. An alloca nothing but markers refers to gets no slot.
+Frame lowering removes the markers after layout has read them.
 
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` are lowered before the
 leaf check (`aarch64/memory_calls.py`). Constant sizes within llc's limits

@@ -48,7 +48,13 @@ from .gen import instructions as i
 from .gen import registers as r
 from .memory import LOADS, STORES
 from .policy import AArch64Policy
-from .stack import STACK_ADDRESS, STACK_LOAD, STACK_STORE, StackProperties
+from .stack import (
+    LIFETIME_MARKERS,
+    STACK_ADDRESS,
+    STACK_LOAD,
+    STACK_STORE,
+    StackProperties,
+)
 
 _ORDER = (
     r.R_X19,
@@ -458,11 +464,21 @@ def _lower(op: Operation, sp: Value) -> None:
     block.operations[pos:pos] = ops
 
 
+def _remove_lifetimes(function: MIFunction) -> None:
+    """Layout has read the markers; their states pass through."""
+    for block in function.blocks:
+        for op in list(block.operations):
+            if op.name in LIFETIME_MARKERS:
+                replace_uses_with(state_result(op), input_state(op))
+                invalidate_operation(op)
+
+
 def lower_aarch64_frame(function: MIFunction) -> None:
     policy = function.policy
     assert isinstance(policy, AArch64Policy)
     frame = _layout(function, policy)
     function.add_property(FRAME_LAYOUTED)
+    _remove_lifetimes(function)
     if function.stack_objects:
         if frame.size:
             sp, state = _prologue(function, frame)

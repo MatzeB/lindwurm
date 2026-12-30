@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.alloca_lifetime import reachable_states, scoped_lifetime
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic, is_lifetime_marker
@@ -83,6 +86,9 @@ from .moves import MOVaddr
 from .operands import LogicalImmediateOperand, PageReference, encode_logical
 from .policy import AArch64Policy
 from .stack import (
+    LIFETIME_END,
+    LIFETIME_MARKERS,
+    LIFETIME_START,
     STACK_ADDRESS,
     STACK_LOAD,
     STACK_STORE,
@@ -97,6 +103,9 @@ class Context(ISelContext):
     zero: Value = field(init=False, repr=False)
     link: StackObject | None = field(default=None, repr=False)
     saved_link: Value | None = field(default=None, repr=False)
+    # The slot of each alloca, made once for its address and its markers.
+    alloca_slots: dict[Operation, StackObject] = field(default_factory=dict, repr=False)
+    source_states: set[Value] | None = field(default=None, repr=False)
 
 
 def _bits(value: Value) -> int:
@@ -764,9 +773,66 @@ def _fixed_slot(function: MIFunction, op: Operation) -> StackObject:
     return StackObject(max(1, size), align)
 
 
+def _source_states(ctx: Context) -> set[Value]:
+    if ctx.source_states is None:
+        ctx.source_states = reachable_states(ctx.source)
+    return ctx.source_states
+
+
+def _alloca_slot(ctx: Context, op: Operation) -> StackObject:
+    """As x86: an alloca shares storage only by its proven lifetime regions
+    (isel/alloca_lifetime.py)."""
+    slot = ctx.alloca_slots.get(op)
+    if slot is None:
+        slot = ctx.alloca_slots[op] = _fixed_slot(ctx.source, op)
+        slot.lifetime_scoped, slot.does_not_escape = scoped_lifetime(
+            ctx.source, op.results[0], slot.size_bytes, partial(_source_states, ctx)
+        )
+    return slot
+
+
+def _lifetime(ctx: Context, op: Operation, state: Value) -> Value:
+    """A marker of a whole alloca in state order, or nothing: unknown pointers
+    and partial extents stay opaque."""
+    args = g.call_arguments(op)
+    pointer = args[-1]
+    if not g.matches(pointer, ops.I_Alloca):
+        return state
+    slot = _alloca_slot(ctx, g.operation(pointer))
+    size = g.int_constant(args[0]) if len(args) == 2 else -1
+    if size not in (-1, slot.size_bytes):
+        return state
+    name = op.props(ops.BuiltinCallProperties).callee_name
+    opcode = LIFETIME_START if name.startswith("llvm.lifetime.start") else LIFETIME_END
+    props = StackProperties()
+    props.slot = slot
+    marker = new_mi_operation(opcode, ctx.block, props)
+    add_mi_operand(marker, type_state, state)
+    return marker.add_result(type_state)
+
+
+def _discard_unused_lifetimes(function: MIFunction) -> None:
+    """Give no storage to an alloca nothing but its markers refers to."""
+    used = {
+        op.props(StackProperties).slot
+        for block in function.blocks
+        for op in block.operations
+        if op.name is STACK_ADDRESS
+    }
+    for block in function.blocks:
+        for op in list(block.operations):
+            if op.name in LIFETIME_MARKERS:
+                slot = op.props(StackProperties).slot
+                if slot in used:
+                    get_stack_object_name(function, slot)
+                    continue
+                replace_uses_with(op.results[0], op.operands[0].value)
+                invalidate_operation(op)
+
+
 def _alloca(ctx: Context, op: Operation) -> Value:
     props = StackProperties()
-    props.slot = _fixed_slot(ctx.source, op)
+    props.slot = _alloca_slot(ctx, op)
     get_stack_object_name(ctx.function, props.slot)
     address = new_mi_operation(STACK_ADDRESS, ctx.entry, props)
     add_mi_operand(address, type_state, frame_setup(ctx.function))
@@ -1079,11 +1145,11 @@ def _effects(
             if source is None or not any(v.type is type_state for v in op.results):
                 continue
             state = states[source]
-            if op.props(ops.BuiltinCallProperties).callee_name.split(".")[:2] == [
-                "llvm",
-                "va_start",
-            ]:
+            callee = op.props(ops.BuiltinCallProperties).callee_name
+            if callee.split(".")[:2] == ["llvm", "va_start"]:
                 state = _va_start(ctx, op, state)
+            elif is_lifetime_marker(callee):
+                state = _lifetime(ctx, op, state)
         elif op.name is ops.I_Call:
             # Otherwise independent calls can reuse the same outgoing slots.
             source = optional_input_state(op)
@@ -1249,5 +1315,6 @@ def aarch64_select_instructions(
         assert isinstance(result, Value)
         item.operand.set(result)
     assert source.module is not None
+    _discard_unused_lifetimes(ctx.function)
     source.module.replace(source, ctx.function)
     return ctx.function
