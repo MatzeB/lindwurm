@@ -19,11 +19,10 @@ use num_traits::{Signed, ToPrimitive, Zero};
 use super::format::{ASCII_ESCAPES, asm_string, emit_module_footer};
 use super::format::{
     AssemblyFormat, StructorSections, SymbolNames, block_address_assembly_label, fill_name,
-    fill_size, quoted, symbol_directives,
+    fill_size, is_constant_expr, quoted, symbol_directives,
 };
 use crate::asm_emit::elf_sections::{
     DirectiveOptions, ElfSections, PoolFunction, SectionComdat, SectionKind, SectionSymbol,
-    is_constant_expr,
 };
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
@@ -1003,7 +1002,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let properties = global.properties();
         let nozero_bss = self.sections.as_ref().is_some_and(|s| s.options.nozero_bss);
         if properties.thread_local.is_some() {
-            return Ok(if !nozero_bss && self.thread_local_bss(id, initializer)? {
+            return Ok(if !nozero_bss && self.suitable_for_bss(id, initializer)? {
                 SectionKind::nobits(".tbss", "awT")
             } else {
                 SectionKind::new(".tdata", "awT")
@@ -1130,7 +1129,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
     /// The ELF section directive of a thread-local variable.
     fn elf_thread_local_section(&self, id: GlobalId, initializer: ValueId) -> Result<ByteString> {
         let global = self.ir.global(id).map_err(ir_err)?;
-        let bss = self.thread_local_bss(id, initializer)?;
+        let bss = self.suitable_for_bss(id, initializer)?;
         let ty = if bss { "nobits" } else { "progbits" };
         let name: ByteString = match &global.properties().section {
             Some(explicit) => explicit.as_slice().into(),
@@ -1313,7 +1312,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         })
     }
 
-    fn thread_local_bss(&self, id: GlobalId, initializer: ValueId) -> Result<bool> {
+    fn suitable_for_bss(&self, id: GlobalId, initializer: ValueId) -> Result<bool> {
         let global = self.ir.global(id).map_err(ir_err)?;
         Ok(!global.constant
             && global.properties().section.is_none()
@@ -1500,7 +1499,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
             global.properties().visibility,
             false,
         );
-        let bss = self.thread_local_bss(id, initializer)?;
+        let bss = self.suitable_for_bss(id, initializer)?;
         let section_bytes = global.properties().section.clone();
         if !format.thread_local_descriptors {
             let section = if self.sections.is_none() {

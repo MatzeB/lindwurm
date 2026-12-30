@@ -1,4 +1,5 @@
 //! LLVM calling-convention keyword aliases. Native identity is numeric.
+pub(crate) const CXX_FAST_TLS: u16 = 17;
 pub(crate) const KEYWORDS: &[(&str, u16)] = &[
     ("ccc", 0),
     ("fastcc", 8),
@@ -8,7 +9,7 @@ pub(crate) const KEYWORDS: &[(&str, u16)] = &[
     ("preserve_mostcc", 14),
     ("preserve_allcc", 15),
     ("swiftcc", 16),
-    ("cxx_fast_tlscc", 17),
+    ("cxx_fast_tlscc", CXX_FAST_TLS),
     ("tailcc", 18),
     ("cfguard_checkcc", 19),
     ("swifttailcc", 20),

@@ -16,7 +16,10 @@
 //!   [`symbol_directives`], [`begin_function`].
 use crate::bytes::{ByteStr, ByteStrExt, ByteString, Raw};
 use crate::hash::HashMap;
-use crate::llvm_ir::{ComdatId, ComdatSelectionKind, Linkage, Module as IrModule, Visibility};
+use crate::llvm_ir::{
+    ComdatId, ComdatSelectionKind, Constant, Linkage, Module as IrModule, ValueId, ValueKind,
+    Visibility,
+};
 
 /// Python `_StructorSections`: the sections of the functions `llvm.global_ctors` or
 /// `llvm.global_dtors` lists, which the C runtime calls before or after `main`, as LLVM's
@@ -90,6 +93,60 @@ pub struct AssemblyFormat {
     pub constructors: StructorSections,
     pub destructors: Option<StructorSections>,
     pub thread_local_descriptors: bool,
+}
+
+fn used_operands(module: &IrModule) -> Option<&[crate::llvm_ir::OperandId]> {
+    let used = module.named_global(b"llvm.used")?;
+    let ValueKind::Global(id) = module.value(used).ok()?.kind else {
+        return None;
+    };
+    let initializer = module
+        .operand(module.global(id).ok()?.initializer?)
+        .ok()?
+        .value?;
+    let value = module.value(initializer).ok()?;
+    if !matches!(module.ty(value.ty), crate::llvm_ir::Type::Array { .. }) {
+        return None;
+    }
+    let Constant::Aggregate(operands) = value.constant()? else {
+        return None;
+    };
+    Some(&operands[..])
+}
+
+/// The symbols in llvm.used in initializer order, including functions.
+pub fn retained_symbols(module: &IrModule) -> impl Iterator<Item = ValueId> + '_ {
+    let operands = used_operands(module).unwrap_or_default();
+    operands.iter().filter_map(move |&operand| {
+        let mut value = module.operand(operand).ok()?.value?;
+        while let Some(first) = module
+            .value(value)
+            .ok()?
+            .constant()
+            .filter(|c| is_constant_expr(c))
+            .and_then(|c| c.operands().first().copied())
+            .and_then(|operand| module.operand(operand).ok()?.value)
+        {
+            value = first;
+        }
+        matches!(
+            module.value(value).ok()?.kind,
+            ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
+        )
+        .then_some(value)
+    })
+}
+
+/// Whether `constant` is one of Python's `ConstantExpr`s.
+pub fn is_constant_expr(constant: &Constant) -> bool {
+    matches!(
+        constant,
+        Constant::GetElementPtr { .. }
+            | Constant::Cast { .. }
+            | Constant::Binary { .. }
+            | Constant::Compare { .. }
+            | Constant::VectorOperation { .. }
+    )
 }
 
 /// Fill `{name}`.
@@ -492,6 +549,22 @@ pub fn comdat_sections(name: &[u8], group: &ByteString) -> (ByteString, ByteStri
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn retained_symbols_keep_initializer_order_and_duplicates() {
+        let module = crate::llvm_parse::parse_module(
+            r#"
+@data = global i32 0
+@llvm.used = appending global [3 x ptr] [ptr @f, ptr @data, ptr @f], section "llvm.metadata"
+define void @f() { ret void }
+"#,
+        )
+        .unwrap();
+        let names: Vec<_> = super::retained_symbols(&module)
+            .map(|v| module.name(v).unwrap().unwrap())
+            .collect();
+        assert_eq!(names, [b"f".as_slice(), b"data", b"f"]);
+    }
+
     #[test]
     fn elf_footer_names_the_code_generator() {
         let ident = format!(".ident\t\"{}\"\n", crate::version::IDENT);

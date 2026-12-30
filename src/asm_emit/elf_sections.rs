@@ -10,8 +10,8 @@ use crate::llvm_analysis::branch_probability::{function_entry_count, tuple_of};
 use crate::llvm_analysis::profile_summary::{ProfileThresholds, profile_thresholds, sampled_calls};
 use crate::llvm_ir::metadata_kinds::MD_SECTION_PREFIX;
 use crate::llvm_ir::{
-    Attribute, ComdatId, ComdatSelectionKind, Constant, FunctionId, Linkage, MetadataValue,
-    Module as IrModule, ValueId, ValueKind,
+    Attribute, ComdatId, ComdatSelectionKind, FunctionId, Linkage, MetadataValue,
+    Module as IrModule, ValueId,
 };
 use crate::mir::{Context, MIFunction};
 
@@ -134,63 +134,7 @@ pub fn retained_names(
     module: &IrModule,
     name: impl Fn(ValueId) -> ByteString,
 ) -> HashSet<ByteString> {
-    let mut names = HashSet::default();
-    let Some(used) = module.named_global(b"llvm.used") else {
-        return names;
-    };
-    let Ok(ValueKind::Global(id)) = module.value(used).map(|v| v.kind) else {
-        return names;
-    };
-    let Some(initializer) = module
-        .global(id)
-        .ok()
-        .and_then(|g| g.initializer)
-        .and_then(|operand| module.operand(operand).ok()?.value)
-    else {
-        return names;
-    };
-    let constant = |value: ValueId| module.value(value).ok()?.constant();
-    let is_array = module
-        .value(initializer)
-        .is_ok_and(|v| matches!(module.ty(v.ty), crate::llvm_ir::Type::Array { .. }));
-    let Some(Constant::Aggregate(operands)) = constant(initializer) else {
-        return names;
-    };
-    if !is_array {
-        return names;
-    }
-    for &operand in operands {
-        let Some(mut value) = module.operand(operand).ok().and_then(|o| o.value) else {
-            continue;
-        };
-        // Down the first operands of constant expressions.
-        while let Some(first) = constant(value)
-            .filter(|c| is_constant_expr(c))
-            .and_then(|c| c.operands().first().copied())
-            .and_then(|operand| module.operand(operand).ok()?.value)
-        {
-            value = first;
-        }
-        if matches!(
-            module.value(value).map(|v| v.kind),
-            Ok(ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_))
-        ) {
-            names.insert(name(value));
-        }
-    }
-    names
-}
-
-/// Whether `constant` is one of Python's `ConstantExpr`s.
-pub fn is_constant_expr(constant: &Constant) -> bool {
-    matches!(
-        constant,
-        Constant::GetElementPtr { .. }
-            | Constant::Cast { .. }
-            | Constant::Binary { .. }
-            | Constant::Compare { .. }
-            | Constant::VectorOperation { .. }
-    )
+    super::format::retained_symbols(module).map(name).collect()
 }
 
 /// A section's name and kind (Python `SectionKind`).
