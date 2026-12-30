@@ -13,48 +13,16 @@ decides it (`symbol_names`, private labels, quoting).
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
-# Sections other than these have no flags.
-# Split DWARF's sections (`.dwo` suffix) are SHF_EXCLUDE: the linker drops
-# them, and LLVM's assembler moves them into the `.dwo` file.
-_ELF_FLAGS = {
-    "debug_str": '"MS",@progbits,1',
-    "debug_str.dwo": '"eMS",@progbits,1',
-}
+from debuginfo.elf import ELFDebugTarget
 
 
 @dataclass(slots=True, frozen=True)
-class X86DebugTarget:
-    symbols: Callable[[str], str]
-
-    @property
-    def address_size(self) -> int:
-        return 8
-
+class X86DebugTarget(ELFDebugTarget):
     @property
     def comment(self) -> str:
         return "#"
-
-    def section(self, name: str) -> str:
-        default = '"e",@progbits' if name.endswith(".dwo") else '"",@progbits'
-        flags = _ELF_FLAGS.get(name, default)
-        return f".section\t.{name},{flags}"
-
-    def private_label(self, name: str) -> str:
-        return f".L{name}"
-
-    def symbol(self, name: str) -> str:
-        return self.symbols(name)
-
-    def address(self, expression: str) -> str:
-        return f".quad\t{expression}"
-
-    def section_offset(self, label: str, section: str) -> str:
-        # The assembler relocates a label of another section.
-        del section
-        return f".long\t{label}"
 
     def thread_local_offset(self, symbol: str) -> str | None:
         return f".quad\t{symbol}@DTPOFF"
