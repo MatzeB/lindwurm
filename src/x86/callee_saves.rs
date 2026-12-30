@@ -6,7 +6,7 @@ use crate::x86::access::operand_value;
 
 use crate::x86::instructions::{MOV64mr, MOV64rm, Opcode, OperandSpec};
 
-use crate::x86::regalloc::support::assigned_register;
+use crate::regalloc::support::assigned_register;
 use crate::x86::registers::{CLS_GR64, R_R12, R_R13, R_R14, R_R15, R_RBP, R_RBX, Register};
 
 /// LLVM's order, so that the prologues of both compilers read alike.

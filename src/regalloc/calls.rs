@@ -11,7 +11,6 @@ use super::costs::{
     edge_weight, rematerialization_cost, spill_restore_cost, spill_store_cost, waits_for_return,
     weight,
 };
-use super::hooks;
 use super::state::{
     assign_register, available_from_class, copy_value, free_register, register_occupant,
     spill_value,
@@ -23,6 +22,7 @@ use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{block_of, value_block, value_of_operand};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::traits;
+use crate::x86::regalloc::hooks;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 
@@ -560,7 +560,7 @@ fn reads_before_call(
                 constraints.get(number),
                 Some(Some(crate::mir::Type::Class(_)))
             ) && tied_result_of(cx, operation, number).is_none()
-                && !super::hooks::folds_reload(cx, function, operation, number)
+                && !crate::x86::regalloc::hooks::folds_reload(cx, function, operation, number)
             {
                 table.set_in_register(value, w);
             }

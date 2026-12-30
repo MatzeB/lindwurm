@@ -7,7 +7,6 @@ use super::context::{
     terminator_registers, tied_result_of, top_of,
 };
 use super::costs::{edge_weight, weight};
-use super::hooks;
 use super::ordered::{OrderedMap, OrderedSet};
 use super::reconcile::emit_restore;
 use super::support::operand_constraints as constraints_of;
@@ -18,6 +17,7 @@ use crate::ir::{BlockId, EdgeId, IdMap, OperandOwner, OperationId, ValueId, Valu
 use crate::mir::emitted_blocks::never_reached;
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{operand_values, value_block, value_of_operand};
+use crate::x86::regalloc::hooks;
 use crate::x86::registers::{Register, RegisterUnits};
 
 /// Note that `definitions` are made while `live`, themselves included, are live. No other point

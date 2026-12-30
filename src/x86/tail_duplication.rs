@@ -42,7 +42,7 @@ pub fn duplicate_return_blocks_allocated(
     if !duplicate_return_blocks_with(cx, function, limit, &options, am) {
         crate::mir::analyses::preserve_flow(am);
     }
-    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    crate::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
 
@@ -114,7 +114,7 @@ pub fn duplicate_jump_targets(
             crate::mir::unreachable::remove_blocks(cx, function, &[target]);
         }
     }
-    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    crate::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
 
@@ -350,7 +350,7 @@ pub fn duplicate_indirect_branches(
     if !changed {
         crate::mir::analyses::preserve_flow(am);
     }
-    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    crate::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
 
@@ -447,7 +447,7 @@ pub fn duplicate_branch_tails(
     if changed && !forward.is_empty() {
         crate::mir::unreachable::remove_unreachable_blocks(cx, function);
     }
-    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    crate::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
 

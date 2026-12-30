@@ -45,10 +45,10 @@ use crate::x86::registers::{
     SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm, sub_ymm,
 };
 
-use super::class_constraints::subclass_of;
-use super::filled_stores::Transfer;
-use super::support::{frame_setup, operand_constraints, set_operand_constraint};
 use super::trap::{KEEPING, fold_trap};
+use crate::regalloc::class_constraints::subclass_of;
+use crate::regalloc::filled_stores::Transfer;
+use crate::regalloc::support::{frame_setup, operand_constraints, set_operand_constraint};
 
 /// A frame slot the allocator spills into: its index in `MIFunction::stack_objects`
 /// (Python's `StackObject`).
@@ -1915,7 +1915,7 @@ fn spill_slot(
 /// `classify_transfer`). A store into or a load from a slot is one only for a slot of `slots`.
 /// The contents of the whole register, as an unsigned number, that an instruction without
 /// register operands sets to an integer; None for other operations.
-pub(super) fn register_constant(cx: &Context, operation: OperationId) -> Option<u64> {
+pub(crate) fn register_constant(cx: &Context, operation: OperationId) -> Option<u64> {
     let opcode = opcode_of(cx, operation)?;
     let constant = match flag_clobbering_constant(opcode) {
         Some(constant) => constant,

@@ -4,7 +4,6 @@
 
 use super::context::{AllocState, Env, RegAllocContext, RegAllocState, SpillPoint, top_of};
 use super::costs::weight;
-use super::hooks;
 use super::reconcile::check_shared_branch_store;
 use crate::graph::block_frequency::py_sum;
 use crate::graph::dominance::DominatorTree;
@@ -12,6 +11,7 @@ use crate::hash::HashSet;
 use crate::ir::{BlockId, OperationId, ValueId, ValueProducer};
 use crate::mir::Context;
 use crate::x86::access::{block_of, value_block};
+use crate::x86::regalloc::hooks;
 
 /// The operation to insert in front of to land just after `value` is defined.
 ///

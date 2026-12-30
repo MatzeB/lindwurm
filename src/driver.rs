@@ -1417,7 +1417,7 @@ fn one_analysis(
     policy: &crate::x86::policy::X86Policy,
 ) -> Result<mir::notes::Notes> {
     use crate::mir::cfg_analyses::{dominator_notes, frequency_notes, postdominator_notes};
-    use crate::x86::regalloc::analyses::{liveness_notes, loops_notes, state_notes};
+    use crate::regalloc::analyses::{liveness_notes, loops_notes, state_notes};
     use crate::x86::regalloc_analyses::{x86_flow_notes, x86_pressure_notes};
     Ok(match name {
         "x86.unwind.cfi_rows" => crate::x86::emit::unwind::cfi_notes(context, function)
@@ -1647,7 +1647,7 @@ fn run_stages(
     // construction, or compiler-generated CFI.
     let naked = crate::x86::naked::is_naked(&module.functions[index]);
     let mut run = crate::passes::run::PassRunContext::default();
-    use crate::x86::regalloc::check::{check_value_flow, snapshot_value_flow};
+    use crate::regalloc::check::{check_value_flow, snapshot_value_flow};
     const ALLOCATE: &str = "x86.regalloc.x86_allocate_registers";
     const HOIST: &str = "scheduler.edge_moves.hoist_edge_moves";
     let mut snapshot = None;

@@ -7,12 +7,12 @@ use crate::graph::demand_placement::{DemandPlacementIndex, PlacementBudget};
 use crate::graph::loops::{LoopId, LoopInfo};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::{Context, FunctionProperty, MIFunction, OperationProperties, Type};
+use crate::regalloc::support::bounded_weight;
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{
     AVX_SET0, AVX512_512_SET0, ControlFlow, VZEROALL, VZEROUPPER, VZEROUPPER_INTRINSIC, traits,
 };
 use crate::x86::operands::PropValue;
-use crate::x86::regalloc::support::bounded_weight;
 use crate::x86::registers::{CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15};
 use crate::x86::schedule::pressure::compute_liveness;
 

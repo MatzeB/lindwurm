@@ -1186,7 +1186,7 @@ fn readers(cx: &Context, value: ValueId, index: &HashMap<OperationId, usize>) ->
 /// The value `operation`'s result overwrites in place: the operand its first tied result is tied
 /// to, or None (Python `_tied_input`).
 fn tied_input(cx: &Context, operation: OperationId) -> Option<ValueId> {
-    let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
+    let constraints = crate::regalloc::support::operand_constraints(cx, operation);
     for (number, (&operand, constraint)) in cx
         .operation(operation)
         .operands()

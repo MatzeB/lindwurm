@@ -9,15 +9,15 @@
 
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::regalloc::post_regalloc_liveness::RegisterLivenessQuery;
+use crate::regalloc::support::assigned_register;
+use crate::regalloc::support::operand_constraints;
 use crate::x86::access::value_of_operand;
 use crate::x86::access::{block_of, operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
-use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
-use crate::x86::regalloc::support::assigned_register;
-use crate::x86::regalloc::support::operand_constraints;
 use crate::x86::registers::*;
 use crate::x86::schedule::normal::clobbered_register_units;
 

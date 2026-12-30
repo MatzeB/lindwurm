@@ -42,12 +42,12 @@ use crate::graph::loops::compute_loopinfo;
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, Type};
+use crate::regalloc::support::block_pressure;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
 use crate::x86::operands::{AddressTarget, Relocation};
 use crate::x86::policy::X86Policy;
-use crate::x86::regalloc::support::block_pressure;
 use crate::x86::schedule::pressure::operand_tied_result;
 use crate::x86::schedule::pressure::{PressureBank, compute_liveness, x86_pressure_banks};
 
@@ -706,7 +706,7 @@ fn class_constraint(
     operation: OperationId,
     index: usize,
 ) -> Option<crate::mir::ClassConstraint> {
-    match crate::x86::regalloc::support::operand_constraints(cx, operation).get(index) {
+    match crate::regalloc::support::operand_constraints(cx, operation).get(index) {
         Some(Some(Type::Class(class))) => Some(*class),
         _ => None,
     }

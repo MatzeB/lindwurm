@@ -8,7 +8,6 @@ use super::context::{
 };
 use super::costs::{edge_weight, loop_reads, reads_in_place, waits_for_return, weight};
 use super::flow::{FlowCursor, Hint, LOOP_EXIT_PENALTY};
-use super::hooks;
 use super::operation::{allocated_header_preferences, arrival_registers, arrivals, intersection};
 use super::state::{available_from_class, stack_object};
 use crate::graph::loops::{LoopId, Member};
@@ -18,6 +17,7 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_block, owner_of, value_block, value_of_operand};
 use crate::x86::instructions::ControlFlow;
+use crate::x86::regalloc::hooks;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 
 /// Whether a join outside loops had better take the caller's value `value`

@@ -800,7 +800,7 @@ impl X86Cse {
         {
             return None;
         }
-        let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
+        let constraints = crate::regalloc::support::operand_constraints(cx, operation);
         let mut reads = SmallVec::new();
         for (index, constraint) in constraints.iter().enumerate() {
             let Some(Type::Class(class)) = constraint else {

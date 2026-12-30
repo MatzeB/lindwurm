@@ -16,6 +16,8 @@ use crate::mir::branch_probability::estimate_zero_back_edges;
 use crate::mir::cold_blocks::is_cold_frequency;
 use crate::mir::generic::{ControlFlow as GenericFlow, GenericOp, GenericTrait};
 use crate::mir::{Context, FunctionProperty, MIFunction};
+use crate::regalloc::ordered::{OrderedMap, OrderedSet};
+use crate::regalloc::support::DEFAULT_MAX_FREQUENCY;
 use crate::x86::access::{operand_value, owner_of, value_of_operand};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{
@@ -24,8 +26,6 @@ use crate::x86::instructions::{
 };
 use crate::x86::operands::{AddressTarget, PropValue};
 use crate::x86::policy::X86Policy;
-use crate::x86::regalloc::ordered::{OrderedMap, OrderedSet};
-use crate::x86::regalloc::support::DEFAULT_MAX_FREQUENCY;
 
 /// The header of an innermost loop is aligned even when it is entered by falling through more
 /// than once per function entry, if it runs at least this many times for each fall-through,
@@ -2337,7 +2337,7 @@ pub fn layout_blocks(
     keep_forwarded_probes(cx, function, &a.forward);
     rewrite_forwarded_edges(cx, function, &a.forward);
     // Each edge that took over a forwarded block's edge reads `arbitrary` bits of its own.
-    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    crate::regalloc::support::localize_unallocated_arbitrary(cx, function);
     let retained: HashSet<BlockId> = placed.iter().copied().chain([exit_block]).collect();
     let removed: Vec<BlockId> = function
         .blocks(cx)

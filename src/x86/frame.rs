@@ -12,6 +12,11 @@ use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
 use crate::regalloc::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, saved_value};
+use crate::regalloc::ordered::OrderedMap;
+use crate::regalloc::stack_coloring::{
+    Coloring, LifetimeEvent, StackColor, color_lifetime_regions, color_stack_objects,
+};
+use crate::regalloc::support::{assigned_register, bounded_weight, frame_setup};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::callee_saves::PUSH_ORDER;
 use crate::x86::extension_analysis::opcode_of;
@@ -19,13 +24,8 @@ use crate::x86::instructions::{
     ControlFlow, LEA32r, LEA64_32r, LEA64r, LIFETIME_END, LIFETIME_START, MOV64mr, MOV64rm, traits,
 };
 use crate::x86::policy::{FramePointerKind, X86Policy};
-use crate::x86::regalloc::ordered::OrderedMap;
-use crate::x86::regalloc::support::{assigned_register, bounded_weight, frame_setup};
 use crate::x86::registers::{R_EFLAGS, R_RBP, R_RSP};
 use crate::x86::schedule::pressure::compute_liveness;
-use crate::x86::stack_coloring::{
-    Coloring, LifetimeEvent, StackColor, color_lifetime_regions, color_stack_objects,
-};
 use crate::x86::stack_ssa::{StackReference, operation_stack_addresses, stack_addresses};
 
 /// SysV requires rsp % 16 == 0 at a `call`. The call that entered us pushed the return address,

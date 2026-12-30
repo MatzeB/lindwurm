@@ -9,6 +9,9 @@
 //! SETCCs get a pre-zeroed register, and an adjustment of RSP by one slot becomes a push or pop.
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
+use crate::regalloc::post_regalloc_liveness::RegisterLivenessQuery;
+use crate::regalloc::support::assigned_register;
+use crate::regalloc::support::{new_arbitrary, operand_constraints};
 use crate::x86::access::{block_of, operand_value, owner_of, value_of_operand};
 use crate::x86::builder::{Built, MachineBuilder};
 use crate::x86::extension_analysis::{ExtensionKind, KnownExtensions};
@@ -20,10 +23,7 @@ use crate::x86::instructions::AddressKind;
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, CondCode, PropValue, Relocation};
 use crate::x86::policy::X86Policy;
-use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
 use crate::x86::regalloc::hooks::operand_bits;
-use crate::x86::regalloc::support::assigned_register;
-use crate::x86::regalloc::support::{new_arbitrary, operand_constraints};
 use crate::x86::registers::*;
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::setcc::fixup_setcc;

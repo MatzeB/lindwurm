@@ -1,9 +1,9 @@
 //! Placement of stack objects and colors.
 use crate::hash::HashMap;
 use crate::mir::{Context, MIFunction};
+use crate::regalloc::stack_coloring::Coloring;
+use crate::regalloc::support::bounded_weight;
 use crate::x86::access::block_of;
-use crate::x86::regalloc::support::bounded_weight;
-use crate::x86::stack_coloring::Coloring;
 use crate::x86::stack_ssa::StackReference;
 
 pub(crate) fn align_up(value: i64, alignment: i64) -> i64 {

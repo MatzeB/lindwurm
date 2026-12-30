@@ -450,7 +450,7 @@ impl<'p> Legalizer<'p> {
                 ..LoopFacts::default()
             };
             for &block in function.blocks(cx.context) {
-                let weight = crate::x86::regalloc::support::bounded_weight(&frequencies, block)
+                let weight = crate::regalloc::support::bounded_weight(&frequencies, block)
                     .round_ties_even()
                     .max(1.0);
                 result.weights.insert(block, weight as u64);

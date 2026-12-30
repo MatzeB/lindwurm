@@ -10,15 +10,15 @@ use crate::hash::HashMap;
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, FixedRegister, MIFunction, Type};
+use crate::regalloc::support::{
+    assigned_register, liveness_step_backward, operand_constraints, set_operand_constraint,
+};
 use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::builder::MachineBuilder;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::*;
 use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;
-use crate::x86::regalloc::support::{
-    assigned_register, liveness_step_backward, operand_constraints, set_operand_constraint,
-};
 use crate::x86::registers::*;
 use crate::x86::schedule::pressure::{LiveValues, compute_liveness};
 

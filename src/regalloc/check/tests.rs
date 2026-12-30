@@ -37,7 +37,7 @@ fn allocate(path: &str, name: &str, whole: bool) -> Case {
     let mut f = module.functions.remove(i);
     let s = snapshot_value_flow(&cx, &f);
     let policy = X86Policy::of_function(&f).unwrap();
-    super::super::allocate_with_narrow_reads(
+    crate::x86::regalloc::allocate_with_narrow_reads(
         &mut cx,
         &mut f,
         &policy,

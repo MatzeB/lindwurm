@@ -8,12 +8,12 @@ use std::collections::{BinaryHeap, VecDeque};
 use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
+use crate::regalloc::support::DEFAULT_MAX_FREQUENCY;
+use crate::regalloc::support::assigned_register;
 use crate::x86::access::{owner_of, value_of_operand};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::operands::PropValue;
-use crate::x86::regalloc::support::DEFAULT_MAX_FREQUENCY;
-use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::RegisterUnits;
 use crate::x86::schedule::adjacency::{adjacent, requested_pairs};
 use crate::x86::schedule::normal::clobbered_register_units;
@@ -955,7 +955,7 @@ pub fn hoist_edge_moves(
         candidates.queue_all();
     }
     // A hoisted `arbitrary` that the edge it stays on reads needs one there.
-    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    crate::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
 

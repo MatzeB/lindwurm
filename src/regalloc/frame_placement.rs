@@ -3,8 +3,8 @@ use crate::graph::dominance::DominatorTree;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandId, OperandOwner, ValueId};
 use crate::mir::{Context, FixedRegister, MIFunction, Type};
+use crate::regalloc::support::assigned_register;
 use crate::x86::access::block_of;
-use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::Register;
 
 /// The blocks `block` dominates, in function order.

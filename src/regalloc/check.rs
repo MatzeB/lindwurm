@@ -2,8 +2,6 @@
 //! (Python regalloc/check.py). Only the original snapshot and the current
 //! MIR are inputs. No allocator choices, liveness or spill maps are trusted.
 use super::filled_stores::Transfer;
-use super::hooks::value_flow::{self, ConstantRead, OperandSource};
-use super::hooks::{self, SlotId};
 use crate::bytes::ByteString;
 use crate::graph::dfs::postorder;
 use crate::hash::{HashMap, HashSet};
@@ -15,6 +13,8 @@ use crate::mir::x86_instructions::instruction_of;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{operand_value, value_of_operand};
 use crate::x86::placement::is_frame_ready;
+use crate::x86::regalloc::hooks::value_flow::{self, ConstantRead, OperandSource};
+use crate::x86::regalloc::hooks::{self, SlotId};
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;

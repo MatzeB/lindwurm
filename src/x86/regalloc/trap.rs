@@ -40,7 +40,7 @@ use crate::x86::instructions::{Opcode, TRAP_KEEP, UNREACHABLE_KEEP};
 use crate::x86::registers::CLS_GR64;
 
 use super::hooks::{Folded, SlotId};
-use super::support::new_arbitrary;
+use crate::regalloc::support::new_arbitrary;
 use crate::x86::operands::PropValue;
 
 /// Those that read the caller's values of the callee-saved registers.

@@ -7,11 +7,11 @@ use super::context::{
     is_rematerializable, next_use_distance, origin, stand_in,
 };
 use super::costs::{loop_reads, two_part_cost};
-use super::hooks::{self, SlotId};
 use crate::graph::loops::LoopId;
 use crate::ir::{OperandId, OperationId, Trait, ValueId};
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_of, value_block};
+use crate::x86::regalloc::hooks::{self, SlotId};
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 
 /// The bytes a slot for `value` takes (`make_spill_slot`'s size), without making it.

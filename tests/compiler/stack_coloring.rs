@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 
 use llparse::hash::HashMap;
 use llparse::ir::OperationId;
+use llparse::regalloc::stack_coloring::{LifetimeEvent, color_lifetime_regions};
 use llparse::x86::extension_analysis::opcode_of;
 use llparse::x86::instructions::{LIFETIME_END, LIFETIME_START, MOV64mr};
-use llparse::x86::stack_coloring::{LifetimeEvent, color_lifetime_regions};
 
 /// The objects that share storage, a set for each color, of the function with `blocks` and
 /// objects `o0`, `o1`, ... of descending size. In the blocks, `+3` starts `o3`, `-3` ends it, `*3`

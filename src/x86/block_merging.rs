@@ -43,10 +43,10 @@ use crate::mir::{
     has_profiled_probabilities, remap_jump_table_edges, set_successor_probabilities,
     successor_probabilities,
 };
+use crate::regalloc::support::{assigned_register, localize_unallocated_arbitrary};
 use crate::x86::emit::unwind::{unwind_entry_states, unwind_state_after};
 use crate::x86::instructions::ControlFlow;
 use crate::x86::passes::{self_contained, shape};
-use crate::x86::regalloc::support::{assigned_register, localize_unallocated_arbitrary};
 use crate::x86::registers::{Register, SubRegIndex};
 
 /// Where a value is: values with equal homes are the same bits in the same place, whatever

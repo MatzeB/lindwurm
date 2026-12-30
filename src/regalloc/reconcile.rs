@@ -5,8 +5,6 @@ use super::context::{
     AllocState, Env, RegAllocContext, SpillPoint, SuccessorReads, Transfer, block_arguments,
     clobbered, edge_operand_values, is_rematerializable, origin, terminator_registers, tracked,
 };
-use super::evex::wider_result;
-use super::hooks::{self, SlotId};
 use super::ordered::OrderedMap;
 use super::state::{duplicate_value, make_spill_slot_for, reload, stack_object};
 use crate::hash::{HashMap, HashSet};
@@ -16,6 +14,8 @@ use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_of, value_of_operand};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{Constraint, OperandSpec};
+use crate::x86::regalloc::evex::wider_result;
+use crate::x86::regalloc::hooks::{self, SlotId};
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 
 /// `swap` of the function's move hooks: two narrow values swap narrow.

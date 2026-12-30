@@ -19,13 +19,13 @@
 //! which `used` and `all` would include where the function uses them, are refused.
 use crate::ir::{OperationId, ValueId};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
+use crate::regalloc::support::assigned_register;
 use crate::x86::access::value_of_operand;
 use crate::x86::builder::MachineBuilder;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::{FeatureAVX512, FeatureEGPR};
 use crate::x86::instructions::{AVX512_128_SET0, ControlFlow, MOV32r0, MOV32ri, V_SET0};
 use crate::x86::policy::X86Policy;
-use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::*;
 
 /// The caller-saved GPRs of every x86-64 CPU, in register order.

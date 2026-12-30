@@ -1,40 +1,23 @@
 //! Register allocation for scheduled MIR (Python `x86/regalloc.py`).
 //!
-//! `driver` runs the block walk from Python `regalloc/regalloc.py`. The other
+//! `regalloc::driver` runs the block walk from Python `regalloc/regalloc.py`. The other
 //! phases share the records in `context` and follow the module names in
 //! Python `regalloc/`. See `doc/x86_passes.md` for the phase boundaries.
 
-pub mod analyses;
-mod calls;
-pub mod check;
-pub mod class_constraints;
-mod context;
-mod costs;
-mod deferred_spills;
-mod driver;
-mod entry;
 pub mod evex;
-pub mod filled_stores;
-pub mod flow;
 pub mod hooks;
-pub mod loop_invariants;
-mod operation;
-pub mod ordered;
-mod post;
 pub mod prelude;
-mod reconcile;
-mod state;
-pub mod support;
 pub mod trap;
 pub mod vex;
 
 use crate::hash::HashMap;
 use crate::mir::{Context, FunctionProperty, MIFunction};
+use crate::regalloc::context::{Env, Moves, RegAllocContext};
+use crate::regalloc::{class_constraints, driver};
 use crate::x86::features::FeatureBWI;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::{CLS_VR128, CLS_VR128X, R_RBP, R_RSP, Register};
 use crate::x86::schedule::pressure::{PressureBank, compute_liveness};
-use context::{Env, Moves, RegAllocContext};
 
 /// Allocate registers for `function` (Python `x86/regalloc.py:x86_allocate_registers`, with the
 /// "current" allocator).
@@ -61,7 +44,7 @@ pub fn x86_allocate_registers(
 
 // Like Python's replaceable narrow_reads hook, let tests force whole-register spills.
 #[allow(clippy::too_many_arguments)]
-fn allocate_with_narrow_reads(
+pub(crate) fn allocate_with_narrow_reads(
     cx: &mut Context,
     function: &mut MIFunction,
     policy: &X86Policy,

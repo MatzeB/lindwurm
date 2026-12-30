@@ -709,9 +709,7 @@ mod tests {
     #[test]
     fn incremental_pressure_matches_independent_steps() {
         use crate::mir::add_mi_operand;
-        use crate::x86::regalloc::support::{
-            block_pressure, liveness_step_backward, pressure_steps,
-        };
+        use crate::regalloc::support::{block_pressure, liveness_step_backward, pressure_steps};
         let mut cx = new_context();
         let function = MIFunction::new(&mut cx, "pressure");
         let block = cx.add_block(function.body, "entry", Default::default());

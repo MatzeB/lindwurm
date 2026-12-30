@@ -27,10 +27,10 @@ use crate::x86::instructions::*;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
 
-use super::support::{
+use super::vex::vex_move;
+use crate::regalloc::support::{
     assigned_register, operand_constraints, retarget_opcode, set_operand_constraint,
 };
-use super::vex::vex_move;
 
 /// The VEX classes and the EVEX classes that extend them.
 fn wide(class: RegisterClass) -> Option<RegisterClass> {

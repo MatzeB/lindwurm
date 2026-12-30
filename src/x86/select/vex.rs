@@ -559,7 +559,7 @@ impl Selector<'_> {
                     Some(VexForm::IntConversion(vex)) => {
                         // Each conversion reads upper lanes of its own: an uncommitted `arbitrary`
                         // right in front of it.
-                        let value = crate::x86::regalloc::support::new_arbitrary(
+                        let value = crate::regalloc::support::new_arbitrary(
                             self.cx,
                             block,
                             CLS_VR128,

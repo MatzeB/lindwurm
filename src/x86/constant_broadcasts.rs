@@ -5,13 +5,13 @@ use crate::hash::HashMap;
 use crate::ir::OperationId;
 use crate::llvm_ir;
 use crate::mir::{Context, MIFunction, OperationProperties};
+use crate::regalloc::support::{assigned_register, retarget_opcode};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
 use crate::x86::instructions::*;
 use crate::x86::legalize::{float_pool_line, pool_entry_name, vector_pool_line};
 use crate::x86::operands::{AddressTarget, PropValue, Relocation};
 use crate::x86::policy::X86Policy;
-use crate::x86::regalloc::support::{assigned_register, retarget_opcode};
 use crate::x86::registers::Register;
 
 /// The EVEX forms that differ from the full-width ones only in the size and spelling of their

@@ -6,13 +6,13 @@ use super::context::{
     tied_result_of,
 };
 use super::flow::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
-use super::hooks;
 use super::ordered::OrderedMap;
 use crate::graph::loops::{LoopId, Member, loop_regions};
 use crate::hash::HashMap;
 use crate::ir::{BlockId, EdgeId, OperandOwner, ValueId, ValueProducer};
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, operand_values, value_block, value_of_operand};
+use crate::x86::regalloc::hooks;
 use crate::x86::registers::RegisterUnits;
 
 pub(super) fn weight(ctx: &RegAllocContext, block: BlockId) -> f64 {

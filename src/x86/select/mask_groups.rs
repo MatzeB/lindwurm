@@ -30,10 +30,10 @@ use crate::ir::{OperandId, OperandOwner, OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::{GenericProps, Predicate};
 use crate::mir::{GenericOp, LlvmType};
+use crate::regalloc::ordered::OrderedSet;
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::*;
 use crate::x86::instructions::*;
-use crate::x86::regalloc::ordered::OrderedSet;
 
 /// Loops with more compares than this would keep masks on the stack: there are seven mask
 /// registers that can guard an instruction.

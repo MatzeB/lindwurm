@@ -95,7 +95,7 @@ fn units_text(units: &crate::x86::registers::RegisterUnits) -> String {
     format!("0x{}", if digits.is_empty() { "0" } else { &digits })
 }
 
-fn summary_text(summary: &crate::x86::regalloc::flow::Summary) -> String {
+fn summary_text(summary: &crate::regalloc::flow::Summary) -> String {
     let hints: Vec<String> = summary
         .hints
         .iter()
@@ -171,7 +171,7 @@ pub fn flow_notes(
     let names = value_names(context, function);
     let (loops, frequencies) = loops_and_frequencies(context, function);
     let liveness = compute_liveness(context, function);
-    let flow = std::rc::Rc::new(crate::x86::regalloc::flow::compute_flow(
+    let flow = std::rc::Rc::new(crate::regalloc::flow::compute_flow(
         context,
         function,
         &liveness,
@@ -221,7 +221,7 @@ pub fn state_notes(context: &Context, function: &MIFunction) -> Notes {
     let registers = |values: &mut dyn Iterator<Item = crate::ir::ValueId>| -> String {
         values
             .map(|v| {
-                let register = crate::x86::regalloc::support::assigned_register(context, v);
+                let register = crate::regalloc::support::assigned_register(context, v);
                 format!("{}:{}", names[&v], register.map_or("-", |r| r.name()))
             })
             .collect::<Vec<_>>()

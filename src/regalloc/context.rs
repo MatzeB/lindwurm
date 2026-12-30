@@ -1,9 +1,7 @@
 //! Shared allocation records, block traversal and queries on scheduled MIR.
 //! Python `regalloc/context.py`.
 
-use super::evex::EvexForms;
 use super::flow::{FlowCursor, FlowInfo};
-use super::hooks::SlotId;
 use super::loop_invariants::CarriedValue;
 use super::ordered::{OrderedMap, OrderedSet};
 use super::support::operand_constraints as constraints_of;
@@ -16,6 +14,8 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, OperationProperties, Type};
 use crate::x86::access::{operand_values, owner_of, value_of_operand};
 use crate::x86::placement::is_frame_ready;
+use crate::x86::regalloc::evex::EvexForms;
+use crate::x86::regalloc::hooks::SlotId;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits, UNIT_COUNT};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::{LiveValues, Liveness, PressureBank};
@@ -134,7 +134,7 @@ pub(super) struct Transfer {
     pub(super) operand: Option<OperandId>,
 }
 
-pub(super) struct RegAllocContext {
+pub(crate) struct RegAllocContext {
     /// Private to allocation. Pressure, invariant selection and flow share it.
     /// Carrying rebuilds it once after edits. Allocation adds no blocks.
     pub(super) liveness: crate::x86::schedule::pressure::Liveness,
@@ -147,7 +147,7 @@ pub(super) struct RegAllocContext {
     pub(super) cheaper_registers: HashMap<RegisterClass, (RegisterClass, usize)>,
     /// The EVEX forms whose wider classes a new value's definition can write instead of the one
     /// its opcode declares (`wider_result()`, Python's hook of that name).
-    pub(super) evex_forms: Arc<EvexForms>,
+    pub(crate) evex_forms: Arc<EvexForms>,
     pub(super) loop_rematerialization: OrderedMap<ValueId, OrderedMap<LoopId, f64>>,
     /// The weight of the recreations of each value with a long recreation that is read several
     /// times, were every call to drop it (`prepare_address_recreations`, `keep-addresses`).
@@ -217,7 +217,7 @@ pub(super) struct RegAllocContext {
     /// Names from REGALLOC_EXPERIMENTS that are enabled.
     /// `entry-takes-clobbered` lets a live-in take a free register the loop clobbers
     /// before its next read even with a filled slot or a recipe arriving elsewhere.
-    pub(super) experiments: Vec<String>,
+    pub(crate) experiments: Vec<String>,
     /// Indexed by loop number, including the root.
     pub(super) outermost_loops: Vec<LoopId>,
     /// The calls and their positions in their blocks.
@@ -244,7 +244,7 @@ pub(super) struct RegAllocContext {
 type JoinClaims = (usize, Rc<Vec<(ValueId, RegisterUnits)>>);
 
 impl RegAllocContext {
-    pub(super) fn new(
+    pub(crate) fn new(
         liveness: crate::x86::schedule::pressure::Liveness,
         unallocatable_units: RegisterUnits,
         unallocatable_modeled: Vec<Register>,
@@ -308,22 +308,22 @@ impl RegAllocContext {
 }
 
 /// What the allocator mutates: the IR, the function and the allocator's own context.
-pub(super) struct Env<'a> {
-    pub(super) cx: &'a mut Context,
-    pub(super) function: &'a mut crate::mir::MIFunction,
-    pub(super) ctx: RegAllocContext,
+pub(crate) struct Env<'a> {
+    pub(crate) cx: &'a mut Context,
+    pub(crate) function: &'a mut crate::mir::MIFunction,
+    pub(crate) ctx: RegAllocContext,
 }
 
 /// The move hooks of a function (x86/regalloc.py `_NarrowMoves`): the values read only narrow move
 /// as narrow values, and what the allocator adds to hold one is a narrow value; the narrow values
 /// in `whole` keep slots of 8 bytes.
 #[derive(Default)]
-pub(super) struct Moves {
-    pub(super) narrow: HashSet<ValueId>,
-    pub(super) whole: HashSet<ValueId>,
+pub(crate) struct Moves {
+    pub(crate) narrow: HashSet<ValueId>,
+    pub(crate) whole: HashSet<ValueId>,
     /// Whether the target moves whole mask registers (AVX-512BW).
-    pub(super) wide_masks: bool,
-    pub(super) slot_classes: HashMap<SlotId, RegisterClass>,
+    pub(crate) wide_masks: bool,
+    pub(crate) slot_classes: HashMap<SlotId, RegisterClass>,
 }
 
 pub(super) fn get_register(cx: &Context, value: ValueId) -> Register {

@@ -13,14 +13,14 @@
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction};
+use crate::regalloc::ordered::OrderedMap;
+use crate::regalloc::support::assigned_register;
 use crate::x86::access::{operand_value, value_of_operand};
 use crate::x86::callee_saves::{
     reloaded_value, state_operand, state_result, stored_value, whole_register,
 };
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{MOV64mr, MOV64rr};
-use crate::x86::regalloc::ordered::OrderedMap;
-use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::Register;
 
 /// The spills filling a slot and the reloads reading it.

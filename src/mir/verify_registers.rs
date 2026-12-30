@@ -66,7 +66,7 @@ pub(crate) fn clobber_overlaps<'a>(
     if clobbers.is_empty() {
         return messages;
     }
-    let constraints = crate::x86::regalloc::support::operand_constraints(c, operation);
+    let constraints = crate::regalloc::support::operand_constraints(c, operation);
     for (index, constraint) in constraints.iter().enumerate() {
         if matches!(constraint, Some(Type::Register(_))) {
             continue;
@@ -303,14 +303,14 @@ impl Checker<'_> {
         for &result in c.operation(operation).results() {
             let tied_to = match &c.value(result).ty {
                 Type::Register(fixed) if fixed.early_clobber => {
-                    crate::x86::regalloc::support::fixed_early_tie(
+                    crate::regalloc::support::fixed_early_tie(
                         c,
                         operation,
                         c.value(result).number(),
                     )
                 }
                 Type::Class(class) if class.early_clobber => {
-                    crate::x86::regalloc::support::result_tied_operand(
+                    crate::regalloc::support::result_tied_operand(
                         c,
                         operation,
                         c.value(result).number(),

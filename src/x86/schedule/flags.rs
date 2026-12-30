@@ -4,6 +4,7 @@
 
 use crate::ir::{OperandOwner, OperationId, ValueId};
 use crate::mir::{Context, OperationProperties};
+use crate::regalloc::support::assigned_register;
 use crate::x86::access::{block_of, owner_of, value_of_operand as value_of};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::combine::frame_state_of;
@@ -13,7 +14,6 @@ use crate::x86::gen_tables::folds::{
 };
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
-use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::R_EFLAGS;
 use crate::x86::select::compare::{ZERO_SIGN, flag_producer_kind};
 
@@ -404,7 +404,7 @@ fn comparison_of_exchange(
     let &(_, compare) = EXCHANGE_COMPARISONS
         .iter()
         .find(|(exchange, _)| *exchange == opcode)?;
-    let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
+    let constraints = crate::regalloc::support::operand_constraints(cx, operation);
     let mut expected = None;
     for (&operand, constraint) in cx.operation(operation).operands().iter().zip(constraints) {
         if matches!(constraint, Some(crate::mir::Type::Register(_))) {

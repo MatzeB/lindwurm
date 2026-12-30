@@ -26,7 +26,7 @@ use crate::mir::state::is_arbitrary_instance;
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{operand_value, owner_block, value_block, value_of_operand};
 
-use super::hooks::SlotId;
+use crate::x86::regalloc::hooks::SlotId;
 
 /// What an operation the allocator inserted does with values (Python `regalloc/check.py`
 /// `Move`, `SlotStore`, `SlotLoad`). With `bits`, only the low `bits` bits of each register

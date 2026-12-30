@@ -12,7 +12,6 @@ use super::context::{
 };
 use super::costs::{edge_weight, weight};
 use super::flow::Hint;
-use super::hooks::{self, CommutationInfo};
 use super::ordered::{OrderedMap, OrderedSet};
 use super::state::{
     assign_register, available_from_class, copy_value, doomed, free_register, narrower,
@@ -26,6 +25,7 @@ use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, Va
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, OperationProperties, Type};
 use crate::x86::access::{owner_block, value_of_operand};
+use crate::x86::regalloc::hooks::{self, CommutationInfo};
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 
 /// Where an operand of `register_class` reloads `original`: in the value's own class where that

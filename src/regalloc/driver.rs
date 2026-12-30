@@ -12,7 +12,6 @@ use super::costs::{edge_weight, prepare_loop_costs};
 use super::deferred_spills::{emit_deferred_spills, snapshot};
 use super::entry::{check_demoted_arguments, entry_state};
 use super::flow::{FlowCursor, compute_flow};
-use super::hooks;
 use super::loop_invariants::carry_loop_invariants;
 use super::operation::{
     allocate_operation, compute_last_uses, fold_reload, inherit_tied_preferences,
@@ -34,6 +33,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
+use crate::x86::regalloc::hooks;
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits, UNIT_COUNT};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::compute_liveness;
@@ -613,7 +613,7 @@ fn check_split_edges(env: &Env) {
 }
 
 /// Allocate registers for the scheduled function (Python `allocate_registers`).
-pub(super) fn allocate_registers(
+pub(crate) fn allocate_registers(
     env: &mut Env,
     am: &mut crate::mir::analyses::Manager<'_>,
     check_liveness: bool,
