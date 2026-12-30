@@ -154,10 +154,10 @@ pub fn expand_odd_bit_count<X>(
     )))
 }
 
-/// Reverse an odd-width scalar through the next supported byte width. Zero-extension puts the
+/// Reverse bits or bytes through the next supported width up to i128. Zero-extension puts the
 /// input in the low bits. Reversal moves it to the high bits, so shift right by the added width
-/// before truncation. Keep the widened intrinsic intact for target-specific bitreverse selection.
-pub fn expand_odd_bitreverse<X>(
+/// before truncation. Keep the widened intrinsic intact for target-specific selection.
+pub fn expand_odd_reversal<X>(
     cx: &mut RewriteContext<'_, X>,
     value: OperationId,
 ) -> R<Option<ValueId>> {
@@ -167,17 +167,24 @@ pub fn expand_odd_bitreverse<X>(
     let Some(bits) = int_bits(&info.result) else {
         return Ok(None);
     };
-    if [8, 16, 32, 64].contains(&bits) || info.name != format!("llvm.bitreverse.i{bits}") {
+    const WIDTHS: [u32; 5] = [8, 16, 32, 64, 128];
+    if WIDTHS.contains(&bits) || bits > 128 {
         return Ok(None);
     }
-    if !(1..=64).contains(&bits)
-        || info.arguments.len() != 1
+    let Some((stem, _)) = info.name.rsplit_once('.') else {
+        return Ok(None);
+    };
+    if !matches!(stem, "llvm.bitreverse" | "llvm.bswap") || info.name != format!("{stem}.i{bits}") {
+        return Ok(None);
+    }
+    if info.arguments.len() != 1
         || cx.value_type(info.arguments[0]) != info.result
         || info.variadic
+        || (stem == "llvm.bswap" && !bits.is_multiple_of(16))
     {
         return Err(format!("Unsupported integer intrinsic {}", info.name));
     }
-    let width = [8u32, 16, 32, 64].into_iter().find(|&w| w >= bits).unwrap();
+    let width = WIDTHS.into_iter().find(|&w| w >= bits).unwrap();
     let wide = LlvmType::Integer(width);
     let operand = cx.build_value(
         cx.block_of(value),
@@ -191,7 +198,7 @@ pub fn expand_odd_bitreverse<X>(
         parameters: vec![wide.clone()],
         variadic: false,
     };
-    let callee_name = format!("llvm.bitreverse.i{width}");
+    let callee_name = format!("{stem}.i{width}");
     cx.declare_function(&callee_name, &signature);
     let pointer = LlvmType::Pointer { address_space: 0 };
     let constant = build_constant(

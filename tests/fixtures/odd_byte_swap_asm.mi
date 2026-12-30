@@ -1,0 +1,181 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --asm=body --check-regalloc --verify-each
+// llvm.bswap and llvm.bitreverse of widths without a register: through the
+// next one and a right shift. The bits above the input stay unmasked where
+// that shift drops them (network48), not where they are read (other_reader).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @network48(ptr) #0
+declare i64 @keeps_mask(i64) #0
+declare i64 @other_reader(i48) #0
+declare void @swap80(ptr) #0
+declare void @reverse96(ptr) #0
+declare i48 @llvm.bswap.i48(i48)
+declare i64 @llvm.bswap.i64(i64)
+declare i80 @llvm.bswap.i80(i80)
+declare i96 @llvm.bitreverse.i96(i96)
+attributes #0 = { "target-features"="+sse2" }
+}
+g = import generic
+func @network48 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i48>, %1:state = g.load [align=1] %p, %0
+    %2:state = g.arbitrary_state
+    %s:llvm<i48>, %3:state = g.builtin_call [callee_name="llvm.bswap.i48", function_type=llvm<"i48 (i48)">] %x, %2
+    %r:llvm<i64> = g.zext %s
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// network48:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movzwl	4(%rdi), %edi
+// 	shlq	$32, %rdi
+// 	addq	%rdi, %rax
+// 	bswapq	%rax
+// 	shrq	$16, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @keeps_mask {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i64> = g.iconst [281474976710655]
+    %x:llvm<i64> = g.and %a, %2
+    %s:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %x, %1
+    %4:llvm<i64> = g.iconst [12]
+    %r:llvm<i64> = g.lshr %s, %4
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// keeps_mask:
+// 	.cfi_startproc
+// 	movabsq	$281474976710655, %rax
+// 	andq	%rdi, %rax
+// 	bswapq	%rax
+// 	shrq	$12, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @other_reader {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i48>):
+    %1:state = g.arbitrary_state
+    %w:llvm<i64> = g.zext %x
+    %s:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %w, %1
+    %3:llvm<i64> = g.iconst [16]
+    %h:llvm<i64> = g.lshr %s, %3
+    %r:llvm<i64> = g.xor %h, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// other_reader:
+// 	.cfi_startproc
+// 	movabsq	$281474976710655, %rax
+// 	andq	%rdi, %rax
+// 	bswapq	%rax
+// 	movq	%rax, %rcx
+// 	shrq	$16, %rcx
+// 	xorq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @swap80 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i80>, %1:state = g.load [align=1] %p, %0
+    %2:state = g.arbitrary_state
+    %s:llvm<i80>, %3:state = g.builtin_call [callee_name="llvm.bswap.i80", function_type=llvm<"i80 (i80)">] %x, %2
+    %4:state = g.store [align=1] %s, %p, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// swap80:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	bswapq	%rax
+// 	movzwl	8(%rdi), %ecx
+// 	bswapq	%rcx
+// 	movq	%rax, %rdx
+// 	shldq	$16, %rcx, %rdx
+// 	movq	%rdx, (%rdi)
+// 	shrq	$48, %rax
+// 	movw	%ax, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reverse96 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i96>, %1:state = g.load [align=1] %p, %0
+    %2:state = g.arbitrary_state
+    %s:llvm<i96>, %3:state = g.builtin_call [callee_name="llvm.bitreverse.i96", function_type=llvm<"i96 (i96)">] %x, %2
+    %4:state = g.store [align=1] %s, %p, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// reverse96:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	bswapq	%rax
+// 	movq	%rax, %rcx
+// 	shrq	$4, %rcx
+// 	movabsq	$1085102592571150095, %rdx
+// 	andq	%rdx, %rax
+// 	shlq	$4, %rax
+// 	andq	%rdx, %rcx
+// 	orq	%rcx, %rax
+// 	movl	8(%rdi), %ecx
+// 	bswapq	%rcx
+// 	movq	%rcx, %rsi
+// 	andq	%rdx, %rsi
+// 	shrq	$4, %rcx
+// 	andq	%rdx, %rcx
+// 	shlq	$4, %rsi
+// 	orq	%rcx, %rsi
+// 	movq	%rax, %rcx
+// 	shrq	$2, %rcx
+// 	movabsq	$3689348814741910323, %rdx
+// 	andq	%rdx, %rax
+// 	shlq	$2, %rax
+// 	andq	%rdx, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rsi, %rcx
+// 	andq	%rdx, %rcx
+// 	shrq	$2, %rsi
+// 	andq	%rdx, %rsi
+// 	shlq	$2, %rcx
+// 	orq	%rsi, %rcx
+// 	movq	%rax, %rdx
+// 	shrq	$1, %rdx
+// 	movabsq	$6148914691236517205, %rsi
+// 	andq	%rsi, %rax
+// 	shlq	$1, %rax
+// 	andq	%rsi, %rdx
+// 	orq	%rdx, %rax
+// 	movq	%rcx, %rdx
+// 	andq	%rsi, %rdx
+// 	shrq	$1, %rcx
+// 	andq	%rsi, %rcx
+// 	shlq	$1, %rdx
+// 	orq	%rcx, %rdx
+// 	movq	%rax, %rcx
+// 	shldq	$32, %rdx, %rcx
+// 	movq	%rcx, (%rdi)
+// 	shrq	$32, %rax
+// 	movl	%eax, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

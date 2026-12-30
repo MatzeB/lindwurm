@@ -463,3 +463,26 @@ p:
         assert!(asm.contains(transfer), "{asm}");
     }
 }
+
+/// Python 87521cd93 is ahead of the submodule pin. Its five assembly
+/// cases cover both removable masks and masks observed by other readers.
+#[test]
+fn odd_width_reversals() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .args([
+            "--start-after=isel.llvm2mir.llvm2mir",
+            "--asm=body",
+            "--check-regalloc",
+            "--verify-each",
+            "--check",
+            "tests/fixtures/odd_byte_swap_asm.mi",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

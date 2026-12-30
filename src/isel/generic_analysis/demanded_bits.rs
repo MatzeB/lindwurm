@@ -42,6 +42,41 @@ fn constant(context: &Context, value: ValueId) -> Option<BigInt> {
     matchers::int_constant(context, value).cloned()
 }
 
+fn reverses(context: &Context, user: OperationId, name: GenericOp) -> bool {
+    name == GenericOp::Bswap
+        || (name == GenericOp::BuiltinCall
+            && matchers::builtin_record(context, user).is_some_and(|call| {
+                call.callee_name.starts_with(b"llvm.bswap.i")
+                    || call.callee_name.starts_with(b"llvm.bitreverse.i")
+            }))
+}
+
+/// Low bits discarded by every user, rounded down to whole bytes.
+/// An exact shift observes the discarded bits, too.
+fn discarded_low_bits(context: &Context, value: ValueId) -> u32 {
+    let width = value_bits(context, value);
+    let mut discarded = width;
+    for &use_ in context.value(value).uses() {
+        let OperandOwner::Operation(user) = context.operand(use_).owner else {
+            return 0;
+        };
+        if context.opcode(user) != GenericOp::Lshr.id()
+            || context.operation(user).operands()[0] != use_
+            || matches!(matchers::generic(context,user),GenericProps::BinOp(record) if record.flags.0 & POISON_FLAGS != 0)
+        {
+            return 0;
+        }
+        let Some(count) = constant(context, matchers::data_inputs(context, user)[1])
+            .and_then(|c| u32::try_from(c).ok())
+            .filter(|&c| c < width)
+        else {
+            return 0;
+        };
+        discarded = discarded.min(count & !7);
+    }
+    discarded
+}
+
 /// How many low bits of integer `value` its users can tell apart, at most its width. Any user
 /// but those of the module description reads all.
 pub fn demanded_low_bits(context: &Context, value: ValueId, depth: u32) -> u32 {
@@ -132,6 +167,9 @@ pub fn demanded_low_bits_through(
                 } else {
                     width.min(output + count)
                 }
+            }
+            _ if reverses(context, user, name) => {
+                width - discarded_low_bits(context, result.expect("a reversal result"))
             }
             _ => return width,
         };
