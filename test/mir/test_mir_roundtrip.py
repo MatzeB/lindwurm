@@ -92,6 +92,7 @@ SHARDS = 4
 # constants expanded after allocation, in a few seconds.
 AARCH64_INPUTS = (
     "early_return",
+    "with_overflow",
     "constants",
     "frame_sharing",
     "results_in_memory",

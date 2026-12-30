@@ -229,8 +229,11 @@ def test_builder_can_reuse_a_callee_value() -> None:
 @pytest.mark.parametrize(
     ("line", "message"),
     [
-        ('g.builtin_call [callee_name="ordinary"]', "LLVM intrinsic callee_name"),
-        ("g.builtin_call []", "LLVM intrinsic callee_name"),
+        (
+            'g.builtin_call [callee_name="ordinary"]',
+            "LLVM intrinsic or target builtin callee_name",
+        ),
+        ("g.builtin_call []", "LLVM intrinsic or target builtin callee_name"),
         (
             'g.inline_asm_call [asm_string="text", constraints=b""]',
             "asm_string and constraints bytes",

@@ -646,9 +646,16 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         name.properties_type, CallProperties
     ):
         if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
+            # An LLVM intrinsic, or a builtin of the target's own dialect,
+            # as `aarch64.overflow.sadd` (aarch64/isel/overflow.py).
             callee_name = values.get("callee_name")
-            if not isinstance(callee_name, str) or not callee_name.startswith("llvm."):
-                raise parse.fail("builtin call requires an LLVM intrinsic callee_name")
+            target = parse.context.dialect
+            prefixes = ("llvm.",) if target is None else ("llvm.", f"{target.name}.")
+            if not isinstance(callee_name, str) or not callee_name.startswith(prefixes):
+                raise parse.fail(
+                    "builtin call requires an LLVM intrinsic or target builtin "
+                    "callee_name"
+                )
         elif name in (ops.I_InlineAsmCall, ops.I_InlineAsmCallBr):
             if not isinstance(values.get("asm_string"), bytes) or not isinstance(
                 values.get("constraints"), bytes
