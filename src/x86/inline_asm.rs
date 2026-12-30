@@ -154,8 +154,11 @@ pub(crate) fn parse_constraints(
     text: &str,
     mut score: Option<&mut Score<'_>>,
 ) -> Result<Constraints, String> {
+    if text.is_empty() {
+        return Ok(Constraints::default());
+    }
     if !text.contains('|') {
-        return parse_column(text);
+        return parse_column(text.split(','));
     }
     let count = text
         .split(',')
@@ -163,8 +166,10 @@ pub(crate) fn parse_constraints(
         .unwrap()
         .split('|')
         .count();
-    let mut columns = vec![String::new(); count];
-    for (index, entry) in text.split(',').enumerate() {
+    // Only the empty constraint string has no operands. An empty
+    // alternative is still an entry, even in a single-operand column.
+    let mut columns = vec![Vec::new(); count];
+    for entry in text.split(',') {
         let (prefix, rest) = split_prefix(entry);
         let shared = rest.starts_with(['~', '!'])
             || (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
@@ -178,18 +183,15 @@ pub(crate) fn parse_constraints(
             }
         }
         for column in &mut columns {
-            if index != 0 {
-                column.push(',');
-            }
-            column.push_str(prefix);
-            column.push_str(if shared { rest } else { codes.next().unwrap() });
+            let code = if shared { rest } else { codes.next().unwrap() };
+            column.push(format!("{prefix}{code}"));
         }
     }
 
     let mut best = None;
     let mut errors = Vec::new();
     for column in &columns {
-        let trial = parse_column(column)
+        let trial = parse_column(column.iter().map(String::as_str))
             .map_err(ColumnError::Reject)
             .and_then(|mut candidate| {
                 let cost = if let Some(score) = &mut score {
@@ -228,8 +230,8 @@ pub(crate) fn parse_constraints(
     // Two independent changes might not have a column together.
     for column in &columns {
         let mut changes = column
-            .split(',')
-            .zip(winner.split(','))
+            .iter()
+            .zip(winner)
             .enumerate()
             .filter(|(_, (a, b))| a != b);
         if let Some((i, (code, _))) = changes.next()
@@ -237,7 +239,7 @@ pub(crate) fn parse_constraints(
             && code.trim_start_matches('%') == "m"
         {
             let operand = column
-                .split(',')
+                .iter()
                 .take(i)
                 .filter(|row| !row.starts_with('~'))
                 .count();
@@ -248,12 +250,9 @@ pub(crate) fn parse_constraints(
     Ok(chosen)
 }
 
-fn parse_column(text: &str) -> Result<Constraints, String> {
+fn parse_column<'a>(entries: impl Iterator<Item = &'a str>) -> Result<Constraints, String> {
     let mut result = Constraints::default();
-    if text.is_empty() {
-        return Ok(result);
-    }
-    for entry in text.split(',') {
+    for entry in entries {
         if entry.starts_with('~') {
             if !(entry.starts_with("~{") && entry.ends_with('}')) {
                 return Err(format!("inline asm clobber {entry}"));
@@ -649,6 +648,18 @@ pub fn format_immediate(
 #[cfg(test)]
 mod column_tests {
     use super::*;
+
+    #[test]
+    fn empty_alternative_still_requires_an_operand() {
+        assert!(parse_constraints("", None).unwrap().operands.is_empty());
+        for (text, expected) in [("{ax}|", "{ax}"), ("|r", "r"), ("|m", "m")] {
+            let chosen = parse_constraints(text, Some(&mut |c| Ok(c.operands.len()))).unwrap();
+            let single = parse_constraints(expected, None).unwrap();
+            assert_eq!(chosen.operands.len(), 1);
+            assert_eq!(chosen.operands[0].register, single.operands[0].register);
+            assert_eq!(chosen.operands[0].codes, single.operands[0].codes);
+        }
+    }
 
     #[test]
     fn column_count() {
