@@ -16,11 +16,12 @@ from isel.memory_disambiguate import (
     accesses_disjoint,
     load_unchanged_at,
     stored_load_value,
+    underlying_object,
 )
 from isel.mir_state import contract_load_state, sink_load_state
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, set_abnormal_entry
 from mir.mioperation import MIOperationProperties
 from mir.mistate import (
     STATE_JOIN,
@@ -285,3 +286,18 @@ def test_objects_through_block_arguments(name: str, expected: bool) -> None:
         )
         is expected
     )
+
+
+def test_abnormal_entry_stops_object_walk() -> None:
+    """Even a placeholder that names an object cannot bind the runtime."""
+    with BLOCK_OBJECTS.open() as stream:
+        module = parse(stream)
+    assert module is not None
+    function = transfer_to_mir(
+        next(f for f in module.functions if f.name == "two_allocations")
+    )
+    load = next(op for b in function for op in b if op.name is ops.I_Load)
+    pointer = load.operands[0].value
+    assert underlying_object(pointer) is not None
+    set_abnormal_entry(load.block)
+    assert underlying_object(pointer) is None

@@ -111,7 +111,9 @@ among the inputs name none. The walk visits at most `_OBJECT_WORK` values.
   arguments is never transferred, so a landing pad's argument names no
   object. LLVM's phis do not live there: each invoke has a pad of its
   own that receives only the unwinder's values, and the phi becomes an
-  argument of the ordinary join after the pads.
+  argument of the ordinary join after the pads. Stop at abnormal entries
+  too, where an incoming operand cannot identify the value supplied on
+  a second return.
 - **Escapes.** The rule that a call cannot reach a local object whose
   address never escapes looks at the object's own value. An argument
   that carries the object shows none of its other uses, so it does not

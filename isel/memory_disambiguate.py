@@ -62,7 +62,7 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
-from mir.mifunction import MIFunction, is_landing_pad
+from mir.mifunction import MIFunction, is_abnormal_entry, is_landing_pad
 from mir.mistate import STATE_JOIN, input_state, optional_input_state
 
 
@@ -334,9 +334,9 @@ def _joined_object(value: Value) -> tuple[int, object] | None:
     """The object every input of a block argument or select is based on,
     following byte offsets, further arguments and selects, LLVM's "based
     on" through phis: inputs that lead back to a visited argument add
-    nothing, and at least one must name an object. A landing pad's
-    arguments name none, since what their edges pass is never transferred
-    (mir/mifunction.py, is_landing_pad())."""
+    nothing, and at least one must name an object. Landing pads and
+    abnormal entries get values from the runtime. Their incoming operands
+    cannot establish an object identity."""
     found: tuple[int, object] | None = None
     pending = [value]
     seen = {value}
@@ -350,7 +350,7 @@ def _joined_object(value: Value) -> tuple[int, object] | None:
             value = g.operation(value).operands[0].value
         owner = value.owner
         if isinstance(owner, Block) and owner.ins:
-            if is_landing_pad(owner):
+            if is_landing_pad(owner) or is_abnormal_entry(owner):
                 return None
             inputs = [edge.operands[value.number].value for edge in owner.ins]
         elif isinstance(owner, Operation) and owner.name is ops.I_Select:
