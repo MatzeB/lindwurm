@@ -1503,3 +1503,13 @@ The ELF writer honors `-addrsig`, including the default request from
 Clang. A forced object format must agree with the triple. Refuse
 `-trap-unreachable`, `-stack-size-section`, `-stack-usage-file`,
 `-use-ctors` and `-align-loops` until their effects are implemented.
+
+## Fixed vectors
+
+`aarch64/isel/vector_legalize.py` supplies the type and operation choices
+to the shared legalizer described in [vector legalization](vector_legalization.md).
+An integer piece uses one Q or D register. Take whole Q pieces first and
+use D for a remaining eight bytes or less. Widening a tail adds lanes
+only in registers. Memory still covers exactly the original range.
+Argument promotion is a separate ABI decision. In particular, LLVM
+passes a four-byte vector of four i8 lanes in D as four halfwords.
