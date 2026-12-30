@@ -711,6 +711,9 @@ region plan above, one home per value across the paths.
 For disjoint results each crossing one call, sharing one save did not
 pay on Zen 5 (doc/benchmark_log.md, 2026-12-30, "Disjoint results").
 
+Placing last-use call inputs from the free end of a copy chain before
+a reload avoids a spill but barely changed executed code on AArch64.
+
 The default exchange, measured as the experiment `call-exchange-local`,
 keeps call-exchange's pricing but counts as the benefit only the reloads
 after the calls of the call's own block, which every path through the call
