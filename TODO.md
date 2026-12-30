@@ -5,18 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-The frame changes are ahead of the pin. For MIR and assembly comparisons
-the Python reference adds the shared and x86 changes from `83a1c183f`
-and `f96fe2dc9` to the pin.
-All 1,051 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check` there.
+All 1,054 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,148 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,150 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8801, 8802 and 8803 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 8804
+With default debug verification, seeds 8811, 8812 and 8813 each match on all 100 files
+(300 distinct files from the local corpus of 14,476), as do all 50 files of seed 8814
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -61,9 +58,6 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
   Have the expectation generators' `--check` compare the recorded results independently
   of the Python revision and input hashes.
 
-- [ ] Inputs LLVM rejects that Python compiles (TODO_PYTHON.md, "Test inputs real LLVM rejects"),
-  among them `allocsize` of a parameter that does not exist: Rust fails to parse them, Python
-  compiles them.
 - [ ] `split_after` (`isel/rewrite/split_block.rs`) moves the outgoing edges and successor
   probabilities to the new block but not the block's jump table, which Python's `split_after`
   moves too (`isel/split_block.py`). No rule splits a block that has one yet, so no output
@@ -145,6 +139,13 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `e4f8c3bb0` and `41236a2d9` need the `macho_sections` target syntax
   switch and `asm_emit/macho.py` for AArch64 sections, zero fill, cstrings
   and linker retention. The switch stays off for x86.
+
+- `0220873c6` adds the Darwin stack protector policy and array classes. Wire
+  the Darwin flag and protected object layout into AArch64 frame lowering.
+  x86 leaves the flag off even on Mach-O.
+- `865add993` lowers memset patterns on AArch64. Port it with the target.
+- `d14b440e6` adds AArch64 sibling calls. Use the shared tail-call checks
+  and pass the four division opcodes to edge hoisting (`24977ae9d`).
 
 - `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
 - `23744fb0a` shares register classes and units. Revisit the register generator there if another target uses it.

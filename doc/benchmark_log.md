@@ -5,6 +5,24 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Tail calls with a stack protector
+
+The 14,476 corpus files had no functions with stack protector attributes.
+Output and exit status stayed identical across the shared tail-call changes
+(9160172d1), the guard slot change (fe48ac173) and the speculation hook
+(627ac466e), each compared with its predecessor in this series for Haswell
+tuned for Zen 4, default and static. Retargeting retained the same 12 refusals.
+
+Clang 23 compiled 12 C sources from the LLVM test suite at `-O2 -g` for
+Haswell tuned for Zen 4 with both `-fstack-protector-strong` and
+`-fstack-protector-all`. All 24 complete assemblies (82 definitions) with
+`--check-regalloc` matched Python ec41c8e9c. Only `trace` in
+`richards_benchmark` changed under `-fstack-protector-all`, from 21 to 20
+instructions with a jump to `putchar`. In an executable test the protected
+caller checked the saved guard before jumping. Changing the reference
+guard between prologue and check caused SIGABRT before the callee ran.
+The intact guard returned the expected result.
+
 ## Shared assembly syntax and debug directives
 
 The shared TLS, placement, inline assembly, DWARF and symbol changes

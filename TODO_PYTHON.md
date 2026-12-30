@@ -47,17 +47,8 @@ define i16 @swap(i16 %x) {
   `--asm=body` should be a view applied by the caller. The Rust port currently mirrors Python
   (filter inside `emit_function` via `AsmWriter::asm_body`) and can move once Python does.
 
-## Test inputs real LLVM rejects
+## Function attributes
 
-`llvm-as` (LLVM 23.1.0) rejects two corpus files that Python accepts; Rust follows LLVM and fails to
-parse them. Decide whether Python should stay lenient (then Rust needs the same fallbacks) or follow LLVM.
-
-- [ ] `test/llvm_parse/function_headers.ll` line 51: `ptr brand_new_attribute %p`, `ptr newer(1, 2) %q`.
-  Python's parser takes any unknown attribute word as a generic attribute ("attributes this parser has
-  no keyword for"); LLVM: `expected ')' at end of argument list`.
-- [ ] `test/llvm_parse/debug_records.ll` line 16: `uselistorder i32 %x, { 2, 0, 1 }` where `%x` has two
-  real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
-  references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
 - [ ] `allocsize(N)` on a function whose parameter N does not exist, e.g.
   `define void @f() allocsize(0)`: Python accepts and compiles it; LLVM's verifier refuses it
   (`'allocsize' element size argument is out of bounds`), and so does Rust's parser
@@ -91,8 +82,6 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
   context, so `nofpclass` arguments are not used there (LLVM's computeKnownFPClass uses them).
 - [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`
   (ZeroDivisionError for zero-size array elements); `get_element_pointer._divisible` likewise.
-- [ ] `vectors.simplify_shufflevector` passes the inner shuffle's mask to `_no_poison_for_undef`;
-  the docstring speaks of the lanes the outer shuffle selects.
 - [ ] `constant_range.parse_range`: `int(typ[1:])` is outside the `try`, so a malformed width
   raises; Rust returns None.
 
