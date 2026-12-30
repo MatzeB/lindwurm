@@ -166,7 +166,7 @@ pub fn call_float_pair<X>(
         );
     }
     let input = state.unwrap_or_else(|| cx.context.block(block).arguments()[0]);
-    let call = crate::x86::lower_generic::build_runtime_call(
+    let call = crate::isel::runtime_calls::build_runtime_call(
         cx,
         block,
         &format!("{stem}{suffix}"),

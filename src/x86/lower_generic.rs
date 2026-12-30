@@ -1219,73 +1219,7 @@ fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
         ])
 }
 
-/// Whether `operation` reads no state or the arbitrary one (Python's `_reads_no_order`).
-fn reads_no_order(cx: &RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    crate::mir::state::optional_input_state(cx.context, operation)
-        .is_none_or(|state| crate::mir::state::is_arbitrary(cx.context, state))
-}
-
-/// A call of a runtime library function made in front of `anchor`; the caller gives it its state.
-/// `unordered` when it stands for an operation with nothing to order, and so reads the arbitrary
-/// state.
-fn emit_runtime_call(
-    cx: &mut RewriteContext<'_, GenericExtra>,
-    anchor: OperationId,
-    name: &str,
-    ty: &LlvmType,
-    arguments: &[crate::ir::ValueId],
-    state: Option<crate::ir::ValueId>,
-    unordered: bool,
-) -> OperationId {
-    let block = cx.block_of(anchor);
-    build_runtime_call(cx, block, name, ty, arguments, state, unordered)
-}
-
-/// A call of the runtime function `name` at the end of `block` (Python's `build_runtime_call`),
-/// with `state` as its last operand and a state result where there is one; `unordered` when it
-/// stands for an operation with nothing to order, and so reads the arbitrary state.
-pub fn build_runtime_call<X>(
-    cx: &mut RewriteContext<'_, X>,
-    block: crate::ir::BlockId,
-    name: &str,
-    ty: &LlvmType,
-    arguments: &[crate::ir::ValueId],
-    state: Option<crate::ir::ValueId>,
-    unordered: bool,
-) -> OperationId {
-    let function_type = LlvmType::Function {
-        result: Box::new(ty.clone()),
-        parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
-        variadic: false,
-    };
-    cx.declare_function(name, &function_type);
-    let callee = build_constant(
-        cx.context,
-        cx.function,
-        &Const::Global(LlvmType::Pointer { address_space: 0 }, name.to_string()),
-    );
-    let mut fields = Fields::new()
-        .function_type(&function_type)
-        .num_arguments(arguments.len())
-        .runtime_call(true);
-    if unordered {
-        fields.set(
-            "attributes",
-            crate::isel::call_state::unordered_attributes(),
-        );
-    }
-    let properties = build_call_properties(GenericOp::Call, fields, None).expect("a call");
-    let mut operands = vec![callee];
-    operands.extend_from_slice(arguments);
-    operands.extend(state);
-    let call = cx
-        .build_call(block, ty, &operands, properties)
-        .expect("a runtime call");
-    if state.is_some() {
-        cx.context.add_result(call, crate::mir::Type::State);
-    }
-    call
-}
+use crate::isel::runtime_calls::{emit_runtime_call, reads_no_order};
 
 /// `resume` calls the unwinder's `_Unwind_Resume` with the exception pointer.
 fn lower_resume(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {

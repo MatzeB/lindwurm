@@ -292,7 +292,7 @@ fn f16c_from_floats(cx: Cx, block: BlockId, ty: &LlvmType, value: ValueId) -> Op
 fn runtime(cx: Cx, block: BlockId, name: &str, ty: &LlvmType, argument: ValueId) -> ValueId {
     let entry = cx.function.entry(cx.context).expect("an entry block");
     let state = crate::mir::state::arbitrary_state(cx.context, entry);
-    let call = super::lower_generic::build_runtime_call(
+    let call = crate::isel::runtime_calls::build_runtime_call(
         cx,
         block,
         name,
