@@ -2149,7 +2149,7 @@ fn make_call_room(env: &mut Env, block: BlockId, state: &mut AllocState, next_us
     for (&value, &register) in state.register.iter() {
         occupants[usize::from(register.0)] = Some(value);
     }
-    for i in 0..env.ctx.pressure_banks.len() {
+    for i in 0..env.ctx.loop_call_demand[id.0].len() {
         let ctx = &env.ctx;
         let demand = &ctx.loop_call_demand[id.0][i];
         if demand.runs.is_empty() && !demand.calls.iter().any(|&(_, n)| n != 0) {
@@ -2157,7 +2157,7 @@ fn make_call_room(env: &mut Env, block: BlockId, state: &mut AllocState, next_us
         }
         let mut supply = 0;
         let mut unread = Vec::new();
-        for &register in &ctx.pressure_banks[i].registers {
+        for &register in &ctx.pressure_banks[demand.bank].registers {
             if clobbered(&avoid, register) {
                 continue;
             }

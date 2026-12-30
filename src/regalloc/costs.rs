@@ -160,12 +160,36 @@ fn prepare_call_demand(
 
     let mut walk = DemandWalk::default();
     walk.demands.resize_with(loops.loops.len(), Vec::new);
+    // With no surviving register the bank cannot hold an unread
+    // live-in to turn out. Keep only banks that can have candidates.
+    assert!(ctx.pressure_banks.len() <= u64::BITS as usize);
+    for &id in &ctx.loop_members.postorder {
+        if id == loops.root || indirect[id.0] || !ctx.calling_loops[id.0] {
+            continue;
+        }
+        let avoid = ctx.loop_clobbers[id.0].union(&ctx.unallocatable_units);
+        for (bank, pressure) in ctx.pressure_banks.iter().enumerate() {
+            if pressure
+                .registers
+                .iter()
+                .any(|r| !r.units().intersects(&avoid))
+            {
+                walk.demands[id.0].push(CallDemand {
+                    bank,
+                    ..CallDemand::default()
+                });
+                walk.banks |= 1 << bank;
+            }
+        }
+    }
+    if walk.banks == 0 {
+        return;
+    }
     for &(block, mut id) in calling_blocks {
         walk.chain.clear();
         while id != loops.root {
-            if !indirect[id.0] {
+            if !walk.demands[id.0].is_empty() {
                 walk.chain.push(id);
-                walk.demands[id.0].resize_with(ctx.pressure_banks.len(), CallDemand::default);
             }
             id = loops.loops[id.0].parent.unwrap();
         }
@@ -175,8 +199,10 @@ fn prepare_call_demand(
         // Index roles from the outside, so inner blocks reuse the outer roles.
         walk.chain.reverse();
         walk.counts.clear();
-        walk.counts
-            .resize(walk.chain.len() * ctx.pressure_banks.len(), 0);
+        walk.counts.resize(
+            walk.chain.iter().map(|id| walk.demands[id.0].len()).sum(),
+            0,
+        );
         for value in ctx.liveness[&block].live_out.iter() {
             walk.add(cx, ctx, value);
         }
@@ -214,7 +240,7 @@ enum Role {
 }
 
 struct DemandValue {
-    banks: Vec<usize>,
+    banks: u64,
     roles: Vec<(LoopId, Role)>,
     // Number of calls seen in this block when the value became live.
     first: Option<usize>,
@@ -226,6 +252,7 @@ struct DemandValue {
 #[derive(Default)]
 struct DemandWalk {
     demands: Vec<Vec<CallDemand>>,
+    banks: u64,
     chain: Vec<LoopId>,
     counts: Vec<usize>,
     indices: crate::ir::IdMap<ValueId, usize>,
@@ -237,13 +264,14 @@ struct DemandWalk {
 impl DemandWalk {
     fn add(&mut self, cx: &Context, ctx: &RegAllocContext, value: ValueId) {
         let index = *self.indices.get_or_insert_with(value, || {
-            let mut banks = Vec::new();
-            if !is_rematerializable(cx, value) {
-                for (i, bank) in ctx.pressure_banks.iter().enumerate() {
-                    if bank.domain(Some(&cx.value(value).ty)) != 0 {
-                        banks.push(i);
-                    }
+            let mut banks = 0;
+            for (i, bank) in ctx.pressure_banks.iter().enumerate() {
+                if self.banks & (1 << i) != 0 && bank.domain(Some(&cx.value(value).ty)) != 0 {
+                    banks |= 1 << i;
                 }
+            }
+            if banks != 0 && is_rematerializable(cx, value) {
+                banks = 0;
             }
             self.values.push(DemandValue {
                 banks,
@@ -253,11 +281,12 @@ impl DemandWalk {
             self.values.len() - 1
         });
         let v = &mut self.values[index];
-        if v.first.is_some() || v.banks.is_empty() {
+        if v.first.is_some() || v.banks == 0 {
             return;
         }
         v.first = Some(self.calls);
         self.opened.push(value);
+        let mut slot = 0;
         for (depth, &id) in self.chain.iter().enumerate() {
             if v.roles.get(depth).is_none_or(|&(cached, _)| cached != id) {
                 let members = &ctx.loop_members[&id];
@@ -275,10 +304,13 @@ impl DemandWalk {
                 v.roles.push((id, role));
             }
             if v.roles[depth].1 == Role::DefinedInside {
-                for &bank in &v.banks {
-                    self.counts[depth * ctx.pressure_banks.len() + bank] += 1;
+                for (i, demand) in self.demands[id.0].iter().enumerate() {
+                    if v.banks & (1 << demand.bank) != 0 {
+                        self.counts[slot + i] += 1;
+                    }
                 }
             }
+            slot += self.demands[id.0].len();
         }
     }
 
@@ -288,15 +320,19 @@ impl DemandWalk {
         };
         let v = &mut self.values[index];
         let Some(first) = v.first.take() else { return };
+        let mut slot = 0;
         for (depth, &id) in self.chain.iter().enumerate() {
-            let width = self.demands[id.0].len();
-            for &bank in &v.banks {
+            for demand in &mut self.demands[id.0] {
+                let count = &mut self.counts[slot];
+                slot += 1;
+                if v.banks & (1 << demand.bank) == 0 {
+                    continue;
+                }
                 match v.roles[depth].1 {
-                    Role::DefinedInside => self.counts[depth * width + bank] -= 1,
+                    Role::DefinedInside => *count -= 1,
                     Role::Entering if first < self.calls => {
                         // Each bank and loop has seen the same number of
                         // calls in this block, but different prior blocks.
-                        let demand = &mut self.demands[id.0][bank];
                         let end = demand.calls.len();
                         demand.runs.push((value, end - (self.calls - first), end));
                     }

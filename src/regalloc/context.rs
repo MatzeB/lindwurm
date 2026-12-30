@@ -139,6 +139,7 @@ pub(super) struct Transfer {
 /// half-open range of calls it crosses per block.
 #[derive(Default)]
 pub(super) struct CallDemand {
+    pub(super) bank: usize,
     pub(super) calls: Vec<(f64, usize)>,
     pub(super) runs: Vec<(ValueId, usize, usize)>,
 }
@@ -169,7 +170,7 @@ pub(crate) struct RegAllocContext {
     pub(super) loop_clobbers: Vec<RegisterUnits>,
     /// Whether any block in each loop calls, independent of register clobbers.
     pub(super) calling_loops: Vec<bool>,
-    /// Indexed by loop and then pressure bank. Empty without a call in a loop.
+    /// In pressure bank order per loop. Empty without a call in a loop.
     pub(super) loop_call_demand: Vec<Vec<CallDemand>>,
 
     pub(super) allocated_blocks: HashSet<BlockId>,
