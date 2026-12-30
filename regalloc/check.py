@@ -212,6 +212,10 @@ class ValueFlowSnapshot:
     # Per operation, the value each operand refers to; None where the operand
     # is not a register (state) or ARBITRARY.
     operands: dict[Operation, tuple[Value | None, ...]] = field(default_factory=dict)
+    # An allocated copy can move from a jump block to its sole predecessor.
+    hoisted: dict[tuple[Operation, Block], tuple[Value | None, ...]] = field(
+        default_factory=dict
+    )
     commutable: dict[Operation, tuple[tuple[int, int], ...]] = field(
         default_factory=dict
     )
@@ -284,6 +288,7 @@ def snapshot_value_flow(
 ) -> ValueFlowSnapshot:
     prepare_value_names(function)
     snapshot = ValueFlowSnapshot(function)
+    allocated = function.has_property(REGISTERS_ASSIGNED)
     names = snapshot.names
     # Name blocks and values in the order the MIR printer mentions them, so
     # that messages use the names of a printout made before allocation.
@@ -334,6 +339,15 @@ def snapshot_value_flow(
                     snapshot.narrow_moves.setdefault(key, []).append(
                         operation.results[result]
                     )
+            elif allocated and isinstance(kind, Move) and len(block.ins) == 1:
+                edge = block.ins[0]
+                if len(kind.pairs) == 1 and edge.source is not block:
+                    index = kind.pairs[0][0]
+                    source = operation.operands[index].value
+                    if source in snapshot.incoming[edge]:
+                        inputs = list(snapshot.operands[operation])
+                        inputs[index] = snapshot.incoming[edge][source]
+                        snapshot.hoisted[operation, edge.source] = tuple(inputs)
             # Without an effect an operation may go once nothing reads it,
             # as mir/dead_code.py removes it; a read that needed it would
             # find the wrong value.
@@ -731,6 +745,7 @@ class _Checker:
             expected = snapshot.operands.get(operation)
             if expected is not None:
                 if check:
+                    expected = snapshot.hoisted.get((operation, block), expected)
                     self.check_operation(operation, expected, state)
                 if any(
                     result in snapshot.invariant_values for result in operation.results

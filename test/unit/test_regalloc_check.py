@@ -26,6 +26,7 @@ from regalloc.check import (
     check_value_flow,
     snapshot_value_flow,
 )
+from scheduler.edge_moves import hoist_edge_moves
 from x86.driver import context as x86_context
 from x86.driver import options_of
 from x86.gen.instructions import MOV32miProperties
@@ -92,6 +93,20 @@ def test_allocation_preserves_value_flow() -> None:
     assert any(isinstance(kind, SlotStore) for kind in classified)
     assert any(isinstance(kind, SlotLoad) for kind in classified)
     assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []
+
+
+def test_wrong_hoisted_argument() -> None:
+    with SPILL.with_name("hoisted_argument.mi").open(encoding="utf-8") as source:
+        (function,) = parse_mir(source).functions
+    snapshot = snapshot_value_flow(function, VALUE_FLOW_HOOKS)
+    hoist_edge_moves(function)
+    assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []
+    entry = function.entry()
+    copy = entry.operations[0]
+    assert copy.operands[0].value is entry.arguments[1]
+    copy.operands[0].set(entry.arguments[3])
+    (error, *_) = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
+    assert "expected %a, got %b" in error
 
 
 def test_missing_spill_store_is_reported() -> None:

@@ -1,0 +1,58 @@
+// RUN: --start-before=scheduler.edge_moves.hoist_edge_moves --stop-after=scheduler.edge_moves.hoist_edge_moves --check-regalloc
+// Both edges pass %a. The copy reads %va before hoisting and %a after.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @edge_both(i64, i64, i64, i64)
+}
+x = import x86
+func @edge_both scheduled registers_assigned {
+  ^entry(%state:state, %a:x.rdi, %unused:x.rsi<sub_32bit>, %b:x.rdx, %take:x.rcx):
+    %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+    x.JCC_1 [$x.not_equal] %flags:x.eflags
+    > ^to_left %state, %a
+    > ^to_right %state, %a
+  ^to_left(%s4:state, %va:x.gr64[x.rdi]):
+    %0:x.gr64[x.rsi] = x.MOV64rr %va:x.gr64
+    x.JMP_1
+    > ^left %s4, %0
+  ^to_right(%s5:state, %vb:x.gr64[x.rdi]):
+    %1:x.gr64[x.rsi] = x.MOV64rr %vb:x.gr64
+    x.JMP_1
+    > ^right %s5, %1
+  ^left(%s1:state, %left_value:x.rsi):
+    %l:x.gr64[x.rax] = x.MOV64rr %left_value:x.gr64
+    x.RET64
+    > ^exit %s1, %l
+  ^right(%s2:state, %right_value:x.rsi):
+    %r:x.gr64[x.rax] = x.MOV64rr %right_value:x.gr64
+    x.RET64
+    > ^exit %s2, %r
+  ^exit(%s3:state, %result:x.rax):
+}
+// ```output
+// func @edge_both scheduled registers_assigned {
+//   ^entry(%state:state, %a:x.rdi, %unused:x.rsi<sub_32bit>, %b:x.rdx, %take:x.rcx):
+//     %0:x.gr64[x.rsi] = x.MOV64rr %a:x.gr64
+//     %flags:x.eflags = x.TEST64rr %take:x.gr64, %take:x.gr64
+//     x.JCC_1 [$x.not_equal] %flags:x.eflags
+//     > ^to_left %state
+//     > ^to_right %state, %a
+//   ^to_left(%s4:state):
+//     x.JMP_1
+//     > ^left %s4, %0
+//   ^to_right(%s5:state, %vb:x.gr64[x.rdi]):
+//     %1:x.gr64[x.rsi] = x.MOV64rr %vb:x.gr64
+//     x.JMP_1
+//     > ^right %s5, %1
+//   ^left(%s1:state, %left_value:x.rsi):
+//     %l:x.gr64[x.rax] = x.MOV64rr %left_value:x.gr64
+//     x.RET64
+//     > ^exit %s1, %l
+//   ^right(%s2:state, %right_value:x.rsi):
+//     %r:x.gr64[x.rax] = x.MOV64rr %right_value:x.gr64
+//     x.RET64
+//     > ^exit %s2, %r
+//   ^exit(%s3:state, %result:x.rax):
+// }
+// ```

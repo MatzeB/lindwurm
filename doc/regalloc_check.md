@@ -13,6 +13,13 @@ the allocated input. A standalone edge pass does the same. For the same
 function object the original snapshot remains authoritative even when
 individual operations, values or blocks have been replaced.
 
+An allocated snapshot records the source of a plain register copy in
+terms of its sole predecessor too, using the original incoming edge.
+If the copy moves there, check that source and keep checking the result
+as the same definition. One edge suffices because only a block ending
+in a jump can give up a copy, and the receiving block ends in a
+conditional or indirect branch.
+
 ## What the MIR verifier leaves open
 
 The verifier (doc/mir_verify.md) checks the allocated function on its own:

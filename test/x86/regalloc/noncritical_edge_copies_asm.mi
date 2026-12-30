@@ -1,4 +1,4 @@
-// RUN: --start-before=x86.regalloc.x86_allocate_registers --asm=full --check-regalloc
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --asm=full --check-regalloc --reparse-after=all
 // Edges out of a shared branch whose register homes conflict: allocation
 // refuses them unsplit, as their copies would run on both paths, so these
 // arrive split. The first exposed a reserved register, the second
