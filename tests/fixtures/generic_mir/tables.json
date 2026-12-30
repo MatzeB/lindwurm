@@ -1031,6 +1031,15 @@
    "operands_results": []
   },
   {
+   "constant": "I_SMulHigh",
+   "name": "smul_high",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "MIOperationProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
    "constant": "I_AddCarry",
    "name": "add_carry",
    "namespace": "generic",
@@ -3387,7 +3396,7 @@
  ],
  "sources": {
   "isel/generic_ops.py": "21f13fcdba196412e329cb561fc3e5bec289207b8d69a41043e8c7c2c3210aed",
-  "isel/generic_ext_ops.py": "7ebe245df3f0878cf3379d41674c764ffd9304e6b90d0086f6bcbfee5c6eda1e",
+  "isel/generic_ext_ops.py": "a4a55f4b921f4695fecc9fe400faa3ee0097e1b6202503d7af007aa09729e747",
   "isel/generic_symbols.py": "1be66a0f1391d7bb3d19f5109a775d65ef864af9c20d08d883deae60a9b7d3f5",
   "x86/dialect.py": "c1c6051d264ea9496e7242b734d0db0b58b172bb795b4b23d5aeb4fe0cd72b7c",
   "mir/arbitrary.py": "9f04acf5ef151a73a09113181741719934c8284de0ceb6b3bfd61060d7aff715",

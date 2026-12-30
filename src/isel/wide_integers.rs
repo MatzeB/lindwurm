@@ -999,12 +999,30 @@ fn i128_unsigned_product<X>(
     Ok((product, overflow))
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct WideIntegerPolicy {
+    pub carry_operations: bool,
+    /// The target can select the high half of a signed limb product.
+    pub signed_high: bool,
+}
+
+fn sign_copy<X>(cx: &RewriteContext<'_, X>, high: ValueId, low: ValueId) -> bool {
+    let ValueProducer::Operation(op) = cx.context.value(high).owner else {
+        return false;
+    };
+    if cx.context.opcode(op) != GenericOp::Ashr.id() {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, op);
+    inputs[0] == low && matchers::int_constant(cx.context, inputs[1]) == Some(&BigInt::from(63))
+}
+
 fn multiply<X>(
     cx: &mut RewriteContext<'_, X>,
     operation: OperationId,
     lhs: ValueId,
     rhs: ValueId,
-    carry_operations: bool,
+    policy: WideIntegerPolicy,
 ) -> R<ValueId> {
     let result = cx.result(operation);
     let LlvmType::Integer(bits) = cx.value_type(result) else {
@@ -1012,7 +1030,7 @@ fn multiply<X>(
     };
     let (l, r) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
     if limbs(bits) > 2 {
-        return multiply_words(cx, operation, &l, &r, carry_operations);
+        return multiply_words(cx, operation, &l, &r, policy.carry_operations);
     }
     let (lo, hi, rlo, rhi) = (l[0], l[1], r[0], r[1]);
     let low = cx.build_value(
@@ -1022,6 +1040,16 @@ fn multiply<X>(
         &[lo, rlo],
         crate::mir::generic::BinOp::new(),
     );
+    if policy.signed_high && sign_copy(cx, hi, lo) && sign_copy(cx, rhi, rlo) {
+        let high = cx.build_value(
+            cx.block_of(operation),
+            GenericOp::SmulHigh,
+            &I64,
+            &[lo, rlo],
+            Plain,
+        );
+        return join(cx, operation, vec![low, high]);
+    }
     // Only the low 128 bits matter: the high*high product falls outside.
     let high = cx.build_value(
         cx.block_of(operation),
@@ -1842,9 +1870,10 @@ fn boundary_limbs<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> usiz
 fn rewrite<X>(
     cx: &mut RewriteContext<'_, X>,
     operation: OperationId,
-    carry_operations: bool,
+    policy: WideIntegerPolicy,
     parallel_loads: bool,
 ) -> R<()> {
+    let carry_operations = policy.carry_operations;
     use GenericOp::*;
     let name = opcode_of(cx, operation);
     let inputs = matchers::data_inputs(cx.context, operation);
@@ -1902,7 +1931,7 @@ fn rewrite<X>(
         }
         And | Or | Xor => bitwise(cx, operation, inputs[0], inputs[1])?,
         Add | Sub => add_sub(cx, operation, inputs[0], inputs[1], carry_operations)?,
-        Mul => multiply(cx, operation, inputs[0], inputs[1], carry_operations)?,
+        Mul => multiply(cx, operation, inputs[0], inputs[1], policy)?,
         Shl | Lshr | Ashr => shift(cx, operation, inputs[0], inputs[1])?,
         Icmp => {
             if accumulate_comparison(cx, operation, inputs[0], inputs[1], carry_operations)? {
@@ -2048,7 +2077,7 @@ fn rewrite<X>(
 /// the same state.
 pub fn lower_wide_integers<X>(
     cx: &mut RewriteContext<'_, X>,
-    carry_operations: bool,
+    policy: WideIntegerPolicy,
     parallel_loads: bool,
 ) -> R<bool> {
     super::phases::GenericPhase::WideIntegersLowered.enter(cx.function)?;
@@ -2079,7 +2108,7 @@ pub fn lower_wide_integers<X>(
     let existing: HashSet<OperationId> = operations.into_iter().collect();
     for operation in wide {
         if cx.context.is_live(operation) {
-            rewrite(cx, operation, carry_operations, parallel_loads)?;
+            rewrite(cx, operation, policy, parallel_loads)?;
         }
     }
     // A producer need not precede its consumer in unscheduled MIR. Resolve extractions after

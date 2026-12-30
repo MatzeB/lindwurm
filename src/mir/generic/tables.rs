@@ -92,6 +92,7 @@ pub enum GenericOp {
     JoinIntegers,
     ExtractInteger,
     UmulHigh,
+    SmulHigh,
     AddCarry,
     SubBorrow,
     WideCompare,
@@ -104,7 +105,7 @@ pub enum GenericOp {
     AbnormalDispatch,
     FrameSetup,
 }
-pub const GENERIC_OP_COUNT: usize = 97;
+pub const GENERIC_OP_COUNT: usize = 98;
 
 /// Which record of `GenericProps` an opcode carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1228,6 +1229,17 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
     GenericInfo {
         op: GenericOp::UmulHigh,
         spelling: "umul_high",
+        traits: &[],
+        props: PropsKind::Plain,
+        control_flow: ControlFlow::None,
+        allowed_flags: 0,
+        predicates: PredicateSet::None,
+        state_slots: &[],
+        trailing_state: None,
+    },
+    GenericInfo {
+        op: GenericOp::SmulHigh,
+        spelling: "smul_high",
         traits: &[],
         props: PropsKind::Plain,
         control_flow: ControlFlow::None,

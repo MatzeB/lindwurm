@@ -667,6 +667,31 @@ fn expand_ptrmask(
     )))
 }
 
+fn overflow_pair(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    narrow: ValueId,
+    overflow: ValueId,
+) -> ValueId {
+    let block = cx.block_of(operation);
+    let pair_type = cx.value_type(cx.result(operation));
+    let poison = build_poison(cx.context, cx.function, &pair_type);
+    let pair = cx.build_value(
+        block,
+        GenericOp::InsertValue,
+        &pair_type,
+        &[poison, narrow],
+        Indices::new(vec![0]),
+    );
+    cx.build_value(
+        block,
+        GenericOp::InsertValue,
+        &pair_type,
+        &[pair, overflow],
+        Indices::new(vec![1]),
+    )
+}
+
 /// `llvm.{kind}.with.overflow.{width}`: the i128 forms with carry operations, a narrow `umul`
 /// with a wider product (Python's `_expand_overflow`).
 fn expand_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
@@ -699,13 +724,11 @@ fn expand_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
     let result = cx.result(operation);
     let mut extracts = Vec::new();
     for &using in cx.context.value(result).uses() {
-        let crate::ir::OperandOwner::Operation(reader) = cx.context.operand(using).owner else {
-            return false;
-        };
-        if cx.context.opcode(reader) != GenericOp::ExtractValue.id() {
-            return false;
+        if let crate::ir::OperandOwner::Operation(reader) = cx.context.operand(using).owner
+            && cx.context.opcode(reader) == GenericOp::ExtractValue.id()
+        {
+            extracts.push(reader);
         }
-        extracts.push(reader);
     }
     let arguments = cx.call_arguments(operation);
     let [mut first, mut second] = arguments[..] else {
@@ -748,6 +771,11 @@ fn expand_overflow(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
             extract,
             if index == 0 { product } else { overflow },
         );
+    }
+    // A return, call or other reader of the whole struct needs both parts.
+    if !cx.context.value(result).uses().is_empty() {
+        let pair = overflow_pair(cx, operation, product, overflow);
+        cx.context.replace_uses_with(result, Some(pair));
     }
     replace_pure(cx.context, operation, product);
     true
@@ -1814,21 +1842,7 @@ fn widen_overflow_arithmetic(
     };
     let (narrow, overflow) =
         narrow_overflow_result(cx, block, &ty, result, carrier_overflow, extend);
-    let poison = build_poison(cx.context, cx.function, &pair_type);
-    let pair = cx.build_value(
-        block,
-        GenericOp::InsertValue,
-        &pair_type,
-        &[poison, narrow],
-        Indices::new(vec![0]),
-    );
-    let pair = cx.build_value(
-        block,
-        GenericOp::InsertValue,
-        &pair_type,
-        &[pair, overflow],
-        Indices::new(vec![1]),
-    );
+    let pair = overflow_pair(cx, operation, narrow, overflow);
     let input = crate::mir::state::input_state(cx.context, operation);
     let results = cx.context.operation(operation).results().to_vec();
     for result in results {

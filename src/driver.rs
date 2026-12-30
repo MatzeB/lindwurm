@@ -1918,8 +1918,15 @@ fn run_stage(
             let mut cx =
                 crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
                     .with_layout(layout);
-            crate::isel::wide_integers::lower_wide_integers(&mut cx, true, true)
-                .map_err(Message)?;
+            crate::isel::wide_integers::lower_wide_integers(
+                &mut cx,
+                crate::isel::wide_integers::WideIntegerPolicy {
+                    carry_operations: true,
+                    signed_high: false,
+                },
+                true,
+            )
+            .map_err(Message)?;
         }
         "x86.isel.lower_selects.lower_x86_selects" => {
             crate::x86::branch_conditions::lower_x86_selects(module, function).map_err(Message)?;

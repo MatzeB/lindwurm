@@ -746,7 +746,9 @@ pub fn generic_type_errors(c: &Context, operation: OperationId, op: GenericOp) -
     let e = &mut errors;
     match op {
         Add | Sub | Mul | Udiv | Sdiv | Urem | Srem | Shl | Lshr | Ashr | And | Or | Xor
-        | UmulHigh | Fadd | Fsub | Fmul | Fdiv | Frem => check_binary(c, operation, op, e),
+        | UmulHigh | SmulHigh | Fadd | Fsub | Fmul | Fdiv | Frem => {
+            check_binary(c, operation, op, e)
+        }
         Fneg | Freeze | Bswap => check_unary(c, operation, e),
         Select => check_select(c, operation, e),
         Icmp | Fcmp => check_compare(c, operation, e),
