@@ -217,6 +217,9 @@ A pointer to integer cast keeps the low bits of the address. Converting
 an integer back to a pointer zero extends to 64 bits, including after
 a cast that kept only the low 32 bits without writing W.
 
+Expand `llvm.load.relative` with the shared rule. Load a signed 32-bit
+displacement at the indexed address and add it to the original base.
+
 Use the generic GEP rewrite to expose byte offsets. A displacement is
 unsigned in units of the access size when it fits twelve bits, otherwise
 signed in bytes when it fits nine. Larger constants need a separate add.

@@ -17,7 +17,7 @@ from isel.expand import (
     expand_minmax,
 )
 from isel.generic_build import build_constant
-from isel.generic_rewrite import R_GEP, GenericRewriteContext
+from isel.generic_rewrite import R_GEP, R_RELATIVE_LOAD, GenericRewriteContext
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
@@ -82,7 +82,7 @@ def _constant_expression(ctx: GenericRewriteContext, op: Operation) -> bool:
 
 
 R_CONSTANT_EXPRESSION = RewriteRule(_constant_expression, operations=(ops.I_Constant,))
-_ADDRESSES = rewrites_of(R_CONSTANT_EXPRESSION, R_GEP)
+_ADDRESSES = rewrites_of(R_CONSTANT_EXPRESSION, R_GEP, R_RELATIVE_LOAD)
 
 
 def lower_aarch64_addresses(function: MIFunction) -> None:
