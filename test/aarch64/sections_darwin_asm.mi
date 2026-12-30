@@ -1,0 +1,127 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@a = global i32 7, section "__DATA,__number", align 8
+@b = global i32 0, section "__DATA,__zero,zerofill", align 4
+@c = global i64 0, section "__DATA,__plain", align 8
+@d = global i8 0, section "__DATA,__bss", align 1
+@e = global i8 0, align 1
+@local = internal global i64 0, align 16
+@private = private global i8 0
+@weak = weak global i64 0
+@f = constant i64 123, section "__DATA,__num,regular,no_dead_strip"
+@g = thread_local global i64 0, section "__DATA,__xt,thread_local_zerofill"
+@h = thread_local global i64 23, section "__DATA,__xtd,thread_local_regular"
+@llvm.global_ctors = appending global [1 x {i32,ptr,ptr}] [{i32,ptr,ptr} {i32 22,ptr @fn,ptr null}]
+declare internal void @fn() section "__TEXT,__StaticInit,regular,pure_instructions" align 32
+declare void @x() section "__CUSTOM,__things"
+declare void @y()
+}
+g = import generic
+func @fn {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .section	__TEXT,__StaticInit,regular,pure_instructions
+// .p2align	5
+// _fn:
+// 	.cfi_startproc
+// 	ret
+// 	.cfi_endproc
+// ```
+func @x {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .section	__CUSTOM,__things
+// .globl	_x
+// .p2align	2
+// _x:
+// 	.cfi_startproc
+// 	ret
+// 	.cfi_endproc
+// ```
+func @y {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	_y
+// .p2align	2
+// _y:
+// 	.cfi_startproc
+// 	ret
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	__DATA,__number
+// .p2align	3
+// .globl	_a
+// _a:
+// 	.long	7
+// .section	__DATA,__zero,zerofill
+// .p2align	2
+// .globl	_b
+// _b:
+// 	.zero	4
+// .section	__DATA,__plain
+// .p2align	3
+// .globl	_c
+// _c:
+// 	.zero	8
+// .section	__DATA,__bss,zerofill
+// .globl	_d
+// _d:
+// 	.zero	1
+// .globl	_e
+// .zerofill __DATA,__common,_e,1,0
+// .zerofill __DATA,__bss,_local,8,4
+// .zerofill __DATA,__bss,lprivate,1,0
+// .data
+// .p2align	3
+// .globl	_weak
+// .weak_definition	_weak
+// _weak:
+// 	.zero	8
+// .section	__DATA,__num,regular,no_dead_strip
+// .p2align	3
+// .globl	_f
+// _f:
+// 	.quad	123
+// .section	__DATA,__xt,thread_local_zerofill
+// .p2align	3
+// _g$tlv$init:
+// 	.zero	8
+// .section	__DATA,__thread_vars,thread_local_variables
+// .p2align	3
+// .globl	_g
+// _g:
+// 	.quad	__tlv_bootstrap
+// 	.quad	0
+// 	.quad	_g$tlv$init
+// .section	__DATA,__xtd,thread_local_regular
+// .p2align	3
+// _h$tlv$init:
+// 	.quad	23
+// .section	__DATA,__thread_vars,thread_local_variables
+// .p2align	3
+// .globl	_h
+// _h:
+// 	.quad	__tlv_bootstrap
+// 	.quad	0
+// 	.quad	_h$tlv$init
+// .section	__DATA,__mod_init_func,mod_init_funcs
+// .p2align	3
+// 	.quad	_fn
+// .subsections_via_symbols
+// ```

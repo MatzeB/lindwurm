@@ -104,6 +104,7 @@ from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 from mir.block_address import constant_block_address_symbol
+from passes.refusal import RefusedInputError
 
 from .elf_sections import ELFSections, SectionKind
 from .format import (
@@ -116,6 +117,7 @@ from .format import (
     quoted,
     symbol_directives,
 )
+from .macho import macho_section
 
 # Constants that are all zero whatever their type.
 _ZEROS = (ConstantAggregateZero, ConstantPointerNull, UndefValue)
@@ -571,6 +573,8 @@ def _section(global_variable: GlobalVariable, format: AssemblyFormat) -> str:
     )
     explicit = global_variable.section
     if explicit is not None:
+        if format.syntax.macho_sections:
+            return macho_section(explicit)
         name = explicit.decode(errors="surrogateescape")
         if not format.comdat_groups:
             return f".section\t{name}"
@@ -622,7 +626,7 @@ def _partitioned_data_kind(
 ) -> SectionKind:
     initializer = value.operands[0]
     if value.thread_local_mode is not None:
-        if not nozero_bss and _thread_local_bss(value):
+        if not nozero_bss and _suitable_for_bss(value):
             return SectionKind(".tbss", "awT", "nobits")
         return SectionKind(".tdata", "awT")
     if not value.constant:
@@ -750,7 +754,7 @@ def _partitioned_data_section(
     )
 
 
-def _thread_local_bss(global_variable: GlobalVariable) -> bool:
+def _suitable_for_bss(global_variable: GlobalVariable) -> bool:
     """Whether the variable's image is all zeros and can be left out of the
     object, as LLVM's isSuitableForBSS(): not for a constant or one with a
     section of its own."""
@@ -762,7 +766,7 @@ def _thread_local_bss(global_variable: GlobalVariable) -> bool:
 
 
 def _elf_thread_local_section(global_variable: GlobalVariable) -> str:
-    bss = _thread_local_bss(global_variable)
+    bss = _suitable_for_bss(global_variable)
     type = "nobits" if bss else "progbits"
     explicit = global_variable.section
     name = (
@@ -863,13 +867,16 @@ def _emit_thread_local(
         assert writer.written == size
         out.write(format.object_size.format(name=symbol, size=size))
         return
-    if global_variable.section is not None:
+    if global_variable.section is not None and not format.syntax.macho_sections:
         raise ValueError(f"Thread-local {global_variable.name} with a section")
     image = symbol[:-1] + '$tlv$init"' if symbol.endswith('"') else symbol + "$tlv$init"
-    if _thread_local_bss(global_variable):
+    if _suitable_for_bss(global_variable):
         out.write(f".tbss\t{image}, {size}, {alignment.bit_length() - 1}\n")
     else:
-        out.write(".section\t__DATA,__thread_data,thread_local_regular\n")
+        if global_variable.section is not None:
+            out.write(macho_section(global_variable.section) + "\n")
+        else:
+            out.write(".section\t__DATA,__thread_data,thread_local_regular\n")
         if alignment > 1:
             out.write(f".p2align\t{alignment.bit_length() - 1}\n")
         out.write(f"{image}:\n")
@@ -905,6 +912,8 @@ def _emit_global(
         return
     writer = _DataWriter(out, layout, symbol_names, format, block_labels)
     if linkage is Linkage.APPENDING:
+        if name == "llvm.global_dtors" and format.syntax.macho_sections:
+            raise RefusedInputError("unsupported llvm.global_dtors on Mach-O")
         if name in ("llvm.global_ctors", "llvm.global_dtors"):
             _emit_structors(out, global_variable, writer, format, declared, use_ctors)
             return
@@ -945,6 +954,18 @@ def _emit_global(
             out.write(f".comm\t{symbol},{size},{alignment}\n")
         return
 
+    if (
+        format.syntax.macho_sections
+        and linkage in (Linkage.EXTERNAL, Linkage.INTERNAL, Linkage.PRIVATE)
+        and _suitable_for_bss(global_variable)
+    ):
+        bss = "__common" if linkage is Linkage.EXTERNAL else "__bss"
+        out.write(
+            symbol_directives(format, symbol, linkage, global_variable.visibility)
+        )
+        exponent = alignment.bit_length() - 1
+        out.write(f".zerofill __DATA,{bss},{symbol},{max(1, size)},{exponent}\n")
+        return
     section = (
         _section(global_variable, format)
         if sections is None

@@ -31,6 +31,7 @@ from asm_emit.lsda import (
     write_lsda,
     write_module_exception_data,
 )
+from asm_emit.macho import macho_section
 from debuginfo.builder import DebugFunction
 from debuginfo.module import ModuleDebug
 from ir.ir import Block, Operation
@@ -466,7 +467,8 @@ def aarch64_emit_function(
             f"@{function.name}: AArch64 emission needs allocation and layout"
         )
     if decl is not None and (
-        decl.section or (decl.comdat and not format.comdat_groups)
+        (decl.section and format.object_format is not ObjectFormat.MACHO)
+        or (decl.comdat and not format.comdat_groups)
     ):
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 section or comdat"
@@ -480,7 +482,9 @@ def aarch64_emit_function(
         block: (format.private_label(f"JTI{function_number}_{n}"), table)
         for n, (block, table) in enumerate(jump_tables(function))
     }
-    text_section = ".text"
+    text_section = (
+        macho_section(decl.section) if decl is not None and decl.section else ".text"
+    )
     table_section = format.constant_section
     lsda_section = lsda.section
     if sections is not None and decl is not None:

@@ -75,6 +75,8 @@ class TargetSyntax:
     # The byte a function's alignment padding is filled with, or None for
     # the assembler's choice.
     code_fill: str | None = None
+    # Native Mach-O section types and zero-fill allocations.
+    macho_sections: bool = False
 
 
 # What GNU as and LLVM's assembler read for every target.

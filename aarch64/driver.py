@@ -55,7 +55,9 @@ if TYPE_CHECKING:
 
 ELF = ASSEMBLY_FORMATS[ObjectFormat.ELF].with_syntax(GENERIC_SYNTAX)
 MACHO = ASSEMBLY_FORMATS[ObjectFormat.MACHO].with_syntax(
-    TargetSyntax(GENERIC_SYNTAX.data_directives, private_global_prefix="l")
+    TargetSyntax(
+        GENERIC_SYNTAX.data_directives, private_global_prefix="l", macho_sections=True
+    )
 )
 
 

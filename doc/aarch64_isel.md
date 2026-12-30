@@ -970,6 +970,16 @@ weak definitions remain replaceable. Darwin permits the linker to hide
 a `linkonce_odr` copy with `unnamed_addr` or `local_unnamed_addr`, as in
 LLVM’s `canBeOmittedFromSymbolTable`. Mach-O has no COMDAT groups.
 
+## Darwin sections
+
+An explicit Mach-O section can name a function or a global (see
+doc/asm_emit.md). Clang puts C++ initializers in
+`__TEXT,__StaticInit,regular,pure_instructions`. Each function selects
+its own section, so ordinary code resumes in `__TEXT,__text` afterwards.
+Constructor pointers go into `__DATA,__mod_init_func`. Clang emits calls
+to register destructors on Darwin. Raw `llvm.global_dtors` is refused
+until the backend can synthesize those registrations.
+
 ## ELF section layout
 
 With `-function-sections`, use the shared text prefix from attributes

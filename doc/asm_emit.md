@@ -38,6 +38,16 @@ are weak definitions, and no destructor section. `.alt_entry` marks a symbol
 inside another one's atom, such as an alias of an offset into an object, so
 that the linker does not split there.
 
+With `TargetSyntax.macho_sections`, functions and globals use
+`macho_section()` for explicit Mach-O section specifications. It prints
+the segment and section, the type and attributes in assembler order and,
+for symbol stubs, the entry size. An explicit section takes precedence
+over zero fill. Without one, ordinary mutable zero definitions use
+`.zerofill` in `__DATA,__common` for external linkage or `__DATA,__bss`
+for local linkage. Weak definitions still need their own labels.
+An explicit TLS section names the image. Its descriptor stays in
+`__DATA,__thread_vars`.
+
 Names come from `global_symbol_names()`. Only private linkage takes the
 temporary label prefix, which keeps the symbol out of the object's symbol
 table; internal linkage keeps its name, made local by the absence of

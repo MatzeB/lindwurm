@@ -552,3 +552,18 @@ def test_cxx_fast_tls_refusals(body: str, message: str) -> None:
 def test_cxx_fast_tls_requires_darwin() -> None:
     with pytest.raises(RefusedInputError, match="cxx_fast_tlscc"):
         compile_leaf("define cxx_fast_tlscc ptr @f() { ret ptr null }")
+
+
+def test_darwin_raw_dtors(tmp_path: Path) -> None:
+    source = tmp_path / "dtors.ll"
+    source.write_text("""target triple = "arm64-apple-macosx14"
+@llvm.global_dtors = appending global [1 x {i32, ptr, ptr}]
+    [{i32, ptr, ptr} {i32 65535, ptr @finish, ptr null}]
+declare void @finish()
+""")
+    driver = Path(__file__).resolve().parents[2] / "cg_test.py"
+    result = subprocess.run(
+        [sys.executable, driver, source], capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert result.stderr.strip() == "error: unsupported llvm.global_dtors on Mach-O"

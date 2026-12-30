@@ -156,13 +156,8 @@ func @beyond {
 // .globl	_def
 // _def:
 // 	.long	123
-// .data
-// _under:
-// 	.zero	4
-// .data
-// .p2align	2
+// .zerofill __DATA,__bss,_under,4,0
 // .globl	_arr
-// _arr:
-// 	.zero	400
+// .zerofill __DATA,__common,_arr,400,2
 // .subsections_via_symbols
 // ```

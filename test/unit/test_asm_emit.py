@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from io import StringIO
 
+import pytest
+
 from asm_emit.data import emit_globals
 from asm_emit.format import (
     ELF,
@@ -14,8 +16,10 @@ from asm_emit.format import (
     begin_function,
     global_symbol_names,
 )
+from asm_emit.macho import macho_section
 from llvm_ir.linkage import Linkage
 from llvm_parse.parser import parse
+from passes.refusal import RefusedInputError
 
 _SOURCE = """
     target datalayout = "e-m:o-i64:64-i128:128-n32:64-S128"
@@ -80,3 +84,31 @@ def test_code_fill() -> None:
     syntax = TargetSyntax(GENERIC_SYNTAX.data_directives, code_fill="0x90")
     begin_function(filled, "f", Linkage.EXTERNAL, 16, ELF.with_syntax(syntax))
     assert ".p2align\t4, 0x90\n" in filled.getvalue()
+
+
+def test_macho_section_specifier() -> None:
+    assert macho_section(b"__DATA, __item, regular") == ".section\t__DATA,__item"
+    assert macho_section(b"__TEXT,__stubs,symbol_stubs,none,0xc") == (
+        ".section\t__TEXT,__stubs,symbol_stubs,none,12"
+    )
+    assert macho_section(b"__TEXT,__fn,regular,no_dead_strip + pure_instructions") == (
+        ".section\t__TEXT,__fn,regular,pure_instructions+no_dead_strip"
+    )
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        b"__TEXT",
+        b"__TEXT, ",
+        b"__TEXT,12345678901234567",
+        b"__TEXT,__s,invalid",
+        b"__TEXT,__s,regular,invalid",
+        b"__TEXT,__s,symbol_stubs",
+        b"__TEXT,__s,symbol_stubs,none,bad",
+        b"__TEXT,__s,regular,none,8",
+    ],
+)
+def test_invalid_macho_section(spec: bytes) -> None:
+    with pytest.raises(RefusedInputError, match="Mach-O"):
+        macho_section(spec)
