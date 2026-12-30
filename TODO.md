@@ -100,6 +100,17 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   such as a multiply still sees a value: fold `srem`/`urem` by ±1 in the
   generic simplification, for both targets (x86 output changes).
 
+- AArch64 placement hoists a division by a variable above its zero check,
+  since SDIV and UDIV do not trap; on Neoverse V2 one costs 5 to 12
+  cycles or more, so a speculated one is not free (aha's `divu` runs 2.65
+  million more than llc). Keep divisions behind their branches unless
+  the path runs them anyway.
+
+- The divisibility test against a nonzero constant `k` adds a bias
+  constant, where llc subtracts `k` from the dividend first (one SUB);
+  and `ule limit` where llc compares `ult` with the bias itself, which
+  shares one constant. Both are in the shared rule (x86 output changes).
+
 - Try AArch64 CCMP across blocks (doc/aarch64_isel.md). Measure cycles on
   hardware to weigh fewer mispredictions against speculative work.
 
