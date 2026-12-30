@@ -1778,22 +1778,20 @@ func @uinc {
 // ```output
 // uinc:
 // 	.cfi_startproc
-// 	mov	w2, wzr
-// 	ldr	w3, [x0]
-// 	mov	x4, x0
-// 	mov	w0, w3
+// 	ldr	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
 // .LBB106_1:
 // 	cmp	w0, w1
-// 	add	w3, w0, #1
-// 	csel	w3, w2, w3, hs
-// 	mov	w5, w0
-// 	casal	w5, w3, [x4]
-// 	cmp	w5, w0
+// 	csinc	w2, wzr, w0, hs
+// 	mov	w4, w0
+// 	casal	w4, w2, [x3]
+// 	cmp	w4, w0
 // 	b.eq	.LBB106_3
-// 	mov	w0, w5
+// 	mov	w0, w4
 // 	b	.LBB106_1
 // .LBB106_3:
-// 	mov	w0, w5
+// 	mov	w0, w4
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -1812,13 +1810,9 @@ func @udec {
 // 	mov	x0, x2
 // .LBB107_1:
 // 	cmp	x0, #0
+// 	ccmp	x0, x1, #2, ne
 // 	sub	x2, x0, #1
-// 	cset	w4, eq
-// 	cmp	x0, x1
-// 	cset	w5, hi
-// 	orr	w4, w4, w5
-// 	tst	w4, #0x1
-// 	csel	x2, x1, x2, ne
+// 	csel	x2, x1, x2, hi
 // 	mov	x4, x0
 // 	casa	x4, x2, [x3]
 // 	cmp	x4, x0
@@ -1870,22 +1864,21 @@ func @usub_sat {
 // ```output
 // usub_sat:
 // 	.cfi_startproc
-// 	mov	w2, wzr
-// 	ldr	w3, [x0]
-// 	mov	x4, x0
-// 	mov	w0, w3
+// 	ldr	w2, [x0]
+// 	mov	x3, x0
+// 	mov	w0, w2
 // .LBB109_1:
 // 	cmp	w0, w1
-// 	sub	w3, w0, w1
-// 	csel	w3, w3, w2, hs
-// 	mov	w5, w0
-// 	cas	w5, w3, [x4]
-// 	cmp	w5, w0
+// 	sub	w2, w0, w1
+// 	csel	w2, w2, wzr, hs
+// 	mov	w4, w0
+// 	cas	w4, w2, [x3]
+// 	cmp	w4, w0
 // 	b.eq	.LBB109_3
-// 	mov	w0, w5
+// 	mov	w0, w4
 // 	b	.LBB109_1
 // .LBB109_3:
-// 	mov	w0, w5
+// 	mov	w0, w4
 // 	ret
 // 	.cfi_endproc
 // ```
