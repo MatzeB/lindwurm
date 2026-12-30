@@ -67,7 +67,7 @@ class ConstraintParser[C]:
         """
         text = decode_keyword(raw, "inline asm constraint string")
         if "|" not in text:
-            return self._column(text)
+            return self._column(text.split(",") if text else [])
         entries = text.split(",")
         count = next(entry.count("|") + 1 for entry in entries if "|" in entry)
         columns: list[list[str]] = [[] for _ in range(count)]
@@ -89,7 +89,7 @@ class ConstraintParser[C]:
         errors: list[str] = []
         for column in columns:
             try:
-                candidate = self._column(",".join(column))
+                candidate = self._column(column)
                 cost = score(candidate)
                 if cost is None:
                     return candidate
@@ -115,11 +115,9 @@ class ConstraintParser[C]:
                 break
         return chosen
 
-    def _column(self, text: str) -> Constraints[C]:
+    def _column(self, entries: list[str]) -> Constraints[C]:
         result: Constraints[C] = Constraints()
-        if not text:
-            return result
-        for entry in text.split(","):
+        for entry in entries:
             if entry.startswith("~"):
                 if not (entry.startswith("~{") and entry.endswith("}")):
                     raise self.error(f"inline asm clobber {entry}")
