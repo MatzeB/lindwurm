@@ -247,8 +247,10 @@ def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
         return False
     name = op.props(ops.BuiltinCallProperties).callee_name
     typ = g.call_properties(op).function_type.return_type
+    if not isinstance(typ, IntegerType):
+        return False
     # Wider than a register: in limbs, which wide integer lowering takes.
-    wide = isinstance(typ, IntegerType) and typ.bits > 64
+    wide = typ.bits > 64
     if name.startswith(("llvm.fshl.", "llvm.fshr.")):
         if native_funnel(op) is not None:
             return False

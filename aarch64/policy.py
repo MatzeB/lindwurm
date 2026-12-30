@@ -13,6 +13,7 @@ from typing import NoReturn
 from llvm_ir.attributes import Attribute
 from llvm_ir.fact_attributes import FACT_FUNCTION_ATTRIBUTES
 from llvm_ir.function import Function
+from llvm_ir.instructions import CallBase
 from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.module import Module
 from llvm_ir.target import is_darwin
@@ -22,6 +23,7 @@ from passes.refusal import RefusedInputError
 
 from .gen import registers as r
 from .gen.features import CPU_FEATURES, IMPLIES
+from .instruction_lists import CRC32
 
 # Reserving X also keeps the overlapping W out of allocation. Keep FP
 # and the incoming return address intact for now. LLVM allocates LR.
@@ -217,6 +219,20 @@ def aarch64_policy(function: Function, *, static: bool = False) -> AArch64Policy
     """Read group attributes before those on the definition itself."""
     module = function._parent
     check_module_flags(module)
+    # Generic MIR reconstructs intrinsic attributes by name. Unknown target
+    # intrinsics can lose the attributes that justified an unordered call,
+    # so refuse them before transfer and its first state check.
+    for block in function.basic_blocks:
+        for op in block.instructions:
+            if not isinstance(op, CallBase):
+                continue
+            target = op.operands[CallBase.OP_target]
+            if isinstance(target, Function) and target.name:
+                name = target.name
+                if name.startswith("llvm.aarch64.") and name not in CRC32:
+                    raise RefusedInputError(
+                        f"@{function.name}: unsupported AArch64 intrinsic {name}"
+                    )
     return policy_from_attributes(
         (
             *(a for group in function.attribute_groups for a in group.attributes),

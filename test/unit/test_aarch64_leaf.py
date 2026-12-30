@@ -630,3 +630,30 @@ def test_crc_disabled() -> None:
   ret i32 %c
 }
 declare i32 @llvm.aarch64.crc32cw(i32, i32)""")
+
+
+def test_unknown_target_intrinsic_before_state_check() -> None:
+    with pytest.raises(
+        RefusedInputError,
+        match=r"@f: unsupported AArch64 intrinsic llvm.aarch64.sve.and.u.nxv16i8",
+    ):
+        compile_leaf("""define void @f() {
+  %v = call <vscale x 16 x i8> @llvm.aarch64.sve.and.u.nxv16i8(
+    <vscale x 16 x i1> zeroinitializer, <vscale x 16 x i8> zeroinitializer,
+    <vscale x 16 x i8> zeroinitializer)
+  ret void
+}
+declare <vscale x 16 x i8> @llvm.aarch64.sve.and.u.nxv16i8(
+  <vscale x 16 x i1>, <vscale x 16 x i8>, <vscale x 16 x i8>)
+  nounwind speculatable willreturn memory(none)""")
+
+
+def test_vector_minmax_skips_scalar_expansion() -> None:
+    with pytest.raises(RefusedInputError, match=r"@minimum: .*<2 x i32>"):
+        compile_leaf("""define void @minimum(ptr %p) {
+  %a = load <2 x i32>, ptr %p
+  %v = call <2 x i32> @llvm.smin.v2i32(<2 x i32> %a, <2 x i32> zeroinitializer)
+  store <2 x i32> %v, ptr %p
+  ret void
+}
+declare <2 x i32> @llvm.smin.v2i32(<2 x i32>, <2 x i32>)""")

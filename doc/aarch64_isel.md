@@ -337,6 +337,10 @@ TBNZ. Computed results stay disabled.
 
 ### Integer intrinsics
 
+Reject unknown llvm.aarch64 intrinsics before transfer. The generic
+verifier needs the intrinsic attributes to check the ordering of a call.
+Leave vector results to the type check before scalar legalization.
+
 With the crc feature, select the eight llvm.aarch64.crc32 intrinsics
 directly. The accumulator and result use W. Only the two doubleword
 forms read the data from X.
