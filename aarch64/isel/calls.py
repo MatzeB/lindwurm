@@ -3,7 +3,7 @@ and incoming stack arguments, the link register, return values."""
 
 from __future__ import annotations
 
-from ir.ir import Block, BlockEdge, Operation, Value
+from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import StackBlock
@@ -30,6 +30,7 @@ from mir.mioperation import (
     WriteRegister,
     add_mi_operand,
     new_mi_operation,
+    operand_constraints,
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import (
@@ -56,6 +57,7 @@ from ..gen.instructions import (
     I_XPACI,
     I_ADDXri,
     I_ADDXrs,
+    I_ORRWrs,
 )
 from ..instruction_lists import LOADS, STORES
 from ..operands import PageReference
@@ -73,6 +75,7 @@ from ..stack import (
 from ..thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
 from .context import (
     Context,
+    _call_extension,
     _extend,
     _holds_extension,
     _inputs,
@@ -215,7 +218,14 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
     call.add_result(FixedRegisterResult(r.R_LR))
     data = [result for result in op.results if result.type is not type_state]
     for result, reg in zip(data, ARGUMENT_REGISTERS, strict=False):
-        ctx.value_map[result] = call.add_result(boundary(ctx.source, result, reg))
+        selected = call.add_result(boundary(ctx.source, result, reg))
+        ctx.value_map[result] = selected
+        if (
+            not invoke
+            and _bits(result) < 32
+            and _call_extension(op, result) is not None
+        ):
+            ctx.trusted_results.append(selected)
     # Invokes restore the saved SP on both successor paths.
     if size and not invoke:
         _, after = adjust_call(ctx, op, after, size)
@@ -567,3 +577,47 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
                 continue
         isel_set_or_enqueue(ctx, edge.add_operand(), source)
     _keep_saves(ctx, edge, lr)
+
+
+def _reads_upper_half(value: Value) -> bool:
+    """Whether a selected read of `value`, directly or through the block
+    arguments it reaches, takes the whole X register."""
+    pending = [value]
+    seen = {value}
+    while pending:
+        current = pending.pop()
+        for use in current.uses:
+            if isinstance(use, BlockEdgeOperand):
+                argument = use.owner.dest.arguments[use.number]
+                if getattr(argument.type, "subregister_index", None) is None:
+                    return True
+                if argument not in seen:
+                    seen.add(argument)
+                    pending.append(argument)
+                continue
+            assert isinstance(use, OpOperand)
+            constraint = operand_constraints(use.owner)[use.number]
+            if (
+                isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))
+                and constraint.subregister_index is None
+            ):
+                return True
+    return False
+
+
+def clean_call_results(ctx: Context) -> None:
+    """Clear the upper half of each trusted narrow call result whose
+    selected reads need all of X: one W move after the call, which all its
+    readers take. Selection forwards such a result as a W value through
+    extensions, truncations and block arguments, so the question is asked
+    of the selected readers, once selection is complete."""
+    for value in ctx.trusted_results:
+        if not _reads_upper_half(value):
+            continue
+        uses = list(value.uses)
+        call = value.owner
+        assert isinstance(call, Operation)
+        ctx.block = call.block
+        clean = _instruction(ctx, I_ORRWrs, None, value, shift=0)
+        for use in uses:
+            use.set(clean)

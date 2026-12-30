@@ -335,7 +335,15 @@ bits, from what the AArch64 instruction of each operation leaves there.
 LDRB and LDRH clear the register unless a sole sext reader turns them into
 LDRSB or LDRSH; a truncation of a load that zero-extends at most its own
 width keeps that cleared register. Compares and right shifts clear it, and a constant
-narrower than a word is materialized masked to its source bits. Then
+narrower than a word is materialized masked to its source bits. A call
+result declared `zeroext` or `signext` arrives extended to 32 bits, as
+llc trusts it (AssertZext, AssertSext), but AAPCS64 leaves its high half
+open. Selection forwards the result as a W value through extensions,
+truncations and block arguments, so whether a read needs that half is
+asked of the selected readers once selection is done
+(`clean_call_results()`): where one reads all of X, directly or through
+the block arguments the result reaches, one W move after the call
+clears it for all of them. Then
 AND, ORR, EOR, CSEL and the extensions follow by their formula on whole
 registers, and block arguments meet their edges, solved from the top.
 An operand constant counts by what both its signed and its masked form

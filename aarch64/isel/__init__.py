@@ -157,6 +157,7 @@ from .calls import (
     _va_arg,
     _va_copy,
     _va_start,
+    clean_call_results,
     trap_immediate,
 )
 from .conditions import _boolean, _branch, _select, _wide_boolean
@@ -741,6 +742,7 @@ def aarch64_select_instructions(
             ctx.value_map[value] = result
         assert isinstance(result, Value)
         item.operand.set(result)
+    clean_call_results(ctx)
     assert source.module is not None
     for asm in ctx.asm_gotos:
         if len(asm.results) > 1:

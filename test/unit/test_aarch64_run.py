@@ -189,6 +189,15 @@ def test_tail_marker_frames(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_dirty_results(tmp_path: Path) -> None:
+    """Results declared zeroext or signext from callees that leave bits
+    above 31 set, as AAPCS64 allows, read as whole X registers after
+    forwarding through extensions, selects and block arguments, give
+    llc's values."""
+    _against_llc(tmp_path, "dirty_results")
+
+
+@needs_tools
 def test_jump_table_range(tmp_path: Path) -> None:
     """The entry of a jump table in a loop is loaded only below the range
     check: a value far beyond the table takes the default, not a fault."""

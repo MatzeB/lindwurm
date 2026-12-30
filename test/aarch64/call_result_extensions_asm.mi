@@ -1,0 +1,293 @@
+// RUN: --start-after=llvm2mir --asm=body --check-regalloc --verify-each --reparse-after=all
+// Results a callee declares zeroext or signext arrive extended to 32 bits,
+// with the upper half of X unknown: a read of all of X clears it.
+target triple = "arm64-apple-macosx14.0.0"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare zeroext i8 @zero_char()
+declare signext i8 @sign_char()
+declare zeroext i16 @zero_short(i32)
+declare signext i16 @sign_short()
+declare zeroext i1 @zero_bool()
+declare i8 @plain_char()
+declare i32 @zero_char_word()
+declare i32 @sign_char_word()
+declare i32 @sign_short_word()
+declare i32 @zero_bool_word()
+declare i32 @plain_char_word()
+declare i64 @zero_short_doubleword()
+declare i64 @sign_char_doubleword()
+declare i64 @joined_doubleword(i1)
+declare i32 @joined_word(i1)
+}
+g = import generic
+func @zero_char_word {
+  ^entry(%0:state):
+    %zero_char:llvm<ptr> = g.global [@zero_char]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 ()">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false))] %zero_char, %0
+    %w:llvm<i32> = g.zext %r
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<i32> = g.add %w, %2
+    g.return
+    > ^exit %1, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _zero_char_word:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_zero_char
+// 	add	w0, w0, #1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sign_char_word {
+  ^entry(%0:state):
+    %sign_char:llvm<ptr> = g.global [@sign_char]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 ()">, return_attributes=(Attribute(name="signext", argument=null, is_string=false))] %sign_char, %0
+    %w:llvm<i32> = g.sext %r
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<i32> = g.add %w, %2
+    g.return
+    > ^exit %1, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _sign_char_word:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_sign_char
+// 	add	w0, w0, #1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sign_short_word {
+  ^entry(%0:state):
+    %sign_short:llvm<ptr> = g.global [@sign_short]
+    %r:llvm<i16>, %1:state = g.call [function_type=llvm<"i16 ()">, return_attributes=(Attribute(name="signext", argument=null, is_string=false))] %sign_short, %0
+    %w:llvm<i32> = g.sext %r
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<i32> = g.add %w, %2
+    g.return
+    > ^exit %1, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _sign_short_word:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_sign_short
+// 	add	w0, w0, #1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zero_bool_word {
+  ^entry(%0:state):
+    %zero_bool:llvm<ptr> = g.global [@zero_bool]
+    %r:llvm<i1>, %1:state = g.call [function_type=llvm<"i1 ()">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false))] %zero_bool, %0
+    %w:llvm<i32> = g.zext %r
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<i32> = g.add %w, %2
+    g.return
+    > ^exit %1, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _zero_bool_word:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_zero_bool
+// 	add	w0, w0, #1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @plain_char_word {
+  ^entry(%0:state):
+    %plain_char:llvm<ptr> = g.global [@plain_char]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 ()">] %plain_char, %0
+    %w:llvm<i32> = g.zext %r
+    %2:llvm<i32> = g.iconst [1]
+    %s:llvm<i32> = g.add %w, %2
+    g.return
+    > ^exit %1, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// _plain_char_word:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_plain_char
+// 	and	w0, w0, #0xff
+// 	add	w0, w0, #1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zero_short_doubleword {
+  ^entry(%0:state):
+    %zero_short:llvm<ptr> = g.global [@zero_short]
+    %1:llvm<i32> = g.iconst [0]
+    %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (i32)">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false))] %zero_short, %1, %0
+    %w:llvm<i64> = g.zext %r
+    %3:llvm<i64> = g.iconst [1]
+    %s:llvm<i64> = g.add %w, %3
+    g.return
+    > ^exit %2, %s
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// _zero_short_doubleword:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	mov	w0, wzr
+// 	bl	_zero_short
+// 	mov	w0, w0
+// 	add	x0, x0, #1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sign_char_doubleword {
+  ^entry(%0:state):
+    %sign_char:llvm<ptr> = g.global [@sign_char]
+    %r:llvm<i8>, %1:state = g.call [function_type=llvm<"i8 ()">, return_attributes=(Attribute(name="signext", argument=null, is_string=false))] %sign_char, %0
+    %w:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// _sign_char_doubleword:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	_sign_char
+// 	mov	w0, w0
+// 	sbfm	x0, x0, #0, #7
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @joined_doubleword {
+  ^entry(%0:state, %c:llvm<i1>):
+    %zero_short:llvm<ptr> = g.global [@zero_short]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    %x:llvm<i16>, %5:state = g.call [function_type=llvm<"i16 (i32)">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false))] %zero_short, %1, %4
+    g.br
+    > ^m %5, %x
+  ^b(%6:state):
+    %y:llvm<i16>, %7:state = g.call [function_type=llvm<"i16 (i32)">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false))] %zero_short, %2, %6
+    g.br
+    > ^m %7, %y
+  ^m(%8:state, %p:llvm<i16>):
+    %w:llvm<i64> = g.zext %p
+    %s:llvm<i64> = g.add %w, %3
+    g.return
+    > ^exit %8, %s
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// _joined_doubleword:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	tbz	w0, #0, LBB7_2
+// 	movz	w0, #1
+// 	bl	_zero_short
+// 	mov	w0, w0
+// 	b	LBB7_3
+// LBB7_2:
+// 	movz	w0, #2
+// 	bl	_zero_short
+// 	mov	w0, w0
+// LBB7_3:
+// 	add	x0, x0, #3
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @joined_word {
+  ^entry(%0:state, %c:llvm<i1>):
+    %zero_short:llvm<ptr> = g.global [@zero_short]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    %x:llvm<i16>, %5:state = g.call [function_type=llvm<"i16 (i32)">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false))] %zero_short, %1, %4
+    g.br
+    > ^m %5, %x
+  ^b(%6:state):
+    %y:llvm<i16>, %7:state = g.call [function_type=llvm<"i16 (i32)">, return_attributes=(Attribute(name="zeroext", argument=null, is_string=false))] %zero_short, %2, %6
+    g.br
+    > ^m %7, %y
+  ^m(%8:state, %p:llvm<i16>):
+    %w:llvm<i32> = g.zext %p
+    %s:llvm<i32> = g.add %w, %3
+    g.return
+    > ^exit %8, %s
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// _joined_word:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	tbz	w0, #0, LBB8_2
+// 	movz	w0, #1
+// 	bl	_zero_short
+// 	b	LBB8_3
+// LBB8_2:
+// 	movz	w0, #2
+// 	bl	_zero_short
+// LBB8_3:
+// 	add	w0, w0, #3
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```

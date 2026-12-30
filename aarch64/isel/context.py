@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from graph.dominance import DominatorTree
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import matchers as g
+from isel.call_signature import call_return_attributes
 from isel.carrier_extensions import carrier_extensions
 from isel.carry_chain import CARRY_OPERATIONS
 from isel.dynamic_stack import StackAccess
@@ -21,6 +22,7 @@ from isel.generic_ext_ops import (
 from isel.generic_ops import (
     I_And,
     I_AShr,
+    I_Call,
     I_ICmp,
     I_IConst,
     I_Load,
@@ -105,6 +107,9 @@ class Context(ISelContext):
     after_saves: Value | None = field(default=None, repr=False)
     # The call each returning source block jumps to (tail_calls.py).
     tail_calls: dict[Block, Operation] = field(default_factory=dict, repr=False)
+    # Narrow call results trusted as extended to 32 bits, with the upper
+    # half of X unknown (`_call_extension()`, calls.clean_call_results()).
+    trusted_results: list[Value] = field(default_factory=list, repr=False)
     # The Linux va_list tops, each paired with its negative initial offset.
     varargs: tuple[tuple[Value | None, int], ...] = field(default=(), repr=False)
     # The slot of each alloca, made once for its address and its markers.
@@ -134,6 +139,8 @@ def _produced(op: Operation) -> Extension | None:
     if op.name is I_Load:
         return _load_extension(op)
     value = op.results[0]
+    if op.name is I_Call:
+        return _call_extension(op, value)
     if op.name is I_IConst and _bits(value) < 32:
         # `_constant` masks a constant narrower than a word to its source
         # bits, where `value_extension()` assumes the signed value.
@@ -150,6 +157,22 @@ def _produced(op: Operation) -> Extension | None:
         # cleared it above the source bits.
         return Extension(ExtensionKind.ZERO, g.integer_bits(value), _width(value))
     return None
+
+
+def _call_extension(op: Operation, value: Value) -> Extension | None:
+    """A narrow result its callee extends, as `zeroext` or `signext`
+    declares, to 32 bits: LLVM trusts the attribute the same way
+    (AssertZext, AssertSext). AAPCS64 leaves the upper half of X open, and
+    selection may forward the result anywhere a W value goes:
+    `clean_call_results()` clears it where a selected read needs it."""
+    names = {a.name for a in call_return_attributes(op) if not a.is_string}
+    if "zeroext" in names:
+        kind = ExtensionKind.ZERO
+    elif "signext" in names:
+        kind = ExtensionKind.SIGN
+    else:
+        return None
+    return Extension(kind, g.integer_bits(value), min(32, _width(value)))
 
 
 def _zero_loaded(value: Value, bits: int) -> bool:
