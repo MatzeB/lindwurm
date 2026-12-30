@@ -5,6 +5,73 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Making room for values live across loop calls
+
+35a224666 took Python 827fcc289 ahead of the pin. ff9fcf7b2 skips
+demand in a register bank when no register survives the calls in the
+loop. A scratch build computed both lists of evictions at each entry
+in the Haswell sweep. All 17,811 victims agreed in order across 93,216
+entries with demand. The shortcut removed 93,216 bank visits. No
+candidate cost was negative zero. There was no need for a second
+shortcut based on pressure.
+
+Compared with 464b0386b, the table counts instructions, register
+copies, explicit stack reads and writes, and assembled bytes in
+changed functions. The hot rows count just their loop blocks with
+both block and header frequency at least one visit per function
+entry. Each block counts once. These are static estimates, including
+RSP references and RBP references in functions that set a frame
+pointer, excluding address calculations, prefetch and padding NOPs.
+A read-modify-write counts both ways. Bytes include instruction
+relaxation and padding within the measured ranges.
+
+| Mode | Scope | Functions | Instructions Δ | Copies Δ | Reads Δ | Writes Δ | Bytes Δ |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Haswell / Zen 4 | Functions | 8003 | -7,629 | +4,234 | -9,600 | -1,624 | -60,680 |
+| Haswell / Zen 4 | Hot loops | 7558 | -4,161 | +1,286 | -2,629 | -2,100 | -25,627 |
+| default | Functions | 8014 | -7,576 | +4,231 | -9,553 | -1,582 | -60,165 |
+| default | Hot loops | 7569 | -4,151 | +1,302 | -2,619 | -2,103 | -26,802 |
+| static | Functions | 8279 | -7,531 | +4,317 | -9,888 | -1,614 | -60,296 |
+| static | Hot loops | 7834 | -4,164 | +1,254 | -2,693 | -2,156 | -28,870 |
+
+All 14,476 inputs in each mode matched the direct port after the bank
+shortcut, including errors. Python with the four earlier fixes and
+827fcc289 matched all 3,117 distinct pairs of old and new function bodies
+on Haswell tuned for Zen 4 (1,418 grouped runs), and 150 random pairs
+each in default and static modes. The filtered and full Rust bodies
+agreed on 50 files. Whole-file comparisons also matched on 200 changed
+Haswell inputs under 300 kB and 50 changed files in each other mode.
+An independent check of disassembled code and unwind information passed
+on 24 changed functions.
+
+The extra copies often replace memory traffic. For example,
+`atari_atari_attack_callback` (e36400e4) gained 29 loop copies but
+lost 17 reads and 13 writes. Other functions lost on both measures.
+In `estimate_probability` (ce35f735) most extra moves came in one
+loop, while an inner loop gained three loads and a store. Several
+repeated paths in `df_analyse_1` (e5bfec43) switched from moves to
+spills. Its hot blocks lost 22 copies but gained 19 stores.
+
+The computed-goto dispatch test with seven calls stayed identical.
+On the large CPython frame evaluator (bb2fdd6d) the two extra copies
+came from three cold loops without indirect branches. The dispatch
+loop itself stayed unchanged.
+
+The nine-file dist run took 272,072,982,045 user instructions before,
+272,448,771,957 with the direct port (+0.138%) and 272,120,137,997
+after the bank shortcut (+0.017%). The extra work was mostly the
+demand walk. The largest remaining increase was 0.103% on 29fc463b.
+On generated inputs with 400 live values and 100 nested loops, doubling
+the calls doubled the added instructions. Doubling the number of live
+values as well increases the work per block. Peak RSS is in KiB.
+
+| Calls | Values | Depth | Before (M instructions) | After (M) | RSS before | RSS after |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 400 | 5 | 826 | 852 | 61,860 | 64,148 |
+| 4,000 | 800 | 5 | 2,053 | 2,146 | 134,636 | 136,616 |
+| 2,000 | 400 | 100 | 1,183 | 1,620 | 76,504 | 82,544 |
+| 4,000 | 400 | 100 | 1,868 | 2,743 | 112,680 | 118,728 |
+
 ## Inline assembly, reader checks and integer reversals
 
 At 5d840069c the seven changes through Python 5cd97d090 left output

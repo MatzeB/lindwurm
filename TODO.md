@@ -5,8 +5,8 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-The comparison includes the marked tail-call and integer reversal changes ahead of the pin
-(`ef3551209`, `08fdee8d8`, `fd03ca7e8` and `87521cd93` applied to the Python reference).
+The comparison includes the marked tail-call and integer reversal changes plus loop call demand ahead of the pin
+(`ef3551209`, `08fdee8d8`, `fd03ca7e8`, `87521cd93` and `827fcc289` applied to the Python reference).
 All 1,058 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,152 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
@@ -14,8 +14,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8841, 8842 and 8843 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 8844
+With default debug verification, seeds 8851, 8852 and 8853 each match on all 100 files
+(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 8854
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -23,8 +23,10 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-The reader, high-register, x87 and reversal changes leave assembly, diagnostics and exit status
-unchanged from `c56751852` in all three modes.
+Compared with `464b0386b`, call demand changes 3,355, 3,347 and 3,436 files respectively
+in Haswell tuned for znver4, default and static modes. All changed files passed
+`--check-regalloc` with identical assembly. The bank shortcut preserves assembly,
+diagnostics and exit status across all three sweeps.
 See the [benchmark log](doc/benchmark_log.md) for the Python comparisons.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
@@ -150,6 +152,11 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `d14b440e6` adds AArch64 sibling calls. Use the shared tail-call checks
   and pass the four division opcodes to edge hoisting (`24977ae9d`).
 
+- `524564bf9` and `53f133a72` add `order_call_inputs` in the allocator. Port it for AArch64
+  in the call and operation helpers. It is off on x86. Run the ABI fuzzer at `073708ca4`
+  or later for narrow arguments with dirty upper bits and indirect tail calls.
+- `b46a443da` adds `fold_vector_loads` to `simplify_legalized_mir`. Pass it through target
+  policy when another target needs the non-default setting.
 - `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
 - `23744fb0a` shares register classes and units. Revisit the register generator there if another target uses it.
 - `809099382` shares operand, constraint and effect decoding. Check the instruction generator there when adding another target.
