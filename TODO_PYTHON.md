@@ -75,9 +75,6 @@ Found while porting `isel/simplify/`. Rust copies each until Python changes it.
   expects the operation, so flags, predicates and indices are lost: an `icmp` never simplifies
   there, and `insertvalue.extract-roundtrip` / `extractvalue.insert-chain` never fire. Rust marks
   these calls `Props::Record`.
-- [ ] `casts.fold_bitcast` raises `LayoutError` on a scalable-vector constant
-  (`bitcast <vscale x 4 x i32> zeroinitializer to <vscale x 2 x i64>`): `size_in_bits` does not
-  take scalable types. Rust treats the layout error as no fold.
 - [ ] `fp_arithmetic.fma_fmul` and `floating.cannot_be_negative_zero` call `fp_class` without the
   context, so `nofpclass` arguments are not used there (LLVM's computeKnownFPClass uses them).
 - [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`

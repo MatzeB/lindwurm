@@ -330,12 +330,17 @@ fn wide_vector(ty: &LlvmType) -> Option<&'static str> {
 fn vector_members(ty: &LlvmType, vector_bits: u32) -> Result<Vec<LlvmType>, String> {
     let LlvmType::Vector {
         count,
-        scalable: false,
+        scalable,
         element,
     } = ty
     else {
         return Err(format!("Unsupported vector argument or result {ty}"));
     };
+    if *scalable {
+        crate::raise::raise(crate::raise::Raised::RefusedInput(
+            "x86 does not support scalable vector arguments or results".into(),
+        ));
+    }
     let (count, element, vector_bits) = (*count, &**element, u64::from(vector_bits));
     let vector = |lanes: u64| LlvmType::Vector {
         count: lanes,

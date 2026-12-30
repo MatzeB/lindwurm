@@ -369,3 +369,19 @@ fn unsupported_x86_intrinsic_names_the_function() {
         "error: @scaled_product: unsupported x86 intrinsic llvm.smul.fix.i32\n"
     );
 }
+
+#[test]
+fn scalable_constant_bitcast_reaches_the_calling_convention_refusal() {
+    let input = r#"target triple = "x86_64-unknown-linux-gnu"
+define <vscale x 2 x i64> @cast() {
+  %v = bitcast <vscale x 4 x i32> zeroinitializer to <vscale x 2 x i64>
+  ret <vscale x 2 x i64> %v
+}
+"#;
+    let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
+    assert!(matches!(error, driver::DriverError::RefusedInput(_)));
+    assert_eq!(
+        error.to_string(),
+        "x86 does not support scalable vector arguments or results"
+    );
+}

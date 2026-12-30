@@ -175,6 +175,12 @@ pub fn fold_bitcast(layout: &DataLayout, constant: &C, ty: &LlvmType) -> Option<
     if constant.is_undef_or_poison() {
         return Some(Const::undef(ty.clone()));
     }
+    if [constant.ty(), ty]
+        .into_iter()
+        .any(|t| matches!(t, LlvmType::Vector { scalable: true, .. }))
+    {
+        return None;
+    }
     if size_in_bits(layout, constant.ty())? != size_in_bits(layout, ty)? {
         return None;
     }
