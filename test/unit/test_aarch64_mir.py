@@ -65,3 +65,36 @@ def test_bad_operand(before: str, after: str, error: str) -> None:
     text = SOURCE.read_text(encoding="utf-8").replace(before, after)
     with pytest.raises(ParseError, match=error):
         parse_mir(StringIO(text))
+
+
+@pytest.mark.parametrize("pad", ["abnormal_entry", "landing_pad(cleanup)"])
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_invoke_probabilities(pad: str, direct: bool, weighted: bool) -> None:
+    """A direct invoke shares one set of brackets with its symbol."""
+    fields = ["private @callee"] if direct else []
+    if weighted:
+        fields.append("probabilities=(0x7fffffff, 0x00000001), profiled=true")
+    bracket = f" [{', '.join(fields)}]" if fields else ""
+    opcode = "BL_INVOKE" if direct else "BLR_INVOKE"
+    target = "" if direct else ", %p:a.gpr64"
+    text = f"""target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-n32:64-S128"
+a = import aarch64
+func @caller {{
+  ^entry(%s:state, %p:a.x0):
+    %t:state, %lr:a.lr = a.{opcode}{bracket} %s:state{target}
+    > ^ok %t
+    > ^unwind %t
+  ^ok(%normal:state):
+    a.RET %lr:a.lr
+    > ^exit %normal
+  ^unwind(%failure:state) {pad}:
+    %end:state = a.UNREACHABLE %failure:state
+  ^exit(%result:state):
+}}
+"""
+    module = parse_mir(StringIO(text))
+    out = StringIO()
+    print_file(print_context(out), module)
+    assert out.getvalue() == text

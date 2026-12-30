@@ -135,6 +135,8 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         private = parse.maybe_name("private")
         parse.expect(AT)
         symbol = SymbolName(parse.expect_name("a function symbol"))
+        if name is BL_INVOKE and parse.maybe(COMMA):
+            set_successor_probabilities(block, *parse.probabilities_property())
         parse.expect(RBRACKET)
         return CallProperties(symbol, private)
     if name.properties_type is StackProperties:

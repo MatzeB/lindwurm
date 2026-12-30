@@ -284,7 +284,11 @@ def test_unsupported_frame(allocation: str, attrs: str, reason: str) -> None:
 )
 @pytest.mark.parametrize(
     ("cond", "inverted"),
-    [("icmp eq i64 %x, 0", "cbnz\tx0, "), ("icmp slt i64 %x, 0", "tbz\tx0, #63, ")],
+    [
+        ("icmp eq i64 %x, 0", "cbnz\tx0, "),
+        ("icmp slt i64 %x, 0", "tbz\tx0, #63, "),
+        ("icmp eq i64 %x, 9", "b.ne\t"),
+    ],
 )
 def test_far_branch(triple: str, prefix: str, cond: str, inverted: str) -> None:
     body = """define i64 @far(i64 %x, i64 %yes, i64 %no) {
