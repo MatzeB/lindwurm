@@ -166,6 +166,11 @@ PLAIN_ACCESS_BYTES: Mapping[OperationName, int] = frozendict(
             for bits in (16, 8)
             for name in (table[bits].scaled, table[bits].unscaled)
         },
+        **{
+            name: memory // 8
+            for (memory, _), forms in SIGNED_LOADS.items()
+            for name in (forms.scaled, forms.unscaled)
+        },
         i.I_LDPXi: 16,
         i.I_STPXi: 16,
         i.I_LDPWi: 8,
