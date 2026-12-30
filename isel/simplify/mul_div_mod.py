@@ -339,6 +339,10 @@ def _simplify_rem(
     if result is not None:
         return result
     signed = name is I_SRem
+    # +1 is already covered by div_rem.unit-divisor. Only signed -1
+    # is also a unit. The overflowing INT_MIN case may refine to zero.
+    if signed and is_all_ones(y):
+        return zero(typ)
     flag = FLAG_NSW if signed else FLAG_NUW
     # rem.shift: (X << A) % X
     shift = producer(x, I_Shl)

@@ -107,10 +107,6 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.
 
-- An AArch64 remainder by ±1 becomes zero only at selection, so a user
-  such as a multiply still sees a value: fold `srem`/`urem` by ±1 in the
-  generic simplification, for both targets (x86 output changes).
-
 - Split the ADRP and ADD of an AArch64 jump table off its
   JUMP_TABLE_DEST as an operation of its own that may leave a loop, as
   llc's machine LICM moves them, and keep LDRSW, ADR and ADD at the BR

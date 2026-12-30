@@ -436,7 +436,9 @@ distribution over `add`, the division and remainder identities, unit and
 known-zero divisors, cancelled multiplications, small dividends (comparisons
 asked of the `icmp` rules, LLVM's isICmpTrue), exact divisions, remainders
 of shifted and multiplied values, the signed negation patterns, dominating
-equality and threading. `mul.negation` is a proposal LLVM does not
+equality and threading. A signed remainder by -1 also folds to zero, so
+its users can simplify before selection. The unsigned all-ones divisor
+is a unit only at width one. `mul.negation` is a proposal LLVM does not
 implement; its examples are marked missing.
 
 ### integer_builtins.md
