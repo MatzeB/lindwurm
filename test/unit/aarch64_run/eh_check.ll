@@ -3,7 +3,7 @@ target triple = "aarch64-unknown-linux-gnu"
 @_ZTIi = external constant ptr
 @_ZTIl = external constant ptr
 @input = global [4 x i64] [i64 1, i64 2, i64 3, i64 4]
-@seen = global i64 0
+@seen = thread_local global i64 0
 @message = private constant [9 x i8] c"unwinder\00"
 declare void @walk(ptr)
 declare i32 @__gxx_personality_v0(...)

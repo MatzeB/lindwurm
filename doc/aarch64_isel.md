@@ -1151,9 +1151,39 @@ instructions, so their ends differ and nothing is shared. llc puts the
 store last in each case and shares it with the address load and the
 return.
 
+## Thread-local addresses
+
+LLVM transfer gives direct references and `llvm.threadlocal.address`
+the same `g.thread_local` in the entry block. Generic CSE shares equal
+references before a resolver call acquires state. Thus a loop can use
+one address per variable throughout. Refuse an `extern_weak` reference
+since an absent symbol need not have a TLS block. The module writer
+handles private symbols, aliases, aligned data and zero initialization.
+Emulated TLS is unsupported.
+
+- On ELF, choose the stronger of the declared model and the model from
+  linkage and relocation options (`isel/thread_local.py`). AArch64 uses
+  the driver's default PIC model for libraries unless the module has a
+  PIE level or the driver requests static relocation. With no module
+  flags x86 assumes an executable.
+- Local exec adds the high and low parts of a thread-relative offset
+  to TPIDR_EL0. Initial exec reads an invariant offset from the GOT
+  and adds it to the thread pointer. Both are pure. The allocator can
+  rebuild the thread pointer and the GOT lookup independently.
+- Both dynamic models use TLSDESC. Keep ADRP, LDR, ADD, the call
+  relocation and BLR together for the linker to relax. The sequence
+  overwrites X1 to hold the resolver and returns the offset in X0.
+  Add the thread pointer as for initial exec.
+- On Mach-O all models load the TLV descriptor into X0 and call its
+  first word through X16. The resolver returns the address in X0 and
+  can overwrite X16 and X17. Both resolver forms define LR and clobber
+  NZCV. They follow the register saves at entry, including the incoming
+  variadic arguments. The call chain orders them before LR restoration.
+  Branch relaxation counts the instructions of each sequence.
+
 ## Code generation options
 
-The driver accepts `--relocation-model=static` and still generates
+For ordinary globals `--relocation-model=static` still generates
 position-independent addresses, which also work in a static executable.
 The ELF writer honors `-addrsig`, including the default request from
 Clang. A forced object format must agree with the triple. Refuse

@@ -38,6 +38,7 @@ from .policy import (
     aarch64_policy,
     check_module_flags,
     policy_from_attributes,
+    shared_library,
 )
 from .print import print_context
 from .regalloc import VALUE_FLOW, aarch64_allocate_registers
@@ -64,7 +65,12 @@ def _module_target(module: Module) -> MITarget:
     return MITarget(triple.decode(), layout.specification_bytes.decode())
 
 
-def _mir_policy(_ctx: CGContext, function: MIFunction) -> AArch64Policy:
+def _static(ctx: CGContext) -> bool:
+    assert isinstance(ctx.options, AArch64Options)
+    return ctx.options.static_relocation
+
+
+def _mir_policy(ctx: CGContext, function: MIFunction) -> AArch64Policy:
     assert function.module is not None
     check_module_flags(function.module.data)
     # A capture lacks the LLVM uses needed by requires_stack_protector().
@@ -77,6 +83,7 @@ def _mir_policy(_ctx: CGContext, function: MIFunction) -> AArch64Policy:
     return policy_from_attributes(
         function.attributes,
         name=function.name,
+        shared_library=shared_library(function.module.data, _static(ctx)),
         triple=function.module.target.triple.encode(),
     )
 
@@ -162,6 +169,7 @@ def _options(args: Namespace, sections: SectionOptions) -> AArch64Options:
         if requested:
             raise RefusedInputError(f"unsupported AArch64 option {option}")
     return AArch64Options(
+        static_relocation=args.relocation_model == "static",
         check_regalloc=args.check_regalloc,
         strip_definitions=True,
         section_layout=sections.enabled,
@@ -179,7 +187,7 @@ AARCH64_DRIVER = TargetDriver(
     print_context=print_context,
     parse_mir=parse_mir,
     module_target=_module_target,
-    llvm_policy=lambda _, f: aarch64_policy(f),
+    llvm_policy=lambda ctx, f: aarch64_policy(f, static=_static(ctx)),
     mir_policy=_mir_policy,
     naked=lambda _: False,
     plan_abi=plan_aarch64_abi,
@@ -188,7 +196,8 @@ AARCH64_DRIVER = TargetDriver(
     emit_function=_emit_function,
     emit_module=_emit_module,
     capture_arguments=lambda ctx: (
-        ctx.elf_sections.options.arguments() if ctx.elf_sections else []
+        (["--relocation-model=static"] if _static(ctx) else [])
+        + (ctx.elf_sections.options.arguments() if ctx.elf_sections else [])
     ),
     pass_aliases={},
     analyses={"aarch64.lsda.exception_table": exception_table_notes},

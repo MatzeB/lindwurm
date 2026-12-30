@@ -2,7 +2,7 @@ target triple = "aarch64-unknown-linux-gnu"
 
 declare void @through(i64, i32, i32, i32, i32, i32, i32, i32, i32)
 declare i32 @__gxx_personality_v0(...)
-@seen = external global i64
+@seen = external thread_local global i64
 declare void @before_resume()
 
 ; Both the handler and the back edge read the walking pointer.

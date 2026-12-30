@@ -34,10 +34,11 @@ transfers of whole X registers that copy a register to a slot or back
 
 ## Others
 
-`DIVISIONS` and `PURE` (no memory, calls or implicit flags) for placement
+`DIVISIONS` and `PURE` (no mutable memory, calls or implicit flags) for placement
 and CSE; `FLAG_SETTING_FORMS` maps an instruction to its form that also
 sets NZCV; `BIT_TESTS` and `REGISTER_CONDITIONS` are the branches on a
-register, with the condition (EQ or NE) each tests.
+register, with the condition (EQ or NE) each tests. TLS_LENGTHS gives
+the emitted instruction counts for branch relaxation.
 """
 
 from __future__ import annotations
@@ -241,6 +242,7 @@ from .gen.instructions import (
     I_UMULHrr,
 )
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
+from .thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,10 +408,18 @@ WHOLE_LOADS = (LOADS[64].scaled, LOADS[64].unscaled, I_LDPXi, *FRAME_POPS)
 WHOLE_PAIRS = (I_STPXi, I_STPXpre, I_LDPXi, I_LDPXpost)
 
 DIVISIONS = (I_SDIVWr, I_SDIVXr, I_UDIVWr, I_UDIVXr)
-# No loads (even invariant ones), stores, calls, or implicit flag traffic.
+TLS_LENGTHS: Mapping[OperationName, int] = frozendict(
+    {THREAD_POINTER: 1, TLS_IE: 2, TLS_LE: 2, TLSDESC_CALLSEQ: 4, TLV_CALL: 4}
+)
+
+# No ordinary loads, stores, calls or implicit flag traffic. TLS_IE
+# reads only a fixed offset in the GOT.
 PURE = frozenset(
     (
         I_ADRP,
+        THREAD_POINTER,
+        TLS_IE,
+        TLS_LE,
         MOVaddr,
         MOVi32imm,
         MOVi64imm,

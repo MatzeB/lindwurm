@@ -1,6 +1,7 @@
 target triple = "aarch64-unknown-linux-gnu"
 
 declare i32 @_setjmp(ptr) returns_twice
+@return_delta = thread_local global i64 0
 declare void @jump(ptr, i32) noreturn
 declare [9 x i64] @nine(i64)
 declare { i64, i64 } @two(i128)
@@ -37,7 +38,9 @@ jump_out:
   call void @jump(ptr %outer, i32 29)
   unreachable
 done:
-  %changed = load volatile i64, ptr %cell
+  %delta_tls = load volatile i64, ptr @return_delta
+  %from_cell = load volatile i64, ptr %cell
+  %changed = add i64 %from_cell, %delta_tls
   %code = zext i32 %r to i64
   %t = add i64 %changed, %code
   %u = add i64 %t, %e

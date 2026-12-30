@@ -47,6 +47,7 @@ from .stack import (
     reload,
     spill,
 )
+from .thread_local import TLS_IE
 
 
 def _copy_class(value: Value) -> RegisterClass | None:
@@ -129,7 +130,7 @@ VALUE_FLOW = ValueFlowHooks(classify=_transfer)
 
 
 def _rematerialize(before: Operation, value: Value) -> Value:
-    """Only constants, pages and fixed addresses have no register inputs."""
+    """Rebuild a constant, a page, the thread pointer or a fixed address."""
     source = value.owner
     assert isinstance(source, Operation) and isinstance(value.type, RegisterClassResult)
     props = copy(source.props(MIOperationProperties))
@@ -147,9 +148,9 @@ def _rematerialize(before: Operation, value: Value) -> Value:
 
 
 def _long_recreation(value: Value) -> bool:
-    """A page and offset, or a constant of two to four instructions: kept
+    """A page and offset, TLS GOT lookup or multi-instruction constant: kept
     in a register across calls where one is free rather than rebuilt."""
-    return value.owner.name in (MOVaddr, MOVi32imm, MOVi64imm)
+    return value.owner.name in (MOVaddr, MOVi32imm, MOVi64imm, TLS_IE)
 
 
 def _needs_scratch(function: MIFunction, live: LivenessInfo) -> bool:

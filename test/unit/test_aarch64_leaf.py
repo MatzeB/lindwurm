@@ -357,6 +357,7 @@ declare { i64, i64 } @multi(ptr) returns_twice""")
     "option",
     [
         "-trap-unreachable",
+        "-emulated-tls",
         "-stack-size-section",
         "-stack-usage-file=missing.su",
         "-use-ctors",
@@ -405,3 +406,55 @@ def test_stack_arguments_on_second_return() -> None:
 }
 declare i32 @save(ptr, i64, i64, i64, i64, i64, i64, i64, i64) returns_twice
 """)
+
+
+def test_missing_tls_symbol() -> None:
+    with pytest.raises(RefusedInputError, match="@w: unsupported extern_weak TLS"):
+        compile_leaf("""@w = extern_weak thread_local global i64
+define ptr @get() {
+  ret ptr @w
+}""")
+
+
+@pytest.mark.parametrize(
+    ("model", "pie", "descriptor"),
+    [("pic", False, True), ("pic", True, False), ("static", False, False)],
+)
+def test_tls_model(tmp_path: Path, model: str, pie: bool, descriptor: bool) -> None:
+    source = tmp_path / "tls.ll"
+    output = tmp_path / "tls.s"
+    flags = (
+        "!llvm.module.flags = !{!0, !1}\n"
+        '!0 = !{i32 8, !"PIC Level", i32 2}\n'
+        '!1 = !{i32 7, !"PIE Level", i32 2}\n'
+        if pie
+        else ""
+    )
+    source.write_text(
+        """target triple = "aarch64-linux-gnu"
+@local = dso_local thread_local global i32 1, align 64
+@zero = thread_local global i32 0, align 32
+@ext = external thread_local global i32
+define i32 @sum() {
+  %a = load i32, ptr @local
+  %b = load i32, ptr @ext
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
+"""
+        + flags
+    )
+    driver = Path(__file__).resolve().parents[2] / "llpc_backend.py"
+    subprocess.run(
+        [sys.executable, driver, f"-mrelocation-model={model}", source, "-o", output],
+        check=True,
+    )
+    asm = output.read_text()
+    assert '.tdata,"awT",@progbits\n.p2align\t6' in asm
+    assert '.tbss,"awT",@nobits\n.p2align\t5' in asm
+    if descriptor:
+        assert asm.count(".tlsdesccall") == 2
+    else:
+        assert ".tlsdesccall" not in asm
+        assert ":tprel_hi12:local" in asm
+        assert ":gottprel:ext" in asm

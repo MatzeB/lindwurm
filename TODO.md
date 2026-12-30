@@ -93,6 +93,8 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 - Try object offset bounds on x86 over the full corpus. The quick sample
   gave identical assembly in 172 compiles (doc/memory_disambiguation.md).
 
+- Fold an AArch64 TLS descriptor result plus the thread pointer into
+  a single register-offset access of 4 or 8 bytes with no displacement.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.
 
@@ -154,6 +156,9 @@ See doc/x86_isel.md, "Calls".
 - Extend calling conventions and parameter lowering for `inreg`,
   `inalloca`, `preallocated` and Swift attributes. Broaden `va_arg`, prune
   unused register saves and guard vector saves with AL.
+- If a hot AArch64 function in a real program combines a VLA and stack
+  arguments, try adjusting SP directly for the call area. See
+  `bench_reports_keep/aarch64_2026-12/dynamic_stack/adjust_sp.patch`.
 - Handle over-aligned allocations after `stacksave`, nonzero alloca
   address spaces, `inalloca` and `swifterror`. Consider frame realignment
   for over-aligned objects and frames beyond signed dword displacements.

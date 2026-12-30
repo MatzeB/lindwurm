@@ -259,3 +259,20 @@ def test_exceptions(tmp_path: Path, level: str) -> None:
 def test_dynamic_stack(tmp_path: Path) -> None:
     """Each loop iteration must reclaim its variable stack object."""
     _against_llc(tmp_path, "dynamic_stack")
+
+
+@needs_tools
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_tls(tmp_path: Path, dynamic: bool) -> None:
+    """Exercise both linker relaxation and a shared object's TLS descriptors."""
+    source = _ours(INPUTS / "tls.ll", tmp_path / "tls.s")
+    program = tmp_path / "tls"
+    if dynamic:
+        library = tmp_path / "libtls.so"
+        subprocess.run(
+            [TOOLS.cc, "-shared", str(source), "-o", str(library)], check=True
+        )
+        source = library
+    aarch64_run.link(TOOLS, [INPUTS / "tls_check.ll", source], program, dynamic=dynamic)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, (result.stdout, result.stderr)

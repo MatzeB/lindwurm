@@ -12,8 +12,11 @@ from isel.generic_ops import I_Invoke
 from isel.isel import (
     isel_set_or_enqueue,
 )
+from isel.thread_local import tls_model
 from llvm_ir.function import Function
+from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
+from llvm_ir.thread_local import ThreadLocalMode
 from mir.mifunction import (
     DYNAMIC_STACK,
     get_stack_object_name,
@@ -39,10 +42,12 @@ from ..gen import registers as r
 from ..gen.instructions import (
     I_RET,
     I_ADDXri,
+    I_ADDXrs,
     I_LDRXui,
     LDRXuiProperties,
 )
 from ..instruction_lists import STORES
+from ..operands import PageReference
 from ..policy import AArch64Policy
 from ..stack import (
     SAVE_VARARG_Q,
@@ -52,6 +57,7 @@ from ..stack import (
     StackProperties,
     make_spill_slot,
 )
+from ..thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
 from .context import (
     Context,
     _extend,
@@ -178,6 +184,53 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
     if size and not invoke:
         _, after = adjust_call(ctx, op, after, size)
     return after
+
+
+def _tls_call(op: Operation, policy: AArch64Policy) -> bool:
+    variable = g.thread_local_variable(op.results[0])
+    assert variable is not None
+    return policy.darwin or tls_model(variable, policy.shared_library) in (
+        ThreadLocalMode.GENERAL_DYNAMIC,
+        ThreadLocalMode.LOCAL_DYNAMIC,
+    )
+
+
+def _thread_local(ctx: Context, op: Operation, state: Value) -> Value:
+    """Only resolvers join the call chain. ELF adds the TP to the result,
+    while the Darwin thunk returns the final address."""
+    policy = ctx.function.policy
+    assert isinstance(policy, AArch64Policy)
+    result = op.results[0]
+    var = g.thread_local_variable(result)
+    assert var is not None
+    if var.linkage is Linkage.EXTERNAL_WEAK:
+        raise RefusedInputError(f"@{var.name}: unsupported extern_weak TLS address")
+    if isinstance(var, GlobalVariable) and var.code_model not in (None, "small"):
+        raise RefusedInputError(
+            f"@{var.name}: unsupported AArch64 code model {var.code_model}"
+        )
+    ref = PageReference(SymbolName(var.name), private=var.linkage is Linkage.PRIVATE)
+    if _tls_call(op, policy):
+        name = TLV_CALL if policy.darwin else TLSDESC_CALLSEQ
+        call = new_mi_operation(name, ctx.block, name.properties_type(label=ref))
+        add_mi_operand(call, type_state, state)
+        state = call.add_result(type_state)
+        call.add_result(FixedRegisterResult(r.R_LR))
+        offset = call.add_result(FixedRegisterResult(r.R_X0))
+        if policy.darwin:
+            ctx.value_map[result] = offset
+            return state
+    elif tls_model(var, policy.shared_library) is ThreadLocalMode.INITIAL_EXEC:
+        offset = _instruction(ctx, TLS_IE, label=ref)
+    else:
+        ctx.value_map[result] = _instruction(
+            ctx, TLS_LE, _instruction(ctx, THREAD_POINTER), label=ref
+        )
+        return state
+    ctx.value_map[result] = _instruction(
+        ctx, I_ADDXrs, _instruction(ctx, THREAD_POINTER), offset, shift=0
+    )
+    return state
 
 
 def _save_link(ctx: Context) -> None:

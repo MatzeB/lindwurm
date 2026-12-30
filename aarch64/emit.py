@@ -59,7 +59,7 @@ from .branches import CONDITIONS, emits_instruction, plan_branches
 from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
-from .instruction_lists import BIT_TESTS, INDEX_SHIFT, POST_INDEXED
+from .instruction_lists import BIT_TESTS, INDEX_SHIFT, POST_INDEXED, TLS_LENGTHS
 from .isel.atomics import ATOMIC_OPCODES, BARRIERS
 from .isel.jump_tables import JUMP_TABLE_DEST32, is_jump_table_dest
 from .operands import (
@@ -73,6 +73,7 @@ from .operands import (
     decode_logical,
 )
 from .stack import READ_SP, SAVE_VARARG_Q, VARARG_Q_PAIRS, WRITE_SP
+from .thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
 from .unwind import cfi_rows, register_name
 
 
@@ -238,15 +239,55 @@ def _memory(
     return f"{mnemonic}\t{registers}, [{', '.join(args)}]"
 
 
+def _destination(op: Operation) -> str:
+    dest = assigned_register(op.results[0])
+    assert dest is not None
+    return dest.asmname
+
+
+def _tls(op: Operation, format: AssemblyFormat) -> str:
+    if op.name is THREAD_POINTER:
+        return f"mrs\t{_destination(op)}, TPIDR_EL0"
+    ref = op.props(i.ADRPProperties).label
+    symbol = format.symbol_name(
+        ref.symbol, Linkage.PRIVATE if ref.private else Linkage.EXTERNAL
+    )
+    if op.name is TLS_LE:
+        rd = _destination(op)
+        return (
+            f"add\t{rd}, {_input(op, 0).asmname}, :tprel_hi12:{symbol}\n\t"
+            f"add\t{rd}, {rd}, :tprel_lo12_nc:{symbol}"
+        )
+    if op.name is TLS_IE:
+        rd = _destination(op)
+        return (
+            f"adrp\t{rd}, :gottprel:{symbol}\n\t"
+            f"ldr\t{rd}, [{rd}, :gottprel_lo12:{symbol}]"
+        )
+    if op.name is TLV_CALL:
+        return (
+            f"adrp\tx0, {symbol}@TLVPPAGE\n\t"
+            f"ldr\tx0, [x0, {symbol}@TLVPPAGEOFF]\n\t"
+            "ldr\tx16, [x0]\n\tblr\tx16"
+        )
+    assert op.name is TLSDESC_CALLSEQ
+    return (
+        f"adrp\tx0, :tlsdesc:{symbol}\n\t"
+        f"ldr\tx1, [x0, :tlsdesc_lo12:{symbol}]\n\t"
+        f"add\tx0, x0, :tlsdesc_lo12:{symbol}\n\t"
+        f".tlsdesccall\t{symbol}\n\tblr\tx1"
+    )
+
+
 def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     """The first result is Rd. MOVK's tied input and NZCV are implicit."""
     name = op.name
+    if name in TLS_LENGTHS:
+        return _tls(op, format)
     if name is TRAP:
         return "brk\t#1"
     if name is READ_SP or name is WRITE_SP:
-        dest = assigned_register(op.results[0])
-        assert dest is not None
-        return f"mov\t{dest.asmname}, {_input(op, 0).asmname}"
+        return f"mov\t{_destination(op)}, {_input(op, 0).asmname}"
     if name is SAVE_VARARG_Q:
         base = _input(op, 0).asmname
         return "\n\t".join(

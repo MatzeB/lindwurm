@@ -96,6 +96,7 @@ from .strength_reduction import aarch64_strength_reduce
 
 @dataclass(slots=True)
 class AArch64Options:
+    static_relocation: bool = False
     check_regalloc: bool = False
     strip_definitions: bool = False
     section_layout: bool = False

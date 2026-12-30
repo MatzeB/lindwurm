@@ -1,0 +1,164 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@count = external thread_local global i64
+@total = internal thread_local(localdynamic) global i64 5, align 64
+@local = thread_local(localexec) global i64 0, align 32
+@initial = external thread_local(initialexec) global i64
+declare ptr @llvm.threadlocal.address.p0(ptr)
+declare i64 @walk(i64)
+declare i64 @pure()
+declare i64 @maybe(i64) uwtable "frame-pointer"="none"
+}
+g = import generic
+func @walk {
+  ^entry(%0:state, %n:llvm<i64>):
+    %count:llvm<ptr> = g.thread_local [@count]
+    %total:llvm<ptr> = g.thread_local [@total]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    g.br
+    > ^loop %0, %n
+  ^loop(%3:state, %i:llvm<i64>):
+    %v:llvm<i64>, %4:state = g.load %count, %3
+    %w:llvm<i64>, %5:state = g.load %total, %3
+    %6:state = g.state_join %4:state, %5:state
+    %inc:llvm<i64> = g.add %v, %1
+    %7:state = g.store %inc, %count, %6
+    %s:llvm<i64> = g.add %w, %inc
+    %8:state = g.store %s, %total, %7
+    %next:llvm<i64> = g.sub %i, %1
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %next, %2
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %8, %next
+    > ^out %8
+  ^out(%9:state):
+    g.return
+    > ^exit %9, %s
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	walk
+// .p2align	2
+// .type	walk,@function
+// walk:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	mov	x2, x0
+// 	adrp	x0, :tlsdesc:count
+// 	ldr	x1, [x0, :tlsdesc_lo12:count]
+// 	add	x0, x0, :tlsdesc_lo12:count
+// 	.tlsdesccall	count
+// 	blr	x1
+// 	mrs	x1, TPIDR_EL0
+// 	add	x3, x1, x0
+// 	adrp	x0, :tlsdesc:total
+// 	ldr	x1, [x0, :tlsdesc_lo12:total]
+// 	add	x0, x0, :tlsdesc_lo12:total
+// 	.tlsdesccall	total
+// 	blr	x1
+// 	mrs	x1, TPIDR_EL0
+// 	add	x1, x1, x0
+// .LBB0_1:
+// 	ldr	x0, [x1]
+// 	ldr	x4, [x3]
+// 	add	x4, x4, #1
+// 	str	x4, [x3]
+// 	add	x0, x0, x4
+// 	str	x0, [x1]
+// 	sub	x2, x2, #1
+// 	cbnz	x2, .LBB0_1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .Lfunc_end0:
+// .size	walk, .Lfunc_end0-walk
+// 	.cfi_endproc
+// ```
+func @pure {
+  ^entry(%0:state):
+    %local:llvm<ptr> = g.thread_local [@local]
+    %a:llvm<i64>, %1:state = g.load %local, %0
+    %initial:llvm<ptr> = g.thread_local [@initial]
+    %b:llvm<i64>, %2:state = g.load %initial, %0
+    %3:state = g.state_join %1:state, %2:state
+    %v:llvm<i64> = g.add %a, %b
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	pure
+// .p2align	2
+// .type	pure,@function
+// pure:
+// 	.cfi_startproc
+// 	mrs	x0, TPIDR_EL0
+// 	adrp	x1, :gottprel:initial
+// 	ldr	x1, [x1, :gottprel_lo12:initial]
+// 	add	x1, x0, x1
+// 	ldr	x1, [x1]
+// 	add	x0, x0, :tprel_hi12:local
+// 	add	x0, x0, :tprel_lo12_nc:local
+// 	ldr	x0, [x0]
+// 	add	x0, x0, x1
+// 	ret
+// .Lfunc_end1:
+// .size	pure, .Lfunc_end1-pure
+// 	.cfi_endproc
+// ```
+
+// Only the arm resolving the address needs to preserve LR.
+func @maybe {
+  attributes uwtable "frame-pointer"="none"
+  ^entry(%s:state, %x:llvm<i64>):
+    %zero:llvm<i64> = g.iconst [0]
+    %test:llvm<i1> = g.icmp [pred=$g.eq] %x, %zero
+    g.br %test
+    > ^early %s
+    > ^resolve %s
+  ^early(%e:state):
+    g.return
+    > ^exit %e, %x
+  ^resolve(%r:state):
+    %ptr:llvm<ptr> = g.thread_local [@count]
+    %n:llvm<i64>, %done:state = g.load %ptr, %r
+    g.return
+    > ^exit %done, %n
+  ^exit(%state:state, %result:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	maybe
+// .p2align	2
+// .type	maybe,@function
+// maybe:
+// 	.cfi_startproc
+// 	cbz	x0, .LBB2_2
+// 	str	x30, [sp, #-16]!
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset w30, -16
+// 	adrp	x0, :tlsdesc:count
+// 	ldr	x1, [x0, :tlsdesc_lo12:count]
+// 	add	x0, x0, :tlsdesc_lo12:count
+// 	.tlsdesccall	count
+// 	blr	x1
+// 	mrs	x1, TPIDR_EL0
+// 	add	x1, x1, x0
+// 	ldr	x0, [x1]
+// 	ldr	x30, [sp], #16
+// 	.cfi_def_cfa_offset 0
+// 	.cfi_restore w30
+// 	ret
+// .LBB2_2:
+// 	ret
+// .Lfunc_end2:
+// .size	maybe, .Lfunc_end2-maybe
+// 	.cfi_endproc
+// ```

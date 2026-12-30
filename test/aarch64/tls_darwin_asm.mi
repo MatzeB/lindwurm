@@ -1,0 +1,48 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@data = private thread_local global i32 42, align 64
+@zero = thread_local global i32 0, align 32
+declare i32 @sum()
+}
+g = import generic
+func @sum {
+  ^entry(%0:state):
+    %data:llvm<ptr> = g.thread_local [@data]
+    %a:llvm<i32>, %1:state = g.load %data, %0
+    %zero:llvm<ptr> = g.thread_local [@zero]
+    %b:llvm<i32>, %2:state = g.load %zero, %0
+    %3:state = g.state_join %1:state, %2:state
+    %v:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	_sum
+// .p2align	2
+// _sum:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x0, ldata@TLVPPAGE
+// 	ldr	x0, [x0, ldata@TLVPPAGEOFF]
+// 	ldr	x16, [x0]
+// 	blr	x16
+// 	mov	x1, x0
+// 	adrp	x0, _zero@TLVPPAGE
+// 	ldr	x0, [x0, _zero@TLVPPAGEOFF]
+// 	ldr	x16, [x0]
+// 	blr	x16
+// 	ldr	w0, [x0]
+// 	ldr	w1, [x1]
+// 	add	w0, w1, w0
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```

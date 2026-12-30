@@ -29,6 +29,7 @@ from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
 from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
+from .instruction_lists import TLS_LENGTHS
 from .isel.jump_tables import JUMP_TABLE_DESTS
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import (
@@ -173,7 +174,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
                     addend = 0
                     if parse.maybe_name("plus"):
                         addend = parse.expect_number("page addend")
-                        if got or not 0 < addend < 1 << 20:
+                        if got or name in TLS_LENGTHS or not 0 < addend < 1 << 20:
                             raise parse.fail(f"{name.name}: invalid page addend")
                     values[spec.name] = PageReference(symbol, got, private, addend)
                     continue
@@ -254,6 +255,7 @@ def parse_context() -> ParseContext:
             },
             "aarch64": {
                 **_OPERATIONS,
+                **{name.name: name for name in TLS_LENGTHS},
                 BL.name: BL,
                 BL_INVOKE.name: BL_INVOKE,
                 BLR_INVOKE.name: BLR_INVOKE,

@@ -57,6 +57,7 @@ from isel.generic_ops import (
     I_Select,
     I_SExt,
     I_Store,
+    I_ThreadLocal,
     I_Trunc,
     I_UndefValue,
     I_Unreachable,
@@ -140,6 +141,8 @@ from .calls import (
     _return,
     _save_link,
     _save_varargs,
+    _thread_local,
+    _tls_call,
     _va_copy,
     _va_start,
 )
@@ -223,6 +226,7 @@ def _check_operation(
 ) -> None:
     if op.name in (
         I_Return,
+        I_ThreadLocal,
         I_Unreachable,
         I_Br,
         I_IndirectBr,
@@ -412,6 +416,9 @@ def _effects(
                 state = _va_copy(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
+        elif op.name is I_ThreadLocal:
+            previous_call = _thread_local(ctx, op, previous_call)
+            continue
         elif op.name in (I_Call, I_Invoke):
             # Otherwise independent calls can reuse the same outgoing slots.
             source = optional_input_state(op)
@@ -550,7 +557,12 @@ def aarch64_select_instructions(
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected
-    if any(op.name in (I_Call, I_Invoke) for b in source.blocks for op in b):
+    if any(
+        op.name in (I_Call, I_Invoke)
+        or (op.name is I_ThreadLocal and _tls_call(op, policy))
+        for b in source.blocks
+        for op in b
+    ):
         _save_link(ctx)
     if (
         not policy.darwin

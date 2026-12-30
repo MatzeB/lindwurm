@@ -43,6 +43,7 @@ class AArch64Policy:
     # `minsize`: divisions by constants stay divisions, as llc's
     # isIntDivCheap() says (aarch64/isel/arithmetic.py).
     minimum_size: bool = False
+    shared_library: bool = True
 
 
 # Facts on AArch64 beyond those on every target: code that ignores them is
@@ -119,7 +120,11 @@ def check_module_flags(module: Module | None) -> None:
 
 
 def policy_from_attributes(
-    attributes: Iterable[Attribute], *, name: str, triple: bytes
+    attributes: Iterable[Attribute],
+    *,
+    name: str,
+    triple: bytes,
+    shared_library: bool = True,
 ) -> AArch64Policy:
     darwin = is_darwin(triple)
     cpu = "apple-a14" if darwin else "neoverse-v2"
@@ -174,10 +179,15 @@ def policy_from_attributes(
         uwtable or not nounwind,
         async_unwind,
         minimum_size,
+        shared_library,
     )
 
 
-def aarch64_policy(function: Function) -> AArch64Policy:
+def shared_library(module: Module | None, static: bool) -> bool:
+    return not static and not (module and module.module_flag("PIE Level"))
+
+
+def aarch64_policy(function: Function, *, static: bool = False) -> AArch64Policy:
     """Read group attributes before those on the definition itself."""
     module = function._parent
     check_module_flags(module)
@@ -187,6 +197,7 @@ def aarch64_policy(function: Function) -> AArch64Policy:
             *function.attributes,
         ),
         name=function.name,
+        shared_library=shared_library(module, static),
         triple=module.target_triple if module else b"",
     )
     if module and requires_stack_protector(function, module.data_layout):
