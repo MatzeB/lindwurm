@@ -3249,7 +3249,10 @@ this hook.
   without allocas the callee cannot reach the frame it replaces. A `notail`
   call stays a call, and in a function with `"disable-tail-calls"="true"`
   every call but a `musttail` one does, as in llc's `LowerCall()`
-  (`tail_calls` in the policy). The call has to be in the returning block;
+  (`tail_calls` in the policy). The checks every target shares are in
+  isel/tail_calls.py (`tail_call_obstacle()`), those of x86 in
+  `_tail_call_obstacle()`.
+  The call has to be in the returning block;
   `duplicate_returns_for_tail_calls()` (isel/tail_returns.py), CodeGenPrepare's
   `dupRetToEnableTailCallOpts`, copies a block that only returns its
   arguments into the predecessors that end in a `tail` call passing it the

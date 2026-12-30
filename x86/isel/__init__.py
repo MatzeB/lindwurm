@@ -103,6 +103,12 @@ from isel.mir_state import (
     standing_states,
 )
 from isel.phases import GenericPhase
+from isel.tail_calls import (
+    is_musttail,
+    last_call,
+    musttail_error,
+    tail_call_obstacle,
+)
 from isel.unread_loads import unordered_load
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
@@ -4413,68 +4419,49 @@ def _dispatch_state_join(
     return join
 
 
-def _last_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
-    """The call that can be the last thing a returning block does: the one
-    its last state comes from, or the one whose value it returns if nothing
-    waits for that call's state, as with a libcall on the arbitrary state.
-    The state edges say so, not the operation list."""
-    state = ctx.standing.get(llvm_return)
-    call = state.owner if state is not None else None
-    if isinstance(call, Operation) and call.name is generic_ops.I_Call:
-        return call
-    values = g.value_block(llvm_return).outs[0].operands[1:]
-    if len(values) != 1:
-        return None
-    call = values[0].value.owner
-    if (
-        isinstance(call, Operation)
-        and call.name is generic_ops.I_Call
-        and call.block is llvm_return.block
-        and not state_result(call).uses
-    ):
-        return call
-    return None
-
-
 def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     """Recognize the return relationship before scheduling can obscure it.
 
     The block's last state must come from a call, or a call nothing waits
-    for must compute the returned value (_last_call()). Pure
+    for must compute the returned value (`last_call()`). Pure
     instructions may stand anywhere, but a load, store, or trapping
     operation after the call keeps an ordinary call/return. A call that
     cannot jump stays one (`_tail_call_obstacle()`), except a `musttail`
     call: that is an error, with the reason.
     """
-    call = _last_call(ctx, llvm_return)
+    block = g.value_block(llvm_return)
+    call = last_call(block)
     if call is None:
         return None
-    obstacle = _tail_call_obstacle(ctx, llvm_return, call)
+    obstacle = tail_call_obstacle(
+        ctx.source,
+        block,
+        call,
+        enabled=ctx.policy.tail_calls,
+        sret_argument=ctx.sret_argument,
+        checked_extension_bits=0,
+    ) or _tail_call_obstacle(ctx, llvm_return, call)
     if obstacle is None:
         return call
-    if g.call_properties(call).tail_kind is TailCallKind.MUSTTAIL:
-        raise ValueError(f"Unsupported musttail call: {obstacle}")
+    if is_musttail(call):
+        raise musttail_error(obstacle)
     return None
 
 
 def _tail_call_obstacle(
     ctx: X86ISel, llvm_return: Operation, call: Operation
 ) -> str | None:
-    """Why `call`, the last call before `llvm_return`, cannot be a tail jump;
-    None if it can.
+    """Why `call`, the last call before `llvm_return`, cannot be a tail jump
+    on x86 beyond the shared reasons (`tail_call_obstacle()`); None if it
+    can.
 
-    A returned value must be forwarded unchanged, with matching types and
-    no other uses. A void caller may discard an integer or pointer returned
-    in a general-purpose register. The callee must keep the registers the
-    caller's caller expects kept. Arguments must be in registers, except for
-    a `musttail` call whose prototype matches the caller's. Its stack
-    arguments reuse the incoming slots via `_isel_call()`.
-    A plain or `tail` call declines any function with an alloca, because
-    its storage must remain alive until the callee has returned; the
-    `musttail` marker promises that the callee does not access it, as
-    `tail` does, and a byval copy of it is made before the epilogue.
+    The result must come back where the function returns it, not in memory
+    or on the x87 stack. The callee must keep the registers the caller's
+    caller expects kept. Arguments must be in registers, except for a
+    `musttail` call whose prototype matches the caller's. Its stack
+    arguments reuse the incoming slots via `_isel_call()`, and a byval
+    copy is made before the epilogue.
     """
-    function = ctx.source
     properties = g.call_properties(call)
     musttail = properties.tail_kind is TailCallKind.MUSTTAIL
     if ctx.calling_convention.return_pointer:
@@ -4484,17 +4471,6 @@ def _tail_call_obstacle(
         for register in ctx.calling_convention.return_values
     ):
         return "the result is returned on the x87 stack"
-    # A plain call is eligible too, but `notail` forbids a jump, and
-    # `"disable-tail-calls"` leaves only `musttail` calls jumps, as in llc.
-    if properties.tail_kind is TailCallKind.NOTAIL or (
-        not ctx.policy.tail_calls and not musttail
-    ):
-        return "tail calls are disabled"
-    caller_type = cast(LLVMFunctionType, g.function_declaration(function).value_type)
-    if not musttail and (
-        caller_type.variable_arguments or properties.forwards_variadic_arguments
-    ):
-        return "the caller is variadic"
     if not musttail and any(
         _isel_eh.scalar_parts(g.value_type(arg)) is not None
         or g.value_type(arg) is typ_x86_fp80
@@ -4503,29 +4479,7 @@ def _tail_call_obstacle(
         # An i128, struct or array passes as several parts; only a musttail
         # call, whose prototype is the caller's, has them placed checked.
         return "an argument passes in several parts"
-    returned = [
-        operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]
-    ]
-    if returned:
-        undefined = (
-            musttail
-            and not g.data_uses(call)
-            and (
-                is_arbitrary_instance(returned[0])
-                or g.matches(returned[0], generic_ops.I_UndefValue)
-                or g.matches(returned[0], generic_ops.I_PoisonValue)
-            )
-        )
-        if (
-            properties.function_type.return_type is llvm_typ_void
-            or not (
-                undefined
-                or (returned[0] is g.result_value(call) and len(g.data_uses(call)) == 1)
-            )
-            or properties.function_type.return_type != caller_type.return_type
-        ):
-            # A musttail call's `ret undef` returns the callee's result.
-            return "the call's result is not what the function returns"
+    if g.value_block(llvm_return).outs[0].operands[1:]:
         result_type = g.result_value(call).type
         result_constraint = (
             result_type.register_constraint
@@ -4545,21 +4499,6 @@ def _tail_call_obstacle(
         ):
             # A tail jump cannot move the callee's result after it returns.
             return "the callee returns the result elsewhere"
-    elif (discarded_type := properties.function_type.return_type) is not llvm_typ_void:
-        if (
-            musttail
-            or ctx.return_values
-            or not (
-                isinstance(discarded_type, LLVMPointerType)
-                or (
-                    isinstance(discarded_type, LLVMIntegerType)
-                    and discarded_type.bits <= 64
-                )
-            )
-            or g.data_uses(call)
-        ):
-            return "the call's result is not what the function returns"
-    caller_cc = g.function_declaration(function).calling_convention
     convention = _call_convention(ctx, call, tail=True)
     if convention.return_pointer:
         return "the callee returns its result in memory"
@@ -4567,10 +4506,7 @@ def _tail_call_obstacle(
         # A C function's caller expects RBX and R12 to R15 back, which a
         # preserve_none callee need not keep.
         return "the callee does not keep the registers the caller keeps"
-    target = call.operands[0].value
-    indirect = not isinstance(g.payload(target), LLVMGlobalValue)
-    if indirect and properties.calling_convention != caller_cc:
-        return "an indirect callee has another calling convention"
+    indirect = not isinstance(g.payload(call.operands[0].value), LLVMGlobalValue)
     stack_end = convention.stack_end()
     if stack_end:
         if not musttail:
@@ -4590,35 +4526,6 @@ def _tail_call_obstacle(
         # The target needs a register no argument takes and no epilogue
         # restores; llc runs out of registers here.
         return "the arguments leave no register for an indirect target"
-    if not musttail and any(
-        inst.name is generic_ops.I_Alloca for block in function for inst in block
-    ):
-        return "the function has an alloca"
-    unsupported_attributes = {"inalloca", "preallocated"}
-    if not musttail:
-        unsupported_attributes.add("byval")
-    attributes = [
-        *properties.argument_attributes,
-        *(arg.attributes for arg in g.function_declaration(function).arguments),
-    ]
-    declaration = g.payload(target)
-    if isinstance(declaration, LLVMFunction):
-        attributes.extend(arg.attributes for arg in declaration.arguments)
-    if any(
-        attr.name in unsupported_attributes for group in attributes for attr in group
-    ):
-        return "an argument is byval, inalloca or preallocated"
-    # An sret call may be a tail call where it passes our own sret pointer:
-    # the callee returns that pointer in RAX for us, as llc allows.
-    call_sret = sret_index(
-        [call_argument_attributes(call, i) for i in range(len(g.call_arguments(call)))]
-    )
-    if (ctx.sret_argument is not None or call_sret is not None) and (
-        ctx.sret_argument is None
-        or call_sret is None
-        or g.call_arguments(call)[call_sret] is not ctx.sret_argument
-    ):
-        return "the call does not pass on the function's own sret pointer"
     return None
 
 
