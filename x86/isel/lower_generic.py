@@ -28,6 +28,7 @@ from isel.atomic_expand import atomic_rmw_rule
 from isel.calls import callee_name, callee_properties
 from isel.contraction import R_NEGATE_FUSED, contract_sum_rule
 from isel.divisibility import R_DIVISIBILITY_TEST
+from isel.dynamic_stack import lower_dynamic_allocas
 from isel.exceptions import R_LOWER_RESUME, R_LOWER_TYPE_ID
 from isel.expand import (
     FLOAT_MINMAX_INTRINSICS,
@@ -187,7 +188,6 @@ from x86.generic_ops import (
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_atomics import native_atomic_rmw
 from x86.isel._isel_dynamic_stack import (
-    lower_dynamic_allocas,
     save_stack_around_invokes,
 )
 from x86.isel.atomic_pairs import (

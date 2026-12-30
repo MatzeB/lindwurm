@@ -13,6 +13,7 @@ from ir.ir import Block, Operation
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.dynamic_stack import lower_dynamic_allocas
 from isel.extensions import ExtensionKind
 from isel.generic_build import build
 from isel.generic_ops import (
@@ -34,7 +35,6 @@ from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
 from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
-from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.print import print_context
 

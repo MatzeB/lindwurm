@@ -30,7 +30,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
-from isel import generic_ops
+from isel import dynamic_stack, generic_ops
 from isel import matchers as g
 from isel.alloca_lifetime import reachable_states, scoped_lifetime
 from isel.branch_conditions import logical_parts
@@ -2232,7 +2232,7 @@ def _isel_builtin(
         # remain in the incoming state chain.
         return _isel_builtin_state(ctx, llvm_call), None
 
-    if (intrinsic := _isel_dynamic_stack.stack_intrinsic(llvm_call)) is not None:
+    if (intrinsic := dynamic_stack.stack_intrinsic(llvm_call)) is not None:
         # Selected up front with the dynamic allocas (_select_function()).
         state = _isel_dynamic_stack.thread_stack_state(ctx, llvm_call)
         assert state is not None
@@ -2532,7 +2532,7 @@ def _isel_call(
     saved_area_pointer: Value | None = None
     stack_end = calling_convention.stack_end()
     if stack_end and ctx.function.has_property(DYNAMIC_STACK) and not tail:
-        if invoke and not _isel_dynamic_stack.saves_stack_before(llvm_call):
+        if invoke and not dynamic_stack.saves_stack_before(llvm_call):
             raise ValueError(
                 "Stack arguments of an invoke in a function with a dynamic "
                 "stack whose stack pointer is not saved around it"
@@ -7797,12 +7797,12 @@ def _is_static_alloca(ctx: X86ISel, value: Value | None) -> bool:
     return (
         value is not None
         and g.matches(value, generic_ops.I_Alloca)
-        and not _isel_dynamic_stack.is_dynamic_alloca(g.operation(value), ctx.source)
+        and not dynamic_stack.is_dynamic_alloca(g.operation(value), ctx.source)
     )
 
 
 def _isel_alloca(ctx: X86ISel, llvm_alloca: Operation) -> Value:
-    if _isel_dynamic_stack.is_dynamic_alloca(llvm_alloca, ctx.source):
+    if dynamic_stack.is_dynamic_alloca(llvm_alloca, ctx.source):
         # Selected up front, in program order (_select_function()).
         raise AssertionError("A dynamic alloca is selected before the rest")
     address = _stack_address(_alloca_slot(ctx, llvm_alloca))
@@ -9826,7 +9826,7 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             break
 
     _isel_inline_asm.pass_asm_goto_results(ctx)
-    _isel_dynamic_stack.thread_stack_pointer(ctx)
+    dynamic_stack.thread_stack_pointer(ctx, ctx.stack_accesses, R_RSP)
     _order_outgoing_stack_arguments(ctx.stack_argument_starts)
     _isel_fp80.fold_direct_inputs(ctx)
     discard_unused_lifetimes(stack_addresses(ctx.function))

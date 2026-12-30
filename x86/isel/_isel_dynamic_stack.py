@@ -16,7 +16,7 @@ restore follows the loads, stores and calls that may still use the memory
 it releases, and every read of an RSP value precedes the next write.
 
 RSP is one register holding a new value after every such copy, so
-`thread_stack_pointer()` gives it SSA form once selection has built the whole
+`isel/dynamic_stack.py` gives it SSA form once selection has built the whole
 CFG: a block's copy of RSP reads the value current at its position, each
 copy into it makes the next, the exit edges read the one current at the
 returns, with block arguments where paths meet (`ir/ssa_construction.py`).
@@ -44,49 +44,29 @@ Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from functools import partial
 
 from ir.ir import Block, Operation, Value
-from ir.mutate import remove_block_argument, replace_uses_with
-from ir.ssa_construction import (
-    SSAConstruct,
-    ssa_read,
-    ssa_seal_predecessors,
-    ssa_values,
-    ssa_write,
-)
-from isel import generic_ops
+from isel import dynamic_stack, generic_ops
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import CallingConvention, StackBlock
-from isel.generic_build import (
-    build,
-    build_iconst,
-    build_value,
-    build_values,
-    function_of,
+from isel.dynamic_stack import (
+    STACK_ALIGNMENT,
+    StackAccess,
+    has_dynamic_stack,
+    is_dynamic_alloca,
+    stack_intrinsic,
 )
-from isel.generic_ops import (
-    AllocaProperties,
-    BinOpProperties,
-    BranchProperties,
-    BuiltinCallProperties,
-    CastProperties,
-)
+from isel.generic_ops import AllocaProperties
 from isel.isel import Forward, isel_map_value, isel_parent
-from isel.returns_twice import returns_twice
-from isel.rewrite_utils import set_operand
-from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
-from mir.critical_edges import split_edge
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
     add_mi_operand,
     new_mi_operation,
 )
-from mir.mistate import state_operand, state_result, type_state
-from mir.returns_twice import is_dispatch
+from mir.mistate import type_state
 
 from .. import isel
 from ..calling_convention import decide_calling_conv, memory_arguments
@@ -102,125 +82,6 @@ from ..operands import (
 from ..stack_probe import I_STACK_PROBE_DYNAMIC, StackProbeProperties
 from .isel_context import X86ISel
 
-STACK_ALIGNMENT = 16
-_I64 = IntegerType(64)
-
-
-def is_dynamic_alloca(alloca: Operation, function: MIFunction) -> bool:
-    """Whether `alloca` moves the stack pointer: outside the entry block, of
-    a size known only at run time, or aligned beyond the stack's 16 bytes,
-    which `lower_dynamic_allocas()` has marked."""
-    return (
-        alloca.block is not function.entry()
-        or g.int_constant(alloca.operands[0].value) is None
-        or alloca.props(AllocaProperties).dynamic_size_lowered
-    )
-
-
-def _alignment(alloca: Operation, layout: DataLayout) -> int:
-    return alloca.props(AllocaProperties).align or layout.abi_alignment(
-        alloca.props(AllocaProperties).allocated_type
-    )
-
-
-def lower_dynamic_allocas(function: MIFunction) -> bool:
-    """Rewrite each dynamic alloca, and each aligned beyond 16 bytes, into an
-    `alloca i8` of its size in bytes, a multiple of 16, keeping an alignment
-    above 16; whether there was one."""
-    layout = function.data_layout
-    allocas = [
-        instruction
-        for block in function
-        for instruction in block
-        if instruction.name is generic_ops.I_Alloca
-        and (
-            is_dynamic_alloca(instruction, function)
-            or _alignment(instruction, layout) > STACK_ALIGNMENT
-        )
-        and not instruction.props(AllocaProperties).dynamic_size_lowered
-    ]
-    if not allocas:
-        return False
-    for alloca in allocas:
-        if (
-            alloca.props(AllocaProperties).inalloca
-            or alloca.props(AllocaProperties).swifterror
-        ):
-            raise ValueError("inalloca and swifterror allocations are not supported")
-        alignment = _alignment(alloca, layout)
-        element_size = layout.alloc_size(alloca.props(AllocaProperties).allocated_type)
-        count = alloca.operands[0].value
-        size: Value
-        if g.int_constant(count) is not None:
-            count_type = g.value_type(count)
-            assert isinstance(count_type, IntegerType)
-            # Unsigned, like any alloca count.
-            elements = (
-                g.operation(count).props(generic_ops.IConstProperties).value
-                & (1 << count_type.bits) - 1
-            )
-            total = element_size * elements
-            total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
-            if total >= 1 << 31:
-                raise ValueError("Alloca size exceeds a signed 32-bit immediate")
-            size = build_iconst(function_of(alloca), _I64, total)
-        else:
-            count_type = g.value_type(count)
-            assert isinstance(count_type, IntegerType)
-            if count_type.bits < 64:
-                count = build_value(
-                    alloca.block, generic_ops.I_ZExt, _I64, (count,), CastProperties()
-                )
-            elif count_type.bits > 64:
-                count = build_value(
-                    alloca.block, generic_ops.I_Trunc, _I64, (count,), CastProperties()
-                )
-            if element_size != 1:
-                count = build_value(
-                    alloca.block,
-                    generic_ops.I_Mul,
-                    _I64,
-                    (
-                        count,
-                        build_iconst(function_of(alloca), _I64, element_size),
-                    ),
-                    BinOpProperties(),
-                )
-            rounded = build_value(
-                alloca.block,
-                generic_ops.I_Add,
-                _I64,
-                (
-                    count,
-                    build_iconst(function_of(alloca), _I64, STACK_ALIGNMENT - 1),
-                ),
-                BinOpProperties(),
-            )
-            size = build_value(
-                alloca.block,
-                generic_ops.I_And,
-                _I64,
-                (
-                    rounded,
-                    build_iconst(function_of(alloca), _I64, -STACK_ALIGNMENT),
-                ),
-                BinOpProperties(),
-            )
-        set_operand(alloca, 0, size)
-        alloca.properties = replace(
-            alloca.props(AllocaProperties),
-            allocated_type=IntegerType(8),
-            align=max(alignment, STACK_ALIGNMENT),
-            dynamic_size_lowered=True,
-        )
-    return True
-
-
-# An operation that reads RSP or writes it, in program order: True for a
-# read of its first operand, which threading sets, False for a write of its
-# first result.
-type StackAccess = tuple[Operation, bool]
-
 
 def select_dynamic_alloca(
     ctx: X86ISel, alloca: Operation, base: Value | None
@@ -230,9 +91,9 @@ def select_dynamic_alloca(
     the write, calls included, which read no RSP. `base` is a value equal to
     RSP, the previous pointer or saved stack pointer in the block, or None
     for a copy of RSP, which reads the entry's RSP until
-    `thread_stack_pointer()`. The write and the pointer take the alloca's
-    state. The pointer and the operations of RSP, with whether they read
-    it."""
+    `thread_stack_pointer()` of isel/dynamic_stack.py. The write
+    and the pointer take the alloca's state. Return the pointer and
+    the operations of RSP, with whether they read it."""
     ctx.function.add_property(DYNAMIC_STACK)
     block = isel_parent(ctx, alloca)
     accesses: list[StackAccess] = []
@@ -267,7 +128,9 @@ def select_dynamic_alloca(
         add_reg_res(operation, op.RES_EFLAGS)
     step = ctx.policy.stack_probe_size
     if step is not None and (g.int_constant(size) != 0 or alignment > STACK_ALIGNMENT):
-        move = _probe_dynamic_target(block, _entry_stack_pointer(ctx), difference, step)
+        move = _probe_dynamic_target(
+            block, dynamic_stack.entry_stack_pointer(ctx, R_RSP), difference, step
+        )
         stack_pointer = move.results[0]
         accesses.append((move, True))
     else:
@@ -283,10 +146,9 @@ def select_dynamic_alloca(
 
 
 def _copy_stack_pointer(ctx: X86ISel, block: Block) -> Value:
-    return isel._register_move(ctx, block, insn.I_MOV64rr, _entry_stack_pointer(ctx))
-
-
-_PTR = PointerType(0)
+    return isel._register_move(
+        ctx, block, insn.I_MOV64rr, dynamic_stack.entry_stack_pointer(ctx, R_RSP)
+    )
 
 
 def call_area_alignment(convention: CallingConvention) -> int:
@@ -324,90 +186,13 @@ def has_overaligned_call(function: MIFunction) -> bool:
 
 
 def save_stack_around_invokes(function: MIFunction, vector_bits: int) -> bool:
-    """In a function with a dynamic stack, call `llvm.stacksave` before each
-    invoke that passes arguments on the stack and `llvm.stackrestore` of
-    what it saved at the start of its landing pad and of a new block on its
-    normal edge, which release the invoke's argument area on either path;
-    whether there was one. An edge into the dispatch block of abnormal
-    edges gets none: the `longjmp` taking it restores the stack pointer.
-    `vector_bits` is the widest vector register the calling convention
-    passes in."""
-    if not any(
-        (
-            instruction.name is generic_ops.I_Alloca
-            and is_dynamic_alloca(instruction, function)
-        )
-        or stack_intrinsic(instruction) == "stackrestore"
-        for block in function
-        for instruction in block
-    ) and not has_overaligned_call(function):
+    """Release an invoke's outgoing area on both continuations."""
+    if not has_dynamic_stack(function) and not has_overaligned_call(function):
         return False
-    invokes = [
-        block.terminator()
-        for block in function.blocks
-        if block.operations
-        and block.terminator().name is generic_ops.I_Invoke
-        and _stack_argument_bytes(block.terminator(), function, vector_bits)
-    ]
-    for invoke in invokes:
-        if returns_twice(invoke):
-            # Its normal edge enters its arrival, which the dispatch block
-            # enters too; no block may come between (`arrival_call()`).
-            raise ValueError(
-                "A returns-twice call with stack arguments in a function "
-                "with a dynamic stack"
-            )
-        block = invoke.block
-        incoming = state_operand(invoke)
-        saved, saved_state = build_values(
-            block,
-            generic_ops.I_BuiltinCall,
-            (_PTR, type_state),
-            (incoming.value,),
-            BuiltinCallProperties(
-                callee_name="llvm.stacksave.p0",
-                function_type=FunctionType(_PTR, (), False),
-                num_arguments=0,
-            ),
-        )
-        incoming.set(saved_state)
-        after = state_result(invoke)
-        normal = split_edge(function, block.outs[0])
-        restored = _restore_stack(normal, saved, after)
-        for operand in normal.outs[0].operands:
-            if operand.value is after:
-                operand.set(restored)
-        build(normal, generic_ops.I_Br, (), BranchProperties())
-        # The landing pad, where there is one; the edge into the dispatch
-        # block takes the jump of a `longjmp`, which sets the stack pointer
-        # of its destination itself (doc/returns_twice.md).
-        for edge in block.outs[1:]:
-            pad = edge.dest
-            if is_dispatch(pad):
-                continue
-            entry_state = pad.arguments[0]
-            restored = _restore_stack(pad, saved, entry_state)
-            replace_uses_with(entry_state, restored)
-            restore = restored.owner
-            assert isinstance(restore, Operation)
-            state_operand(restore).set(entry_state)
-    return bool(invokes)
-
-
-def _restore_stack(block: Block, saved: Value, state: Value) -> Value:
-    """`llvm.stackrestore` of `saved` in `block`, taking `state`; its state."""
-    (restored,) = build_values(
-        block,
-        generic_ops.I_BuiltinCall,
-        (type_state,),
-        (saved, state),
-        BuiltinCallProperties(
-            callee_name="llvm.stackrestore.p0",
-            function_type=FunctionType(typ_void, (_PTR,), False),
-            num_arguments=1,
-        ),
+    return dynamic_stack.save_stack_around_invokes(
+        function,
+        partial(_stack_argument_bytes, function=function, vector_bits=vector_bits),
     )
-    return restored
 
 
 def _stack_argument_bytes(
@@ -427,25 +212,6 @@ def _stack_argument_bytes(
         vector_bits=vector_bits,
         convention=g.call_properties(call).calling_convention,
     ).stack_end()
-
-
-def saves_stack_before(invoke: Operation) -> bool:
-    """Whether `save_stack_around_invokes()` saved RSP before `invoke`."""
-    state = state_operand(invoke).value
-    return isinstance(state.owner, Operation) and stack_intrinsic(state.owner) == (
-        "stacksave"
-    )
-
-
-def stack_intrinsic(instruction: Operation) -> str | None:
-    """ "stacksave" or "stackrestore" for a call of that intrinsic."""
-    if instruction.name is not generic_ops.I_BuiltinCall:
-        return None
-    name = instruction.props(BuiltinCallProperties).callee_name
-    for intrinsic in ("stacksave", "stackrestore"):
-        if name in (f"llvm.{intrinsic}", f"llvm.{intrinsic}.p0"):
-            return intrinsic
-    return None
 
 
 def select_stack_save(
@@ -523,7 +289,7 @@ def select_call_area(
     and round down the new one before writing it. Return the new RSP,
     the resulting state, and the original RSP when it was saved.
     `release_call_area()` restores the original stack pointer."""
-    rsp = _entry_stack_pointer(ctx)
+    rsp = dynamic_stack.entry_stack_pointer(ctx, R_RSP)
     step = ctx.policy.stack_probe_size
     saved = None
     if alignment > STACK_ALIGNMENT:
@@ -652,78 +418,3 @@ def thread_stack_state(ctx: X86ISel, instruction: Operation) -> Value | Forward 
         add_mi_operand(operation, type_state, state)
         state = operation.add_result(type_state)
     return state
-
-
-def _entry_stack_pointer(ctx: X86ISel) -> Value:
-    for callee_saved in ctx.callee_saves:
-        constraint = callee_saved.entry.type
-        if isinstance(constraint, FixedRegisterResult) and constraint.register is R_RSP:
-            return callee_saved.entry
-    raise AssertionError("The entry block has no RSP argument")
-
-
-def thread_stack_pointer(ctx: X86ISel) -> None:
-    """Give RSP SSA form over the finished CFG: each copy of RSP reads the
-    value current at its position, each copy into it makes a new one, the
-    exit edges read the one at the returns."""
-    if not ctx.stack_accesses:
-        return
-    function = ctx.function
-    entry = function.entry()
-    entry_rsp = _entry_stack_pointer(ctx)
-    exit_block = function.exit()
-    (exit_rsp,) = (
-        callee_saved.exit
-        for callee_saved in ctx.callee_saves
-        if callee_saved.entry is entry_rsp
-    )
-    # In program order: calls are selected in the order of the worklist.
-    by_block: dict[Block, list[StackAccess]] = {}
-    for source_block in ctx.source:
-        for instruction in source_block:
-            for access in ctx.stack_accesses.get(instruction, ()):
-                by_block.setdefault(access[0].block, []).append(access)
-
-    # The value each block leaves behind is known before any is read.
-    construct = SSAConstruct()
-    ssa_write(ssa_values(construct, entry), 0, entry_rsp)
-    for block, accesses in by_block.items():
-        writes = [operation for operation, reads in accesses if not reads]
-        if writes:
-            ssa_write(ssa_values(construct, block), 0, writes[-1].results[0])
-    blocks = [block for block in function.blocks if block is not exit_block]
-    for block in blocks:
-        ssa_seal_predecessors(ssa_values(construct, block))
-
-    def at_end(block: Block) -> Value:
-        return ssa_read(ssa_values(construct, block), 0, FixedRegisterResult(R_RSP))
-
-    for block, accesses in by_block.items():
-        # What the first copy of a block reads comes from its predecessors:
-        # an argument where they pass different values.
-        current: Value
-        if block is entry:
-            current = entry_rsp
-        elif len(block.ins) == 1:
-            current = at_end(block.ins[0].source)
-        else:
-            argument = block.add_argument(FixedRegisterResult(R_RSP))
-            for edge in block.ins:
-                edge.add_operand(at_end(edge.source))
-            incoming = {edge.operands[argument.number].value for edge in block.ins}
-            current = argument
-            if len(incoming) == 1:
-                (current,) = incoming
-                remove_block_argument(argument)
-        for operation, reads in accesses:
-            if reads:
-                operation.operands[0].set(current)
-            else:
-                current = operation.results[0]
-    for edge in exit_block.ins:
-        edge.operands[exit_rsp.number].set(at_end(edge.source))
-    # SSA construction shares the supplied type while discovering arguments.
-    for block in blocks:
-        for argument in block.arguments:
-            if isinstance(argument.type, FixedRegisterResult):
-                argument.type = FixedRegisterResult(argument.type.register)

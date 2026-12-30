@@ -936,6 +936,22 @@ goto after a call would otherwise load its target into a register before
 join before the next ordered effect. `--serial-state` disables this grouping
 along with parallel loads.
 
+## Dynamic stack
+
+`isel/dynamic_stack.py` normalizes dynamic allocations to 64-bit byte
+counts rounded to a 16-byte stack boundary. An over-aligned entry
+allocation can also use this path. A target allocating stack arguments
+per call supplies their size to `save_stack_around_invokes()`. Save the
+stack pointer before such an invoke and restore it on a private normal
+edge and in its landing pad. A dispatch edge needs no restore because a
+non-local jump restores the stack pointer itself.
+
+The target selects stack reads and writes in state order and records
+them by source operation. `thread_stack_pointer()` connects those
+accesses in SSA form across the selected CFG, from the fixed entry
+register to the exit argument. The state chain orders a restore after
+uses of the storage it releases.
+
 ## Generic MIR to target MIR
 
 Before selection, `sink_guarded_loads()` moves ordinary reads at fixed global

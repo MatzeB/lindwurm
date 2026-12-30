@@ -3785,7 +3785,9 @@ the object only read, and stay; so do writes other than ordinary stores,
 which keep or read some of the old contents.
 
 An alloca outside the entry block or of a size known only at run time, a C
-variable-length array, is dynamic (`x86/isel/_isel_dynamic_stack.py`): every
+variable-length array, is dynamic. Selection in
+`x86/isel/_isel_dynamic_stack.py` uses the shared helpers for the
+[dynamic stack](isel.md#dynamic-stack). Every
 execution takes new memory below the stack pointer. Before selection each
 becomes an `alloca i8` of its size in bytes, rounded up to 16 so that RSP
 stays aligned for calls. It selects as llc does: a copy of RSP, a `sub` of
