@@ -15,8 +15,7 @@ from ir.ir import Operation
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
-from mir.arbitrary import ARBITRARY_STATE
-from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
+from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
     MIOperationName,
     ReadRegister,
@@ -24,10 +23,10 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import Register, assigned_register
-from mir.traits import NO_CODE
 from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
+from .branches import CONDITIONS, emits_instruction, plan_branches
 from .gen import instructions as i
 from .gen import registers as r
 from .memory import INDEX_SHIFT
@@ -127,6 +126,8 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))
     assert rd is not None
     inputs = [_input(op, n) for n in range(len(op.operands))]
+    if name in (i.I_CSELWr, i.I_CSELXr, i.I_CSINCWr):
+        inputs.pop()  # implicit NZCV
     if name in (i.I_MOVKWi, i.I_MOVKXi):
         inputs.clear()
     args = [rd.asmname, *(reg.asmname for reg in inputs)]
@@ -154,11 +155,18 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             mask = decode_logical(field, spec.width)
             assert mask is not None
             args.append(f"#{mask:#x}")
+        elif spec.name == "cond":
+            if name is i.I_CSINCWr and field < 14 and inputs == [r.R_WZR, r.R_WZR]:
+                return f"cset\t{rd.asmname}, {CONDITIONS[field ^ 1]}"
+            args.append(CONDITIONS[field])
         elif spec.name == "shift":
             if field:
                 args.append(f"lsl #{field}")
         else:
             args.append(f"#{field}")
+    if not op.results[0].uses and mnemonic in ("subs", "adds", "ands"):
+        mnemonic = {"subs": "cmp", "adds": "cmn", "ands": "tst"}[mnemonic]
+        args.pop(0)
     return f"{mnemonic}\t{', '.join(args)}"
 
 
@@ -173,9 +181,11 @@ def aarch64_emit_function(
 ) -> None:
     """Write one allocated leaf with the module's symbol and section syntax."""
     decl = function.declaration
-    if not function.has_property(REGISTERS_ASSIGNED) or len(function.blocks) != 2:
+    if not function.has_property(REGISTERS_ASSIGNED) or not function.has_property(
+        BLOCKS_LAYOUTED
+    ):
         raise RefusedInputError(
-            f"@{function.name}: AArch64 emission needs an allocated leaf"
+            f"@{function.name}: AArch64 emission needs allocation and layout"
         )
     if decl is not None and (decl.section or decl.comdat):
         raise RefusedInputError(
@@ -194,11 +204,30 @@ def aarch64_emit_function(
     cfi = unwind_table or function.personality is not None
     if cfi:
         out.write("\t.cfi_startproc\n")
-    out.writelines(
-        f"\t{instruction_text(op, format)}\n"
-        for op in function.entry().operations
-        if op.name is not ARBITRARY_STATE and not op.has_trait(NO_CODE)
-    )
+    branches = plan_branches(function)
+    labels = {
+        block: format.private_label(f"BB{function_number}_{index}")
+        for index, block in enumerate(branches)
+    }
+    targets = {branch.target for group in branches.values() for branch in group}
+    for block, group in branches.items():
+        if block in targets:
+            out.write(f"{labels[block]}:\n")
+        for op in block:
+            if emits_instruction(op):
+                out.write(f"\t{instruction_text(op, format)}\n")
+        for branch in group:
+            target = labels[branch.target]
+            if branch.cond is None:
+                out.write(f"\tb\t{target}\n")
+            elif branch.expanded:
+                skip = labels[block] + "_skip"
+                out.write(
+                    f"\tb.{CONDITIONS[branch.cond ^ 1]}\t{skip}\n"
+                    f"\tb\t{target}\n{skip}:\n"
+                )
+            else:
+                out.write(f"\tb.{CONDITIONS[branch.cond]}\t{target}\n")
     if format.function_size:
         label = format.private_label(f"func_end{function_number}")
         out.write(f"{label}:\n")

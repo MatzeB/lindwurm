@@ -1,0 +1,226 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @pick(i32, i32)
+declare i1 @cmp(i8, i8)
+declare i32 @cond2(i32, i32, i32)
+declare i1 @ptr_eq(ptr, ptr)
+declare i64 @signed_zero(i64, i64)
+declare i64 @irregular(i4, i4, i64, i64)
+declare i1 @narrow_s(i16) nounwind
+declare i64 @imm_edge(i64) nounwind
+declare i32 @trunc_cond(i32, i32, i32) nounwind
+declare i32 @shared_flag(i32, i32, ptr) nounwind
+}
+g = import generic
+func @pick {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
+    %a:llvm<i32> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %a
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// pick:
+// 	.cfi_startproc
+// 	cmp	w0, w1
+// 	csel	w0, w0, w1, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cmp {
+  ^entry(%0:state, %x:llvm<i8>, %y:llvm<i8>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.sge] %x, %y
+    g.return
+    > ^exit %0, %cmp
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// cmp:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #7
+// 	sbfm	w1, w1, #0, #7
+// 	cmp	w0, w1
+// 	cset	w0, ge
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cond2 {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %z:llvm<i32>):
+    %c1:llvm<i1> = g.icmp [pred=$g.sgt] %x, %y
+    %c2:llvm<i1> = g.icmp [pred=$g.ult] %y, %z
+    %a:llvm<i32> = g.select %c1, %x, %y
+    %b:llvm<i32> = g.select %c2, %a, %z
+    %v:llvm<i32> = g.select %c1, %b, %x
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// cond2:
+// 	.cfi_startproc
+// 	cmp	w0, w1
+// 	cset	w3, gt
+// 	cmp	w3, #0
+// 	csel	w4, w0, w1, ne
+// 	cmp	w1, w2
+// 	csel	w4, w4, w2, lo
+// 	cmp	w3, #0
+// 	csel	w0, w4, w0, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ptr_eq {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %v:llvm<i1> = g.icmp [pred=$g.eq] %a, %b
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// ptr_eq:
+// 	.cfi_startproc
+// 	cmp	x0, x1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_zero {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %1
+    %r:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// signed_zero:
+// 	.cfi_startproc
+// 	cmp	x0, #0
+// 	csel	x0, x0, x1, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @irregular {
+  ^entry(%0:state, %a:llvm<i4>, %b:llvm<i4>, %x:llvm<i64>, %y:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %b
+    %v:llvm<i64> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// irregular:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xf
+// 	and	w1, w1, #0xf
+// 	cmp	w0, w1
+// 	csel	x0, x2, x3, ls
+// 	ret
+// 	.cfi_endproc
+// ```
+func @narrow_s {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i16>):
+    %1:llvm<i16> = g.iconst [-5]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// narrow_s:
+// 	sbfm	w0, w0, #0, #15
+// 	cmn	w0, #5
+// 	cset	w0, lt
+// 	ret
+// ```
+func @imm_edge {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-4097]
+    %d:llvm<i1> = g.icmp [pred=$g.sgt] %a, %1
+    %2:llvm<i64> = g.iconst [4095]
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %2
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    %x:llvm<i64> = g.select %c, %3, %4
+    %5:llvm<i64> = g.iconst [7]
+    %y:llvm<i64> = g.select %d, %x, %5
+    g.return
+    > ^exit %0, %y
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// imm_edge:
+// 	movz	w1, #1
+// 	movz	w2, #2
+// 	cmp	x0, #4095
+// 	csel	x1, x1, x2, hi
+// 	movz	w2, #7
+// 	cmn	x0, #1, lsl #12
+// 	csel	x0, x1, x2, ge
+// 	ret
+// ```
+func @trunc_cond {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i32>, %x:llvm<i32>, %y:llvm<i32>):
+    %c:llvm<i1> = g.trunc %a
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    g.return
+    > ^exit %1, %x
+  ^f(%2:state):
+    g.return
+    > ^exit %2, %y
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// trunc_cond:
+// 	tst	w0, #0x1
+// 	b.ne	.LBB8_2
+// 	mov	w0, w2
+// 	ret
+// .LBB8_2:
+// 	mov	w0, w1
+// 	ret
+// ```
+func @shared_flag {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %p:llvm<ptr>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    %1:llvm<i32> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%2:state):
+    %v:llvm<i32>, %3:state = g.load %p, %2
+    %d:llvm<i1> = g.icmp [pred=$g.eq] %v, %1
+    %u:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %d, %v, %a
+    g.return
+    > ^exit %3, %u
+  ^f(%4:state):
+    %w:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %4, %w
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// shared_flag:
+// 	cmp	w0, w1
+// 	cset	w1, lt
+// 	cmp	w1, #0
+// 	b.ne	.LBB9_2
+// 	mov	w0, w1
+// 	ret
+// .LBB9_2:
+// 	ldr	w2, [x2]
+// 	cmp	w2, #0
+// 	csel	w0, w2, w0, eq
+// 	ret
+// ```

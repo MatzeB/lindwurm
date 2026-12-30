@@ -1,0 +1,108 @@
+"""Plan fallthroughs and relax conditional branches in instruction units.
+
+No padding or literal pools inside a function yet. Each non-pseudo operation
+emits one instruction except B and Bcc, whose expansions are counted here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ir.ir import Block, Operation
+from mir.arbitrary import ARBITRARY_STATE
+from mir.mifunction import MIFunction
+from mir.traits import NO_CODE
+from passes.refusal import RefusedInputError
+
+from .gen import instructions as i
+
+CONDITIONS = (
+    "eq",
+    "ne",
+    "hs",
+    "lo",
+    "mi",
+    "pl",
+    "vs",
+    "vc",
+    "hi",
+    "ls",
+    "ge",
+    "lt",
+    "gt",
+    "le",
+    "al",
+    "nv",
+)
+
+
+def emits_instruction(op: Operation) -> bool:
+    return op.name not in (ARBITRARY_STATE, i.I_B, i.I_Bcc) and not op.has_trait(
+        NO_CODE
+    )
+
+
+@dataclass(slots=True)
+class Branch:
+    target: Block
+    cond: int | None = None
+    expanded: bool = False
+
+
+def _branches(block: Block, following: Block) -> list[Branch]:
+    term = block.terminator()
+    if term.name is i.I_RET:
+        return []
+    target = block.outs[0].dest
+    result = []
+    if term.name is i.I_Bcc:
+        other = block.outs[1].dest
+        cond = term.props(i.BccProperties).cond
+        # AL and NV both branch unconditionally.
+        if target is not other and cond < 14:
+            if target is following:
+                target, other = other, target
+                cond ^= 1
+            result.append(Branch(target, cond))
+            target = other
+    elif term.name is not i.I_B:
+        raise RefusedInputError(f"unsupported AArch64 terminator {term.name.name}")
+    if target is not following:
+        result.append(Branch(target))
+    return result
+
+
+def plan_branches(
+    function: MIFunction, *, conditional_bits: int = 19, jump_bits: int = 26
+) -> dict[Block, list[Branch]]:
+    """Invert an out-of-range Bcc over a B. Growth can push another
+    branch out of range, so recompute positions until none grow."""
+    blocks = function.blocks[:-1]
+    branches = {
+        b: _branches(b, n) for b, n in zip(blocks, function.blocks[1:], strict=True)
+    }
+    sizes = {b: sum(emits_instruction(op) for op in b) for b in blocks}
+    limit = 1 << (conditional_bits - 1)
+    reach = 1 << (jump_bits - 1)
+    while True:
+        cursor = 0
+        positions = {}
+        for block in blocks:
+            positions[block] = cursor
+            cursor += sizes[block] + sum(1 + b.expanded for b in branches[block])
+        changed = False
+        for block in blocks:
+            cursor = positions[block] + sizes[block]
+            for branch in branches[block]:
+                delta = positions[branch.target] - cursor
+                if branch.cond is not None and not branch.expanded:
+                    if not -limit <= delta < limit:
+                        branch.expanded = True
+                        changed = True
+                elif not -reach <= delta - branch.expanded < reach:
+                    raise RefusedInputError(
+                        f"@{function.name}: AArch64 B target out of range"
+                    )
+                cursor += 1 + branch.expanded
+        if not changed:
+            return branches

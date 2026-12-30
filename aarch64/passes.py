@@ -19,7 +19,9 @@ from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr
+from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction
+from mir.mioperation import new_mi_operation
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
 from passes.stages import (
     StageContext,
@@ -28,9 +30,12 @@ from passes.stages import (
     select_stage,
     transfer_stage,
 )
+from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
 
 from .emit import aarch64_emit_function
+from .gen import instructions as i
+from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
 from .policy import AArch64Policy
 from .regalloc import aarch64_allocate_registers
@@ -73,6 +78,11 @@ def lower_aarch64_addresses(function: MIFunction) -> None:
     )
 
 
+def aarch64_split_critical_edges(function: MIFunction) -> None:
+    for block in split_critical_edges(function):
+        new_mi_operation(i.I_B, block)
+
+
 def pipeline_stages() -> tuple[Stage[State], ...]:
     return _PIPELINE
 
@@ -105,7 +115,13 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(legalize_scalar_operations, StageContext.mir, lambda _: (CARRIERS,)),
         Stage(simplify_legalized_mir, StageContext.mir, lambda _: (CARRIERS,)),
         select_stage(aarch64_select_instructions, _policy),
-        Stage(schedule_function, StageContext.mir, full_after=True),
+        Stage(aarch64_split_critical_edges, StageContext.mir),
+        Stage(
+            schedule_function,
+            StageContext.mir,
+            lambda _: (frozenset({r.R_NZCV}),),
+            full_after=True,
+        ),
         Stage(
             aarch64_allocate_registers,
             StageContext.mir,
@@ -113,6 +129,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             role=StageRole.CLASSES_FINAL,
             full_after=True,
         ),
+        Stage(layout_blocks, StageContext.mir, full_after=True),
         emit_stage(aarch64_emit_function),
     )
 )

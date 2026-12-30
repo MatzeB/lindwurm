@@ -230,3 +230,36 @@ on direct references. The opcode distinguishes the high
 and low parts. ELF uses the symbol itself and `:lo12:` for a direct pair
 or `:got:` and `:got_lo12:` for a GOT pair. Mach-O uses `@PAGE` and
 `@PAGEOFF` or `@GOTPAGE` and `@GOTPAGEOFF` after decorating the name.
+
+### Comparisons and control flow
+
+Make the selected blocks and their arguments before wiring the edges.
+Each block takes its own state, and an edge passes the outgoing state and
+the selected data operands in order. Copy successor probabilities without
+changing that order. A return in any block uses the common ABI exit.
+Split critical edges before scheduling so the allocator can reconcile
+the incoming register assignments.
+
+SUBS, ADDS and ANDS define NZCV as a fixed result. Emit CMP, CMN or TST
+when the arithmetic result is unused. Extend narrow operands according to
+the predicate, extending constants during selection. Try a twelve-bit
+immediate with shift zero or twelve. A negative constant can use CMN with
+its magnitude. Zero must stay CMP to get the carry right. A single local
+branch or select can consume NZCV directly. A shared or cross-block
+comparison produces a boolean with CSINC (CSET), and the consumer compares
+it with zero. Test other conditions with TST on bit zero. An arbitrary i1
+argument can have any value in the upper bits. No NZCV lifetime needs to
+cross a block boundary. The scheduler and verifier treat the register as
+unspillable.
+
+The final MIR pass is generic block layout. It forwards empty edge
+blocks once no more copies can appear in them. Require the resulting
+layout order at emission before planning branches.
+
+Bcc uses outgoing edge zero when the condition holds. At emission invert
+the condition if that edge can fall through. An unconditional edge to the
+next block costs no instruction. Count all remaining instructions after
+allocation, with no internal padding or pools. Measure displacements from
+the branch itself in four-byte units. If a signed 19-bit offset overflows,
+invert the condition over a B. Recompute positions until no branch grows.
+Refuse a B outside signed 26-bit reach until there is a long jump sequence.

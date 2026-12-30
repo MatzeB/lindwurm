@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Operation, OperationName, OpOperand, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.extensions import ExtensionKind
@@ -16,15 +16,18 @@ from isel.isel import (
     WorklistSSAValue,
     isel_add_callee_save_return_operands,
     isel_begin_function,
+    isel_block,
     isel_set_or_enqueue,
 )
 from isel.phases import GenericPhase
+from isel.simplify.predicates import swapped
 from llvm_ir.data_layout import LayoutError
 from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.instructions import Predicate
 from llvm_ir.linkage import Linkage
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state
 from mir.definition_order import definition_order
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, copy_successor_probabilities
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -59,6 +62,7 @@ from .policy import AArch64Policy
 
 @dataclass(slots=True)
 class Context(ISelContext):
+    block: Block = field(init=False, repr=False)
     zero: Value = field(init=False, repr=False)
 
 
@@ -88,7 +92,7 @@ def _instruction(
 ) -> Value:
     """Use the instruction's declared classes and tie. None denotes ZR.
     A source value queues its producer, a selected intermediate is ready."""
-    op = new_mi_operation(name, ctx.entry, name.properties_type(**fields))
+    op = new_mi_operation(name, ctx.block, name.properties_type(**fields))
     rd = name.RES_Xd if name is i.I_ADRP else name.RES_Rd
     assert isinstance(rd, WriteRegister)
     _inputs(ctx, op, inputs, rd)
@@ -107,6 +111,11 @@ def _inputs(
         if not isinstance(spec, ReadRegister):
             continue
         cls = spec.constraint
+        if cls is r.R_NZCV:
+            flags = inputs[spec.operand_index]
+            assert flags is not None
+            add_mi_operand(op, FixedRegisterOperand(r.R_NZCV), flags)
+            continue
         assert isinstance(cls, RegisterClass)
         value = inputs[spec.operand_index]
         if value is None:
@@ -169,7 +178,7 @@ def _global(ctx: Context, source: Operation) -> Value:
     if not ref.got:
         return _instruction(ctx, i.I_ADDXri, page, imm=ref, shift=0)
     # A GOT entry is invariant throughout the function.
-    load = new_mi_operation(i.I_LDRXui, ctx.entry, i.LDRXuiProperties(ref))
+    load = new_mi_operation(i.I_LDRXui, ctx.block, i.LDRXuiProperties(ref))
     _inputs(ctx, load, (page,))
     add_mi_operand(load, type_state, arbitrary_state(ctx.function))
     rt = i.I_LDRXui.RES_Rt
@@ -383,6 +392,8 @@ def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) ->
 def _cast(ctx: Context, op: Operation) -> Value | Forward:
     (source,) = g.data_inputs(op)
     dest = op.results[0]
+    if op.name is ops.I_ZExt and g.matches(source, ops.I_ICmp):
+        return Forward(source)
     if op.name is ops.I_Trunc:
         return Forward(source)
     # Truncation does not write W, and an incoming W register has
@@ -443,7 +454,102 @@ def _divide(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, name, lhs, rhs)
 
 
+# ARM encodes a condition and its inverse in adjacent slots.
+_CONDITIONS = {
+    Predicate.EQ: 0,
+    Predicate.NE: 1,
+    Predicate.UGE: 2,
+    Predicate.ULT: 3,
+    Predicate.UGT: 8,
+    Predicate.ULE: 9,
+    Predicate.SGE: 10,
+    Predicate.SLT: 11,
+    Predicate.SGT: 12,
+    Predicate.SLE: 13,
+}
+
+
+def _flags(result: Value) -> Value:
+    return g.operation(result).add_result(FixedRegisterResult(r.R_NZCV))
+
+
+def _compare_imm(ctx: Context, lhs: Value, number: int, width: int) -> Value | None:
+    magnitude = abs(number)
+    shift = 12 if magnitude >= 4096 else 0
+    if magnitude >= 4096 << shift or magnitude & ((1 << shift) - 1):
+        return None
+    # Adding the opposite gives the same NZCV for a nonzero encodable
+    # magnitude. Zero needs SUBS for the carry flag.
+    if number < 0:
+        name = i.I_ADDSWri if width == 32 else i.I_ADDSXri
+    else:
+        name = i.I_SUBSWri if width == 32 else i.I_SUBSXri
+    return _flags(_instruction(ctx, name, lhs, imm=magnitude >> shift, shift=shift))
+
+
+def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
+    pred = op.props(ops.CompareProperties).pred
+    lhs, rhs = g.data_inputs(op)
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+        pred = swapped(pred)
+    width = _width(lhs)
+    bits = _bits(lhs)
+    signed = pred in (Predicate.SGT, Predicate.SGE, Predicate.SLT, Predicate.SLE)
+    number = g.int_constant(rhs)
+    if bits < width:
+        lhs = _extend(ctx, lhs, bits, width, signed)
+        if number is None:
+            rhs = _extend(ctx, rhs, bits, width, signed)
+        elif not signed:
+            number &= (1 << bits) - 1
+    if number is not None:
+        flags = _compare_imm(ctx, lhs, number, width)
+        if flags is not None:
+            return flags, _CONDITIONS[pred]
+        # Exchange a strict signed bound for an inclusive neighbour when
+        # that exposes an immediate, e.g. x > -4097 becomes x >= -4096.
+        if pred in (Predicate.SGT, Predicate.SLT):
+            greater = pred is Predicate.SGT
+            flags = _compare_imm(ctx, lhs, number + (1 if greater else -1), width)
+            if flags is not None:
+                return flags, _CONDITIONS[Predicate.SGE if greater else Predicate.SLE]
+        if bits < width:
+            rhs = _materialize(ctx, number, width)
+    name = i.I_SUBSWrs if width == 32 else i.I_SUBSXrs
+    return _flags(_instruction(ctx, name, lhs, rhs, shift=0)), _CONDITIONS[pred]
+
+
+def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
+    # Keep NZCV local and give it exactly one reader. Other uses take
+    # the integer boolean. Even a passed i1 can have dirty high bits.
+    if (
+        g.matches(value, ops.I_ICmp)
+        and len(value.uses) == 1
+        and g.operation(value).block is block
+    ):
+        return _icmp(ctx, g.operation(value))
+    if g.matches(value, ops.I_ICmp):
+        return _flags(_instruction(ctx, i.I_SUBSWri, value, imm=0, shift=0)), 1
+    # N:immr:imms = 0 encodes the mask 1 at word width.
+    return _flags(_instruction(ctx, i.I_ANDSWri, value, imm=0)), 1
+
+
+def _boolean(ctx: Context, op: Operation) -> Value:
+    flags, cond = _icmp(ctx, op)
+    return _instruction(ctx, i.I_CSINCWr, None, None, flags, cond=cond ^ 1)
+
+
+def _select(ctx: Context, op: Operation) -> Value:
+    test, lhs, rhs = g.data_inputs(op)
+    flags, cond = _condition(ctx, test, op.block)
+    name = i.I_CSELWr if _width(lhs) == 32 else i.I_CSELXr
+    return _instruction(ctx, name, lhs, rhs, flags, cond=cond)
+
+
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
+    ops.I_ICmp: _boolean,
+    ops.I_Select: _select,
     ops.I_IConst: _constant,
     ops.I_Global: _global,
     I_PtrAdd: _binary,
@@ -462,34 +568,36 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
 def _check_leaf(function: MIFunction, *, before_legalization: bool) -> None:
     """Reject unsupported consumers before their address or global operands.
     A standalone selection may have skipped the earlier check."""
-    term = function.entry().terminator()
-    if len(function.blocks) != 2 or term.name is not ops.I_Return:
-        raise RefusedInputError(
-            f"@{function.name}: unsupported AArch64 control flow at {term.name.name}"
-        )
-
     check_leaf_types(function)
-    for op in reversed(definition_order(function.blocks)[function.entry()]):
-        if op.name in (ops.I_Return, STATE_JOIN, ARBITRARY_STATE):
-            continue
-        if before_legalization and op.name in (ops.I_UndefValue, ops.I_PoisonValue):
-            continue
-        if op.name in (ops.I_Load, ops.I_Store):
-            access = op.props(ops.MemoryAccessProperties)
-            data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
-            bits = access.memory_bits or _bits(data)
-            if access.ordering is not None or bits not in memory.LOADS:
-                reason = "atomic" if access.ordering is not None else f"i{bits}"
-                raise RefusedInputError(
-                    f"@{function.name}: unsupported AArch64 {op.name.name} {reason}"
-                )
-            continue
-        if before_legalization and op.name is ops.I_Constant:
-            continue
-        if op.name not in _RULES:
+    order = definition_order(function.blocks)
+    for block in function.blocks[:-1]:
+        for op in reversed(order[block]):
+            _check_operation(function, op, before_legalization)
+
+
+def _check_operation(
+    function: MIFunction, op: Operation, before_legalization: bool
+) -> None:
+    if op.name in (ops.I_Return, ops.I_Br, STATE_JOIN, ARBITRARY_STATE):
+        return
+    if before_legalization and op.name in (ops.I_UndefValue, ops.I_PoisonValue):
+        return
+    if op.name in (ops.I_Load, ops.I_Store):
+        access = op.props(ops.MemoryAccessProperties)
+        data = op.results[0] if op.name is ops.I_Load else op.operands[0].value
+        bits = access.memory_bits or _bits(data)
+        if access.ordering is not None or bits not in memory.LOADS:
+            reason = "atomic" if access.ordering is not None else f"i{bits}"
             raise RefusedInputError(
-                f"@{function.name}: unsupported AArch64 operation {op.name.name}"
+                f"@{function.name}: unsupported AArch64 {op.name.name} {reason}"
             )
+        return
+    if before_legalization and op.name is ops.I_Constant:
+        return
+    if op.name not in _RULES:
+        raise RefusedInputError(
+            f"@{function.name}: unsupported AArch64 operation {op.name.name}"
+        )
 
 
 def check_aarch64_leaf(function: MIFunction) -> None:
@@ -533,7 +641,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     else:
         name, inputs, fields = memory.address(pointer, forms, bits // 8)
         props = name.properties_type(**fields)
-    selected = new_mi_operation(name, ctx.entry, props)
+    selected = new_mi_operation(name, ctx.block, props)
     if not load:
         inputs = (None if g.int_constant(data) == 0 else data, *inputs)
     _inputs(ctx, selected, inputs)
@@ -548,14 +656,13 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     return selected.add_result(type_state)
 
 
-def _effects(ctx: Context) -> Value:
+def _effects(ctx: Context, entry: Block, order: list[Operation]) -> dict[Value, Value]:
     """Build the leaf's state DAG in definition order. The data inputs of
     every transfer use the same worklist as the returned value."""
-    entry = ctx.source.entry()
-    states = {entry.arguments[0]: ctx.entry_state}
-    for op in definition_order(ctx.source.blocks)[entry]:
+    states = {entry.arguments[0]: ctx.block.arguments[0]}
+    for op in order:
         if op.name is STATE_JOIN:
-            state = join_states(ctx.entry, (states[o.value] for o in op.operands))
+            state = join_states(ctx.block, (states[o.value] for o in op.operands))
         elif op.name is ARBITRARY_STATE:
             state = arbitrary_state(ctx.function)
         elif op.name in (ops.I_Load, ops.I_Store):
@@ -567,20 +674,20 @@ def _effects(ctx: Context) -> Value:
         else:
             continue
         states[state_result(op)] = state
-    return states[entry.outs[0].operands[0].value]
+    return states
 
 
-def _return(ctx: Context, state: Value) -> None:
+def _return(ctx: Context, source_block: Block, state: Value) -> None:
     """Read the incoming LR at RET and keep it through the callee-save edge."""
     lr = next(
         saved.entry
         for saved in ctx.callee_saves
         if assigned_register(saved.entry) is r.R_LR
     )
-    ret = new_mi_operation(i.I_RET, ctx.entry)
+    ret = new_mi_operation(i.I_RET, ctx.block)
     add_mi_operand(ret, FixedRegisterOperand(r.R_LR), lr)
-    edge = ctx.entry.add_successor(ctx.exit, [state])
-    for operand in ctx.source.entry().outs[0].operands[1:]:
+    edge = ctx.block.add_successor(ctx.exit, [state])
+    for operand in source_block.outs[0].operands[1:]:
         source = operand.value
         decl = ctx.source.declaration
         bits = _bits(source)
@@ -600,6 +707,38 @@ def _return(ctx: Context, state: Value) -> None:
                 continue
         isel_set_or_enqueue(ctx, edge.add_operand(), source)
     isel_add_callee_save_return_operands(ctx, edge)
+
+
+def _control_flow(ctx: Context) -> None:
+    blocks = ctx.source.blocks[:-1]
+    for source in blocks[1:]:
+        block = isel_block(ctx, source)
+        block.add_argument(type_state)
+        for arg in source.arguments[1:]:
+            result = RegisterClassResult(r.CLS_GPR64)
+            if _width(arg) == 32:
+                result.subregister_index = r.AArch64SubReg.sub_32
+            ctx.value_map[arg] = block.add_argument(result)
+    order = definition_order(ctx.source.blocks)
+    for source in blocks:
+        ctx.block = isel_block(ctx, source)
+        states = _effects(ctx, source, order[source])
+        term = source.terminator()
+        if term.name is ops.I_Return:
+            _return(ctx, source, states[source.outs[0].operands[0].value])
+            continue
+        if len(source.outs) == 1:
+            new_mi_operation(i.I_B, ctx.block)
+        else:
+            flags, cond = _condition(ctx, term.operands[0].value, source)
+            branch = new_mi_operation(i.I_Bcc, ctx.block, i.BccProperties(cond))
+            add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
+        for old in source.outs:
+            dest = isel_block(ctx, old.dest)
+            edge = ctx.block.add_successor(dest, [states[old.operands[0].value]])
+            for operand in old.operands[1:]:
+                isel_set_or_enqueue(ctx, edge.add_operand(), operand.value)
+        copy_successor_probabilities(source, ctx.block)
 
 
 def aarch64_select_instructions(
@@ -623,7 +762,7 @@ def aarch64_select_instructions(
         assert isinstance(selected.type, FixedRegisterResult)
         selected.type = boundary(source, arg, selected.type.register)
         ctx.value_map[arg] = selected
-    _return(ctx, _effects(ctx))
+    _control_flow(ctx)
     while ctx.worklist:
         item = ctx.worklist.pop()
         assert isinstance(item, WorklistSSAValue)
@@ -631,6 +770,7 @@ def aarch64_select_instructions(
         result = ctx.value_map.get(value)
         if result is None:
             op = g.operation(value)
+            ctx.block = isel_block(ctx, op.block)
             selected_value = _RULES[op.name](ctx, op)
             if isinstance(selected_value, Forward):
                 isel_set_or_enqueue(ctx, item.operand, selected_value.source_value)

@@ -22,6 +22,7 @@ from passes.stages import AnyStageContext
 
 from .dialect import AARCH64_DIALECT
 from .emit import aarch64_emit_function
+from .gen import registers as r
 from .leaf import CARRIERS, plan_aarch64_abi
 from .parse import parse_mir
 from .passes import AArch64Options, pipeline_stages
@@ -64,7 +65,10 @@ def _mir_policy(_ctx: CGContext, function: MIFunction) -> AArch64Policy:
 
 def _verify_context(_function: MIFunction, _full: bool, final: bool) -> MIVerifyContext:
     return MIVerifyContext(
-        dialect=AARCH64_DIALECT, scalar_policy=CARRIERS, final_register_classes=final
+        dialect=AARCH64_DIALECT,
+        unspillable=frozenset({r.R_NZCV}),
+        scalar_policy=CARRIERS,
+        final_register_classes=final,
     )
 
 

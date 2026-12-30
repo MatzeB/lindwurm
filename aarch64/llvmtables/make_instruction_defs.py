@@ -101,6 +101,16 @@ OPCODES = (
     "MOVZXi",
     "MOVKWi",
     "MOVKXi",
+    "ADDSWri",
+    "ADDSXri",
+    "ANDSWri",
+    "SUBSWri",
+    "SUBSXri",
+    "CSELWr",
+    "CSELXr",
+    "CSINCWr",
+    "B",
+    "Bcc",
     "RET",
 )
 
@@ -112,6 +122,7 @@ _SHIFTED = {
     "logical_shifted_reg64": "ShiftOperand('shift', 64, True)",
 }
 _IMMEDIATES = {
+    "ccode": (4, 1),
     "imm0_31": (5, 1),
     "imm0_63": (6, 1),
     "movimm32_imm": (16, 1),
@@ -128,13 +139,14 @@ def write_instruction(
     ties, early, unknown = constraints(record)
     if early or unknown or record["isPseudo"] or not is_a(record, "AArch64Inst"):
         raise ValueError(f"{name}: unsupported instruction or constraints")
-    # RET's exit edge carries state, including LLVM's unmodeled side effects.
+    # Branch destinations are CFG edges. RET's exit edge carries state.
+    flow = {"RET": "EXIT", "B": "JUMP", "Bcc": "CONDITIONAL"}.get(name)
     memory = name in _MEMORY_OPCODES
     if (
         bool(record["mayLoad"]) != (memory and name.startswith("LD"))
         or bool(record["mayStore"]) != (memory and name.startswith("ST"))
         or (
-            name != "RET"
+            flow is None
             and (record["hasSideEffects"] or record["isTerminator"] or record["isCall"])
         )
     ):
@@ -147,6 +159,8 @@ def write_instruction(
         kind = operand_def(arg)
         if key is None or (kind not in _SHIFTED and arg["kind"] != "def"):
             raise ValueError(f"{name}: unsupported input {arg}")
+        if (name, kind) in (("B", "am_b_target"), ("Bcc", "am_brcond")):
+            continue
         if kind == "adrplabel":
             specs.append(f"OP_{key}=PageOperand({key!r})")
             fields.append(key)
@@ -210,8 +224,10 @@ def write_instruction(
         if kind in _SHIFTED:
             specs.append(f"OP_shift={_SHIFTED[kind]}")
             fields.append("shift")
-    if implicit_registers(record, "Uses"):
-        raise ValueError(f"{name}: unsupported implicit use")
+    for reg in implicit_registers(record, "Uses"):
+        if reg != "NZCV":
+            raise ValueError(f"{name}: unsupported implicit use")
+        specs.append(f"OP_NZCV=ReadRegister(None,{len(inputs)}, r.R_NZCV)")
     outputs = operands(record, "outs")
     for i, (arg, key) in enumerate(outputs):
         kind = operand_def(arg)
@@ -242,8 +258,8 @@ def write_instruction(
         f"I_{name}=mioperation_name(name={name!r}, asmstring={record['AsmString']!r}, "
         f"namespace='aarch64', properties_type={properties},"
     )
-    if name == "RET":
-        print("traits=(TERMINATOR,), control_flow=ControlFlowShape.EXIT,")
+    if flow:
+        print(f"traits=(TERMINATOR,), control_flow=ControlFlowShape.{flow},")
     else:
         print("traits=(),")
     print(", ".join(specs), ")")

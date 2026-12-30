@@ -1,0 +1,217 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=body --check-regalloc
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @br(i1, i32, i32)
+declare i32 @loop(i32, i32)
+declare i64 @diamond(i64, i64, i64)
+declare i64 @multi(i1, ptr, ptr)
+declare i32 @irred(i32, i32, i1)
+declare i32 @carried(i32, i32)
+}
+g = import generic
+func @br {
+  ^entry(%0:state, %v:llvm<i1>, %x:llvm<i32>, %y:llvm<i32>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %v
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    g.return
+    > ^exit %1, %x
+  ^f(%2:state):
+    g.return
+    > ^exit %2, %y
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// br:
+// 	.cfi_startproc
+// 	tst	w0, #0x1
+// 	b.ne	.LBB0_2
+// 	mov	w0, w2
+// 	ret
+// .LBB0_2:
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @loop {
+  ^entry(%0:state, %n:llvm<i32>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [31]
+    g.br
+    > ^l %0, %1, %x
+  ^l(%4:state, %i:llvm<i32>, %a:llvm<i32>):
+    %j:llvm<i32> = g.add %i, %2
+    %limit:llvm<i32> = g.and %n, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %j, %limit
+    %b:llvm<i32> = g.add %a, %i
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^l %4, %j, %b
+    > ^out %4
+  ^out(%5:state):
+    g.return
+    > ^exit %5, %b
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// loop:
+// 	.cfi_startproc
+// 	mov	w2, wzr
+// .LBB1_1:
+// 	add	w1, w1, w2
+// 	add	w2, w2, #1
+// 	and	w3, w0, #0x1f
+// 	cmp	w2, w3
+// 	b.lo	.LBB1_1
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @diamond {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %cmp:llvm<i1> = g.icmp [pred=$g.uge] %x, %y
+    g.br [probabilities=(0x40000000, 0x40000000)] %cmp
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    %a:llvm<i64> = g.add %x, %z
+    g.br
+    > ^out %1, %a
+  ^f(%2:state):
+    %b:llvm<i64> = g.sub %y, %z
+    g.br
+    > ^out %2, %b
+  ^out(%3:state, %v:llvm<i64>):
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// diamond:
+// 	.cfi_startproc
+// 	cmp	x0, x1
+// 	b.lo	.LBB2_2
+// 	add	x0, x0, x2
+// 	b	.LBB2_3
+// .LBB2_2:
+// 	sub	x0, x1, x2
+// .LBB2_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @multi {
+  ^entry(%0:state, %p:llvm<i1>, %a:llvm<ptr>, %b:llvm<ptr>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %p
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    %x:llvm<i64>, %2:state = g.load %a, %1
+    g.br
+    > ^out %2, %x
+  ^f(%3:state):
+    %y:llvm<i64>, %4:state = g.load %b, %3
+    g.br
+    > ^out %4, %y
+  ^out(%5:state, %u:llvm<i64>):
+    %6:state = g.store %u, %b, %5
+    g.return
+    > ^exit %6, %u
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// multi:
+// 	.cfi_startproc
+// 	tst	w0, #0x1
+// 	b.eq	.LBB3_2
+// 	ldr	x0, [x1]
+// 	b	.LBB3_3
+// .LBB3_2:
+// 	ldr	x0, [x2]
+// .LBB3_3:
+// 	str	x0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @irred {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %h:llvm<i1>):
+    %1:llvm<i32> = g.iconst [11]
+    %2:llvm<i32> = g.iconst [12]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %h
+    > ^l %0, %x, %1
+    > ^r %0, %y, %2
+  ^l(%5:state, %a:llvm<i32>, %n:llvm<i32>):
+    %i:llvm<i32> = g.sub %n, %3
+    %lc:llvm<i1> = g.icmp [pred=$g.eq] %i, %4
+    %u:llvm<i32> = g.add %a, %y
+    g.br [probabilities=(0x04000000, 0x7c000000)] %lc
+    > ^done %5
+    > ^r %5, %u, %i
+  ^r(%6:state, %v:llvm<i32>, %m:llvm<i32>):
+    %b:llvm<i32> = g.xor %v, %x
+    %j:llvm<i32> = g.sub %m, %3
+    g.br
+    > ^l %6, %b, %j
+  ^done(%7:state):
+    g.return
+    > ^exit %7, %u
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// irred:
+// 	.cfi_startproc
+// 	movz	w3, #12
+// 	movz	w4, #11
+// 	tst	w2, #0x1
+// 	b.ne	.LBB4_5
+// 	mov	w2, w1
+// 	mov	w4, w3
+// .LBB4_2:
+// 	eor	w2, w2, w0
+// 	sub	w4, w4, #1
+// .LBB4_3:
+// 	add	w2, w2, w1
+// 	sub	w4, w4, #1
+// 	cmp	w4, #0
+// 	b.ne	.LBB4_2
+// 	mov	w0, w2
+// 	ret
+// .LBB4_5:
+// 	mov	w2, w0
+// 	b	.LBB4_3
+// 	.cfi_endproc
+// ```
+func @carried {
+  ^entry(%0:state, %n:llvm<i32>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    g.br
+    > ^l %0, %1, %x
+  ^l(%3:state, %i:llvm<i32>, %a:llvm<i32>):
+    %j:llvm<i32> = g.add %i, %2
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %j, %n
+    %b:llvm<i32> = g.add %a, %i
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^l %3, %j, %b
+    > ^out %3
+  ^out(%4:state):
+    g.return
+    > ^exit %4, %b
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// carried:
+// 	.cfi_startproc
+// 	mov	w2, wzr
+// .LBB5_1:
+// 	add	w1, w1, w2
+// 	add	w2, w2, #1
+// 	cmp	w2, w0
+// 	b.lo	.LBB5_1
+// 	mov	w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
