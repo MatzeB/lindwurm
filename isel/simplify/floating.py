@@ -635,5 +635,5 @@ def _intrinsic_class(term: Term, depth: int, ctx: SimplifyContext | None) -> FPC
     return _UNKNOWN
 
 
-def cannot_be_negative_zero(term: Term, flags: int = 0) -> bool:
-    return not fp_class(term, flags).negative_zero
+def cannot_be_negative_zero(ctx: SimplifyContext, term: Term) -> bool:
+    return not fp_class(term, ctx=ctx).negative_zero

@@ -192,7 +192,7 @@ def fadd(
     if (
         env.ignores_snan(flags)
         and is_positive_zero(right)
-        and (nsz or cannot_be_negative_zero(left))
+        and (nsz or cannot_be_negative_zero(ctx, left))
     ):
         return left
     if not env.default:
@@ -242,7 +242,7 @@ def fsub(
     if (
         ignores_snan
         and is_negative_zero(right)
-        and (nsz or cannot_be_negative_zero(left))
+        and (nsz or cannot_be_negative_zero(ctx, left))
     ):
         return left
     # fsub.double-negation
@@ -281,6 +281,7 @@ def fsub(
 
 
 def fma_fmul(
+    ctx: SimplifyContext,
     left: Term,
     right: Term,
     typ: LLVMType,
@@ -299,7 +300,7 @@ def fma_fmul(
     if is_any_zero(right):
         if flags & FLAG_NNAN and flags & FLAG_NSZ:
             return fp_zero(typ)
-        known = fp_class(left, flags)
+        known = fp_class(left, flags, ctx=ctx)
         if not known.nan and not known.inf:
             if flags & FLAG_NSZ:
                 return fp_zero(typ)
@@ -339,7 +340,7 @@ def fmul(
     result = simplify_fp_operands(ctx, (left, right), typ, flags, env)
     if result is not None:
         return result
-    return fma_fmul(left, right, typ, flags, env)
+    return fma_fmul(ctx, left, right, typ, flags, env)
 
 
 def fdiv(
