@@ -46,6 +46,7 @@ from isel.expand import (
     expand_odd_bit_count,
     expand_odd_bitreverse,
     expand_saturating_conversion,
+    expand_shift_saturating,
     expand_three_way_compare,
     fabs_source,
 )
@@ -583,6 +584,10 @@ R_EXPAND_ABS = RewriteRule(
 R_EXPAND_THREE_WAY_COMPARE = RewriteRule(
     partial(_expand_intrinsic, expand=expand_three_way_compare),
     callee_prefixes=("llvm.scmp.", "llvm.ucmp."),
+)
+R_EXPAND_SHIFT_SATURATING = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_shift_saturating),
+    callee_prefixes=("llvm.ushl.sat.", "llvm.sshl.sat."),
 )
 
 
@@ -1481,6 +1486,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_SATURATING,
         R_EXPAND_ABS,
         R_EXPAND_THREE_WAY_COMPARE,
+        R_EXPAND_SHIFT_SATURATING,
         R_EXPAND_FUNNEL_SHIFT,
         R_EXPAND_PTRMASK,
         R_EXPAND_OVERFLOW,

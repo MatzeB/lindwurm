@@ -17,7 +17,7 @@ state dependencies. See `isel.md` for the phase contract.
 | `expand_saturating_conversion()` | Scalar `llvm.fptosi.sat`/`fptoui.sat` up to 128 bits: a conversion, and selects of the bounds and of zero for NaN. |
 | `expand_byte_funnel_shift()` | `llvm.fshl.i8`/`fshr.i8` of two values, which have no instruction. |
 | `expand_three_way_compare()` | Scalar `llvm.scmp`/`llvm.ucmp`: `zext(a > b) - zext(a < b)` in the result type, as LLVM's `expandCMP()`. The unsigned form selects to `seta; sbb $0`. |
-| `expand_shift_saturating()` | Scalar `llvm.ushl.sat`/`llvm.sshl.sat`: the shift, and the bound where shifting back does not give the first operand, as LLVM's `expandShlSat()`; wider integers go on to wide integer lowering. AArch64 takes it in `lower_aarch64_intrinsics`. |
+| `expand_shift_saturating()` | Scalar `llvm.ushl.sat`/`llvm.sshl.sat`: the shift, and the bound where shifting back does not give the first operand, as LLVM's `expandShlSat()`; wider integers go on to wide integer lowering. `R_EXPAND_SHIFT_SATURATING` on x86; AArch64 takes it in `lower_aarch64_intrinsics`. |
 | `expand_abs_difference()` | `abs(sub nsw a, b)` before width legalization; ordinary SUB/CMOV matching and MIR CSE handle the expanded differences. |
 | `expand_fmuladd()` | Separate multiply/add when FMA is disabled. The existing FMA feature gate keeps native fused selection. |
 | `expand_memory_intrinsic()` | Nonvolatile memcpy/memmove/memset calls with explicit C ABI integer types. ABI planning sees the replacement call; its explicit state retains the original position. |
