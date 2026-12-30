@@ -5,6 +5,51 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Unwritten callee saves
+
+Compared with `f1cc0da65`, `e99554964` drops saves when the body never
+writes the register. The follow-up `c56aaef38` walks the affected blocks
+in function order. The Python reference was `92947e59c` with the lazy
+loop-entry fix from `08dec0a12` and the shared and x86 changes from
+`83a1c183f` and `f96fe2dc9`.
+
+| Target | Changed files | Changed functions | Instructions | Executable bytes |
+|---|---:|---:|---:|---:|
+| Haswell tuned for znver4 | 18 | 18 | −98 | −124 |
+| Original CPU, default | 18 | 18 | −98 | −124 |
+| Original CPU, static | 29 | 29 | −131 | −184 |
+
+In each of the first two modes, four copies of `eval` lose four pushes
+each, four of `gtp_worm_data` and seven of `SeqfileFormat` lose two each.
+Three other copies of `gtp_worm_data` lose an RBP store and reload.
+The six setjmp callers retain their saves. Static also removes the R14
+save in all four copies of `eval`, one save in seven copies of
+`constraint_accepts_reg_p` and one in four copies of `play_ascii`.
+
+All 65 changed file and mode pairs matched Python byte for byte and
+passed `--check-regalloc` with unchanged assembly. Frame layout runs
+after that check. An independent walk of the assembled functions found
+no explicit or implicit write to a removed register or its subregisters.
+None contained inline assembly. The walk checked stack alignment at calls,
+balanced exits and the CFA and save locations against decoded `.eh_frame`
+rows, including paths through jump tables and block addresses.
+
+Compiler user instructions in dist builds on the nine inputs, Haswell
+tuned for znver4 with static relocation, measured with perf.
+
+| Input | Before | After | Change |
+|---|---:|---:|---:|
+| 1a09b112 | 5,802,008,297 | 5,803,094,111 | +0.0187% |
+| 1bd95cf0 | 1,602,979,635 | 1,603,407,814 | +0.0267% |
+| 29fc463b | 55,545,235,103 | 55,576,402,657 | +0.0561% |
+| 9f660cf2 | 2,608,250,820 | 2,608,712,527 | +0.0177% |
+| c3c4c4e3 | 52,518,825,318 | 52,520,357,579 | +0.0029% |
+| ceval | 19,771,530,072 | 19,771,894,204 | +0.0018% |
+| ecaaa | 56,791,531 | 56,793,586 | +0.0036% |
+| reader | 94,840,887,397 | 94,882,882,778 | +0.0443% |
+| sqlite3 | 39,172,587,973 | 39,189,353,890 | +0.0428% |
+| Total | 271,919,096,146 | 272,012,899,146 | +0.0345% |
+
 ## Join ties and carried registers
 
 At joins `173214e13` leaves a tied register for an argument that arrives
