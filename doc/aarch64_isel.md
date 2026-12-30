@@ -503,6 +503,15 @@ ones and the disjoint remainder. Both masks must be encodable.
 
 ### Integer memory operations
 
+Expand `llvm.experimental.memset.pattern` on LLVM IR before strength
+reduction. As in LLVM's loop expansion, the count is in elements.
+Skip a zero count and otherwise store one integer or pointer per iteration,
+advancing by the allocation size. Limit the alignment to what the input
+alignment and stride both guarantee. Keep volatile stores volatile. For
+profiled functions use the usual zero-test and loop weights on the new
+branches. Use this loop also for constant patterns on Darwin, where LLVM
+can instead create a module constant and call `memset_pattern16`.
+
 Pass state unchanged through the invariant memory markers. The descriptor
 from `llvm.invariant.start.p0` can be arbitrary because its only consumer
 is `llvm.invariant.end`, which also emits nothing.

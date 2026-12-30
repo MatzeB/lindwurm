@@ -342,3 +342,13 @@ def test_frame_address(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, [source], program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_pattern(tmp_path: Path) -> None:
+    """Fill zero or several elements with pointer and integer patterns."""
+    source = _ours(INPUTS / "pattern.ll", tmp_path / "pattern.s")
+    program = tmp_path / "pattern"
+    aarch64_run.link(TOOLS, [source], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

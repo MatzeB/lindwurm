@@ -99,6 +99,8 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   GPRs over calls in Darwin cxx_fast_tlscc dynamic initializers.
 - Fold an AArch64 TLS descriptor result plus the thread pointer into
   a single register-offset access of 4 or 8 bytes with no displacement.
+- Consider Darwin `memset_pattern16` for large constant fills once the
+  lowering can create a private 16-byte pattern in the module.
 - Add AArch64 sysreg stack guards for kernel builds if needed.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.

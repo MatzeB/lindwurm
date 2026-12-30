@@ -55,6 +55,7 @@ from isel.wide_integers import (
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr, PtrAddConstantExpr
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType
+from llvm_transform.memset_pattern import expand_memset_pattern
 from mir.critical_edges import split_critical_edges, split_edges
 from mir.mifunction import MIFunction, is_landing_pad
 from mir.mioperation import MIOperationProperties, new_mi_operation
@@ -414,6 +415,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
     (
         detach_stage(),
         Stage(aarch64_protect_stack, StageContext.llvm),
+        Stage(expand_memset_pattern, StageContext.llvm),
         Stage(
             aarch64_strength_reduce,
             StageContext.llvm,
