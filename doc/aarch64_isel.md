@@ -415,7 +415,10 @@ because the second test needs a register or a five-bit immediate
 first succeeds and otherwise supplies flags making the result false.
 OR runs it when the first fails and otherwise supplies a true result.
 Branch or select directly on the final flags for one local reader.
-Materialize just the combined boolean for other uses.
+Use the same flags for a conditional increment. For other uses
+materialize just the combined boolean. The same check for a legal
+CCMP order tells zero extension that CSET clears the upper bits.
+An ordinary AND or OR on i1 can still have dirty upper bits.
 
 CSEL reads the zero register for zero. On its false arm use CSINC for
 a single-use increment, CSINV for a complement or CSNEG for negation.

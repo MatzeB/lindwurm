@@ -500,12 +500,10 @@ def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | N
     if not g.matches(rhs, extension) or len(rhs.uses) != 1:
         return None
     (test,) = g.data_inputs(g.operation(rhs))
-    if not g.matches(test, ops.I_ICmp) or len(test.uses) != 1:
+    condition = _local_condition(ctx, test, op.block)
+    if condition is None:
         return None
-    compare = g.operation(test)
-    if compare.block is not op.block:
-        return None
-    flags, cond = _icmp(ctx, compare)
+    flags, cond = condition
     name = i.I_CSINCWr if _width(lhs) == 32 else i.I_CSINCXr
     return _instruction(ctx, name, lhs, lhs, flags, cond=cond ^ 1)
 
@@ -589,6 +587,8 @@ def _clears_high_bits(value: Value) -> bool:
     if value.owner.name in (ops.I_ICmp, ops.I_LShr):
         # A constant shift extracts up to the logical high bit. A variable
         # shift clears padding on its input before shifting.
+        return True
+    if _compare_pair(value) is not None:
         return True
     if value.owner.name is ops.I_And:
         for operand in g.data_inputs(g.operation(value)):
@@ -975,54 +975,61 @@ def _compare_branch(ctx: Context, op: Operation) -> bool:
 _TRUE_FLAGS = (4, 0, 2, 0, 8, 0, 1, 0, 2, 0, 0, 8, 0, 4)
 
 
+def _compare_pair(value: Value) -> tuple[Operation, Operation] | None:
+    """The order selected for CCMP, also used to recognize its clean CSET."""
+    if value.owner.name not in (ops.I_And, ops.I_Or) or _bits(value) != 1:
+        return None
+    op = g.operation(value)
+    a, b = g.data_inputs(op)
+    if not all(
+        g.matches(v, ops.I_ICmp)
+        and len(v.uses) == 1
+        and g.operation(v).block is op.block
+        for v in (a, b)
+    ):
+        return None
+    for first, second in ((a, b), (b, a)):
+        number = _compare_inputs(g.operation(second))[-1]
+        if number is None or abs(number) < 32:
+            return g.operation(first), g.operation(second)
+    return None
+
+
 def _conditional_compare(
     ctx: Context, value: Value, block: Block
 ) -> tuple[Value, int] | None:
     """Test two private comparisons without materializing either boolean."""
-    if value.owner.name not in (ops.I_And, ops.I_Or) or _bits(value) != 1:
+    pair = _compare_pair(value)
+    if pair is None or pair[0].block is not block:
         return None
-    op = g.operation(value)
-    if op.block is not block:
-        return None
-    a, b = g.data_inputs(op)
-    if not all(
-        g.matches(v, ops.I_ICmp) and len(v.uses) == 1 and g.operation(v).block is block
-        for v in (a, b)
-    ):
-        return None
-    either = op.name is ops.I_Or
-    for first, second in ((a, b), (b, a)):
-        pred, lhs, rhs, signed, number = _compare_inputs(g.operation(second))
-        if number is not None and abs(number) >= 32:
-            continue
-        bits = _bits(lhs)
-        width = _width(lhs)
-        # For AND compare again if the first test passed, else supply
-        # flags making the second test false. OR reverses both choices.
-        flags, cond = _icmp(ctx, g.operation(first))
-        result = _CONDITIONS[pred]
-        fallback = _TRUE_FLAGS[result if either else result ^ 1]
+    first, second = pair
+    either = value.owner.name is ops.I_Or
+    pred, lhs, rhs, signed, number = _compare_inputs(second)
+    bits = _bits(lhs)
+    width = _width(lhs)
+    # For AND compare again if the first test passed, else supply
+    # flags making the second test false. OR reverses both choices.
+    flags, cond = _icmp(ctx, first)
+    result = _CONDITIONS[pred]
+    fallback = _TRUE_FLAGS[result if either else result ^ 1]
+    if bits < width:
+        lhs = _extend(ctx, lhs, bits, width, signed)
+    if number is None:
         if bits < width:
-            lhs = _extend(ctx, lhs, bits, width, signed)
-        if number is None:
-            if bits < width:
-                rhs = _extend(ctx, rhs, bits, width, signed)
-            name = i.I_CCMPWr if width == 32 else i.I_CCMPXr
-            props = name.properties_type(nzcv=fallback, cond=cond ^ either)
-            inputs = (lhs, rhs, flags)
+            rhs = _extend(ctx, rhs, bits, width, signed)
+        name = i.I_CCMPWr if width == 32 else i.I_CCMPXr
+        props = name.properties_type(nzcv=fallback, cond=cond ^ either)
+        inputs = (lhs, rhs, flags)
+    else:
+        if number < 0:
+            name = i.I_CCMNWi if width == 32 else i.I_CCMNXi
         else:
-            if number < 0:
-                name = i.I_CCMNWi if width == 32 else i.I_CCMNXi
-            else:
-                name = i.I_CCMPWi if width == 32 else i.I_CCMPXi
-            props = name.properties_type(
-                imm=abs(number), nzcv=fallback, cond=cond ^ either
-            )
-            inputs = (lhs, flags)
-        selected = new_mi_operation(name, ctx.block, props)
-        _inputs(ctx, selected, inputs)
-        return selected.add_result(FixedRegisterResult(r.R_NZCV)), result
-    return None
+            name = i.I_CCMPWi if width == 32 else i.I_CCMPXi
+        props = name.properties_type(imm=abs(number), nzcv=fallback, cond=cond ^ either)
+        inputs = (lhs, flags)
+    selected = new_mi_operation(name, ctx.block, props)
+    _inputs(ctx, selected, inputs)
+    return selected.add_result(FixedRegisterResult(r.R_NZCV)), result
 
 
 def _branch(ctx: Context, value: Value, source: Block) -> None:
@@ -1045,17 +1052,21 @@ def _flag_branch(ctx: Context, flags: Value, cond: int) -> None:
     add_mi_operand(branch, FixedRegisterOperand(r.R_NZCV), flags)
 
 
-def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
-    if len(value.uses) == 1 and (pair := _conditional_compare(ctx, value, block)):
-        return pair
-    # Keep NZCV local and give it exactly one reader. Other uses take
-    # the integer boolean. Even a passed i1 can have dirty high bits.
-    if (
-        g.matches(value, ops.I_ICmp)
-        and len(value.uses) == 1
-        and g.operation(value).block is block
-    ):
+def _local_condition(
+    ctx: Context, value: Value, block: Block
+) -> tuple[Value, int] | None:
+    """Keep NZCV local and give it exactly one reader."""
+    if len(value.uses) != 1:
+        return None
+    if g.matches(value, ops.I_ICmp) and g.operation(value).block is block:
         return _icmp(ctx, g.operation(value))
+    return _conditional_compare(ctx, value, block)
+
+
+def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
+    if condition := _local_condition(ctx, value, block):
+        return condition
+    # Other uses take the integer boolean. A passed i1 can have dirty high bits.
     if g.matches(value, ops.I_ICmp):
         return _flags(_instruction(ctx, i.I_SUBSWri, value, imm=0, shift=0)), 1
     # N:immr:imms = 0 encodes the mask 1 at word width.
