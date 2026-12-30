@@ -78,6 +78,8 @@ fn properties(cx: &Context, op: OperationId) -> Option<OperationProperties> {
 #[derive(Default)]
 pub struct ValueFlowSnapshot {
     operations: HashMap<OperationId, Original>,
+    // An allocated copy may move from a jump block to its sole predecessor.
+    hoisted: HashMap<(OperationId, BlockId), Vec<Option<ValueId>>>,
     order: Vec<OperationId>,
     producers: HashMap<ValueId, OperationId>,
     definitions: HashSet<ValueId>,
@@ -119,6 +121,9 @@ pub fn snapshot_value_flow(cx: &Context, f: &MIFunction) -> ValueFlowSnapshot {
         ..Default::default()
     };
     let slots = slots(f);
+    let allocated = f
+        .properties
+        .contains(&crate::mir::FunctionProperty::RegistersAssigned);
     for &block in f.blocks(cx) {
         let b = cx.block(block);
         let args: Vec<_> = b
@@ -175,17 +180,25 @@ pub fn snapshot_value_flow(cx: &Context, f: &MIFunction) -> ValueFlowSnapshot {
                     registers.push(v);
                 }
             }
-            if let Some(Transfer::Move {
-                pairs,
-                bits: Some(bits),
-            }) = hooks::classify_transfer(cx, op, &slots)
-            {
-                for (i, j) in pairs {
-                    let v = s.leader(operand_value(cx, op, i));
-                    s.narrow_moves
-                        .entry((v, bits, name))
-                        .or_default()
-                        .push(operation.results()[j]);
+            if let Some(Transfer::Move { pairs, bits }) = hooks::classify_transfer(cx, op, &slots) {
+                if let Some(bits) = bits {
+                    for (i, j) in pairs {
+                        let v = s.leader(operand_value(cx, op, i));
+                        s.narrow_moves
+                            .entry((v, bits, name))
+                            .or_default()
+                            .push(operation.results()[j]);
+                    }
+                } else if allocated
+                    && let [edge] = b.incoming()
+                    && let &[(index, _)] = pairs.as_slice()
+                    && cx.edge(*edge).source != block
+                    && let Some(&source) = s.incoming[edge].get(&operand_value(cx, op, index))
+                {
+                    // Keep the incoming name before hoisting removes the argument.
+                    let mut inputs = s.operations[&op].operands.clone();
+                    inputs[index] = Some(source);
+                    s.hoisted.insert((op, cx.edge(*edge).source), inputs);
                 }
             }
             if inv && !registers.is_empty() {
@@ -725,7 +738,7 @@ impl<'a> Checker<'a> {
     ) {
         let cx = self.cx;
         let operands = cx.operation(op).operands();
-        let expected = &original.operands;
+        let expected = self.s.hoisted.get(&(op, b)).unwrap_or(&original.operands);
         if operands.len() < expected.len()
             || operands[expected.len()..].iter().any(|&id| {
                 !matches!(

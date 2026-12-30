@@ -15,15 +15,12 @@
 //! `llvm.stacksave` and `llvm.stackrestore`.
 
 use super::{Result, Selected, Selector};
-use crate::ir::ValueProducer;
 use crate::ir::{BlockId, OperationId, ValueId};
-use crate::isel::calls::build_call_properties;
-use crate::isel::generic_build::{ResultType, build, build_values};
+use crate::isel::dynamic_stack::{StackAccess, entry_stack_pointer, stack_intrinsic};
+
 use crate::isel::generic_rewrite::GenericExtra;
 use crate::isel::rewrite::RewriteContext;
 use crate::isel::rewrite::matchers;
-use crate::mir::generic::Fields;
-use crate::mir::state::{input_state, state_operand, state_result};
 use crate::mir::{
     ClassConstraint, FixedRegister, FunctionProperty, GenericOp, GenericProps, Type, add_mi_operand,
 };
@@ -35,44 +32,12 @@ use crate::x86::registers::{R_EFLAGS, Register};
 
 const STACK_ALIGNMENT: i64 = 16;
 
-/// The operations that read RSP or write it, in program order: true for a read of the first
-/// operand, which threading sets, false for a write of the first result.
-pub type StackAccess = (OperationId, bool);
-
 fn rsp_type() -> Type {
     Type::Register(FixedRegister {
         register: Register::by_text_name("rsp").expect("rsp"),
         subregister: None,
         early_clobber: false,
     })
-}
-
-/// `"stacksave"` or `"stackrestore"` for a call of that intrinsic.
-pub fn stack_intrinsic(cx: &crate::mir::Context, operation: OperationId) -> Option<&'static str> {
-    if cx.opcode(operation) != GenericOp::BuiltinCall.id() {
-        return None;
-    }
-    let name = matchers::callee_name(cx, operation)?;
-    ["stacksave", "stackrestore"].into_iter().find(|intrinsic| {
-        name == format!("llvm.{intrinsic}") || name == format!("llvm.{intrinsic}.p0")
-    })
-}
-
-fn pointer_type() -> LlvmType {
-    LlvmType::Pointer { address_space: 0 }
-}
-
-/// Whether the generic `alloca` moves the stack pointer: outside the entry block, of a size known
-/// only at run time, or aligned beyond the stack's 16 bytes, which `lower_dynamic_allocas()` has
-/// marked (Python `is_dynamic_alloca`).
-fn is_dynamic_alloca(cx: &crate::mir::Context, function: &MIFunction, alloca: OperationId) -> bool {
-    let count = matchers::operand_value(cx, cx.operation(alloca).operands()[0]);
-    let GenericProps::Alloca(props) = matchers::generic(cx, alloca) else {
-        return true;
-    };
-    cx.operation(alloca).block != function.entry(cx)
-        || matchers::int_constant(cx, count).is_none()
-        || props.dynamic_size_lowered
 }
 
 /// Required RSP alignment before the call pushes its return address.
@@ -115,140 +80,18 @@ pub(super) fn has_overaligned_call(
     Ok(false)
 }
 
-/// In a function with a dynamic stack, call `llvm.stacksave` before each invoke that passes
-/// arguments on the stack and `llvm.stackrestore` of what it saved at the start of its landing
-/// pad and of a new block on its normal edge, which release the invoke's argument area on either
-/// path; whether there was one. An edge into the dispatch block of abnormal edges gets none: the
-/// `longjmp` taking it restores the stack pointer. `vector_bits` is the widest vector register
-/// the calling convention passes in.
+/// Only x86 needs to treat an over-aligned call as a dynamic stack here.
 pub fn save_stack_around_invokes(
     cx: &mut RewriteContext<'_, GenericExtra>,
     vector_bits: u32,
 ) -> Result<bool> {
-    let blocks = cx.function.blocks(cx.context).to_vec();
-    let dynamic = blocks.iter().any(|&block| {
-        cx.context
-            .block(block)
-            .operations()
-            .iter()
-            .any(|&instruction| {
-                (cx.context.opcode(instruction) == GenericOp::Alloca.id()
-                    && is_dynamic_alloca(cx.context, cx.function, instruction))
-                    || stack_intrinsic(cx.context, instruction) == Some("stackrestore")
-            })
-    });
+    let dynamic = crate::isel::dynamic_stack::has_dynamic_stack(cx);
     if !dynamic && !has_overaligned_call(cx.context, cx.data.as_ref(), &cx.layout, cx.function)? {
         return Ok(false);
     }
-    let mut invokes = Vec::new();
-    for &block in &blocks {
-        let Some(invoke) = cx.context.block(block).terminator() else {
-            continue;
-        };
-        if cx.context.opcode(invoke) == GenericOp::Invoke.id()
-            && stack_argument_bytes(cx, invoke, vector_bits)? != 0
-        {
-            invokes.push(invoke);
-        }
-    }
-    for &invoke in &invokes {
-        if crate::isel::returns_twice::returns_twice(cx.context, cx.data.as_ref(), invoke) {
-            // Its normal edge enters its arrival, which the dispatch block enters too; no block
-            // may come between (`arrival_call`).
-            return Err(
-                "A returns-twice call with stack arguments in a function with a dynamic stack"
-                    .into(),
-            );
-        }
-        let block = cx
-            .context
-            .operation(invoke)
-            .block
-            .expect("an invoke in a block");
-        let incoming = state_operand(cx.context, invoke);
-        let incoming_value = cx.context.operand(incoming).value.expect("a state");
-        let mut fields = Fields::new()
-            .function_type(&LlvmType::Function {
-                result: Box::new(pointer_type()),
-                parameters: Vec::new(),
-                variadic: false,
-            })
-            .num_arguments(0);
-        fields.set("callee_name", "llvm.stacksave.p0".to_string());
-        let properties = build_call_properties(GenericOp::BuiltinCall, fields, None)?;
-        let saved_values = build_values(
-            cx.context,
-            block,
-            GenericOp::BuiltinCall,
-            [pointer_type().result_type(), Type::State],
-            &[incoming_value],
-            properties,
-        );
-        let (saved, saved_state) = (saved_values[0], saved_values[1]);
-        cx.context.set_operand(incoming, Some(saved_state));
-        let after = state_result(cx.context, invoke);
-        let normal_edge = cx.context.block(block).outgoing()[0];
-        let normal = crate::x86::passes::split_edge(cx.context, cx.function, normal_edge);
-        let restored = restore_stack(cx.context, normal, saved, after)?;
-        let out = cx.context.block(normal).outgoing()[0];
-        for operand in cx.context.edge(out).operands().to_vec() {
-            if cx.context.operand(operand).value == Some(after) {
-                cx.context.set_operand(operand, Some(restored));
-            }
-        }
-        build(
-            cx.context,
-            normal,
-            GenericOp::Br,
-            &[],
-            crate::mir::generic::Branch::new(),
-        );
-        // The landing pad, where there is one; the edge into the dispatch block takes the jump
-        // of a `longjmp`, which sets the stack pointer of its destination itself
-        // (doc/returns_twice.md).
-        let side_edges: Vec<_> = cx.context.block(block).outgoing()[1..].to_vec();
-        for edge in side_edges {
-            let pad = cx.context.edge(edge).dest;
-            if crate::mir::returns_twice::is_dispatch(cx.context, pad) {
-                continue;
-            }
-            let entry_state = cx.context.block(pad).arguments()[0];
-            let restored = restore_stack(cx.context, pad, saved, entry_state)?;
-            cx.context.replace_uses_with(entry_state, Some(restored));
-            let ValueProducer::Operation(restore) = cx.context.value(restored).owner else {
-                unreachable!("a restore's state result")
-            };
-            let operand = state_operand(cx.context, restore);
-            cx.context.set_operand(operand, Some(entry_state));
-        }
-    }
-    Ok(!invokes.is_empty())
-}
-
-/// `llvm.stackrestore` of `saved` in `block`, taking `state`; its state.
-fn restore_stack(
-    context: &mut crate::mir::Context,
-    block: BlockId,
-    saved: ValueId,
-    state: ValueId,
-) -> Result<ValueId> {
-    let mut fields = Fields::new()
-        .function_type(&LlvmType::Function {
-            result: Box::new(LlvmType::Void),
-            parameters: vec![pointer_type()],
-            variadic: false,
-        })
-        .num_arguments(1);
-    fields.set("callee_name", "llvm.stackrestore.p0".to_string());
-    let properties = build_call_properties(GenericOp::BuiltinCall, fields, None)?;
-    Ok(build_values(
-        context,
-        block,
-        GenericOp::BuiltinCall,
-        [Type::State],
-        &[saved, state],
-        properties,
-    )[0])
+    crate::isel::dynamic_stack::save_stack_around_invokes(cx, |cx, invoke| {
+        stack_argument_bytes(cx, invoke, vector_bits)
+    })
 }
 
 /// The bytes of stack arguments `call` passes, as selection's `call_convention()` decides them
@@ -279,18 +122,13 @@ fn stack_argument_bytes(
     Ok(super::calls::stack_end(&convention))
 }
 
-/// Whether `save_stack_around_invokes()` saved RSP before `invoke`.
-pub(super) fn saves_stack_before(cx: &crate::mir::Context, invoke: OperationId) -> bool {
-    let state = input_state(cx, invoke);
-    matches!(
-        cx.value(state).owner,
-        ValueProducer::Operation(owner) if stack_intrinsic(cx, owner) == Some("stacksave")
-    )
-}
-
 impl Selector<'_> {
     fn entry_stack_pointer(&self) -> ValueId {
-        self.callee_saved("rsp").expect("rsp is kept").entry
+        entry_stack_pointer(
+            self.cx,
+            &self.callee_saves,
+            Register::by_text_name("rsp").expect("rsp"),
+        )
     }
 
     fn copy_stack_pointer(&mut self, block: BlockId) -> Result<ValueId> {
@@ -664,104 +502,5 @@ impl Selector<'_> {
         self.cx.set_value_type(built.result("dst"), rsp_type());
         self.add_stack_state(built.op, state)?;
         Ok(built.op)
-    }
-
-    /// Give RSP SSA form over the finished CFG: each copy of RSP reads the value current at its
-    /// position, each copy into it makes a new one, the exit edges read the one at the returns.
-    pub(super) fn thread_stack_pointer(&mut self) {
-        if self.stack_accesses.is_empty() {
-            return;
-        }
-        let entry = self.entry;
-        let exit = self.exit;
-        let entry_rsp = self.entry_stack_pointer();
-        let exit_rsp = self.callee_saved("rsp").expect("rsp is kept").exit;
-        // In program order: calls are selected in the order of the worklist.
-        let mut by_block: Vec<(BlockId, Vec<StackAccess>)> = Vec::new();
-        for source_block in self.source.blocks(self.cx).to_vec() {
-            for instruction in self.cx.block(source_block).operations().to_vec() {
-                for &access in self
-                    .stack_accesses
-                    .get(&instruction)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
-                {
-                    let block = self.cx.operation(access.0).block.expect("a placed access");
-                    match by_block.iter_mut().find(|(b, _)| *b == block) {
-                        Some((_, list)) => list.push(access),
-                        None => by_block.push((block, vec![access])),
-                    }
-                }
-            }
-        }
-
-        // The value each block leaves behind is known before any is read.
-        let mut construct = crate::ir::ssa_construction::SSAConstruct::new();
-        construct.write(entry, 0, entry_rsp);
-        for (block, accesses) in &by_block {
-            if let Some(&(write, _)) = accesses.iter().rev().find(|(_, reads)| !reads) {
-                construct.write(*block, 0, self.cx.operation(write).results()[0]);
-            }
-        }
-        let blocks: Vec<BlockId> = self
-            .function
-            .blocks(self.cx)
-            .iter()
-            .copied()
-            .filter(|&b| b != exit)
-            .collect();
-        for &block in &blocks {
-            construct.seal_predecessors(self.cx, block);
-        }
-        for (block, accesses) in &by_block {
-            // What the first copy of a block reads comes from its predecessors: an argument where
-            // they pass different values.
-            let mut current;
-            let incoming = self.cx.block(*block).incoming().to_vec();
-            if *block == entry {
-                current = entry_rsp;
-            } else if incoming.len() == 1 {
-                current = construct.read(self.cx, self.cx.edge(incoming[0]).source, 0, rsp_type());
-            } else {
-                let argument = self.cx.add_argument(*block, rsp_type());
-                let number = self.cx.block(*block).arguments().len() - 1;
-                for &edge in &incoming {
-                    let source = self.cx.edge(edge).source;
-                    let value = construct.read(self.cx, source, 0, rsp_type());
-                    self.cx
-                        .add_operand(crate::ir::OperandOwner::Edge(edge), Some(value));
-                }
-                let values: std::collections::BTreeSet<Option<ValueId>> = incoming
-                    .iter()
-                    .map(|&edge| self.cx.operand(self.cx.edge(edge).operands()[number]).value)
-                    .collect();
-                current = argument;
-                if values.len() == 1 {
-                    current = values.into_iter().next().flatten().expect("a value");
-                    self.cx.remove_block_argument(argument);
-                }
-            }
-            for &(operation, reads) in accesses {
-                if reads {
-                    let operand = self.cx.operation(operation).operands()[0];
-                    self.cx.set_operand(operand, Some(current));
-                } else {
-                    current = self.cx.operation(operation).results()[0];
-                }
-            }
-        }
-        let number = self
-            .cx
-            .block(exit)
-            .arguments()
-            .iter()
-            .position(|&a| a == exit_rsp)
-            .expect("the exit's RSP");
-        for edge in self.cx.block(exit).incoming().to_vec() {
-            let source = self.cx.edge(edge).source;
-            let value = construct.read(self.cx, source, 0, rsp_type());
-            let operand = self.cx.edge(edge).operands()[number];
-            self.cx.set_operand(operand, Some(value));
-        }
     }
 }

@@ -27,6 +27,12 @@ identities. The driver checks allocation before reparsing, then takes a
 fresh snapshot immediately before edge moves. It also takes that snapshot
 when the run starts from allocated MIR and skips allocation.
 
+For a plain copy in an allocated block with one incoming edge, the snapshot
+also records the operand in terms of that edge's source. The checker uses
+this name only if the copy moves to that predecessor. The copy's result
+remains a checked definition. A jump block gives up the copy to a conditional
+or indirect branch, so the copy can move back only one edge.
+
 The [checker](../src/regalloc/check.rs) follows the original register
 reads and edge arguments through the allocated MIR, independently of the
 allocator's own liveness, spill and register maps. A fact survives a join

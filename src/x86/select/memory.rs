@@ -87,13 +87,7 @@ impl Selector<'_> {
     /// Whether the alloca moves the stack pointer: outside the entry block, of a size known only
     /// at run time, or aligned beyond the stack's 16 bytes (marked by `lower_dynamic_allocas`).
     pub fn is_dynamic_alloca(&self, alloca: OperationId) -> bool {
-        let count = matchers::operand_value(self.cx, self.cx.operation(alloca).operands()[0]);
-        let GenericProps::Alloca(props) = matchers::generic(self.cx, alloca) else {
-            return true;
-        };
-        self.cx.operation(alloca).block != self.source.entry(self.cx)
-            || matchers::int_constant(self.cx, count).is_none()
-            || props.dynamic_size_lowered
+        crate::isel::dynamic_stack::is_dynamic_alloca(self.cx, self.source, alloca)
     }
 
     /// The frame slot of a static alloca.

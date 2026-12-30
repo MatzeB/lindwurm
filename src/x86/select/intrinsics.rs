@@ -433,7 +433,7 @@ impl Selector<'_> {
                 // X86 va_end needs no cleanup: forward the state.
                 return Ok((self.builtin_state(call)?, None));
             }
-            if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stackrestore") {
+            if crate::isel::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stackrestore") {
                 // Selected up front with the dynamic allocas.
                 let state = self
                     .thread_stack_state(call)?
@@ -497,7 +497,7 @@ impl Selector<'_> {
             self.map_value(result, value);
             return Ok((self.builtin_state(call)?, Some(value)));
         }
-        if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stacksave") {
+        if crate::isel::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stacksave") {
             let state = self
                 .thread_stack_state(call)?
                 .ok_or("a stacksave without its copy")?;

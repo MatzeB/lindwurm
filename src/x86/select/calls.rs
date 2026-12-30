@@ -356,7 +356,7 @@ impl Selector<'_> {
                 .contains(&crate::mir::FunctionProperty::DynamicStack)
             && !tail
         {
-            if invoke && !super::dynamic_stack::saves_stack_before(self.cx, call) {
+            if invoke && !crate::isel::dynamic_stack::saves_stack_before(self.cx, call) {
                 return Err(
                     "Stack arguments of an invoke in a function with a dynamic stack \
                      whose stack pointer is not saved around it"

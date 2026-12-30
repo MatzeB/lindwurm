@@ -579,3 +579,28 @@ fn wrong_edge_copy_after_reparse() {
     let errors = check_value_flow(cx, f, &before);
     assert!(errors.iter().any(|s| s.contains("expected")), "{errors:?}");
 }
+
+#[test]
+fn wrong_hoisted_argument() {
+    let mut m = crate::mir_parse::parse_file(include_str!(
+        "../../../python/test/x86/regalloc/hoisted_argument.mi"
+    ))
+    .unwrap();
+    let f = &m.functions[0];
+    let cx = &mut m.contexts[0];
+    let before = snapshot_value_flow(cx, f);
+    crate::scheduler::edge_moves::hoist_edge_moves(
+        cx,
+        f,
+        None,
+        &mut crate::passes::run::PassRunContext::default().analyses(),
+    )
+    .unwrap();
+    assert!(check_value_flow(cx, f, &before).is_empty());
+    let entry = cx.block(f.entry(cx).unwrap());
+    let read = cx.operation(entry.operations()[0]).operands()[0];
+    assert_eq!(value_of_operand(cx, read), entry.arguments()[1]);
+    cx.set_operand(read, Some(entry.arguments()[3]));
+    let errors = check_value_flow(cx, f, &before);
+    assert!(errors[0].contains("expected %a, got %b"), "{errors:?}");
+}

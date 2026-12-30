@@ -992,3 +992,34 @@ fn builtin_names_belong_to_llvm_or_the_target() {
         )));
     }
 }
+
+#[test]
+fn reparse_keeps_siblings_and_module_footer() {
+    use llparse::driver::{Options, compile_llvm, run_mir};
+    let source = include_str!("../fixtures/reparse_module.ll");
+    let mut capture = Options::default();
+    capture.selection.stop_after = Some("llvm2mir".into());
+    let mir = compile_llvm(source, &capture).unwrap();
+    for from_mir in [false, true] {
+        let mut options = Options::default();
+        options.selection.sections.functions = true;
+        if from_mir {
+            options.selection.start_after = Some("llvm2mir".into());
+        }
+        let compile = |options: &Options| {
+            if from_mir {
+                run_mir(&mir, options).unwrap()
+            } else {
+                compile_llvm(source, options).unwrap()
+            }
+            .into_utf8()
+            .unwrap()
+        };
+        let assembly = compile(&options);
+        assert!(assembly.find("\nfirst:").unwrap() < assembly.find("\nsecond:").unwrap());
+        assert_eq!(assembly.matches("\nnumber:").count(), 1);
+        assert!(assembly.contains("alias"));
+        options.selection.reparse_after = Some(vec!["all".into()]);
+        assert_eq!(compile(&options), assembly);
+    }
+}

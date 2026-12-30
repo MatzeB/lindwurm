@@ -199,7 +199,7 @@ pub struct Selector<'a> {
     /// whose state chain they take (`dynamic_stack`).
     stack_state_chains: HashMap<OperationId, Vec<OperationId>>,
     /// The reads and writes of RSP of each of them, in program order.
-    stack_accesses: HashMap<OperationId, Vec<dynamic_stack::StackAccess>>,
+    stack_accesses: HashMap<OperationId, Vec<crate::isel::dynamic_stack::StackAccess>>,
     /// The state operand of the first argument store of each call using the fixed outgoing
     /// area, in selection order (`calls::order_outgoing_stack_arguments`).
     stack_argument_starts: Vec<(OperationId, OperandId)>,
@@ -536,7 +536,14 @@ impl<'a> Selector<'a> {
 
     fn finish(mut self) -> Result<MIFunction> {
         self.pass_asm_goto_results();
-        self.thread_stack_pointer();
+        crate::isel::dynamic_stack::thread_stack_pointer(
+            self.cx,
+            self.source,
+            &self.function,
+            &self.stack_accesses,
+            &self.callee_saves,
+            crate::x86::registers::Register::by_text_name("rsp").expect("rsp"),
+        );
         self.order_outgoing_stack_arguments();
         self.fold_direct_inputs()?;
         // Give the provisional slot names their objects before walking
