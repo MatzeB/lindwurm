@@ -1,0 +1,76 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --verify-each --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x i1> @llvm.is.fpclass.v2f80(<2 x x86_fp80>, i32 immarg)
+declare <2 x i1> @a(ptr)
+}
+g = import generic
+func @a {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<2 x x86_fp80>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %3:llvm<i32> = g.iconst [3]
+    %v:llvm<<2 x i1>>, %4:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.v2f80", function_type=llvm<"<2 x i1> (<2 x x86_fp80>, i32)">] %x, %3, %2
+    g.return
+    > ^exit %1, %v
+  ^exit(%5:state, %6:llvm<<2 x i1>>):
+}
+// ```output
+// a:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldt	(%rdi)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$4, %xmm0, %eax
+// 	movq	%xmm0, %rcx
+// 	xorl	%edx, %edx
+// 	andl	$32767, %eax
+// 	setne	%dl
+// 	xorl	%esi, %esi
+// 	cmpl	$32767, %eax
+// 	sete	%sil
+// 	xorl	%eax, %eax
+// 	testq	%rcx, %rcx
+// 	setns	%al
+// 	andl	%eax, %edx
+// 	movabsq	$9223372036854775808, %rax
+// 	xorl	%r8d, %r8d
+// 	cmpq	%rax, %rcx
+// 	setne	%r8b
+// 	andl	%r8d, %esi
+// 	orl	%edx, %esi
+// 	fldt	10(%rdi)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$4, %xmm0, %ecx
+// 	movq	%xmm0, %rdx
+// 	xorl	%edi, %edi
+// 	andl	$32767, %ecx
+// 	setne	%dil
+// 	xorl	%r8d, %r8d
+// 	cmpl	$32767, %ecx
+// 	sete	%r8b
+// 	xorl	%ecx, %ecx
+// 	cmpq	%rax, %rdx
+// 	setne	%cl
+// 	andl	%ecx, %r8d
+// 	xorl	%eax, %eax
+// 	testq	%rdx, %rdx
+// 	setns	%al
+// 	andl	%eax, %edi
+// 	orl	%edi, %r8d
+// 	shlq	$63, %rsi
+// 	sarq	$63, %rsi
+// 	movq	%rsi, %xmm0
+// 	shlq	$63, %r8
+// 	sarq	$63, %r8
+// 	movq	%r8, %xmm1
+// 	shufpd	$0, %xmm1, %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

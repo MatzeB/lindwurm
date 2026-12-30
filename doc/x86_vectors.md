@@ -49,7 +49,9 @@ requires the numeric aggregate global emission described in `x86_emit.md`.
 and before generic rewrites, scalar legalization and ABI materialization.
 Vectors of `x86_fp80` take scalar lanes. Memory accesses use the packed
 10-byte element stride even though a standalone x86-64 `x86_fp80` alloca
-reserves 16 bytes.
+reserves 16 bytes. Scalarization can create new `llvm.is.fpclass.f80` calls.
+Generic x86 lowering repeats the scalar expansion before splitting the
+80-bit integer representation.
 
 It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 `x86/isel/vector.py`.

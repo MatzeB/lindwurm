@@ -1441,6 +1441,8 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_FUNNEL_SHIFT,
         R_EXPAND_PTRMASK,
         R_EXPAND_OVERFLOW,
+        # Vector legalization can introduce new scalar x87 tests.
+        R_EXPAND_IS_FPCLASS_F80,
         R_EXPAND_IS_FPCLASS,
         R_EXPAND_INFINITY_COMPARE,
         R_EXPAND_FLOAT_MINMAX,
