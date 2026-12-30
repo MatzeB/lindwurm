@@ -294,7 +294,13 @@ def _insert(
     block: Block, positions: dict[Operation, float], op: Operation, before: Operation
 ) -> None:
     """Put `op` right before `before`, with a position between its
-    neighbours', so that the positions of the block stay ordered."""
+    neighbours', so that the positions of the block stay ordered.
+
+    Halving cannot run out of a float's bits: `before` is always one of
+    the two accesses of the pair being formed, which keeps its integer
+    position and is removed with the pair. So every position lies less
+    than one below an integer, and at most the three operations a pair
+    inserts split the step below any one access."""
     operations = block.operations
     index = operations.index(before)
     above = positions[operations[index - 1]] if index else positions[before] - 1

@@ -313,6 +313,39 @@ waits for the read. Loads reading at `target` stay parallel to it.
 A move only reorders reads that see the same bytes either way, so it is
 correct even when the fold that asked for it does not happen afterwards.
 
+## Raising loads
+
+`raise_load_states()` (`isel/raise_load_states.py`) runs once on legalized
+generic MIR on AArch64, before selection, and moves loads the other way: an ordinary
+load reads at an earlier state of its block, past stores that
+`accesses_disjoint()` keeps off its bytes. It only removes order. The
+scheduler still decides where the load goes, under its own pressure rules.
+
+- **Toward a neighbour only:** a load is raised only to the state of a
+  load of the same size at the next or previous address of the same base
+  and index terms, so the two read at one state and may become one access
+  (a load pair on AArch64). Each load joins one neighbour. Raising every
+  load as far as it goes lets loads gather before their readers wherever
+  the scheduler does not weigh pressure: a block of loads each followed by
+  its store spilled half its values.
+- **What it crosses:** state joins, other ordinary loads, and ordinary
+  stores proven disjoint. Calls stop the walk. A load moved above a call
+  that may exit, unwind or loop forever can fault where the program would
+  never have reached it. Above `free` or an unlock it is wrong outright.
+  Fences, atomic and volatile accesses, lifetime markers, inline assembly
+  and every other effect stop it too.
+- **Where it lands:** the target is a state that every path from the old
+  input meets. The walk visits states latest first, ordered by their rank
+  in the block's state graph, and stops where one state is left. What
+  read the load's output state reads that output joined with the old
+  input, so every effect that waited for the load still waits for what it
+  waited for before.
+- **AArch64 only:** x86 has no load pairs to form; on its corpus the
+  freed order only moved loads away from their readers, with more moves.
+- **Bounded:** the walk stays within its block and visits at most
+  `RAISE_WORK` states per load, so a block of thousands of loads and
+  stores stays linear.
+
 ## Clients
 
 - `R_STORED_LOAD` (`isel/generic_rewrite.py`) forwards stored values to
@@ -336,6 +369,8 @@ correct even when the fold that asked for it does not happen afterwards.
 - **x86 memory operands** (`_match_load_address_operand()`): where effects
   lie between a load and its consumer, the load moves after the consumer's
   previous effect.
+- **Raising loads** (`isel/raise_load_states.py`): a load reads at the state
+  of its neighbour at the next address, past disjoint stores (above).
 
 ## Plan
 

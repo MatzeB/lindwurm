@@ -25,8 +25,10 @@ from isel.generic_rewrite import R_ABS, R_GEP, R_RELATIVE_LOAD, GenericRewriteCo
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
+from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION
 from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.phases import GenericPhase
+from isel.raise_load_states import raise_load_states
 from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
 from isel.runtime_calls import I128_DIVISION, lower_i128_division
@@ -331,6 +333,11 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         ),
         Stage(legalize_scalar_operations, StageContext.mir, lambda _: (CARRIERS,)),
         Stage(simplify_legalized_mir, StageContext.mir, lambda _: (CARRIERS,)),
+        Stage(
+            raise_load_states,
+            StageContext.mir,
+            lambda _: (DEFAULT_DISAMBIGUATION,),
+        ),
         select_stage(aarch64_select_instructions, _policy),
         Stage(aarch64_split_critical_edges, StageContext.mir),
         Stage(aarch64_place_operations, StageContext.mir),

@@ -1,0 +1,335 @@
+// RUN: --run-pass=isel.raise_load_states.raise_load_states
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @g()
+declare noalias ptr @malloc(i64)
+declare i32 @other(ptr noalias, ptr noalias, i32)
+declare i32 @bytes(ptr, i32)
+declare i32 @maybe(ptr, ptr, i32)
+declare i32 @call(ptr noalias, ptr noalias, i32)
+declare i32 @fence(ptr noalias, ptr noalias, i32)
+declare i32 @volatile(ptr noalias, ptr noalias, i32)
+declare i32 @atomic(ptr noalias, ptr noalias, i32)
+declare i32 @apart(ptr noalias, ptr noalias, i32)
+declare i32 @fresh(i64, i32)
+declare i32 @three(ptr noalias, ptr noalias, i32)
+}
+g = import generic
+a = import aarch64
+
+// A store to another object does not hold a load back from its neighbour.
+func @other {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %3:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %3
+    %y:i32, %4:state = g.load %a1, %2
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @other {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %1:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %1
+//     %y:i32, %2:state = g.load %a1, %0
+//     %x:i32, %3:state = g.load %a, %0
+//     %4:state = g.store %v, %b, %3
+//     %5:state = g.state_join %2:state, %4:state
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %5, %s
+//   ^exit(%6:state, %7:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// Nor does a store to other bytes of the same object.
+func @bytes {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %v:i32[a.x1<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:i64 = g.iconst [8]
+    %a2:i64<ptr> = g.ptr_add %a, %2
+    %3:state = g.store %v, %a2, %1
+    %4:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %4
+    %y:i32, %5:state = g.load %a1, %3
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %5, %s
+  ^exit(%6:state, %7:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @bytes {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %v:i32[a.x1<sub_32>]):
+//     %1:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %1
+//     %y:i32, %2:state = g.load %a1, %0
+//     %x:i32, %3:state = g.load %a, %0
+//     %4:i64 = g.iconst [8]
+//     %a2:i64<ptr> = g.ptr_add %a, %4
+//     %5:state = g.store %v, %a2, %3
+//     %6:state = g.state_join %2:state, %5:state
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %6, %s
+//   ^exit(%7:state, %8:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// A store that may write the bytes does.
+func @maybe {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %3:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %3
+    %y:i32, %4:state = g.load %a1, %2
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @maybe {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %x:i32, %1:state = g.load %a, %0
+//     %2:state = g.store %v, %b, %1
+//     %3:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %3
+//     %y:i32, %4:state = g.load %a1, %2
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %4, %s
+//   ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// Calls are walls.
+func @call {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %g:i64<ptr> = g.global [@g]
+    %3:state = g.call [function_type=llvm<"void ()">] %g, %2
+    %4:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %4
+    %y:i32, %5:state = g.load %a1, %3
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %5, %s
+  ^exit(%6:state, %7:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @call {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %x:i32, %1:state = g.load %a, %0
+//     %2:state = g.store %v, %b, %1
+//     %g:i64<ptr> = g.global [@g]
+//     %3:state = g.call [function_type=llvm<"void ()">] %g, %2
+//     %4:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %4
+//     %y:i32, %5:state = g.load %a1, %3
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %5, %s
+//   ^exit(%6:state, %7:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// So are fences.
+func @fence {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %3:state = g.fence [ordering=$g.ordering.sequentially_consistent] %2
+    %4:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %4
+    %y:i32, %5:state = g.load %a1, %3
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %5, %s
+  ^exit(%6:state, %7:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @fence {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %x:i32, %1:state = g.load %a, %0
+//     %2:state = g.store %v, %b, %1
+//     %3:state = g.fence [ordering=$g.ordering.sequentially_consistent] %2
+//     %4:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %4
+//     %y:i32, %5:state = g.load %a1, %3
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %5, %s
+//   ^exit(%6:state, %7:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// A volatile load stays.
+func @volatile {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %3:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %3
+    %y:i32, %4:state = g.load [volatile=true] %a1, %2
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @volatile {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %x:i32, %1:state = g.load %a, %0
+//     %2:state = g.store %v, %b, %1
+//     %3:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %3
+//     %y:i32, %4:state = g.load [volatile=true] %a1, %2
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %4, %s
+//   ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// So does an atomic one.
+func @atomic {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %3:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %3
+    %y:i32, %4:state = g.load [align=4, ordering=$g.ordering.monotonic] %a1, %2
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @atomic {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %x:i32, %1:state = g.load %a, %0
+//     %2:state = g.store %v, %b, %1
+//     %3:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %3
+//     %y:i32, %4:state = g.load [align=4, ordering=$g.ordering.monotonic] %a1, %2
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %4, %s
+//   ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// A load without a neighbour at the next address stays.
+func @apart {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %3:i64 = g.iconst [12]
+    %a1:i64<ptr> = g.ptr_add %a, %3
+    %y:i32, %4:state = g.load %a1, %2
+    %s:i32 = g.add %x, %y
+    g.return
+    > ^exit %4, %s
+  ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @apart {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %x:i32, %1:state = g.load %a, %0
+//     %2:state = g.store %v, %b, %1
+//     %3:i64 = g.iconst [12]
+//     %a1:i64<ptr> = g.ptr_add %a, %3
+//     %y:i32, %4:state = g.load %a1, %2
+//     %s:i32 = g.add %x, %y
+//     g.return
+//     > ^exit %4, %s
+//   ^exit(%5:state, %6:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// Two fresh blocks are two objects; the store after the loads still waits
+// for them.
+func @fresh {
+  ^entry(%0:state, %n:i64[a.x0], %v:i32[a.x1<sub_32>]):
+    %malloc:i64<ptr> = g.global [@malloc]
+    %p:i64<ptr>, %1:state = g.call [function_type=llvm<"ptr (i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false))] %malloc, %n, %0
+    %q:i64<ptr>, %2:state = g.call [function_type=llvm<"ptr (i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false))] %malloc, %n, %1
+    %x:i32, %3:state = g.load %q, %2
+    %4:state = g.store %v, %p, %3
+    %5:i64 = g.iconst [4]
+    %q1:i64<ptr> = g.ptr_add %q, %5
+    %y:i32, %6:state = g.load %q1, %4
+    %s:i32 = g.add %x, %y
+    %7:state = g.store %s, %q, %6
+    g.return
+    > ^exit %7, %s
+  ^exit(%8:state, %9:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @fresh {
+//   ^entry(%0:state, %n:i64[a.x0], %v:i32[a.x1<sub_32>]):
+//     %malloc:i64<ptr> = g.global [@malloc]
+//     %p:i64<ptr>, %1:state = g.call [function_type=llvm<"ptr (i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false))] %malloc, %n, %0
+//     %q:i64<ptr>, %2:state = g.call [function_type=llvm<"ptr (i64)">, return_attributes=(Attribute(name="noalias", argument=null, is_string=false))] %malloc, %n, %1
+//     %3:i64 = g.iconst [4]
+//     %q1:i64<ptr> = g.ptr_add %q, %3
+//     %y:i32, %4:state = g.load %q1, %2
+//     %x:i32, %5:state = g.load %q, %2
+//     %6:state = g.store %v, %p, %5
+//     %7:state = g.state_join %4:state, %6:state
+//     %s:i32 = g.add %x, %y
+//     %8:state = g.store %s, %q, %7
+//     g.return
+//     > ^exit %8, %s
+//   ^exit(%9:state, %10:i32[a.x0<sub_32>]):
+// }
+// ```
+
+// Each load joins one neighbour: the second rises to the first, the third
+// stays.
+func @three {
+  ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+    %x:i32, %1:state = g.load %a, %0
+    %2:state = g.store %v, %b, %1
+    %3:i64 = g.iconst [4]
+    %a1:i64<ptr> = g.ptr_add %a, %3
+    %y:i32, %4:state = g.load %a1, %2
+    %b1:i64<ptr> = g.ptr_add %b, %3
+    %5:state = g.store %v, %b1, %4
+    %6:i64 = g.iconst [8]
+    %a2:i64<ptr> = g.ptr_add %a, %6
+    %z:i32, %7:state = g.load %a2, %5
+    %s:i32 = g.add %x, %y
+    %t:i32 = g.add %s, %z
+    g.return
+    > ^exit %7, %t
+  ^exit(%8:state, %9:i32[a.x0<sub_32>]):
+}
+// ```output
+// func @three {
+//   ^entry(%0:state, %a:i64<ptr>[a.x0], %b:i64<ptr>[a.x1], %v:i32[a.x2<sub_32>]):
+//     %1:i64 = g.iconst [4]
+//     %a1:i64<ptr> = g.ptr_add %a, %1
+//     %y:i32, %2:state = g.load %a1, %0
+//     %x:i32, %3:state = g.load %a, %0
+//     %4:state = g.store %v, %b, %3
+//     %5:state = g.state_join %2:state, %4:state
+//     %b1:i64<ptr> = g.ptr_add %b, %1
+//     %6:state = g.store %v, %b1, %5
+//     %7:i64 = g.iconst [8]
+//     %a2:i64<ptr> = g.ptr_add %a, %7
+//     %z:i32, %8:state = g.load %a2, %6
+//     %s:i32 = g.add %x, %y
+//     %t:i32 = g.add %s, %z
+//     g.return
+//     > ^exit %8, %t
+//   ^exit(%9:state, %10:i32[a.x0<sub_32>]):
+// }
+// ```
