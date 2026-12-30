@@ -120,3 +120,25 @@ fn unwind_and_exception_notes_are_printed_as_python_does() {
         2,
     );
 }
+
+#[test]
+fn loop_call_room_keeps_the_outer_record_in_a_register() {
+    // Python 827fcc289, ahead of the pinned expectations in this file.
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .args([
+            "--run-pass=x86.regalloc.x86_allocate_registers",
+            "--check-regalloc",
+            "python/test/x86/regalloc/regalloc_nested_lookup.mi",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    let (_, inner) = text.split_once("\n  ^inner.preheader(").unwrap();
+    let (edges, _) = inner.split_once("\n  ^bad2(").unwrap();
+    assert!(!edges.contains("[stack"), "{edges}");
+}

@@ -870,6 +870,9 @@ pub(super) fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor)
             }
         }
     }
+    if loop_entry && !env.ctx.loop_call_demand.is_empty() {
+        make_call_room(env, block, &mut state, next_uses);
+    }
     state
 }
 
@@ -2131,6 +2134,89 @@ fn exchange_dormant_live_in(
         }
     }
     Some(turn_out(env, state, victim?))
+}
+
+/// Free a register held by an unread live-in if storing and reloading
+/// the values crossing the loop's calls would cost more. Ties stay.
+fn make_call_room(env: &mut Env, block: BlockId, state: &mut AllocState, next_uses: &FlowCursor) {
+    let id = env.ctx.flow.as_ref().unwrap().loops.node_to_loop[&block];
+    if env.ctx.loop_call_demand[id.0].is_empty() {
+        return;
+    }
+    let header_weight = weight(&env.ctx, block);
+    let avoid = env.ctx.loop_clobbers[id.0].union(&env.ctx.unallocatable_units);
+    let mut occupants = [None; crate::x86::registers::REGISTER_COUNT];
+    for (&value, &register) in state.register.iter() {
+        occupants[usize::from(register.0)] = Some(value);
+    }
+    for i in 0..env.ctx.pressure_banks.len() {
+        let ctx = &env.ctx;
+        let demand = &ctx.loop_call_demand[id.0][i];
+        if demand.runs.is_empty() && !demand.calls.iter().any(|&(_, n)| n != 0) {
+            continue;
+        }
+        let mut supply = 0;
+        let mut unread = Vec::new();
+        for &register in &ctx.pressure_banks[i].registers {
+            if clobbered(&avoid, register) {
+                continue;
+            }
+            let Some(value) = occupants[usize::from(register.0)] else {
+                supply += 1;
+                continue;
+            };
+            let recipe = is_rematerializable(env.cx, value);
+            if owner_block(env.cx, value) == Some(block)
+                || ctx.loop_members[&id].contains(&value_block(env.cx, value))
+                || loop_reads(ctx, id, value)
+                || next_uses.lookahead(value).use_weight > header_weight
+            {
+                // A recipe kept for a read takes a register but is not
+                // included in the crossing counts.
+                supply += usize::from(!recipe);
+                continue;
+            }
+            let cost = dormant_eviction_cost(env.cx, ctx, block, state, next_uses, value);
+            unread.push((!recipe, cost, ctx.value_order[&value], value, register));
+        }
+        if unread.is_empty() {
+            continue;
+        }
+
+        // Only now do we know which live-ins arrived in registers.
+        let mut crossing = vec![0isize; demand.calls.len() + 1];
+        for &(value, first, end) in &demand.runs {
+            if state.register.contains_key(&value) {
+                crossing[first] += 1;
+                crossing[end] -= 1;
+            }
+        }
+        let mut entering = 0;
+        for (delta, &(_, internal)) in crossing.iter_mut().zip(&demand.calls) {
+            entering += *delta;
+            *delta = entering + internal as isize - supply as isize;
+        }
+        unread.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.total_cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+        });
+        let mut taken = 0;
+        for (_, cost, _, value, register) in unread {
+            let benefit = crate::graph::block_frequency::py_sum(
+                env.ctx.loop_call_demand[id.0][i]
+                    .calls
+                    .iter()
+                    .zip(&crossing)
+                    .filter(|&(_, &short)| short > taken)
+                    .map(|(&(weight, _), _)| 2.0 * weight),
+            );
+            if cost < benefit {
+                turn_out(env, state, (value, register));
+                taken += 1;
+            }
+        }
+    }
 }
 
 /// Remove a resident at block entry and return the register it vacated.

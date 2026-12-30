@@ -134,6 +134,15 @@ pub(super) struct Transfer {
     pub(super) operand: Option<OperandId>,
 }
 
+/// Calls in one loop and pressure bank, in backward block scans. Each
+/// call has a weight and internal count. Each entering value has a
+/// half-open range of calls it crosses per block.
+#[derive(Default)]
+pub(super) struct CallDemand {
+    pub(super) calls: Vec<(f64, usize)>,
+    pub(super) runs: Vec<(ValueId, usize, usize)>,
+}
+
 pub(crate) struct RegAllocContext {
     /// Private to allocation. Pressure, invariant selection and flow share it.
     /// Carrying rebuilds it once after edits. Allocation adds no blocks.
@@ -160,6 +169,8 @@ pub(crate) struct RegAllocContext {
     pub(super) loop_clobbers: Vec<RegisterUnits>,
     /// Whether any block in each loop calls, independent of register clobbers.
     pub(super) calling_loops: Vec<bool>,
+    /// Indexed by loop and then pressure bank. Empty without a call in a loop.
+    pub(super) loop_call_demand: Vec<Vec<CallDemand>>,
 
     pub(super) allocated_blocks: HashSet<BlockId>,
     /// One slot per pre-regalloc value, for the whole function.
@@ -265,6 +276,7 @@ impl RegAllocContext {
             loop_members: LoopRegions::default(),
             loop_read_positions: HashMap::default(),
             loop_clobbers: Vec::new(),
+            loop_call_demand: Vec::new(),
             calling_loops: Vec::new(),
             allocated_blocks: HashSet::default(),
             spill_infos: OrderedMap::new(),

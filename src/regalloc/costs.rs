@@ -2,16 +2,18 @@
 //! Python `regalloc/costs.py`.
 
 use super::context::{
-    RegAllocContext, RegAllocState, is_rematerializable, operand_constraint_of, operation_clobbers,
-    tied_result_of,
+    CallDemand, RegAllocContext, RegAllocState, is_rematerializable, operand_constraint_of,
+    operation_clobbers, tied_result_of,
 };
 use super::flow::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
 use super::ordered::OrderedMap;
 use crate::graph::loops::{LoopId, Member, loop_regions};
 use crate::hash::HashMap;
-use crate::ir::{BlockId, EdgeId, OperandOwner, ValueId, ValueProducer};
+use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, operand_values, value_block, value_of_operand};
+use crate::x86::extension_analysis::opcode_of;
+use crate::x86::instructions::{ControlFlow, traits};
 use crate::x86::regalloc::hooks;
 use crate::x86::registers::RegisterUnits;
 
@@ -48,6 +50,7 @@ pub(super) fn prepare_loop_costs(
     // then propagates both summaries without a separate table per block.
     ctx.loop_clobbers = vec![RegisterUnits::EMPTY; flow.loops.loops.len()];
     ctx.calling_loops = vec![false; flow.loops.loops.len()];
+    let mut calling_blocks = Vec::new();
     for (index, block) in ctx.loop_members[&root].iter().enumerate() {
         let mut clobbers = RegisterUnits::EMPTY;
         let mut calls = false;
@@ -59,12 +62,7 @@ pub(super) fn prepare_loop_costs(
         };
         for &operation in cx.block(block).operations() {
             clobbers.insert(&operation_clobbers(cx, operation));
-            calls = calls
-                || crate::x86::extension_analysis::opcode_of(cx, operation).is_some_and(|opcode| {
-                    opcode
-                        .info()
-                        .has_trait(crate::x86::instructions::traits::IS_CALL)
-                });
+            calls = calls || is_call(cx, operation);
             for value in operand_values(cx, operation) {
                 record(value);
             }
@@ -75,6 +73,9 @@ pub(super) fn prepare_loop_costs(
             }
         }
         let id = flow.loops.node_to_loop[&block].0;
+        if calls && id != root.0 {
+            calling_blocks.push((block, LoopId(id)));
+        }
         ctx.loop_clobbers[id].insert(&clobbers);
         ctx.calling_loops[id] |= calls;
     }
@@ -104,6 +105,9 @@ pub(super) fn prepare_loop_costs(
             ctx.loop_pressure.insert(loop_id, peaks);
         }
     }
+    if !calling_blocks.is_empty() {
+        prepare_call_demand(cx, ctx, &calling_blocks);
+    }
     // All outer summaries are available to has_room. Record rematerializations
     // innermost first, the order assign_results uses.
     for &loop_id in &ctx.loop_members.postorder {
@@ -125,6 +129,198 @@ pub(super) fn prepare_loop_costs(
                     .insert(loop_id, w);
             }
         }
+    }
+}
+
+/// Record each call in a loop, in loop-region order and backwards within a block.
+/// A loop containing an indirect branch is excluded: dispatch joins can need
+/// registers for the values crossing several different calls at once.
+fn prepare_call_demand(
+    cx: &Context,
+    ctx: &mut RegAllocContext,
+    calling_blocks: &[(BlockId, LoopId)],
+) {
+    let loops = &ctx.flow.as_ref().expect("flow").loops;
+    let mut indirect = vec![false; loops.loops.len()];
+    for block in ctx.loop_members[&loops.root].iter() {
+        if cx
+            .block(block)
+            .operations()
+            .last()
+            .and_then(|&op| opcode_of(cx, op))
+            .is_some_and(|op| op.info().control_flow == ControlFlow::Indirect)
+        {
+            let mut id = loops.node_to_loop[&block];
+            while id != loops.root && !indirect[id.0] {
+                indirect[id.0] = true;
+                id = loops.loops[id.0].parent.unwrap();
+            }
+        }
+    }
+
+    let mut walk = DemandWalk::default();
+    walk.demands.resize_with(loops.loops.len(), Vec::new);
+    for &(block, mut id) in calling_blocks {
+        walk.chain.clear();
+        while id != loops.root {
+            if !indirect[id.0] {
+                walk.chain.push(id);
+                walk.demands[id.0].resize_with(ctx.pressure_banks.len(), CallDemand::default);
+            }
+            id = loops.loops[id.0].parent.unwrap();
+        }
+        if walk.chain.is_empty() {
+            continue;
+        }
+        // Index roles from the outside, so inner blocks reuse the outer roles.
+        walk.chain.reverse();
+        walk.counts.clear();
+        walk.counts
+            .resize(walk.chain.len() * ctx.pressure_banks.len(), 0);
+        for value in ctx.liveness[&block].live_out.iter() {
+            walk.add(cx, ctx, value);
+        }
+        for &edge in cx.block(block).outgoing() {
+            for &operand in cx.edge(edge).operands() {
+                walk.add(cx, ctx, value_of_operand(cx, operand));
+            }
+        }
+        let w = weight(ctx, block);
+        for &op in cx.block(block).operations().iter().rev() {
+            for &result in cx.operation(op).results() {
+                walk.remove(result);
+            }
+            if is_call(cx, op) {
+                walk.call(w);
+            }
+            for &operand in cx.operation(op).operands() {
+                walk.add(cx, ctx, value_of_operand(cx, operand));
+            }
+        }
+        walk.finish();
+    }
+    ctx.loop_call_demand = walk.demands;
+}
+
+fn is_call(cx: &Context, op: OperationId) -> bool {
+    opcode_of(cx, op).is_some_and(|op| op.info().has_trait(traits::IS_CALL))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    NoDemand,
+    DefinedInside,
+    Entering,
+}
+
+struct DemandValue {
+    banks: Vec<usize>,
+    roles: Vec<(LoopId, Role)>,
+    // Number of calls seen in this block when the value became live.
+    first: Option<usize>,
+}
+
+/// Scratch shared across calling blocks. Keep only an index for values
+/// outside the walk. A change of sibling replaces the cached role at
+/// that depth, as loop regions are contiguous.
+#[derive(Default)]
+struct DemandWalk {
+    demands: Vec<Vec<CallDemand>>,
+    chain: Vec<LoopId>,
+    counts: Vec<usize>,
+    indices: crate::ir::IdMap<ValueId, usize>,
+    values: Vec<DemandValue>,
+    opened: Vec<ValueId>,
+    calls: usize,
+}
+
+impl DemandWalk {
+    fn add(&mut self, cx: &Context, ctx: &RegAllocContext, value: ValueId) {
+        let index = *self.indices.get_or_insert_with(value, || {
+            let mut banks = Vec::new();
+            if !is_rematerializable(cx, value) {
+                for (i, bank) in ctx.pressure_banks.iter().enumerate() {
+                    if bank.domain(Some(&cx.value(value).ty)) != 0 {
+                        banks.push(i);
+                    }
+                }
+            }
+            self.values.push(DemandValue {
+                banks,
+                roles: Vec::new(),
+                first: None,
+            });
+            self.values.len() - 1
+        });
+        let v = &mut self.values[index];
+        if v.first.is_some() || v.banks.is_empty() {
+            return;
+        }
+        v.first = Some(self.calls);
+        self.opened.push(value);
+        for (depth, &id) in self.chain.iter().enumerate() {
+            if v.roles.get(depth).is_none_or(|&(cached, _)| cached != id) {
+                let members = &ctx.loop_members[&id];
+                let header = ctx.flow.as_ref().unwrap().loops.header(id);
+                let role = if cx.value(value).owner == ValueProducer::Block(header) {
+                    Role::Entering
+                } else if members.contains(&value_block(cx, value)) {
+                    Role::DefinedInside
+                } else if loop_reads(ctx, id, value) {
+                    Role::Entering
+                } else {
+                    Role::NoDemand
+                };
+                v.roles.truncate(depth);
+                v.roles.push((id, role));
+            }
+            if v.roles[depth].1 == Role::DefinedInside {
+                for &bank in &v.banks {
+                    self.counts[depth * ctx.pressure_banks.len() + bank] += 1;
+                }
+            }
+        }
+    }
+
+    fn remove(&mut self, value: ValueId) {
+        let Some(&index) = self.indices.get(&value) else {
+            return;
+        };
+        let v = &mut self.values[index];
+        let Some(first) = v.first.take() else { return };
+        for (depth, &id) in self.chain.iter().enumerate() {
+            let width = self.demands[id.0].len();
+            for &bank in &v.banks {
+                match v.roles[depth].1 {
+                    Role::DefinedInside => self.counts[depth * width + bank] -= 1,
+                    Role::Entering if first < self.calls => {
+                        // Each bank and loop has seen the same number of
+                        // calls in this block, but different prior blocks.
+                        let demand = &mut self.demands[id.0][bank];
+                        let end = demand.calls.len();
+                        demand.runs.push((value, end - (self.calls - first), end));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn call(&mut self, weight: f64) {
+        let mut counts = self.counts.iter();
+        for &id in &self.chain {
+            for demand in &mut self.demands[id.0] {
+                demand.calls.push((weight, *counts.next().unwrap()));
+            }
+        }
+        self.calls += 1;
+    }
+
+    fn finish(&mut self) {
+        while let Some(value) = self.opened.pop() {
+            self.remove(value);
+        }
+        self.calls = 0;
     }
 }
 
