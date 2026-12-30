@@ -5,6 +5,22 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Alias queries through block arguments and selects
+
+At `d83d599cb` against `a9b32b5a3` the same five inputs changed on Haswell
+tuned for znver4, the original target and the original target with static
+relocation. Only `HUF_decompress4X1_usingDTable_internal` changed.
+In all 15 comparisons Python traced disjoint 4- and 8-byte reads of a
+local `BIT_DStream_t` and one-byte writes through the output pointer.
+The loop argument and its increments are based on the first pointer
+parameter. A caller cannot pass the address of a new alloca in the callee.
+Escape checks still need the original pointer to see all of its uses.
+
+On Haswell, `7fd45e31`, `4b384a3a` and `652ebc3c` each lost seven
+instructions, `b09dc108` and `2c395e15` three each. The dist compiler
+used 272,052,885,161 user instructions on the nine inputs with static
+relocation, up 0.050% from 271,916,107,355.
+
 ## Live ties, branch conditions and edge recipes
 
 Starting from `594a8320e`, each step compared all 14,476 files with the
