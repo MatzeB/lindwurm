@@ -3043,8 +3043,8 @@ pub fn ensure_loops(cx: Cx<'_, '_>) {
 }
 
 /// `source` sign-extended to `wide`, if computed where it dominates every reader of `source`:
-/// the truncation's operand where `source` truncates a sign extension, or a `sext` of `source`
-/// in its own block.
+/// the truncation's operand where `source` truncates a sign extension of a value no wider
+/// than `source`, or a `sext` of `source` in its own block.
 fn sign_extended(
     cx: &RewriteContext<'_, GenericExtra>,
     source: ValueId,
@@ -3052,7 +3052,10 @@ fn sign_extended(
 ) -> Option<ValueId> {
     if matchers::matches(cx.context, source, &[GenericOp::Trunc]) {
         let inner = cx.input(source, 0);
-        if matchers::matches(cx.context, inner, &[GenericOp::Sext]) && cx.value_type(inner) == *wide
+        if matchers::matches(cx.context, inner, &[GenericOp::Sext])
+            && cx.value_type(inner) == *wide
+            && matchers::integer_bits(cx.context, cx.input(inner, 0))
+                <= matchers::integer_bits(cx.context, source)
         {
             return Some(inner);
         }

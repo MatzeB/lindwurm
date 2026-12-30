@@ -14,6 +14,10 @@ const SOURCE: &str = "declare i32 @foo(i32)\ndeclare i32 @foobar(i32)\ndeclare i
 define i32 @f(i32 %x) {\n  %a = add i32 %x, 0\n  %c = call i32 @foo(i32 %a)\n  %d = call i32 @foobar(i32 %c)\n  %e = call i32 @other(i32 %d)\n  %g = add i32 %e, %x\n  ret i32 %g\n}\n";
 
 fn module() -> Module {
+    module_from(SOURCE)
+}
+
+fn module_from(source: &str) -> Module {
     let options = Options {
         selection: Selection {
             stop_after: Some("isel.llvm2mir.llvm2mir".into()),
@@ -21,7 +25,7 @@ fn module() -> Module {
         },
         ..Options::default()
     };
-    let text = driver::compile_llvm(SOURCE, &options)
+    let text = driver::compile_llvm(source, &options)
         .unwrap()
         .into_utf8()
         .unwrap();
@@ -507,5 +511,81 @@ mod watched {
             result.unwrap_or_else(|e| panic!("{path}: {e}"));
             assert!(!debug.unwrap().calls.is_empty(), "{path}");
         }
+    }
+}
+
+#[test]
+fn extension_through_add_reuses_only_a_source_that_fits() {
+    use GenericOp::{Add, Sext, Trunc};
+    use llparse::isel::generic_rewrite::{GenericExtra, rule_extend_through_add};
+
+    // Run just this rule, before any simplification of the truncation.
+    for (inner, expected, width) in [
+        (8, [Sext, Add, Trunc, Trunc], 64),
+        (32, [Sext, Trunc, Add, Sext], 16),
+    ] {
+        let mut module = module_from(&format!(
+            "define i64 @f(i{inner} %z) {{
+                %s = sext i{inner} %z to i64
+                %t = trunc i64 %s to i16
+                %a = add nsw i16 %t, 1
+                %r = sext i16 %a to i64
+                ret i64 %r
+            }}\n"
+        ));
+        let mut cx = RewriteContext::new(
+            &mut module.contexts[0],
+            &module.functions[0],
+            &mut module.data,
+            GenericExtra::default(),
+        );
+        let rules = rewrites_of(vec![rule_extend_through_add()]);
+        apply_rewrites(&rules, &mut cx, true).unwrap();
+        llparse::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
+        let mut actual = Vec::new();
+        for block in cx.blocks() {
+            for &op in cx.context.block(block).operations() {
+                if let Some(kind @ (Sext | Trunc | Add)) = GenericOp::from_id(cx.context.opcode(op))
+                {
+                    if kind == Add {
+                        assert_eq!(
+                            llparse::isel::rewrite::matchers::int_constant(
+                                cx.context,
+                                cx.input(cx.result(op), 1)
+                            ),
+                            Some(&BigInt::from(1))
+                        );
+                        assert_eq!(cx.value_type(cx.result(op)), LlvmType::Integer(width));
+                    }
+                    actual.push(kind);
+                }
+            }
+        }
+        assert_eq!(actual, expected, "i{inner}");
+    }
+}
+
+#[test]
+fn truncated_sign_extension_in_array_indices() {
+    let asm = driver::compile_llvm(
+        include_str!("../fixtures/truncated_sign_extension.ll"),
+        &Options::default(),
+    )
+    .unwrap()
+    .into_utf8()
+    .unwrap();
+    for (function, instruction) in [
+        ("wide_source", "movswq"),
+        ("narrow_source", "movsbq"),
+        ("byte_index", "movsbq"),
+        ("sum_index", "movswq"),
+        ("unsigned_index", "movzwl"),
+    ] {
+        let (_, body) = asm.split_once(&format!("{function}:")).unwrap();
+        let body = body.split_once("retq").unwrap().0;
+        if function == "narrow_source" {
+            assert!(!body.contains("movswq"), "{body}");
+        }
+        assert!(body.contains(instruction), "{function}: {body}");
     }
 }
