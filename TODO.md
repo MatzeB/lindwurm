@@ -400,6 +400,11 @@ See doc/block_layout.md, doc/tail_duplication.md and doc/x86_emit.md.
 - Address moves blocked by the other path's live registers, invokes,
   stateful reloads and flag writes. Check share estimates against
   profiles (`simple_ladder_defend`).
+- A conditional whose edges reach one block only after block layout
+  forwards an emptied block is dropped at emission, its compare not:
+  four in 13,702 x86 functions, none on AArch64. If it grows, turn such
+  a conditional into a jump after forwarding and remove what only it
+  read, with `_remove_unread()` of scheduler/block_merging.py shared.
 
 ## Benchmark configurations
 
