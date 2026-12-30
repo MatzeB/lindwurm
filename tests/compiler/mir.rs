@@ -1023,3 +1023,15 @@ fn reparse_keeps_siblings_and_module_footer() {
         assert_eq!(compile(&options), assembly);
     }
 }
+
+#[test]
+fn tls_alias_uses_its_own_linkage_for_direct_and_intrinsic_references() {
+    let source = include_str!("../fixtures/tls_alias.ll");
+    let assembly = llparse::driver::compile_llvm(source, &Default::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    assert!(assembly.contains("external_name@GOTTPOFF"), "{assembly}");
+    assert!(assembly.contains("local_name@TPOFF"), "{assembly}");
+    assert!(assembly.contains("%fs:"), "{assembly}");
+}

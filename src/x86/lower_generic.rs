@@ -1783,15 +1783,16 @@ fn tls_model(
     }
     if let Some(data) = cx.data.as_ref()
         && let Some(value) = data.named_global(variable)
-        && let Ok(crate::llvm_ir::ValueKind::Global(id)) = data.value(value).map(|v| v.kind)
-        && let Ok(global) = data.global(id)
+        && let Ok(symbol) = data.value(value)
+        && let Some((mode, dso_local)) =
+            crate::isel::thread_local::tls_properties(data, symbol.kind)
     {
-        local = global.properties().dso_local || global.properties().implicit_dso_local();
-        declared = match global.properties().thread_local {
-            Some(ThreadLocalMode::GeneralDynamic) | None => 1,
-            Some(ThreadLocalMode::LocalDynamic) => 2,
-            Some(ThreadLocalMode::InitialExec) => 3,
-            Some(ThreadLocalMode::LocalExec) => 4,
+        local = dso_local;
+        declared = match mode {
+            ThreadLocalMode::GeneralDynamic => 1,
+            ThreadLocalMode::LocalDynamic => 2,
+            ThreadLocalMode::InitialExec => 3,
+            ThreadLocalMode::LocalExec => 4,
         };
     }
     let model = match (shared_library, local) {
@@ -1830,10 +1831,7 @@ fn retag_thread_local(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
     let is_thread_local = data
         .named_global(name.as_bytes())
         .and_then(|value| data.value(value).ok().map(|v| v.kind))
-        .is_some_and(|kind| {
-            matches!(kind, crate::llvm_ir::ValueKind::Global(id)
-                if data.global(id).is_ok_and(|g| g.properties().thread_local.is_some()))
-        });
+        .is_some_and(|kind| crate::isel::thread_local::tls_properties(data, kind).is_some());
     if !is_thread_local {
         return false;
     }

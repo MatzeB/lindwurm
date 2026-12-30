@@ -535,12 +535,7 @@ fn threadlocal_address(llvm: &LlvmModule, instruction: InstructionId) -> Result<
             .operand(operands.arguments[0])?
             .value
             .and_then(|v| llvm.value(v).ok())
-            .is_some_and(|v| match v.kind {
-                ValueKind::Global(global) => llvm
-                    .global(global)
-                    .is_ok_and(|g| g.properties().thread_local.is_some()),
-                _ => false,
-            });
+            .is_some_and(|v| super::thread_local::tls_properties(llvm, v.kind).is_some());
     if !thread_local {
         return unsupported(format!(
             "invalid {}: needs a thread-local variable",
@@ -830,15 +825,8 @@ impl Transfer<'_> {
                 } else {
                     DataValue::TypedSymbol(ty, symbol)
                 };
-                let thread_local = match value.kind {
-                    ValueKind::Global(global) => self
-                        .llvm
-                        .global(global)?
-                        .properties()
-                        .thread_local
-                        .is_some(),
-                    _ => false,
-                };
+                let thread_local =
+                    super::thread_local::tls_properties(self.llvm, value.kind).is_some();
                 Ok((
                     if thread_local {
                         GenericOp::ThreadLocal
