@@ -1224,6 +1224,13 @@ statements. Reject the Intel dialect. For branch ranges count statements,
 including both kinds of separator. Directives can emit additional data
 and an out-of-range displacement then requires an assembler diagnostic.
 
+For asm goto, `INLINEASM_BR` ends the block. Edge zero is the normal
+continuation. Each `!i` binds the next edge by number, so the `l` modifier
+prints its final label even after edge splitting. Pass register outputs
+through successor arguments. Reject flag outputs here because CSET
+cannot follow a terminator. Keep the frame at entry so a shrink-wrapped
+epilogue cannot precede an asm that still needs the frame.
+
 ## Code generation options
 
 For ordinary globals `--relocation-model=static` still generates

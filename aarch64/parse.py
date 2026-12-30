@@ -24,13 +24,20 @@ from mir.registers import Register, RegisterClass
 from mir.returns_twice import ABNORMAL_DISPATCH
 from mir.symbol import SymbolName
 from mir_parse.parse import ParseContext, Parser, parse_file
-from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET
+from mir_parse.scan import AT, COMMA, GREATER, LBRACKET, LESS, RBRACKET, QuotedName
 
 from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, UNREACHABLE, CallProperties
 from .dialect import AARCH64_DIALECT
 from .gen import instructions, registers
-from .inline_asm import INLINEASM, AsmProperties, Bindings, parse_binding, restore_ties
-from .instruction_lists import TLS_LENGTHS
+from .inline_asm import (
+    INLINEASM,
+    INLINEASM_BR,
+    AsmProperties,
+    Bindings,
+    parse_binding,
+    restore_ties,
+)
+from .instruction_lists import INLINE_ASM, TLS_LENGTHS
 from .isel.jump_tables import JUMP_TABLE_DESTS
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .operands import (
@@ -134,13 +141,16 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
     if name.namespace != AARCH64_DIALECT.name:
         return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
-    if name is INLINEASM:
+    if name in INLINE_ASM:
         parse.expect(LBRACKET)
         template = parse.expect_name("the inline asm template")
         parse.expect(COMMA)
         units = parse.expect_number("the clobbered register units")
         entries = []
         while parse.maybe(COMMA):
+            if name is INLINEASM_BR and not isinstance(parse.token, QuotedName):
+                set_successor_probabilities(block, *parse.probabilities_property())
+                break
             try:
                 entries.append(
                     parse_binding(parse.expect_name("an inline asm operand"))
@@ -233,7 +243,7 @@ def finish_operation(parse: Parser, op: Operation) -> None:
         generic_parse.finish_operation(parse, op)
         return
     assert isinstance(name, MIOperationName)
-    if name is INLINEASM:
+    if name in INLINE_ASM:
         try:
             restore_ties(op)
         except ValueError as e:
@@ -279,6 +289,7 @@ def parse_context() -> ParseContext:
                 **_OPERATIONS,
                 **{name.name: name for name in TLS_LENGTHS},
                 INLINEASM.name: INLINEASM,
+                INLINEASM_BR.name: INLINEASM_BR,
                 BL.name: BL,
                 BL_INVOKE.name: BL_INVOKE,
                 BLR_INVOKE.name: BLR_INVOKE,

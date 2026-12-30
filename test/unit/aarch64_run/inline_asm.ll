@@ -38,3 +38,37 @@ define i64 @current(i64 %n) {
   %distance = sub i64 %i, %sp
   ret i64 %distance
 }
+define i64 @dispatch(i64 %x) {
+  %r = callbr i64 asm sideeffect "add $0, $1, #7\0Acbz $1, ${2:l}\0Atbnz $1, #0, ${3:l}", "=&r,r,!i,!i,~{lr}"(i64 %x)
+      to label %normal [label %zero, label %odd], !prof !0
+normal:
+  %n = sub i64 %r, 3
+  ret i64 %n
+zero:
+  ret i64 %r
+odd:
+  %o = add i64 %r, 3
+  ret i64 %o
+}
+!0 = !{!"branch_weights", i32 40, i32 1, i32 39}
+define i64 @shared(i64 %x) {
+  %r = callbr i64 asm sideeffect "add $0, $0, #1\0Atbz $0, #0, ${2:l}", "=r,0,!i"(i64 %x)
+      to label %normal [label %join]
+normal:
+  %n = sub i64 %r, 3
+  br label %join
+join:
+  %j = phi i64 [ %n, %normal ], [ %r, %0 ]
+  %sum = add i64 %j, %r
+  ret i64 %sum
+}
+
+define i64 @countdown(i64 %x) {
+  br label %loop
+loop:
+  %n = phi i64 [%x, %0], [%r, %loop]
+  %r = callbr i64 asm sideeffect "sub $0, $0, #1\0Atbz $0, #63, ${2:l}", "=r,0,!i"(i64 %n)
+      to label %done [label %loop]
+done:
+  ret i64 %r
+}

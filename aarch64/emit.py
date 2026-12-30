@@ -59,11 +59,12 @@ from .branches import emits_instruction, plan_branches
 from .calls import BL, BL_INVOKE, BLR, BLR_INVOKE, TRAP, CallProperties
 from .gen import instructions as i
 from .gen import registers as r
-from .inline_asm import INLINEASM, assembly
+from .inline_asm import INLINEASM_BR, assembly
 from .instruction_lists import (
     BIT_TESTS,
     CONDITIONS,
     INDEX_SHIFT,
+    INLINE_ASM,
     POST_INDEXED,
     TLS_LENGTHS,
 )
@@ -535,6 +536,9 @@ def aarch64_emit_function(
         targets.update(landing_block(pad) for pad in plan.pads)
     for block in tables:
         targets.update(edge.dest for edge in block.outs)
+    for block in branches:
+        if block.outs and block.terminator().name is INLINEASM_BR:
+            targets.update(edge.dest for edge in block.outs[1:])
     asm_index = 0
     for block, group in branches.items():
         if block in targets:
@@ -547,8 +551,10 @@ def aarch64_emit_function(
                 for directive in rows.at_top.get(block, ())
             )
         for index, op in enumerate(block):
-            if op.name is INLINEASM:
-                out.write(assembly(op, format, (function_number << 32) + asm_index))
+            if op.name in INLINE_ASM:
+                out.write(
+                    assembly(op, format, (function_number << 32) + asm_index, labels)
+                )
                 asm_index += 1
             elif is_jump_table_dest(op):
                 out.write(_jump_table_dest(op, format, tables[block][0]))

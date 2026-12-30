@@ -73,8 +73,8 @@ from regalloc.stack_ssa import (
 
 from .gen import instructions as i
 from .gen import registers as r
-from .inline_asm import INLINEASM, AsmProperties
-from .instruction_lists import LOADS, STORES
+from .inline_asm import INLINEASM_BR, AsmProperties
+from .instruction_lists import INLINE_ASM, LOADS, STORES
 from .policy import AArch64Policy
 from .stack import (
     LIFETIME_END,
@@ -170,6 +170,8 @@ def _placement(
     if (
         function.has_property(DYNAMIC_STACK)
         or dispatch_block(function) is not None
+        # An epilogue before the terminator would precede the asm itself.
+        or any(b.outs and b.terminator().name is INLINEASM_BR for b in function.blocks)
         or (policy.darwin and policy.async_unwind)
     ):
         return None
@@ -188,7 +190,7 @@ def _placement(
                     continue
             elif (
                 not op.has_trait(IS_CALL)
-                and op.name is not INLINEASM
+                and op.name not in INLINE_ASM
                 and not any(assigned_register(v) in slots for v in op.results)
             ):
                 continue
@@ -286,7 +288,7 @@ def _place_locals(
 
 def _overwrites_link(op: Operation) -> bool:
     return op.has_trait(IS_CALL) or (
-        op.name is INLINEASM
+        op.name in INLINE_ASM
         and bool(op.props(AsmProperties).clobbers & r.R_LR.register_units)
     )
 
@@ -320,7 +322,7 @@ def _layout(function: MIFunction, policy: AArch64Policy) -> Frame:
     ):
         for block in function.blocks[:-1]:
             for op in block:
-                if op.name is INLINEASM:
+                if op.name in INLINE_ASM:
                     written.update(
                         reg
                         for reg in _ORDER

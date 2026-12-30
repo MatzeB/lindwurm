@@ -95,6 +95,7 @@ from .matchers import (
 @dataclass(slots=True)
 class Context(ISelContext):
     block: Block = field(init=False, repr=False)
+    asm_gotos: list[Operation] = field(default_factory=list, repr=False)
     stack_accesses: dict[Operation, list[StackAccess]] = field(
         default_factory=dict, repr=False
     )

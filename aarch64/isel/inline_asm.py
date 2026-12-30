@@ -14,6 +14,7 @@ from isel import matchers as g
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     I_ExtractValue,
+    I_InlineAsmCallBr,
     I_PoisonValue,
     I_PtrToInt,
     I_UndefValue,
@@ -44,7 +45,15 @@ from passes.refusal import RefusedInputError
 from ..constants import materialize
 from ..gen import registers as r
 from ..gen.instructions import I_CSINCWr
-from ..inline_asm import INLINEASM, AsmProperties, Binding, Bindings, Kind, restore_ties
+from ..inline_asm import (
+    INLINEASM,
+    INLINEASM_BR,
+    AsmProperties,
+    Binding,
+    Bindings,
+    Kind,
+    restore_ties,
+)
 from ..instruction_lists import CONDITIONS
 from ..operands import encode_logical
 from .context import Context, _instruction
@@ -173,9 +182,12 @@ def _score(op: Operation, column: Constraints[int]) -> int:
     results = iter(_results(op))
     outputs: dict[int, Constraint[int]] = {}
     cost = 0
+    labels = len(op.block.outs) - 1 if op.name is I_InlineAsmCallBr else 0
+    if sum(c.label for c in column.operands) != labels:
+        raise RefusedInputError("inline asm label count differs from destinations")
     for index, c in enumerate(column.operands):
         if c.label:
-            raise RefusedInputError("inline asm label without a destination")
+            continue
         if c.output:
             outputs[index] = c
         if c.output and not c.indirect:
@@ -184,6 +196,8 @@ def _score(op: Operation, column: Constraints[int]) -> int:
                 raise RefusedInputError("inline asm output count")
             _width(typ)
             if c.condition is not None:
+                if op.name is I_InlineAsmCallBr:
+                    raise RefusedInputError("asm goto with flag output")
                 continue
             if c.register is r.R_SP:
                 raise RefusedInputError("inline asm output to sp")
@@ -271,7 +285,11 @@ def select_asm(ctx: Context, source: Operation, state: Value) -> Value:
         "utf-8", errors="surrogateescape"
     )
     props = AsmProperties(template, clobbers=col.clobbers)
-    op = new_mi_operation(INLINEASM, ctx.block, props)
+    branch = source.name is I_InlineAsmCallBr
+    op = new_mi_operation(INLINEASM_BR if branch else INLINEASM, ctx.block, props)
+    if branch:
+        ctx.asm_gotos.append(op)
+    label = 0
     add_mi_operand(op, type_state, state)
     after = op.add_result(type_state)
     entries: list[Binding] = []
@@ -280,6 +298,10 @@ def select_asm(ctx: Context, source: Operation, state: Value) -> Value:
     args = iter(g.call_arguments(source))
     flags = None
     for c in col.operands:
+        if c.label:
+            label += 1
+            entries.append(Binding(Kind.LABEL, label))
+            continue
         if c.output and not c.indirect:
             bits = _width(next(results))
             if c.condition is not None:

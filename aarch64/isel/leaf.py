@@ -15,6 +15,7 @@ from isel.generic_ops import (
     I_AtomicCmpXchg,
     I_BuiltinCall,
     I_InlineAsmCall,
+    I_InlineAsmCallBr,
     LegalizedScalarType,
     LLVMValueType,
 )
@@ -113,7 +114,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> None:
             if arg.type is not type_state:
                 _width(function, "block argument", arg, wide=wide)
         for op in block.operations:
-            if op.name is I_InlineAsmCall:
+            if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 # Each direct output has its own constraint.
                 continue
             if op.name is I_AtomicCmpXchg:

@@ -7,17 +7,18 @@ register constraints. Preserve the ties in MIR text for the reader.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import partial
 
 from asm_emit.format import AssemblyFormat, ObjectFormat, block_address_assembly_label
-from ir.ir import Operation, OperationName
+from ir.ir import TERMINATOR, Block, Operation, OperationName
 from isel.inline_asm import expand_template
 from llvm_ir.linkage import Linkage
 from mir.mioperation import (
     MI_CLOBBERS,
+    ControlFlowShape,
     FixedRegisterResult,
     MIOperandSpec,
     MIOperationProperties,
@@ -45,6 +46,7 @@ class Kind(Enum):
     PRIVATE = "p"
     SP = "sp"
     FLAGS = "cc"
+    LABEL = "l"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +74,13 @@ def parse_binding(text: str) -> Binding:
         return Binding(kind, int(number), SymbolName(detail))
     if kind is Kind.INPUT and detail:
         return Binding(kind, int(number), tied=int(detail))
-    if detail or kind not in (Kind.RESULT, Kind.INPUT, Kind.MEMORY, Kind.IMMEDIATE):
+    if detail or kind not in (
+        Kind.RESULT,
+        Kind.INPUT,
+        Kind.MEMORY,
+        Kind.IMMEDIATE,
+        Kind.LABEL,
+    ):
         raise ValueError(f"invalid inline asm operand '{text}'")
     return Binding(kind, int(number))
 
@@ -104,6 +112,11 @@ class Bindings:
                 yield "inline asm reads a missing operand"
             if b.kind is Kind.RESULT and not 0 < b.index < len(operation.results):
                 yield "inline asm writes a missing result"
+            if b.kind is Kind.LABEL and not (
+                operation.name is INLINEASM_BR
+                and 0 < b.index < len(operation.block.outs)
+            ):
+                yield "inline asm label has no destination"
             if b.tied is not None and not (
                 0 < b.tied < len(operation.results)
                 and isinstance(
@@ -138,6 +151,20 @@ INLINEASM = mioperation_name(
 )
 
 
+INLINEASM_BR = mioperation_name(
+    "INLINEASM_BR",
+    None,
+    AsmProperties,
+    (MI_CLOBBERS, TERMINATOR),
+    namespace="aarch64",
+    text_name="INLINEASM_BR",
+    control_flow=ControlFlowShape.ASM_GOTO,
+    OP_state=ReadState(None, 0),
+    OP_asm=MIOperandSpec("asm"),
+    RES_state=WriteState(None, 0),
+)
+
+
 def restore_ties(op: Operation) -> None:
     for b in op.props(AsmProperties).asm.entries:
         if b.tied is None:
@@ -154,12 +181,18 @@ def restore_ties(op: Operation) -> None:
 
 
 def _operand(
-    op: Operation, fmt: AssemblyFormat, number: int, modifier: str | None
+    op: Operation,
+    fmt: AssemblyFormat,
+    labels: Mapping[Block, str],
+    number: int,
+    modifier: str | None,
 ) -> str:
     entries = op.props(AsmProperties).asm.entries
     if number >= len(entries):
         raise RefusedInputError(f"inline asm operand {number} out of range")
     b = entries[number]
+    if b.kind is Kind.LABEL and modifier in (None, "l"):
+        return labels[op.block.outs[b.index].dest]
     if b.symbol is not None and modifier in (None, "c"):
         symbol = block_address_assembly_label(fmt, b.symbol) or fmt.symbol_name(
             b.symbol, Linkage.PRIVATE if b.kind is Kind.PRIVATE else Linkage.EXTERNAL
@@ -193,12 +226,14 @@ def _operand(
     )
 
 
-def assembly(op: Operation, fmt: AssemblyFormat, uid: int) -> str:
+def assembly(
+    op: Operation, fmt: AssemblyFormat, uid: int, labels: Mapping[Block, str]
+) -> str:
     darwin = fmt.object_format is ObjectFormat.MACHO
     template = op.props(AsmProperties).template
     text = expand_template(
         template,
-        partial(_operand, op, fmt),
+        partial(_operand, op, fmt, labels),
         uid,
         error=RefusedInputError,
         comment=";" if darwin else "//",

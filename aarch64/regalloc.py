@@ -38,7 +38,8 @@ from regalloc.regalloc import allocate_registers
 
 from .gen import instructions as i
 from .gen import registers as r
-from .inline_asm import INLINEASM, AsmProperties
+from .inline_asm import AsmProperties
+from .instruction_lists import INLINE_ASM
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .policy import RESERVED, AArch64Policy
 from .stack import (
@@ -221,7 +222,7 @@ def _check_asm_registers(function: MIFunction, reserved: int) -> None:
     clobbered but has no ordinary register lifetime."""
     for block in function.blocks:
         for op in block:
-            if op.name is not INLINEASM:
+            if op.name not in INLINE_ASM:
                 continue
             fixed = 0
             for operand in operand_constraints(op):

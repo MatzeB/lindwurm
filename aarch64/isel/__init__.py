@@ -49,6 +49,7 @@ from isel.generic_ops import (
     I_IConst,
     I_IndirectBr,
     I_InlineAsmCall,
+    I_InlineAsmCallBr,
     I_IntToPtr,
     I_Invoke,
     I_Load,
@@ -69,6 +70,7 @@ from isel.generic_ops import (
     is_noreturn_call,
 )
 from isel.generic_print import type_text
+from isel.inline_asm import pass_results
 from isel.isel import (
     Forward,
     WorklistSSAValue,
@@ -264,10 +266,12 @@ def _check_operation(
         if access.ordering is not None:
             _check_atomic_alignment(function, op, access.align, bits)
         return
-    if op.name is I_InlineAsmCall:
+    if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
         constraints(op)
         return
-    if op.name is I_ExtractValue and g.matches(op.operands[0].value, I_InlineAsmCall):
+    if op.name is I_ExtractValue and g.matches(
+        op.operands[0].value, I_InlineAsmCall, I_InlineAsmCallBr
+    ):
         return
     if op.name is I_Fence:
         return
@@ -424,7 +428,7 @@ def _effects(
                 state = _va_copy(ctx, op, state)
             elif is_lifetime_marker(callee):
                 state = _lifetime(ctx, op, state)
-        elif op.name is I_InlineAsmCall:
+        elif op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
             dependency = join_states(
                 ctx.block, (states[input_state(op)], previous_call)
             )
@@ -514,7 +518,7 @@ def _control_flow(ctx: Context) -> None:
             continue
         if term.name is ABNORMAL_DISPATCH:
             new_mi_operation(ABNORMAL_DISPATCH, ctx.block)
-        elif term.name is I_Invoke:
+        elif term.name in (I_Invoke, I_InlineAsmCallBr):
             # The call emitted by _effects already ends this block.
             pass
         elif term.name is I_IndirectBr:
@@ -582,7 +586,7 @@ def aarch64_select_instructions(
     if resolvers or any(
         op.name in (I_Call, I_Invoke)
         or (
-            op.name is I_InlineAsmCall
+            op.name in (I_InlineAsmCall, I_InlineAsmCallBr)
             and constraints(op).clobbers & r.R_LR.register_units
         )
         for b in source.blocks
@@ -625,6 +629,9 @@ def aarch64_select_instructions(
         assert isinstance(result, Value)
         item.operand.set(result)
     assert source.module is not None
+    for asm in ctx.asm_gotos:
+        if len(asm.results) > 1:
+            pass_results(asm.block, asm.results[1:])
     _discard_unused_lifetimes(ctx.function)
     source.module.replace(source, ctx.function)
     return ctx.function

@@ -241,8 +241,11 @@ from .gen.instructions import (
     I_UMADDLrrr,
     I_UMULHrr,
 )
+from .inline_asm import INLINEASM, INLINEASM_BR
 from .moves import MOVaddr, MOVi32imm, MOVi64imm
 from .thread_local import THREAD_POINTER, TLS_IE, TLS_LE, TLSDESC_CALLSEQ, TLV_CALL
+
+INLINE_ASM = frozenset((INLINEASM, INLINEASM_BR))
 
 
 @dataclass(frozen=True, slots=True)

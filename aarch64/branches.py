@@ -18,8 +18,8 @@ from passes.refusal import RefusedInputError
 
 from .calls import BL_INVOKE, BLR_INVOKE
 from .gen import instructions as i
-from .inline_asm import INLINEASM, AsmProperties
-from .instruction_lists import BIT_TESTS, REGISTER_CONDITIONS, TLS_LENGTHS
+from .inline_asm import INLINEASM_BR, AsmProperties
+from .instruction_lists import BIT_TESTS, INLINE_ASM, REGISTER_CONDITIONS, TLS_LENGTHS
 from .isel.jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
 from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
 
@@ -59,7 +59,7 @@ def _branches(block: Block, following: Block) -> list[Branch]:
                 cond ^= 1
             result.append(Branch(target, cond))
             target = other
-    elif term.name not in (i.I_B, BL_INVOKE, BLR_INVOKE):
+    elif term.name not in (i.I_B, BL_INVOKE, BLR_INVOKE, INLINEASM_BR):
         raise RefusedInputError(f"unsupported AArch64 terminator {term.name.name}")
     if target is not following:
         result.append(Branch(target))
@@ -76,7 +76,7 @@ def _body_size(block: Block) -> int:
     """Emitted instructions before the planned branches."""
     return sum(
         _asm_size(op.props(AsmProperties).template)
-        if op.name is INLINEASM
+        if op.name in INLINE_ASM
         else JUMP_TABLE_DEST_INSTRUCTIONS
         if is_jump_table_dest(op)
         else VARARG_Q_PAIRS
