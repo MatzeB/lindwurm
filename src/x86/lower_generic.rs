@@ -32,6 +32,11 @@ use crate::isel::generic_rewrite::{
 };
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
 use crate::isel::lower_memops::memory_intrinsic;
+use crate::isel::runtime_calls::{
+    self, I128_CONVERSIONS, I128_DIVISION, LIBM_FUNCTIONS, RUNTIME_FUNCTIONS, emit_runtime_call,
+    reads_no_order,
+};
+
 use crate::isel::rewrite::builder::{self, Const, replace_call, replace_pure};
 use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layout, rewrites_of};
 use crate::isel::rewrite::{RewriteRule, matchers};
@@ -844,32 +849,6 @@ fn lower_fmuladd(
     true
 }
 
-const LIBM: [&str; 24] = [
-    "acos",
-    "asin",
-    "atan",
-    "atan2",
-    "cosh",
-    "exp10",
-    "roundeven",
-    "sinh",
-    "tanh",
-    "ceil",
-    "cos",
-    "exp",
-    "exp2",
-    "floor",
-    "log",
-    "log10",
-    "log2",
-    "nearbyint",
-    "pow",
-    "rint",
-    "round",
-    "sin",
-    "tan",
-    "trunc",
-];
 const ROUNDING: [&str; 6] = ["roundeven", "floor", "ceil", "trunc", "rint", "nearbyint"];
 
 /// A scalar floating-point intrinsic as a call of the C library's function, except the roundings
@@ -879,60 +858,16 @@ fn lower_libm_call(
     operation: OperationId,
     policy: &X86Policy,
 ) -> bool {
-    if !matchers::call_view(cx.context, operation)
-        .expect("a call")
-        .bundles
-        .is_empty()
+    let Some((function, ty)) = runtime_calls::libm_intrinsic(cx, operation) else {
+        return false;
+    };
+    if ty != LlvmType::X86Fp80
+        && ((ROUNDING.contains(&function) && policy.features.contains(FeatureSSE41))
+            || (function == "fma" && policy.features.contains(FeatureFMA)))
     {
         return false;
     }
-    let name = cx.callee_name(operation).unwrap_or_default();
-    let parts: Vec<&str> = name.split('.').collect();
-    if parts.len() != 3 {
-        return false;
-    }
-    let rounding = ROUNDING.contains(&parts[1]);
-    if rounding && parts[2] != "f80" && policy.features.contains(FeatureSSE41) {
-        // `roundss`/`roundsd`, which cannot round the extended format.
-        return false;
-    }
-    let is_fma = parts[1] == "fma";
-    if !(LIBM.contains(&parts[1])
-        || (is_fma && (parts[2] == "f80" || !policy.features.contains(FeatureFMA))))
-        || !["f32", "f64", "f80"].contains(&parts[2])
-    {
-        return false;
-    }
-    let ty = match parts[2] {
-        "f32" => LlvmType::Float,
-        "f64" => LlvmType::Double,
-        _ => LlvmType::X86Fp80,
-    };
-    let arguments = cx.call_arguments(operation);
-    let result = cx.value_type(cx.result(operation));
-    let expected = if is_fma {
-        3
-    } else if matches!(parts[1], "atan2" | "pow") {
-        2
-    } else {
-        1
-    };
-    if result != ty
-        || arguments.len() != expected
-        || arguments.iter().any(|&a| cx.value_type(a) != ty)
-    {
-        panic!("Invalid floating-point intrinsic {name}");
-    }
-    let suffix = match ty {
-        LlvmType::Float => "f",
-        LlvmType::X86Fp80 => "l",
-        _ => "",
-    };
-    let function = format!("{}{suffix}", parts[1]);
-    // It says it orders against nothing only where it read no state or the arbitrary one.
-    let unordered = reads_no_order(cx, operation);
-    let call = emit_runtime_call(cx, operation, &function, &ty, &arguments, None, unordered);
-    replace_call(cx.context, operation, call);
+    runtime_calls::lower_libm_call(cx, operation, function, &ty);
     true
 }
 
@@ -1049,31 +984,6 @@ fn rule_lower_float_helpers() -> RewriteRule<GenericExtra> {
         ])
 }
 
-use crate::isel::runtime_calls::{emit_runtime_call, reads_no_order};
-
-/// A scalar `frem` calls libm's `fmod` (`fmodf` for float), which computes the same remainder,
-/// truncated toward zero with the sign of the dividend. Like LLVM's libcall from the entry chain,
-/// the call takes the arbitrary state: `frem` is pure, and `fmod` at most sets `errno`, which LLVM
-/// does not order either.
-fn lower_frem(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let ty = cx.value_type(cx.result(operation));
-    if !matches!(ty, LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80) {
-        return false;
-    }
-    let name = match ty {
-        LlvmType::Double => "fmod",
-        LlvmType::X86Fp80 => "fmodl",
-        _ => "fmodf",
-    };
-    let operands = matchers::data_inputs(cx.context, operation);
-    let entry = cx.function.entry(cx.context).expect("an entry block");
-    let state = crate::mir::state::arbitrary_state(cx.context, entry);
-    let call = emit_runtime_call(cx, operation, name, &ty, &operands, Some(state), true);
-    let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, call);
-    replace_pure(cx.context, operation, replacement_value);
-    true
-}
-
 /// Expose i80 limbs while keeping the exact fp80 carrier bits (Python `_lower_fp80_bitcast`).
 fn lower_fp80_bitcast(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let source = matchers::data_inputs(cx.context, operation)[0];
@@ -1153,7 +1063,10 @@ fn rule_float_logic() -> RewriteRule<GenericExtra> {
 }
 
 fn rule_lower_frem() -> RewriteRule<GenericExtra> {
-    RewriteRule::new("R_LOWER_FREM", lower_frem).on_operations(&[GenericOp::Frem])
+    RewriteRule::new("R_LOWER_FREM", |cx, op| {
+        runtime_calls::lower_frem(cx, op).is_some()
+    })
+    .on_operations(&[GenericOp::Frem])
 }
 
 /// Use compiler runtime helpers for i128 division and float conversions. Divisions keep their
@@ -1161,123 +1074,17 @@ fn rule_lower_frem() -> RewriteRule<GenericExtra> {
 /// potentially trapping ones. Pure conversions use an arbitrary state like frem.
 fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let name = GenericOp::from_id(cx.context.opcode(operation)).expect("an operation");
-    let ty = cx.value_type(cx.result(operation));
-    let arguments = matchers::data_inputs(cx.context, operation);
-    let wide = LlvmType::Integer(128);
-    let division = match name {
-        GenericOp::Sdiv => Some("__divti3"),
-        GenericOp::Udiv => Some("__udivti3"),
-        GenericOp::Srem => Some("__modti3"),
-        GenericOp::Urem => Some("__umodti3"),
-        _ => None,
-    };
-    let helper = if let Some(helper) = division {
-        if ty != wide {
-            return false;
-        }
-        helper.to_string()
+    if I128_DIVISION.iter().any(|(op, _)| *op == name) {
+        runtime_calls::lower_i128_division(cx, operation).is_some()
     } else {
-        let to_float = matches!(name, GenericOp::Sitofp | GenericOp::Uitofp);
-        let source = cx.value_type(arguments[0]);
-        let float_type = if to_float { ty.clone() } else { source.clone() };
-        if (if to_float { source } else { ty.clone() }) != wide {
-            return false;
-        }
-        let suffix = match float_type {
-            LlvmType::Float => "sf",
-            LlvmType::Double => "df",
-            LlvmType::X86Fp80 => "xf",
-            _ => return false,
-        };
-        if to_float {
-            let prefix = if name == GenericOp::Sitofp {
-                "float"
-            } else {
-                "floatun"
-            };
-            format!("__{prefix}ti{suffix}")
-        } else {
-            let prefix = if name == GenericOp::Fptosi {
-                "fix"
-            } else {
-                "fixuns"
-            };
-            format!("__{prefix}{suffix}ti")
-        }
-    };
-    if division.is_some() {
-        let unordered = reads_no_order(cx, operation);
-        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, None, unordered);
-        replace_call(cx.context, operation, call);
-    } else {
-        let entry = cx.function.entry(cx.context).expect("an entry block");
-        let state = crate::mir::state::arbitrary_state(cx.context, entry);
-        let call = emit_runtime_call(cx, operation, &helper, &ty, &arguments, Some(state), true);
-        let replacement_value = crate::isel::rewrite::matchers::result_value(cx.context, call);
-        replace_pure(cx.context, operation, replacement_value);
+        runtime_calls::lower_i128_conversion(cx, operation).is_some()
     }
-    true
 }
 
 fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
-    RewriteRule::new("R_LOWER_I128_RUNTIME", lower_i128_runtime).on_operations(&[
-        GenericOp::Sdiv,
-        GenericOp::Udiv,
-        GenericOp::Srem,
-        GenericOp::Urem,
-        GenericOp::Sitofp,
-        GenericOp::Uitofp,
-        GenericOp::Fptosi,
-        GenericOp::Fptoui,
-    ])
-}
-
-const RUNTIME_FUNCTIONS: [(&str, &str, LlvmType, LlvmType); 8] = {
-    use LlvmType::*;
-    [
-        ("llvm.ldexp.f32.i32", "ldexpf", Float, Integer(32)),
-        ("llvm.ldexp.f64.i32", "ldexp", Double, Integer(32)),
-        ("llvm.ldexp.f80.i32", "ldexpl", X86Fp80, Integer(32)),
-        ("llvm.powi.f32.i32", "__powisf2", Float, Integer(32)),
-        ("llvm.powi.f64.i32", "__powidf2", Double, Integer(32)),
-        ("llvm.powi.f80.i32", "__powixf2", X86Fp80, Integer(32)),
-        ("llvm.maxnum.f80", "fmaxl", X86Fp80, X86Fp80),
-        ("llvm.minnum.f80", "fminl", X86Fp80, X86Fp80),
-    ]
-};
-
-fn lower_runtime_function(
-    cx: &mut RewriteContext<'_, GenericExtra>,
-    operation: OperationId,
-) -> bool {
-    if !matchers::call_view(cx.context, operation)
-        .expect("a call")
-        .bundles
-        .is_empty()
-    {
-        return false;
-    }
-    let name = cx.callee_name(operation).expect("a runtime intrinsic");
-    let (_, function, first, second) = RUNTIME_FUNCTIONS
-        .into_iter()
-        .find(|(n, ..)| *n == name)
-        .unwrap();
-    let args = cx.call_arguments(operation);
-    assert!(
-        args.len() == 2 && cx.value_type(args[0]) == first && cx.value_type(args[1]) == second,
-        "Invalid floating-point intrinsic {name}"
-    );
-    let call = emit_runtime_call(
-        cx,
-        operation,
-        function,
-        &first,
-        &args,
-        None,
-        reads_no_order(cx, operation),
-    );
-    replace_call(cx.context, operation, call);
-    true
+    RewriteRule::new("R_LOWER_I128_RUNTIME", lower_i128_runtime)
+        .on_operations(&I128_DIVISION.map(|(op, _)| op))
+        .on_operations(&I128_CONVERSIONS)
 }
 
 fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
@@ -1919,7 +1726,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let fma = policy.features.contains(FeatureFMA);
     let libm_policy = policy.clone();
     let libm_prefixes: Vec<String> = {
-        let mut names: Vec<&str> = LIBM.to_vec();
+        let mut names: Vec<&str> = LIBM_FUNCTIONS.to_vec();
         names.sort();
         names
             .iter()
@@ -1953,8 +1760,10 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             lower_libm_call(cx, op, &libm_policy)
         })
         .on_callee_prefixes(&libm_prefix_refs),
-        RewriteRule::new("R_LOWER_RUNTIME_FUNCTION", lower_runtime_function)
-            .on_callees(&RUNTIME_FUNCTIONS.map(|(n, ..)| n)),
+        RewriteRule::new("R_LOWER_RUNTIME_FUNCTION", |cx, op| {
+            runtime_calls::lower_runtime_function(cx, op).is_some()
+        })
+        .on_callees(&RUNTIME_FUNCTIONS.map(|(n, ..)| n)),
         rule_lower_memory_call(),
         RewriteRule::new("lower_fmuladd", move |cx, op| lower_fmuladd(cx, op, fma))
             .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"])
