@@ -2145,23 +2145,36 @@ fn make_call_room(env: &mut Env, block: BlockId, state: &mut AllocState, next_us
     }
     let header_weight = weight(&env.ctx, block);
     let avoid = env.ctx.loop_clobbers[id.0].union(&env.ctx.unallocatable_units);
-    let mut occupants = [None; crate::x86::registers::REGISTER_COUNT];
-    for (&value, &register) in state.register.iter() {
-        occupants[usize::from(register.0)] = Some(value);
-    }
     for i in 0..env.ctx.loop_call_demand[id.0].len() {
         let ctx = &env.ctx;
         let demand = &ctx.loop_call_demand[id.0][i];
         if demand.runs.is_empty() && !demand.calls.iter().any(|&(_, n)| n != 0) {
             continue;
         }
-        let mut supply = 0;
-        let mut unread = Vec::new();
-        for &register in &ctx.pressure_banks[demand.bank].registers {
-            if clobbered(&avoid, register) {
+        // A bank register of which the calls leave a part, such as the low half that AArch64
+        // keeps of V8 to V15, holds a value that fits in that part across them: its occupant is
+        // the value whose own register overlaps it and survives whole.
+        let mut surviving: Vec<_> = ctx.pressure_banks[demand.bank]
+            .registers
+            .iter()
+            .filter(|r| !r.units().without(&avoid).is_empty())
+            .map(|&r| (r, r.units(), None))
+            .collect();
+        for (&value, &assigned) in state.register.iter() {
+            if clobbered(&avoid, assigned) {
                 continue;
             }
-            let Some(value) = occupants[usize::from(register.0)] else {
+            let units = assigned.units();
+            for (_, of_bank, occupant) in &mut surviving {
+                if units.intersects(of_bank) {
+                    *occupant = Some(value);
+                }
+            }
+        }
+        let mut supply = 0;
+        let mut unread = Vec::new();
+        for (register, _, occupant) in surviving {
+            let Some(value) = occupant else {
                 supply += 1;
                 continue;
             };

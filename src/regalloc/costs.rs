@@ -15,7 +15,7 @@ use crate::x86::access::{block_of, operand_values, value_block, value_of_operand
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{ControlFlow, traits};
 use crate::x86::regalloc::hooks;
-use crate::x86::registers::RegisterUnits;
+use crate::x86::registers::{Register, RegisterClass, RegisterUnits, SubRegIndex};
 
 pub(super) fn weight(ctx: &RegAllocContext, block: BlockId) -> f64 {
     match &ctx.frequencies {
@@ -160,7 +160,7 @@ fn prepare_call_demand(
 
     let mut walk = DemandWalk::default();
     walk.demands.resize_with(loops.loops.len(), Vec::new);
-    // With no surviving register the bank cannot hold an unread
+    // With no register surviving even in part the bank cannot hold an unread
     // live-in to turn out. Keep only banks that can have candidates.
     assert!(ctx.pressure_banks.len() <= u64::BITS as usize);
     for &id in &ctx.loop_members.postorder {
@@ -172,7 +172,7 @@ fn prepare_call_demand(
             if pressure
                 .registers
                 .iter()
-                .any(|r| !r.units().intersects(&avoid))
+                .any(|r| !r.units().without(&avoid).is_empty())
             {
                 walk.demands[id.0].push(CallDemand {
                     bank,
@@ -232,6 +232,33 @@ fn is_call(cx: &Context, op: OperationId) -> bool {
     opcode_of(cx, op).is_some_and(|op| op.info().has_trait(traits::IS_CALL))
 }
 
+/// Whether one of the `registers` a value may take (in their part `index`) survives `avoid` whole,
+/// or none survives in part either. Where the calls keep only a part of each, such as the low half
+/// of AArch64's Q8 to Q15 for a vector, the value crosses them in memory whatever the loop entry
+/// turns out: it is no demand.
+fn held_across(
+    registers: impl IntoIterator<Item = Register>,
+    index: Option<SubRegIndex>,
+    avoid: &RegisterUnits,
+) -> bool {
+    let mut partial = false;
+    for register in registers {
+        // A value in a subregister needs only that part.
+        let units = index
+            .and_then(|index| register.sub_register(index))
+            .unwrap_or(register)
+            .units();
+        if !units.intersects(avoid) {
+            return true;
+        }
+        partial |= !units.without(avoid).is_empty();
+    }
+    !partial
+}
+
+/// The registers a value may take: its class or its fixed register, and the part of them.
+type Holder = (Result<RegisterClass, Register>, Option<SubRegIndex>);
+
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
     NoDemand,
@@ -257,8 +284,30 @@ struct DemandWalk {
     counts: Vec<usize>,
     indices: crate::ir::IdMap<ValueId, usize>,
     values: Vec<DemandValue>,
+    /// Whether a register the loop's calls leave can hold such a value (`held_across`).
+    held: HashMap<(Holder, LoopId), bool>,
     opened: Vec<ValueId>,
     calls: usize,
+}
+
+fn held(
+    cache: &mut HashMap<(Holder, LoopId), bool>,
+    ctx: &RegAllocContext,
+    ty: &Type,
+    id: LoopId,
+) -> bool {
+    let holder: Holder = match ty {
+        Type::Class(c) => (Ok(c.class), c.subregister),
+        Type::Register(fixed) => (Err(fixed.register), fixed.subregister),
+        _ => return true,
+    };
+    *cache.entry((holder, id)).or_insert_with(|| {
+        let avoid = ctx.loop_clobbers[id.0].union(&ctx.unallocatable_units);
+        match holder.0 {
+            Ok(class) => held_across(class.members(), holder.1, &avoid),
+            Err(register) => held_across([register], holder.1, &avoid),
+        }
+    })
 }
 
 impl DemandWalk {
@@ -299,6 +348,13 @@ impl DemandWalk {
                     Role::Entering
                 } else {
                     Role::NoDemand
+                };
+                let role = if role != Role::NoDemand
+                    && !held(&mut self.held, ctx, &cx.value(value).ty, id)
+                {
+                    Role::NoDemand
+                } else {
+                    role
                 };
                 v.roles.truncate(depth);
                 v.roles.push((id, role));
@@ -548,4 +604,25 @@ pub(super) fn edge_weight(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> 
             .unwrap_or(0.0);
     }
     w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::x86::registers::sub_32bit;
+
+    #[test]
+    fn a_register_kept_in_part_holds_only_what_fits_in_the_part() {
+        let register = |name| Register::by_name(name).unwrap();
+        let (rbx, rcx) = (register("RBX"), register("RCX"));
+        // An operation that writes BL leaves BH, but neither RBX nor EBX whole.
+        let low = register("BL").units();
+        assert!(!held_across([rbx], None, &low));
+        assert!(!held_across([rbx], Some(sub_32bit), &low));
+        assert!(held_across([register("BH")], None, &low));
+        // Another register survives whole.
+        assert!(held_across([rbx, rcx], None, &low));
+        // No register survives, not even in part: the value is demand as before.
+        assert!(held_across([rbx], None, &rbx.units()));
+    }
 }

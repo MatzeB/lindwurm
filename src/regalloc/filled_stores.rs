@@ -870,13 +870,17 @@ mod tests {
     /// Python's `test_filled_stores.py`: how many stores of @f go, and the values the others
     /// write.
     fn removed(body: &str) -> (usize, Vec<String>) {
+        removed_from("%0:state, %x:x.rdi, %y:x.rsi", body)
+    }
+
+    fn removed_from(arguments: &str, body: &str) -> (usize, Vec<String>) {
         let text = format!(
             r#"target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
 x = import x86
 func @f scheduled registers_assigned {{
-  ^entry(%0:state, %x:x.rdi, %y:x.rsi):
+  ^entry({arguments}):
     %3:state = g.frame_setup %0:state
 {body}  ^exit(%90:state, %91:x.rax):
   frame {{
@@ -1064,5 +1068,23 @@ func @f scheduled registers_assigned {{
         );
         assert_eq!(count, 1);
         assert_eq!(stores, ["x"]);
+    }
+
+    /// `%x` arrives with anything in its upper half. Its 32-bit copy has zeros there, and the
+    /// 8-byte reload reads them.
+    #[test]
+    fn a_narrow_copy_of_a_narrow_argument_is_not_the_argument() {
+        let (count, stores) = removed_from(
+            "%0:state, %x:x.rdi<sub_32bit>",
+            "    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %c:x.gr64[x.rcx] = x.MOV32rr %x:x.gr64<sub_32bit>
+    %5:state = x.MOV64mr [stack] %3:state, %c:x.gr64
+    %6:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %0:state
+    > ^exit %0, %r
+",
+        );
+        assert_eq!(count, 0);
+        assert_eq!(stores, ["x", "c"]);
     }
 }
