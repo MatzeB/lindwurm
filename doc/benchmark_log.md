@@ -49,6 +49,33 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — Register choice at joins with many arguments
+
+Main `0074e5575`, AArch64, no code change. The joins that take most of
+the edge copies of xz's `lzma_decode` and zlib's `inflateBack` (functions
+extracted from the l2v sample) were diagnosed in the allocator: per
+argument the register the incoming-frequency vote wanted, whether it got
+it, and the copies on the allocated edges against the best assignment of
+the same arguments to the registers the join's live-ins leave (by count
+and by edge weight, a matching).
+
+| Join | Edges | Arguments | Vote won | Taken | Memory | Copies today | Best by count | Weight today | Best by weight |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| lzma_decode bb422 | 33 | 20 | 16 | 1 | 3 | 239 | 201 | 4.279 | 4.266 |
+| lzma_decode bb228 | 4 | 19 | 13 | 6 | 0 | 8 | (11) | 0.422 | (0.580) |
+| lzma_decode bb287 | 4 | 26 | 12 | 7 | 7 | 31 | 19 | 1.340 | 0.653 |
+| inflateBack bb238 | 19 | 12 | 12 | 0 | 0 | 38 | 38 | 1.975 | 1.975 |
+
+Weights are relative to the function's entry. No predecessor was
+unallocated at any of them. The copies come from predecessors that hold
+the same argument in different registers, up to nine at bb422, not from
+the vote: the best assignment saves 17% of the copies by count and 9% by
+weight over the three `lzma_decode` joins and none in `inflateBack`.
+bb228's bound lies above today, as the model counts only the registers
+free at its first argument. Under a third, so the join choice stays as it
+is; bb287, where seven arguments lost their register to an earlier one,
+is the one place a matching would help.
+
 ## 2026-12-30 — Room for the values crossing a loop's calls
 
 Base and `entry-call-room` from one checkout on `dfe09f15a`. A loop entry
