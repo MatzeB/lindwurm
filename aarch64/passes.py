@@ -908,6 +908,16 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         ),
         Stage(expand_aarch64_moves, StageContext.mir),
         Stage(lower_aarch64_frame, StageContext.mir, full_after=True),
+        # Again: a move into a callee-saved register waited behind its
+        # shrink-wrapped save on the edge, which frame lowering has placed.
+        Stage(
+            hoist_edge_moves,
+            StageContext.mir,
+            keywords=lambda _: {
+                "should_schedule_adjacent": _compare_branch,
+                "no_speculation": DIVISIONS,
+            },
+        ),
         Stage(pair_aarch64_accesses, StageContext.mir),
         Stage(merge_aarch64_blocks, StageContext.mir),
         Stage(layout_blocks, StageContext.mir),

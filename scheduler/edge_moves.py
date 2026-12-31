@@ -53,7 +53,9 @@ Each hoist refreshes the transfers of the blocks it changed and re-solves
 affected register units from empty sets along the predecessor paths, and
 only blocks that what changed can affect are tried again (`_Candidates`).
 
-Requires SCHEDULED and REGISTERS_ASSIGNED, before block layout.
+Requires SCHEDULED and REGISTERS_ASSIGNED, before block layout. It may run
+again after frame lowering, when the saves of callee-saved registers have
+left the edges.
 """
 
 from __future__ import annotations

@@ -458,7 +458,10 @@ The surrounding passes and callee-save value model make allocation tractable:
   free to do, so that block layout can forward the emptied block. Each hoist
   refreshes the affected register transfers. Liveness is recomputed from empty
   sets for register units that can depend on those changes, following
-  predecessor paths until a transfer kills or generates the unit.
+  predecessor paths until a transfer kills or generates the unit. AArch64
+  runs the pass a second time after frame lowering: shrink-wrapped saves of
+  callee-saved registers stand on the edges until then, and a move into a
+  saved register cannot go above its save.
 - **SETCC spill stores** (`x86/setcc_spill.py`) store a spilled boolean
   with `setcc` into its slot and read the slot byte-wide (doc/x86_isel.md).
   They come after the allocator's value flow check, which knows the
