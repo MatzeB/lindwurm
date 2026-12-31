@@ -359,6 +359,15 @@ See doc/regalloc.md and doc/regalloc_ideas.md.
   the definition (weight 31 in GCC's `sched_analyze_insn`), yet the store
   runs once per set bit of the enclosing bit scan. Find out why deferred
   spill placement takes the edges there and not the definition.
+- The call room of an outer loop's header turns out constants of the inner
+  loop that save no store (test/aarch64/entry_call_room_asm.mi, five11's
+  free loop: 5 and 13 rebuilt at the inner preheader, 256 in the outer
+  loop, the word still stored around `malloc`). At the outer header the
+  inner `malloc` counts as five registers short at the inner loop's
+  weight, so each candidate is worth a store and reload there and every
+  one goes; at the inner header, after those, it is short by one. Count
+  the inner call's shortage as the inner header will see it, or leave
+  recipes the inner loop reads to the inner header.
 
 ### Stack-passed parameters
 
