@@ -8567,9 +8567,10 @@ def _result_unread(operation: Operation) -> bool:
                 if not isinstance(use, OpOperand):
                     return False
                 reader = use.owner
-                if (
-                    reader.has_trait(TERMINATOR)
-                    or optional_input_state(reader) is not None
+                # A call reads two states, of memory and of its frame setup.
+                if reader.has_trait(TERMINATOR) or any(
+                    isinstance(operand.value.type, StateType)
+                    for operand in reader.operands
                 ):
                     return False
                 if reader not in seen:

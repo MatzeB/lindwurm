@@ -7,6 +7,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 data {
 declare double @fcmp_again_in_arm(ptr, double, double, double) nounwind
 declare double @only_the_branch(ptr, double, double) nounwind
+declare void @take(i64, i64)
+declare i64 @flags_reach_a_call(ptr, i64, i64) nounwind
 }
 g = import generic
 func @fcmp_again_in_arm {
@@ -82,4 +84,56 @@ func @only_the_branch {
 // .section	.rodata
 // .Lconst.only_the_branch.f64.4000000000000000:
 // 	.quad	4611686018427387904
+// ```
+func @flags_reach_a_call {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>, %b:llvm<i64>):
+    %x:llvm<i64>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %p, %1
+    %3:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %3
+    %f:llvm<i1> = g.freeze %c
+    %take:llvm<ptr> = g.global [@take]
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^then %2
+    > ^end %2
+  ^then(%4:state):
+    %s:llvm<i64> = g.sext %c
+    %5:state = g.call [function_type=llvm<"void (i64, i64)">] %take, %s, %b, %4
+    g.return
+    > ^exit %5, %b
+  ^end(%6:state):
+    %z:llvm<i64> = g.zext %c
+    %7:state = g.call [function_type=llvm<"void (i64, i64)">] %take, %b, %z, %6
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// flags_reach_a_call:
+// 	pushq	%rax
+// 	xorl	%ecx, %ecx
+// 	cmpq	$0, (%rdi)
+// 	movq	(%rdi), %rax
+// 	movq	%rsi, (%rdi)
+// 	sete	%cl
+// 	testq	%rax, %rax
+// 	je	.LBB2_2
+// 	movq	%rdx, %rdi
+// 	movq	%rsi, (%rsp)
+// 	movl	%ecx, %esi
+// 	callq	take@PLT
+// 	movq	(%rsp), %rax
+// 	popq	%rcx
+// 	retq
+// .LBB2_2:
+// 	movl	%ecx, %edi
+// 	shlq	$63, %rdi
+// 	sarq	$63, %rdi
+// 	movq	%rdx, %rsi
+// 	movq	%rdx, (%rsp)
+// 	callq	take@PLT
+// 	movq	(%rsp), %rax
+// 	popq	%rcx
+// 	retq
 // ```
