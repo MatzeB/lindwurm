@@ -1,0 +1,136 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --verify-each --check-regalloc --reparse-after=all
+// Copies of values in V0 to V15 for inline asm's x: a copy into the class
+// reads its source from any V register, and a copy of an x result, such as
+// one for a named V register, may go to any V register.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @ext()
+declare <4 x i32> @lo_from_q16(<4 x i32>, <4 x i32>, double, float)
+declare <4 x i32> @lo_to_v31(<4 x i32>) nounwind
+}
+g = import generic
+func @lo_from_q16 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>, %d:llvm<double>, %s:llvm<float>):
+    %1:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %4:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %ext:llvm<ptr> = g.global [@ext]
+    %5:llvm<i1> = g.iconst [0]
+    g.br
+    > ^l %0
+  ^l(%6:state):
+    %v28:llvm<<4 x i32>>, %7:state = g.inline_asm_call [asm_string=b"movi $0.16b, #9", constraints=b"=&w,w,r,~{v5},~{v14}", function_type=llvm<"<4 x i32> (<1 x i64>, i64)">, side_effects=true] %1, %2, %6
+    %v31:llvm<{ i64, double }>, %8:state = g.inline_asm_call [asm_string=b"mov $0.16b, $2.16b\nmov $1.16b, $2.16b", constraints=b"=&{v7},={v15},x,1,~{v29},~{v4}", function_type=llvm<"{ i64, double } (<4 x i32>, double)">, side_effects=true] %3, %d, %7
+    %v34:llvm<float>, %9:state = g.inline_asm_call [asm_string=b"mov $0.16b, $1.16b", constraints=b"=w,{v0},0,~{v17},~{v6}", function_type=llvm<"float (<4 x float>, float)">, side_effects=true] %4, %s, %8
+    %10:state = g.call [function_type=llvm<"void ()">] %ext, %9
+    g.br [probabilities=(0x7c000000, 0x04000000)] %5
+    > ^l.l_crit_edge %10
+    > ^o %10
+  ^l.l_crit_edge(%11:state):
+    g.br
+    > ^l %11
+  ^o(%12:state):
+    %v112:llvm<<4 x i32>> = g.xor %y, %x
+    %v114:llvm<<4 x i32>> = g.xor %v112, %v28
+    g.return
+    > ^exit %12, %v114
+  ^exit(%13:state, %14:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	lo_from_q16
+// .p2align	2
+// .type	lo_from_q16,@function
+// lo_from_q16:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-128]!
+// 	stp	x19, x20, [sp, #16]
+// 	stp	d15, d14, [sp, #32]
+// 	stp	d9, d8, [sp, #48]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 128
+// 	.cfi_offset b8, -72
+// 	.cfi_offset b9, -80
+// 	.cfi_offset b14, -88
+// 	.cfi_offset b15, -96
+// 	.cfi_offset w20, -104
+// 	.cfi_offset w19, -112
+// 	.cfi_offset w30, -120
+// 	.cfi_offset w29, -128
+// 	stp	q1, q0, [sp, #96]
+// 	mov	x19, xzr
+// 	movi	v4.16b, #0
+// 	mov	v5.16b, v4.16b
+// 	str	q5, [sp, #80]
+// 	mov	w20, wzr
+// 	b	.LBB0_2
+// .LBB0_1:
+// 	fmov	s3, s9
+// 	fmov	d2, d8
+// 	ldr	q5, [sp, #80]
+// .LBB0_2:
+// 	movi	v4.8b, #0
+// 	mov	v7.16b, v5.16b
+// 	//APP
+// 	movi v6.16b, #9
+// 	//NO_APP
+// 	mov	v16.16b, v7.16b
+// 	fmov	d15, d2
+// 	mov	v5.16b, v16.16b
+// 	//APP
+// 	mov v7.16b, v5.16b
+// 	mov v15.16b, v5.16b
+// 	//NO_APP
+// 	movi	v0.16b, #0
+// 	fmov	s4, s3
+// 	str	q6, [sp, #64]
+// 	//APP
+// 	mov v4.16b, v0.16b
+// 	//NO_APP
+// 	fmov	d8, d2
+// 	fmov	s9, s3
+// 	bl	ext
+// 	tbnz	w20, #0, .LBB0_1
+// 	ldp	q0, q1, [sp, #96]
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	ldr	q1, [sp, #64]
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	ldp	d9, d8, [sp, #48]
+// 	ldp	d15, d14, [sp, #32]
+// 	ldp	x19, x20, [sp, #16]
+// 	ldp	x29, x30, [sp], #128
+// 	ret
+// .Lfunc_end0:
+// .size	lo_from_q16, .Lfunc_end0-lo_from_q16
+// 	.cfi_endproc
+// ```
+func @lo_to_v31 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %r:llvm<<4 x i32>>, %1:state = g.inline_asm_call [asm_string=b"add $0.4s, $1.4s, $1.4s", constraints=b"=x,w", function_type=llvm<"<4 x i32> (<4 x i32>)">] %x, %0
+    %s:llvm<<4 x i32>>, %2:state = g.inline_asm_call [asm_string=b"add $0.4s, $1.4s, $1.4s", constraints=b"=w,{v31}", function_type=llvm<"<4 x i32> (<4 x i32>)">] %r, %1
+    %t:llvm<<4 x i32>> = g.add %r, %s
+    g.return
+    > ^exit %2, %t
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	lo_to_v31
+// .p2align	2
+// .type	lo_to_v31,@function
+// lo_to_v31:
+// 	//APP
+// 	add v0.4s, v0.4s, v0.4s
+// 	//NO_APP
+// 	mov	v31.16b, v0.16b
+// 	//APP
+// 	add v31.4s, v31.4s, v31.4s
+// 	//NO_APP
+// 	add	v0.4s, v0.4s, v31.4s
+// 	ret
+// .Lfunc_end1:
+// .size	lo_to_v31, .Lfunc_end1-lo_to_v31
+// ```

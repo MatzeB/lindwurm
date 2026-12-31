@@ -70,6 +70,10 @@ _COPY_CLASSES = (r.CLS_GPR32, r.CLS_GPR64, *FP_COPIES)
 def _copy_class(value: Value) -> RegisterClass | None:
     typ = value.type
     if isinstance(typ, RegisterClassResult):
+        # Inline asm's x asks for V0 to V15 only where it is read; a copy,
+        # a reload or a move into a named V register may use any of them.
+        if typ.register_class is r.CLS_FPR128_lo:
+            return r.CLS_FPR128
         return typ.register_class
     if isinstance(typ, FixedRegisterResult):
         for cls in _COPY_CLASSES:
@@ -87,9 +91,11 @@ def _copy(before: Operation, value: Value, cls: RegisterClass | None) -> Value:
     if cls is not None and cls in FP_COPIES:
         opcode = FP_COPIES[cls]
         op = Operation(opcode, before.block, MIOperationProperties())
-        add_mi_operand(op, RegisterClassOperand(cls), value)
+        # A copy into V0 to V15 reads its source from any V register.
+        source = r.CLS_FPR128 if cls is r.CLS_FPR128_lo else cls
+        add_mi_operand(op, RegisterClassOperand(source), value)
         if opcode is i.I_ORRv16i8:
-            add_mi_operand(op, RegisterClassOperand(cls), value)
+            add_mi_operand(op, RegisterClassOperand(source), value)
         before.block.operations.insert(before.block.operations.index(before), op)
         return op.add_result(RegisterClassResult(cls))
     function = operation_function(before)
