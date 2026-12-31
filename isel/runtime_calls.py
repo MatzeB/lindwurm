@@ -41,6 +41,7 @@ from llvm_ir.types import (
     Type,
     typ_double,
     typ_float,
+    typ_half,
     typ_x86_fp80,
 )
 from mir.arbitrary import arbitrary_state, is_arbitrary
@@ -254,29 +255,29 @@ def lower_frem(function: MIFunction, operation: Operation) -> Operation | None:
 
 
 I128_CONVERSIONS = (ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI, ops.I_FPToUI)
+_CONVERSION_SUFFIXES = {
+    typ_half: "hf",
+    typ_float: "sf",
+    typ_double: "df",
+    typ_x86_fp80: "xf",
+}
 
 
 def lower_i128_conversion(
     function: MIFunction, operation: Operation
 ) -> Operation | None:
-    """A conversion between i128 and float, double or x86_fp80 as a call of
-    its compiler runtime helper, `__floattidf` and its siblings; None for
-    other types."""
+    """A conversion between i128 and half, float, double or x86_fp80 as a
+    call of its compiler runtime helper, `__floattidf` and its siblings;
+    None for other types."""
     name = operation.name
     typ = g.value_type(operation.results[0])
     (source,) = g.data_inputs(operation)
     to_float = name in (ops.I_SIToFP, ops.I_UIToFP)
     source_type = g.value_type(source)
     float_type = typ if to_float else source_type
-    if (source_type if to_float else typ) != IntegerType(128) or float_type not in (
-        typ_float,
-        typ_double,
-        typ_x86_fp80,
-    ):
+    suffix = _CONVERSION_SUFFIXES.get(float_type)
+    if (source_type if to_float else typ) != IntegerType(128) or suffix is None:
         return None
-    suffix = (
-        "sf" if float_type is typ_float else "df" if float_type is typ_double else "xf"
-    )
     if to_float:
         prefix = "float" if name is ops.I_SIToFP else "floatun"
         helper = f"__{prefix}ti{suffix}"

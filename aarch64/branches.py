@@ -35,8 +35,8 @@ from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
 
 
 def emits_instruction(op: Operation) -> bool:
-    if op.name in (i.I_FMOVSr, i.I_FMOVDr):
-        # A low-lane transfer can use the existing S or D view. In the
+    if op.name in (i.I_FMOVHr, i.I_FMOVSr, i.I_FMOVDr):
+        # A low-lane transfer can use the existing H, S or D view. In the
         # widening direction the other lanes are undefined.
         src = encoded_register(
             operand_constraints(op)[0], assigned_register(op.operands[0].value)

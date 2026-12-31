@@ -168,6 +168,25 @@ after the boundaries were split, and split their own i128 values
 (`split_aarch64_call()`). A call in return position becomes a tail call
 where llc keeps a frame for the i128 conversions.
 
+## Half
+
+With FP16, which both default CPUs have (Neoverse V2, Apple A14), `half`
+is a float value of 16 bits in an H register, the low lanes of V like S
+and D, and selection takes the H form of each instruction it takes for
+float and double: FADD to FSQRT, FMADD and its relatives, FRINT, FMINNM
+and the rest, FCMP, FCCMP and FCSEL, SCVTF to FCVTAS, FCVT to and from S
+and D. A constant is FMOV of its immediate or of a W register; a store of
+one stores its bits from W. Arguments and results take H registers and
+stack slots by the rules of float, `va_arg` on Darwin rounds the double
+of its slot. Math functions without an instruction compute in float and
+round back, `sinf` for `llvm.sin.f16`, `fmodf` for `frem` and
+`__powisf2` and `ldexpf`; a conversion from i128 calls `__floattihf`.
+The allocator copies H with FMOV and spills it to two bytes. All as llc
+does it.
+
+Without FP16 a function with a `half` value is refused, until arithmetic
+in float, as llc promotes it there, is added.
+
 ## What is left
 
 - The scheduler has no AArch64 latencies yet. The table and the ordering of
@@ -179,8 +198,7 @@ where llc keeps a frame for the i128 conversions.
 - `llvm.copysign` and `llvm.is.fpclass` are refused: llc selects BIF with
   a NEON mask for the first.
 - llc calls `sincos` once for a `sin` and a `cos` of the same value.
-- `half` is refused. Neoverse V2 has FP16: H registers, FCVT to and from S
-  and D, and its arithmetic in H.
+- Without FP16, `half` is refused; llc computes it in float there.
 
 ## NEON float transfers
 

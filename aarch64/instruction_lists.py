@@ -643,10 +643,12 @@ from .stack import (
     GUARD_GOT,
     STACK_LOAD,
     STACK_LOAD_D,
+    STACK_LOAD_H,
     STACK_LOAD_Q,
     STACK_LOAD_S,
     STACK_STORE,
     STACK_STORE_D,
+    STACK_STORE_H,
     STACK_STORE_Q,
     STACK_STORE_S,
 )
@@ -859,12 +861,19 @@ UNORDERED_LOADS = frozenset(
     and re.fullmatch(r"LD(R|UR|P)[A-Z]*(ui|i|roW|roX)", name.name)
 )
 
-STACK_LOADS = (STACK_LOAD, STACK_LOAD_S, STACK_LOAD_D, STACK_LOAD_Q)
-STACK_STORES = (STACK_STORE, STACK_STORE_S, STACK_STORE_D, STACK_STORE_Q)
+STACK_LOADS = (STACK_LOAD, STACK_LOAD_H, STACK_LOAD_S, STACK_LOAD_D, STACK_LOAD_Q)
+STACK_STORES = (
+    STACK_STORE,
+    STACK_STORE_H,
+    STACK_STORE_S,
+    STACK_STORE_D,
+    STACK_STORE_Q,
+)
 STACK_ACCESSES = frozenset((*STACK_LOADS, *STACK_STORES))
 
 FP_COPIES = frozendict(
     {
+        r.CLS_FPR16: instructions.I_FMOVHr,
         r.CLS_FPR32: instructions.I_FMOVSr,
         r.CLS_FPR64: instructions.I_FMOVDr,
         r.CLS_FPR128: instructions.I_ORRv16i8,
@@ -872,6 +881,7 @@ FP_COPIES = frozendict(
 )
 FP_SPILLS = frozendict(
     {
+        r.CLS_FPR16: (STACK_LOAD_H, STACK_STORE_H),
         r.CLS_FPR32: (STACK_LOAD_S, STACK_STORE_S),
         r.CLS_FPR64: (STACK_LOAD_D, STACK_STORE_D),
         r.CLS_FPR128: (STACK_LOAD_Q, STACK_STORE_Q),
@@ -883,6 +893,7 @@ FP_SLOT_BYTES = frozendict(
 # Scaled and unscaled frame accesses by size in bytes.
 FP_LOADS = frozendict(
     {
+        2: (instructions.I_LDRHui, instructions.I_LDURHi),
         4: (instructions.I_LDRSui, instructions.I_LDURSi),
         8: (instructions.I_LDRDui, instructions.I_LDURDi),
         16: (I_LDRQui, I_LDURQi),
@@ -890,6 +901,7 @@ FP_LOADS = frozendict(
 )
 FP_STORES = frozendict(
     {
+        2: (instructions.I_STRHui, instructions.I_STURHi),
         4: (instructions.I_STRSui, instructions.I_STURSi),
         8: (instructions.I_STRDui, instructions.I_STURDi),
         16: (I_STRQui, I_STURQi),

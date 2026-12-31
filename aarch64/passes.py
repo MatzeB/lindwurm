@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
@@ -9,9 +10,11 @@ from functools import partial
 from asm_emit.elf_sections import ELFSections, SectionOptions, function_section_prefix
 from asm_emit.lsda import ModuleExceptions
 from ir.ir import Operation, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.aggregates import split_aggregates
+from isel.calls import callee_name
 from isel.cse import cse_constants
 from isel.divisibility import R_DIVISIBILITY_TEST
 from isel.expand import (
@@ -26,6 +29,7 @@ from isel.expand import (
 )
 from isel.generic_build import build_constant, build_iconst, build_value, function_of
 from isel.generic_ext_ops import I_PtrAdd
+from isel.generic_ops import BinOpProperties, CastProperties
 from isel.generic_rewrite import (
     R_ABS,
     R_GEP,
@@ -47,12 +51,14 @@ from isel.runtime_calls import (
     I128_DIVISION,
     LIBM_FUNCTIONS,
     RUNTIME_FUNCTIONS,
+    build_runtime_call,
     libm_intrinsic,
     lower_frem,
     lower_i128_conversion,
     lower_i128_division,
     lower_libm_call,
     lower_runtime_function,
+    reads_no_order,
 )
 from isel.switch import SwitchLoweringPolicy
 from isel.tail_returns import duplicate_returns_for_tail_calls
@@ -68,12 +74,13 @@ from isel.wide_integers import (
 )
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr, PtrAddConstantExpr
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float
+from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_half
 from llvm_transform.memset_pattern import expand_memset_pattern
 from mir.critical_edges import split_critical_edges, split_edges
 from mir.dead_code import remove_dead_code
 from mir.mifunction import MIFunction, is_landing_pad
 from mir.mioperation import MIOperationProperties, new_mi_operation
+from mir.mistate import input_state, type_state
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
 from passes.refusal import RefusedInputError
 from passes.stages import (
@@ -351,12 +358,66 @@ def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
 
 def _libm_call(_ctx: GenericRewriteContext, op: Operation) -> bool:
     """A math intrinsic without an instruction as a call of the C library,
-    as llc calls it; float_intrinsic() selects the others (`fma` and the
-    roundings)."""
+    as llc calls it, of half the float function (`_half_call()`);
+    float_intrinsic() selects the others (`fma` and the roundings)."""
+    if g.value_type(op.results[0]) is typ_half:
+        return _half_call(_ctx, op)
     found = libm_intrinsic(op)
     if found is None or float_intrinsic(op) is not None or found[0] == "fma":
         return False
     split_aarch64_call(lower_libm_call(op, *found))
+    return True
+
+
+# The float functions of the half intrinsics that call one.
+_HALF_RUNTIME = {"llvm.powi.f16.i32": "__powisf2", "llvm.ldexp.f16.i32": "ldexpf"}
+
+
+def _half_runtime_name(op: Operation) -> str | None:
+    """The float function a half intrinsic without an instruction calls."""
+    if g.call_properties(op).bundles or float_intrinsic(op) is not None:
+        return None
+    name = callee_name(op)
+    parts = name.split(".")
+    if len(parts) == 3 and parts[2] == "f16" and parts[1] in LIBM_FUNCTIONS:
+        return parts[1] + "f"
+    return _HALF_RUNTIME.get(name)
+
+
+def _widened(op: Operation, values: list[Value]) -> tuple[Value, ...]:
+    """`values` with each half extended to float."""
+    return tuple(
+        build_value(op.block, ops.I_FPExt, typ_float, (value,), CastProperties())
+        if g.value_type(value) is typ_half
+        else value
+        for value in values
+    )
+
+
+def _half_call(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """A math intrinsic of half without an instruction calls the float
+    function, the result rounded back, as llc promotes it."""
+    if g.value_type(op.results[0]) is not typ_half:
+        return False
+    name = _half_runtime_name(op)
+    if name is None:
+        return False
+    call = build_runtime_call(
+        op.block,
+        name,
+        typ_float,
+        _widened(op, list(g.call_arguments(op))),
+        unordered=reads_no_order(op),
+    )
+    call.add_operand(input_state(op))
+    state = call.add_result(type_state)
+    rounded = build_value(
+        op.block, ops.I_FPTrunc, typ_half, (call.results[0],), CastProperties()
+    )
+    for old in op.results:
+        replace_uses_with(old, state if old.type is type_state else rounded)
+    invalidate_operation(op)
+    split_aarch64_call(call)
     return True
 
 
@@ -369,7 +430,23 @@ def _runtime_function(_ctx: GenericRewriteContext, op: Operation) -> bool:
 
 
 def _frem(ctx: GenericRewriteContext, op: Operation) -> bool:
-    """`fmod` or `fmodf`, as llc calls them."""
+    """`fmod` or `fmodf`, as llc calls them; `fmodf` for half, whose
+    remainder is exact in it."""
+    if g.value_type(op.results[0]) is typ_half:
+        remainder = build_value(
+            op.block,
+            ops.I_FRem,
+            typ_float,
+            _widened(op, list(g.data_inputs(op))),
+            dataclasses.replace(op.props(BinOpProperties)),
+        )
+        replace_pure(
+            op,
+            build_value(
+                op.block, ops.I_FPTrunc, typ_half, (remainder,), CastProperties()
+            ),
+        )
+        op = g.operation(remainder)
     if (call := lower_frem(ctx.function, op)) is None:
         return False
     split_aarch64_call(call)
@@ -399,6 +476,7 @@ _INTRINSICS = rewrites_of(
         callee_prefixes=tuple(f"llvm.{name}." for name in sorted(LIBM_FUNCTIONS)),
     ),
     RewriteRule(_runtime_function, callees=tuple(RUNTIME_FUNCTIONS)),
+    RewriteRule(_half_call, callees=tuple(_HALF_RUNTIME)),
     RewriteRule(
         partial(_expand, expand=expand_three_way_compare),
         callee_prefixes=("llvm.scmp.", "llvm.ucmp."),

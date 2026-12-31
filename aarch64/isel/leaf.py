@@ -48,7 +48,8 @@ from llvm_ir.types import (
     IntegerType,
     PointerType,
     VectorType,
-    typ_float,
+    typ_double,
+    typ_half,
     typ_void,
 )
 from llvm_ir.types import Type as LLVMType
@@ -150,6 +151,11 @@ def _width(
     if isinstance(typ, PointerType) and typ.address_space_id == 0:
         return 64
     if is_float_part(typ):
+        policy = function.policy
+        assert isinstance(policy, AArch64Policy)
+        if typ is typ_half and "fullfp16" not in policy.features:
+            # Without FP16 a half would compute in float (llc's promotion).
+            raise RefusedInputError(f"@{function.name}: AArch64 half needs FP16")
         return float_bits(typ)
     if isinstance(typ, IntegerType) and 1 <= typ.bits <= (
         MAX_WIDE_BITS if wide else 64
@@ -299,17 +305,24 @@ def only_without_code(value: Value) -> bool:
 ARGUMENT_REGISTERS = (r.R_X0, r.R_X1, r.R_X2, r.R_X3, r.R_X4, r.R_X5, r.R_X6, r.R_X7)
 # V0 through V7 as D registers, and their S views.
 FLOAT_ARGUMENT_REGISTERS = r.D_REGISTERS[:8]
-# The number of each, S or D.
+# The number of each, H, S or D.
 FLOAT_ARGUMENT_INDEX = {
     reg: index
     for index, d in enumerate(FLOAT_ARGUMENT_REGISTERS)
-    for reg in (d, d.sub_registers[r.AArch64SubReg.ssub])
+    for reg in (
+        d,
+        d.sub_registers[r.AArch64SubReg.ssub],
+        d.sub_registers[r.AArch64SubReg.ssub].sub_registers[r.AArch64SubReg.hsub],
+    )
 }
 
 
 def _float_register(index: int, typ: LLVMType) -> Register:
     reg = FLOAT_ARGUMENT_REGISTERS[index]
-    return reg.sub_registers[r.AArch64SubReg.ssub] if typ is typ_float else reg
+    if typ is typ_double:
+        return reg
+    single = reg.sub_registers[r.AArch64SubReg.ssub]
+    return single.sub_registers[r.AArch64SubReg.hsub] if typ is typ_half else single
 
 
 _SAVED = (
@@ -344,14 +357,14 @@ def call_result_registers(op: Operation) -> list[Register]:
 
 
 def value_class(value: Value) -> RegisterClass:
-    """The class a scalar value lives in: FPR32 or FPR64 for a float or
-    double, GPR64 for the rest."""
+    """The class a scalar value lives in: FPR16, FPR32 or FPR64 for a
+    half, float or double, GPR64 for the rest."""
     return float_class(value) if is_float_value(value) else r.CLS_GPR64
 
 
 def result_registers(types: list[LLVMType]) -> list[Register]:
     """The registers of results with these parts: X0 upwards for integers
-    and pointers, V0 upwards, as S or D, for floats."""
+    and pointers, V0 upwards, as H, S or D, for floats."""
     regs: list[Register] = []
     integers = floats = 0
     for typ in types:

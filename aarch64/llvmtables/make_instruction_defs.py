@@ -128,6 +128,7 @@ OPCODES = (
     *(f"{op}Pv2i32" for op in ("ADD", "SMIN", "SMAX", "UMIN", "UMAX")),
     "ADDPv2i64p",
     "ADDPv16i8",
+    "FMOVHr",
     "FMOVSr",
     "FMOVDr",
     "FMOVSi",
@@ -137,8 +138,12 @@ OPCODES = (
     "FMOVSWr",
     "FMOVDXr",
     "MOVID",
+    "FCSELHrrr",
     "FCSELSrrr",
     "FCSELDrrr",
+    "FMOVHi",
+    "FMOVWHr",
+    "FMOVHWr",
     *(
         f"{op}v{shape}"
         for op in (
@@ -160,25 +165,25 @@ OPCODES = (
         for shape in ("2i32", "4i32", "2i64")
     ),
     "DUPi32",
-    *(f"FCMP{size}r{form}" for size in "SD" for form in "ri"),
-    "FCCMPSrr",
-    "FCCMPDrr",
+    *(f"FCMP{size}r{form}" for size in "HSD" for form in "ri"),
+    *(f"FCCMP{size}rr" for size in "HSD"),
     "FCVTDSr",
     "FCVTSDr",
-    *(f"FRINT{mode}{size}r" for mode in "MPZAXIN" for size in "SD"),
-    *(f"{op}{size}rr" for op in ("FMINNM", "FMAXNM", "FMIN", "FMAX") for size in "SD"),
-    *(f"FCVTASU{gpr}{fpr}r" for gpr in "WX" for fpr in "SD"),
+    *(f"FCVT{a}{b}r" for a, b in ("SH", "HS", "DH", "HD")),
+    *(f"FRINT{mode}{size}r" for mode in "MPZAXIN" for size in "HSD"),
+    *(f"{op}{size}rr" for op in ("FMINNM", "FMAXNM", "FMIN", "FMAX") for size in "HSD"),
+    *(f"FCVTASU{gpr}{fpr}r" for gpr in "WX" for fpr in "HSD"),
     *(
         f"{op}U{gpr}{fpr}ri"
         for op in ("SCVTF", "UCVTF")
         for gpr in "WX"
-        for fpr in "SD"
+        for fpr in "HSD"
     ),
     *(
         f"{op}U{gpr}{fpr}r"
         for op in ("FCVTZS", "FCVTZU")
         for gpr in "WX"
-        for fpr in "SD"
+        for fpr in "HSD"
     ),
     "DUPi64",
     "INSvi32lane",
@@ -186,13 +191,13 @@ OPCODES = (
     *(
         f"{op}{size}rr"
         for op in ("FADD", "FSUB", "FMUL", "FDIV", "FNMUL")
-        for size in "SD"
+        for size in "HSD"
     ),
-    *(f"{op}{size}r" for op in ("FNEG", "FABS", "FSQRT") for size in "SD"),
+    *(f"{op}{size}r" for op in ("FNEG", "FABS", "FSQRT") for size in "HSD"),
     *(
         f"{op}{size}rrr"
         for op in ("FMADD", "FMSUB", "FNMADD", "FNMSUB")
-        for size in "SD"
+        for size in "HSD"
     ),
     *(f"XTNv{64 // bits}i{bits}" for bits in (8, 16, 32)),
     *(
@@ -554,7 +559,7 @@ def write_instruction(
                 specs.append(f"OP_{field}=ImmediateOperand({field!r}, 1)")
                 fields.append(field)
             continue
-        if kind in ("fpimm32", "fpimm64", "fpimm8"):
+        if kind in ("fpimm16", "fpimm32", "fpimm64", "fpimm8"):
             specs.append(f"OP_{key}=FPImmediateOperand({key!r}, 8)")
             fields.append(key)
             continue

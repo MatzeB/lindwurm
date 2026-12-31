@@ -4,13 +4,14 @@ target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:
 data {
 declare double @vd(ptr)
 declare float @vf(ptr)
+declare half @vh(ptr)
 declare double @sum(i32, ...)
 declare void @llvm.va_start.p0(ptr)
 declare void @llvm.va_end.p0(ptr)
 }
 g = import generic
 // Darwin passes unnamed arguments in eight-byte stack slots: va_arg of a
-// double loads its slot into D, of a float rounds that double, as llc.
+// double loads its slot into D, of a half or float rounds that double, as llc.
 func @vd {
   ^entry(%0:state, %ap:llvm<ptr>):
     %r:llvm<double>, %1:state = g.va_arg %ap, %0
@@ -43,6 +44,24 @@ func @vf {
 // 	str	x2, [x0]
 // 	ldr	d0, [x1]
 // 	fcvt	s0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @vh {
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %r:llvm<half>, %1:state = g.va_arg %ap, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// _vh:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	add	x2, x1, #8
+// 	str	x2, [x0]
+// 	ldr	d0, [x1]
+// 	fcvt	h0, d0
 // 	ret
 // 	.cfi_endproc
 // ```

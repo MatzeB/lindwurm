@@ -68,7 +68,7 @@ def test_return_copy() -> None:
     assert "\tmov\tw0, w1\n\tret\n" in text
 
 
-@pytest.mark.parametrize("typ", ["half", "fp128", "i96", "<4 x i32>"])
+@pytest.mark.parametrize("typ", ["bfloat", "fp128", "i96", "<4 x i32>"])
 def test_unsupported_type(typ: str) -> None:
     with pytest.raises(RefusedInputError, match=f"@f: .*{typ}"):
         compile_leaf(f"define {typ} @f({typ} %x) {{\n  ret {typ} %x\n}}")
@@ -190,15 +190,17 @@ def test_variadic_musttail_refused() -> None:
 }""")
 
 
-def test_variadic_named_half_refused() -> None:
-    with pytest.raises(RefusedInputError, match=r"@var: .*half"):
-        compile_leaf("define void @var(half %d, ...) { ret void }")
+def test_half_needs_fp16() -> None:
+    with pytest.raises(RefusedInputError, match=r"@var: AArch64 half needs FP16"):
+        compile_leaf(
+            'define void @var(half %d, ...) "target-cpu"="cortex-a53" { ret void }'
+        )
 
 
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ("define void @f({ half, half } %x) { ret void }", "ABI type half"),
+        ("define void @f({ bfloat, bfloat } %x) { ret void }", "ABI type bfloat"),
         ("define void @f([2 x <2 x float>] %x) { ret void }", r"<2 x float>"),
         (
             "define void @f(ptr %p) {\n  store bfloat 0xR3F80, ptr %p\n  ret void\n}",

@@ -1,0 +1,640 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare float @ext(half)
+declare half @tr(double)
+declare half @add(half, half)
+declare void @st(ptr, float)
+declare i32 @toi(half)
+declare half @fromi(i16)
+declare half @fma(half, half, half)
+declare half @k1()
+declare half @k2()
+declare half @k0()
+declare void @stk(ptr)
+declare half @ld(ptr, half)
+declare i16 @bits(half)
+declare half @frombits(i16)
+declare half @neg(half)
+declare half @fl(half)
+declare half @callee_many(half, float, half, double)
+declare half @caller(half)
+declare half @many(half, half, half, half, half, half, half, half, half, half)
+declare half @call_many(half)
+declare { half, half, half } @hfa(half, half)
+declare half @hfa_arg([4 x half])
+declare void @var(ptr, half)
+declare half @hsin(half)
+declare half @hpow(half, half)
+declare half @hrem(half, half)
+declare half @hpowi(half, i32)
+declare half @hldexp(half, i32)
+declare i64 @hlround(half)
+declare i8 @hsat(half)
+declare half @hmax(half, half)
+declare half @hsqrt(half)
+declare half @hfromi128(i128)
+declare half @llvm.fma.f16(half, half, half)
+declare half @llvm.floor.f16(half)
+declare i32 @printf(ptr, ...)
+declare half @llvm.sin.f16(half)
+declare half @llvm.pow.f16(half, half)
+declare half @llvm.powi.f16.i32(half, i32)
+declare half @llvm.ldexp.f16.i32(half, i32)
+declare i64 @llvm.lround.i64.f16(half)
+declare i8 @llvm.fptosi.sat.i8.f16(half)
+declare half @llvm.maxnum.f16(half, half)
+declare half @llvm.sqrt.f16(half)
+}
+g = import generic
+// half lives in H registers, as in llc with FP16 (Neoverse V2): FCVT to and
+// from S and D, arithmetic in H, arguments in H registers and stack slots,
+// math functions without an instruction in float.
+func @ext {
+  ^entry(%0:state, %a:llvm<half>):
+    %r:llvm<float> = g.fpext %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// ext:
+// 	.cfi_startproc
+// 	fcvt	s0, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tr {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<half> = g.fptrunc %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// tr:
+// 	.cfi_startproc
+// 	fcvt	h0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>):
+    %r:llvm<half> = g.fadd %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// add:
+// 	.cfi_startproc
+// 	fadd	h0, h0, h1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @st {
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<float>):
+    %r:llvm<half> = g.fptrunc %a
+    %1:state = g.store %r, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// st:
+// 	.cfi_startproc
+// 	fcvt	h0, s0
+// 	str	h0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @toi {
+  ^entry(%0:state, %a:llvm<half>):
+    %r:llvm<i32> = g.fptosi %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// toi:
+// 	.cfi_startproc
+// 	fcvtzs	w0, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fromi {
+  ^entry(%0:state, %a:llvm<i16>):
+    %r:llvm<half> = g.uitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// fromi:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xffff
+// 	ucvtf	h0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fma {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>, %c:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.fma.f16", function_type=llvm<"half (half, half, half)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// fma:
+// 	.cfi_startproc
+// 	fmadd	h0, h0, h1, h2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @k1 {
+  ^entry(%0:state):
+    %1:llvm<half> = g.fconst [0x1p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// k1:
+// 	.cfi_startproc
+// 	fmov	h0, #1.00000000
+// 	ret
+// 	.cfi_endproc
+// ```
+func @k2 {
+  ^entry(%0:state):
+    %1:llvm<half> = g.fconst [0x1.554p-2]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// k2:
+// 	.cfi_startproc
+// 	movz	w0, #13653
+// 	fmov	h0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @k0 {
+  ^entry(%0:state):
+    %1:llvm<half> = g.fconst [0x0p+0]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// k0:
+// 	.cfi_startproc
+// 	fmov	h0, wzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @stk {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<half> = g.fconst [0x1.554p-2]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// stk:
+// 	.cfi_startproc
+// 	movz	w1, #13653
+// 	strh	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ld {
+  ^entry(%0:state, %p:llvm<ptr>, %b:llvm<half>):
+    %a:llvm<half>, %1:state = g.load %p, %0
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<half> = g.select %c, %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// ld:
+// 	.cfi_startproc
+// 	ldr	h1, [x0]
+// 	fcmp	h1, h0
+// 	fcsel	h0, h1, h0, mi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @bits {
+  ^entry(%0:state, %a:llvm<half>):
+    %r:llvm<i16> = g.bitcast %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+// ```output
+// bits:
+// 	.cfi_startproc
+// 	fmov	w0, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @frombits {
+  ^entry(%0:state, %a:llvm<i16>):
+    %r:llvm<half> = g.bitcast %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// frombits:
+// 	.cfi_startproc
+// 	fmov	h0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @neg {
+  ^entry(%0:state, %a:llvm<half>):
+    %r:llvm<half> = g.fneg %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// neg:
+// 	.cfi_startproc
+// 	fneg	h0, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fl {
+  ^entry(%0:state, %a:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.floor.f16", function_type=llvm<"half (half)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// fl:
+// 	.cfi_startproc
+// 	frintm	h0, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @callee_many {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<float>, %c:llvm<half>, %d:llvm<double>):
+    %e:llvm<float> = g.fpext %c
+    %f:llvm<float> = g.fadd %e, %b
+    %g:llvm<half> = g.fptrunc %f
+    %h:llvm<half> = g.fadd %g, %a
+    g.return
+    > ^exit %0, %h
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// callee_many:
+// 	.cfi_startproc
+// 	fcvt	s2, h2
+// 	fadd	s2, s2, s1
+// 	fcvt	h1, s2
+// 	fadd	h0, h1, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @caller {
+  ^entry(%0:state, %x:llvm<half>):
+    %callee_many:llvm<ptr> = g.global [@callee_many]
+    %1:llvm<float> = g.fconst [0x1p+0]
+    %2:llvm<double> = g.fconst [0x1p+1]
+    %r:llvm<half>, %3:state = g.call [function_type=llvm<"half (half, float, half, double)">] %callee_many, %x, %1, %x, %2, %0
+    %s:llvm<half> = g.fmul %r, %x
+    g.return
+    > ^exit %3, %s
+  ^exit(%4:state, %5:llvm<half>):
+}
+// ```output
+// caller:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	fmov	s1, #1.00000000
+// 	fmov	d3, #2.00000000
+// 	fmov	h2, h0
+// 	str	h0, [sp, #16]
+// 	bl	callee_many
+// 	ldr	h1, [sp, #16]
+// 	fmul	h0, h0, h1
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @many {
+  ^entry(%0:state, %a0:llvm<half>, %a1:llvm<half>, %a2:llvm<half>, %a3:llvm<half>, %a4:llvm<half>, %a5:llvm<half>, %a6:llvm<half>, %a7:llvm<half>, %s0:llvm<half>, %s1:llvm<half>):
+    %x:llvm<half> = g.fadd %a0, %s0
+    %y:llvm<half> = g.fadd %x, %s1
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// many:
+// 	.cfi_startproc
+// 	ldr	h1, [sp]
+// 	fadd	h0, h0, h1
+// 	ldr	h1, [sp, #8]
+// 	fadd	h0, h0, h1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @call_many {
+  ^entry(%0:state, %v:llvm<half>):
+    %many:llvm<ptr> = g.global [@many]
+    %1:llvm<half> = g.fconst [0x1p+0]
+    %r:llvm<half>, %2:state = g.call [function_type=llvm<"half (half, half, half, half, half, half, half, half, half, half)">] %many, %v, %v, %v, %v, %v, %v, %v, %v, %v, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// call_many:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	h0, [sp]
+// 	fmov	h1, #1.00000000
+// 	str	h1, [sp, #8]
+// 	fmov	h7, h0
+// 	fmov	h1, h0
+// 	fmov	h2, h0
+// 	fmov	h3, h0
+// 	fmov	h4, h0
+// 	fmov	h5, h0
+// 	fmov	h6, h0
+// 	bl	many
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hfa {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>):
+    %1:llvm<{ half, half, half }> = g.poison
+    %s:llvm<{ half, half, half }> = g.insert_value [indices=(0)] %1, %a
+    %t:llvm<{ half, half, half }> = g.insert_value [indices=(1)] %s, %b
+    %u:llvm<{ half, half, half }> = g.insert_value [indices=(2)] %t, %a
+    g.return
+    > ^exit %0, %u
+  ^exit(%2:state, %3:llvm<{ half, half, half }>):
+}
+// ```output
+// hfa:
+// 	.cfi_startproc
+// 	fmov	h2, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hfa_arg {
+  ^entry(%0:state, %x:llvm<[4 x half]>):
+    %a:llvm<half> = g.extract_value [indices=(0)] %x
+    %d:llvm<half> = g.extract_value [indices=(3)] %x
+    %r:llvm<half> = g.fsub %a, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// hfa_arg:
+// 	.cfi_startproc
+// 	fsub	h0, h0, h3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @var {
+  ^entry(%0:state, %f:llvm<ptr>, %h:llvm<half>):
+    %printf:llvm<ptr> = g.global [@printf]
+    %1:llvm<double> = g.fconst [0x1p+0]
+    %2:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ...)">] %printf, %f, %h, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// var:
+// 	.cfi_startproc
+// 	fmov	d1, #1.00000000
+// 	b	printf
+// 	.cfi_endproc
+// ```
+func @hsin {
+  ^entry(%0:state, %a:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.sin.f16", function_type=llvm<"half (half)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// hsin:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	fcvt	s0, h0
+// 	bl	sinf
+// 	fcvt	h0, s0
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hpow {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.pow.f16", function_type=llvm<"half (half, half)">] %a, %b, %1
+    %s:llvm<half> = g.fadd %r, %a
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// hpow:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	fcvt	s2, h0
+// 	fcvt	s1, h1
+// 	str	h0, [sp, #16]
+// 	fmov	s0, s2
+// 	bl	powf
+// 	fcvt	h0, s0
+// 	ldr	h1, [sp, #16]
+// 	fadd	h0, h0, h1
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hrem {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>):
+    %r:llvm<half> = g.frem %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// hrem:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	fcvt	s0, h0
+// 	fcvt	s1, h1
+// 	bl	fmodf
+// 	fcvt	h0, s0
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hpowi {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.powi.f16.i32", function_type=llvm<"half (half, i32)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// hpowi:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	fcvt	s0, h0
+// 	bl	__powisf2
+// 	fcvt	h0, s0
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hldexp {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.ldexp.f16.i32", function_type=llvm<"half (half, i32)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// hldexp:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	fcvt	s0, h0
+// 	bl	ldexpf
+// 	fcvt	h0, s0
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hlround {
+  ^entry(%0:state, %a:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.lround.i64.f16", function_type=llvm<"i64 (half)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// hlround:
+// 	.cfi_startproc
+// 	fcvtas	x0, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hsat {
+  ^entry(%0:state, %a:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.fptosi.sat.i8.f16", function_type=llvm<"i8 (half)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// hsat:
+// 	.cfi_startproc
+// 	fcvtzs	w0, h0
+// 	movz	w1, #127
+// 	cmp	w0, #127
+// 	csel	w0, w0, w1, lt
+// 	movn	w1, #127
+// 	cmn	w0, #128
+// 	csel	w0, w0, w1, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hmax {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.maxnum.f16", function_type=llvm<"half (half, half)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// hmax:
+// 	.cfi_startproc
+// 	fmaxnm	h0, h0, h1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hsqrt {
+  ^entry(%0:state, %a:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.sqrt.f16", function_type=llvm<"half (half)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// hsqrt:
+// 	.cfi_startproc
+// 	fsqrt	h0, h0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hfromi128 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<half> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// hfromi128:
+// 	.cfi_startproc
+// 	b	__floattihf
+// 	.cfi_endproc
+// ```

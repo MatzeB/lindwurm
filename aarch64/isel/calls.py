@@ -67,6 +67,7 @@ from ..gen.instructions import (
     I_ADDXri,
     I_ADDXrs,
     I_ANDXri,
+    I_FCVTHDr,
     I_FCVTSDr,
     I_ORRWrs,
     I_SBFMXri,
@@ -521,9 +522,9 @@ def _load_at(
 
 def _va_arg(ctx: Context, op: Operation, state: Value) -> Value:
     """Darwin LP64: advance the cursor before reading the old slot.
-    Narrow integer arguments are promoted to at least a word. A float or
-    double is the double of its slot, a float rounded from it as in llc
-    (C passes a float as a double)."""
+    Narrow integer arguments are promoted to at least a word. A half,
+    float or double is the double of its slot, a half or float rounded
+    from it as in llc (C passes both as a double)."""
     dest = op.operands[0].value
     cursor, state = _load_at(ctx, state, dest, 0, 64)
     after = _instruction(ctx, I_ADDXri, cursor, imm=8, shift=0)
@@ -531,8 +532,11 @@ def _va_arg(ctx: Context, op: Operation, state: Value) -> Value:
     value = op.results[0]
     if is_float_value(value):
         slot, state = _load_at(ctx, state, cursor, 0, 64, float_register=True)
+        bits = data_bits(value)
         ctx.value_map[value] = (
-            slot if data_bits(value) == 64 else _instruction(ctx, I_FCVTSDr, slot)
+            slot
+            if bits == 64
+            else _instruction(ctx, I_FCVTSDr if bits == 32 else I_FCVTHDr, slot)
         )
         return state
     ctx.value_map[value], state = _load_at(ctx, state, cursor, 0, _width(value))

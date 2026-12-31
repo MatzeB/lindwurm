@@ -62,10 +62,10 @@ class FPImmediateOperand(ImmediateOperand):
 
 
 def encode_fp_immediate(bits: int, width: int) -> int | None:
-    """The FMOV immediate of the float (width 32) or double (64) with these
-    bits, or None if FMOV cannot make it: +-(16 + f) / 16 * 2**e for f in
-    0..15 and e in -3..4."""
-    fraction_bits = 23 if width == 32 else 52
+    """The FMOV immediate of the half (width 16), float (32) or double (64)
+    with these bits, or None if FMOV cannot make it: +-(16 + f) / 16 * 2**e
+    for f in 0..15 and e in -3..4."""
+    fraction_bits = {16: 10, 32: 23, 64: 52}[width]
     exponent_bits = width - 1 - fraction_bits
     bias = (1 << (exponent_bits - 1)) - 1
     sign = bits >> (width - 1)

@@ -2,7 +2,7 @@
 CCMP chains, overflow flags, CSEL, CSET and conditional branches, the
 condition codes they share.
 
-A float or double compare is FCMP, against #0.0 where one side is +0.0,
+A half, float or double compare is FCMP, against #0.0 where one side is +0.0,
 and every predicate reads one condition as in llc's table
 (changeFPCCToAArch64CC). `one` and `ueq`, which llc tests with two
 conditions, add FCCMP of the same operands when they are ordered (VC) and
@@ -86,12 +86,16 @@ from ..gen.instructions import (
     I_CSNEGWr,
     I_CSNEGXr,
     I_FCCMPDrr,
+    I_FCCMPHrr,
     I_FCCMPSrr,
     I_FCMPDri,
     I_FCMPDrr,
+    I_FCMPHri,
+    I_FCMPHrr,
     I_FCMPSri,
     I_FCMPSrr,
     I_FCSELDrrr,
+    I_FCSELHrrr,
     I_FCSELSrrr,
     I_MADDXrrr,
     I_SBCSXr,
@@ -127,7 +131,7 @@ from .matchers import (
     _shift_count,
     _shifted,
     _width,
-    data_bits,
+    float_letter,
     is_float_value,
 )
 from .overflow import OVERFLOW_BIT
@@ -203,6 +207,12 @@ _CONDITIONS = {
 }
 
 
+# FCMP, FCMP with zero, FCCMP and FCSEL per H, S or D.
+_FCMP = {"H": I_FCMPHrr, "S": I_FCMPSrr, "D": I_FCMPDrr}
+_FCMP_ZERO = {"H": I_FCMPHri, "S": I_FCMPSri, "D": I_FCMPDri}
+_FCCMP = {"H": I_FCCMPHrr, "S": I_FCCMPSrr, "D": I_FCCMPDrr}
+_FCSEL = {"H": I_FCSELHrrr, "S": I_FCSELSrrr, "D": I_FCSELDrrr}
+
 # Per float predicate, the condition after FCMP: MI and LS hold for less
 # and less or equal only when ordered, LT and LE also when unordered. ONE
 # and UEQ read the flags after FCCMP (`_fcmp()`).
@@ -251,14 +261,14 @@ def _fcmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     lhs, rhs = g.data_inputs(op)
     if g.float_constant_bits(lhs) == 0 and g.float_constant_bits(rhs) != 0:
         lhs, rhs, pred = rhs, lhs, _FLOAT_SWAPPED.get(pred, pred)
-    double = data_bits(lhs) == 64
+    letter = float_letter(lhs)
     if g.float_constant_bits(rhs) == 0:
-        flags = _flag_instruction(ctx, I_FCMPDri if double else I_FCMPSri, (lhs,))
+        flags = _flag_instruction(ctx, _FCMP_ZERO[letter], (lhs,))
     else:
-        name = I_FCMPDrr if double else I_FCMPSrr
+        name = _FCMP[letter]
         flags = _flag_instruction(ctx, name, (lhs, rhs))
     if pred in (Predicate.ONE, Predicate.UEQ):
-        name = I_FCCMPDrr if double else I_FCCMPSrr
+        name = _FCCMP[letter]
         flags = _flag_instruction(ctx, name, (lhs, rhs, flags), nzcv=_Z_FLAG, cond=_VC)
     return flags, _FLOAT_CONDITIONS[pred]
 
@@ -548,7 +558,7 @@ def _compare_link(
         pred = second.props(CompareProperties).pred
         result = _FLOAT_CONDITIONS[pred]
         lhs, rhs = g.data_inputs(second)
-        name = I_FCCMPDrr if data_bits(lhs) == 64 else I_FCCMPSrr
+        name = _FCCMP[float_letter(lhs)]
         fallback = _TRUE_FLAGS[result if either else result ^ 1]
         flags = _flag_instruction(
             ctx, name, (lhs, rhs, flags), nzcv=fallback, cond=cond ^ either
@@ -757,7 +767,7 @@ def _select(ctx: Context, op: Operation) -> Value:
         # FCSEL of S or D on the flags of the condition, as llc's.
         test, lhs, rhs = g.data_inputs(op)
         flags, cond = _condition(ctx, test, op.block)
-        name = I_FCSELSrrr if data_bits(lhs) == 32 else I_FCSELDrrr
+        name = _FCSEL[float_letter(lhs)]
         return _instruction(ctx, name, lhs, rhs, flags, cond=cond)
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair

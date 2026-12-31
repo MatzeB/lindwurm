@@ -1,14 +1,16 @@
-"""Selection of float and double values for AArch64: constants, the bit
-casts between S or D and W or X registers, arithmetic and conversions.
+"""Selection of half, float and double values for AArch64: constants, the
+bit casts between H, S or D and W or X registers, arithmetic and
+conversions.
 
-A float lives in an FPR32 value, a double in an FPR64 one (S and D of the
-V registers). A constant is made as llc makes it (isFPImmLegal): +0.0 by
-MOVI D or from WZR, the 256 values of the FMOV immediate by FMOV, any other
-with at most two integer moves into W or X and an FMOV from there. The
-rest are loads from the function's constant pool, which scalar
-legalization makes (`float_immediate()`, isel/pool_entries.py). A plain
-store of a constant stores its bits from a general register instead
-(`R_STORE_FLOAT_BITS`).
+A half lives in an FPR16 value, a float in an FPR32, a double in an FPR64
+one (H, S and D of the V registers); each instruction is named by that
+width (`_named()`), and half needs FP16 (doc/aarch64_float.md, "Half"). A
+constant is made as llc makes it (isFPImmLegal): +0.0 by MOVI D or from
+WZR, the 256 values of the FMOV immediate by FMOV, any other with at most
+two integer moves into W or X and an FMOV from there. The rest are loads
+from the function's constant pool, which scalar legalization makes
+(`float_immediate()`, isel/pool_entries.py). A plain store of a constant
+stores its bits from a general register instead (`R_STORE_FLOAT_BITS`).
 
 Arithmetic is one instruction per operation: FADD, FSUB, FMUL, FDIV, FNEG,
 FABS and FSQRT, and so are the roundings, minimum and maximum
@@ -36,7 +38,7 @@ from __future__ import annotations
 from ir.ir import Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import matchers as g
-from isel.contraction import R_FORM_FMA, R_NEGATE_FUSED, contract_sum_rule
+from isel.contraction import R_FORM_FMA_HALF, R_NEGATE_FUSED, contract_sum_rule
 from isel.fma_negation import fold_fma_negations
 from isel.generic_build import build_iconst, function_of
 from isel.generic_ext_ops import I_FMA, FMAProperties
@@ -62,7 +64,7 @@ from isel.generic_ops import (
 from isel.generic_rewrite import GenericRewriteContext
 from isel.legalize import ScalarLegalizationContext
 from isel.rewrite import RewriteRule
-from llvm_ir.types import IntegerType, Type, typ_double, typ_float
+from llvm_ir.types import IntegerType, Type, typ_double, typ_float, typ_half
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mioperation import MIOperationName
 
@@ -72,54 +74,31 @@ from ..gen.instructions import (
     I_MOVID,
     I_CSELWr,
     I_CSELXr,
-    I_FABSDr,
-    I_FABSSr,
-    I_FADDDrr,
-    I_FADDSrr,
+    I_FCVTDHr,
     I_FCVTDSr,
+    I_FCVTHDr,
+    I_FCVTHSr,
     I_FCVTSDr,
-    I_FDIVDrr,
-    I_FDIVSrr,
-    I_FMADDDrrr,
-    I_FMADDSrrr,
-    I_FMOVDi,
+    I_FCVTSHr,
     I_FMOVDXr,
-    I_FMOVSi,
+    I_FMOVHWr,
     I_FMOVSWr,
+    I_FMOVWHr,
     I_FMOVWSr,
     I_FMOVXDr,
-    I_FMSUBDrrr,
-    I_FMSUBSrrr,
-    I_FMULDrr,
-    I_FMULSrr,
-    I_FNEGDr,
-    I_FNEGSr,
-    I_FNMADDDrrr,
-    I_FNMADDSrrr,
-    I_FNMSUBDrrr,
-    I_FNMSUBSrrr,
-    I_FNMULDrr,
-    I_FNMULSrr,
-    I_FRINTXDr,
-    I_FRINTXSr,
-    I_FSQRTDr,
-    I_FSQRTSr,
-    I_FSUBDrr,
-    I_FSUBSrr,
     I_SUBSWrs,
     I_SUBSXrs,
 )
 from ..operands import encode_fp_immediate
 from .context import Context, _compare_imm, _extend, _flags, _instruction, _materialize
-from .matchers import _bits, _width, data_bits, is_float_value
+from .matchers import _bits, _width, data_bits, float_letter, is_float_value
 
 
 def float_immediate(typ: Type, bits: int) -> bool:
-    """Whether selection makes the float or double constant with these bits
-    without a load: at most two integer moves before an FMOV."""
-    if typ is typ_float:
+    """Whether selection makes the half, float or double constant with
+    these bits without a load: at most two integer moves before an FMOV."""
+    if typ is not typ_double:
         return True
-    assert typ is typ_double
     return (
         bits == 0
         or encode_fp_immediate(bits, 64) is not None
@@ -174,11 +153,22 @@ R_FLOAT_UNDEFINED = RewriteRule(
 )
 
 
+def _named(stem: str, value: Value, form: str = "") -> MIOperationName:
+    """The instruction `stem` of the width of `value`: FADDSrr for stem
+    FADD, a float and form rr."""
+    return getattr(instructions, f"I_{stem}{float_letter(value)}{form}")
+
+
 def float_zero(ctx: Context, value: Value) -> Value:
     """+0.0 of the type of `value`, also for an arbitrary one."""
     if data_bits(value) == 64:
         return _instruction(ctx, I_MOVID, imm8=0)
-    return _instruction(ctx, I_FMOVWSr, None)
+    return _instruction(ctx, _FROM_GENERAL[data_bits(value)], None)
+
+
+# FMOV into an H, S or D register from a W or X one, and back.
+_FROM_GENERAL = {16: I_FMOVWHr, 32: I_FMOVWSr, 64: I_FMOVXDr}
+_TO_GENERAL = {16: I_FMOVHWr, 32: I_FMOVSWr, 64: I_FMOVDXr}
 
 
 def float_constant(ctx: Context, op: Operation) -> Value:
@@ -189,19 +179,17 @@ def float_constant(ctx: Context, op: Operation) -> Value:
         return float_zero(ctx, value)
     imm = encode_fp_immediate(bits, width)
     if imm is not None:
-        return _instruction(ctx, I_FMOVSi if width == 32 else I_FMOVDi, imm=imm)
-    word = _materialize(ctx, bits, width)
-    return _instruction(ctx, I_FMOVWSr if width == 32 else I_FMOVXDr, word)
+        return _instruction(ctx, _named("FMOV", value, "i"), imm=imm)
+    word = _materialize(ctx, bits, max(width, 32))
+    return _instruction(ctx, _FROM_GENERAL[width], word)
 
 
 def float_bitcast(ctx: Context, op: Operation) -> Value:
-    """FMOV between an S or D register and a W or X one of the same size."""
+    """FMOV between an H, S or D register and a W or X one of the size."""
     (source,) = g.data_inputs(op)
-    if is_float_value(source):
-        name = I_FMOVSWr if data_bits(source) == 32 else I_FMOVDXr
-    else:
-        name = I_FMOVWSr if _bits(source) == 32 else I_FMOVXDr
-    return _instruction(ctx, name, source)
+    width = data_bits(source)
+    table = _TO_GENERAL if is_float_value(source) else _FROM_GENERAL
+    return _instruction(ctx, table[width], source)
 
 
 def is_float_bitcast(op: Operation) -> bool:
@@ -223,44 +211,37 @@ def _fold_negations(_ctx: GenericRewriteContext, op: Operation) -> bool:
 
 # Before type legalization; `fneg` stays itself until selection.
 FLOAT_REWRITES = (
-    R_FORM_FMA,
+    R_FORM_FMA_HALF,
     RewriteRule(_fold_negations, operations=(I_FMA,)),
     R_NEGATE_FUSED,
     # llc fuses every contractable sum on AArch64, loops included.
-    contract_sum_rule(None),
+    contract_sum_rule(None, scalar_half=True),
 )
 
-# Per operation, the S and the D form.
-_BINARY: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
-    I_FAdd: (I_FADDSrr, I_FADDDrr),
-    I_FSub: (I_FSUBSrr, I_FSUBDrr),
-    I_FMul: (I_FMULSrr, I_FMULDrr),
-    I_FDiv: (I_FDIVSrr, I_FDIVDrr),
+# Per operation, the stem of its instruction.
+_BINARY: dict[OperationName, str] = {
+    I_FAdd: "FADD",
+    I_FSub: "FSUB",
+    I_FMul: "FMUL",
+    I_FDiv: "FDIV",
 }
 
 # Per negated product and negated addend: Ra + Rn * Rm, Ra - Rn * Rm,
 # -Ra - Rn * Rm and -Ra + Rn * Rm.
-_FUSED: dict[tuple[bool, bool], tuple[MIOperationName, MIOperationName]] = {
-    (False, False): (I_FMADDSrrr, I_FMADDDrrr),
-    (True, False): (I_FMSUBSrrr, I_FMSUBDrrr),
-    (True, True): (I_FNMADDSrrr, I_FNMADDDrrr),
-    (False, True): (I_FNMSUBSrrr, I_FNMSUBDrrr),
+_FUSED: dict[tuple[bool, bool], str] = {
+    (False, False): "FMADD",
+    (True, False): "FMSUB",
+    (True, True): "FNMADD",
+    (False, True): "FNMSUB",
 }
 
 
-def _float_forms(stem: str, form: str) -> tuple[MIOperationName, MIOperationName]:
-    return (
-        getattr(instructions, f"I_{stem}S{form}"),
-        getattr(instructions, f"I_{stem}D{form}"),
-    )
-
-
-# The instructions of float and double per intrinsic, and its operand count.
-_INTRINSICS: dict[str, tuple[MIOperationName, MIOperationName, int]] = {
-    "fabs": (I_FABSSr, I_FABSDr, 1),
-    "sqrt": (I_FSQRTSr, I_FSQRTDr, 1),
+# The stem and form of the instruction per intrinsic, and its operand count.
+_INTRINSICS: dict[str, tuple[str, str, int]] = {
+    "fabs": ("FABS", "r", 1),
+    "sqrt": ("FSQRT", "r", 1),
     **{
-        stem: (*_float_forms(f"FRINT{mode}", "r"), 1)
+        stem: (f"FRINT{mode}", "r", 1)
         for stem, mode in (
             ("floor", "M"),
             ("ceil", "P"),
@@ -272,7 +253,7 @@ _INTRINSICS: dict[str, tuple[MIOperationName, MIOperationName, int]] = {
         )
     },
     **{
-        stem: (*_float_forms(op, "rr"), 2)
+        stem: (op, "rr", 2)
         for stem, op in (
             ("minnum", "FMINNM"),
             ("maxnum", "FMAXNM"),
@@ -281,33 +262,29 @@ _INTRINSICS: dict[str, tuple[MIOperationName, MIOperationName, int]] = {
         )
     },
 }
-
-
-def _double(value: Value) -> int:
-    return int(data_bits(value) == 64)
+_FLOAT_SUFFIXES = {"f16": typ_half, "f32": typ_float, "f64": typ_double}
 
 
 def float_binary(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
-    return _instruction(ctx, _BINARY[op.name][_double(op.results[0])], lhs, rhs)
+    return _instruction(ctx, _named(_BINARY[op.name], op.results[0], "rr"), lhs, rhs)
 
 
 def float_negate(ctx: Context, op: Operation) -> Value:
     """FNEG, or FNMUL of a product only the negation reads: it negates the
     rounded product, as `fneg` does."""
     (value,) = g.data_inputs(op)
-    double = _double(value)
     if g.matches(value, I_FMul) and len(value.uses) == 1:
         lhs, rhs = g.data_inputs(g.operation(value))
-        return _instruction(ctx, (I_FNMULSrr, I_FNMULDrr)[double], lhs, rhs)
-    return _instruction(ctx, (I_FNEGSr, I_FNEGDr)[double], value)
+        return _instruction(ctx, _named("FNMUL", value, "rr"), lhs, rhs)
+    return _instruction(ctx, _named("FNEG", value, "r"), value)
 
 
 def float_fused(ctx: Context, op: Operation) -> Value:
     a, b, c = g.data_inputs(op)
     props = op.props(FMAProperties)
-    names = _FUSED[props.negate_product, props.negate_addend]
-    return _instruction(ctx, names[_double(op.results[0])], a, b, c)
+    stem = _FUSED[props.negate_product, props.negate_addend]
+    return _instruction(ctx, _named(stem, op.results[0], "rrr"), a, b, c)
 
 
 def float_intrinsic(op: Operation) -> MIOperationName | None:
@@ -327,39 +304,37 @@ def float_intrinsic(op: Operation) -> MIOperationName | None:
         len(parts) != 3
         or parts[0] != "llvm"
         or parts[1] not in _INTRINSICS
-        or parts[2] not in ("f32", "f64")
+        or parts[2] not in _FLOAT_SUFFIXES
         or props.bundles
         or len(args) != _INTRINSICS[parts[1]][2]
         or not all(map(is_float_value, args))
+        or props.function_type.return_type is not _FLOAT_SUFFIXES[parts[2]]
     ):
         return None
-    typ = props.function_type.return_type
-    if typ is not (typ_float if parts[2] == "f32" else typ_double):
-        return None
-    single, double, _ = _INTRINSICS[parts[1]]
-    return double if parts[2] == "f64" else single
+    stem, form, _ = _INTRINSICS[parts[1]]
+    return _named(stem, args[0], form)
 
 
-# Per signedness, register width and float width (`_converting()`).
-_TO_FLOAT = {
-    (signed, width, double): getattr(
-        instructions,
-        f"I_{'S' if signed else 'U'}CVTFU{'X' if width == 64 else 'W'}"
-        f"{'D' if double else 'S'}ri",
-    )
-    for signed in (False, True)
-    for width in (32, 64)
-    for double in (False, True)
-}
-_TO_INTEGER = {
-    (signed, width, double): getattr(
-        instructions,
-        f"I_FCVTZ{'S' if signed else 'U'}U{'X' if width == 64 else 'W'}"
-        f"{'D' if double else 'S'}r",
-    )
-    for signed in (False, True)
-    for width in (32, 64)
-    for double in (False, True)
+def _to_float(signed: bool, width: int, result: Value) -> MIOperationName:
+    """SCVTF or UCVTF from a W or X register."""
+    prefix = "S" if signed else "U"
+    return _named(f"{prefix}CVTFU{'X' if width == 64 else 'W'}", result, "ri")
+
+
+def _to_integer(signed: bool, width: int, source: Value) -> MIOperationName:
+    """FCVTZS or FCVTZU into a W or X register."""
+    prefix = "FCVTZS" if signed else "FCVTZU"
+    return _named(f"{prefix}U{'X' if width == 64 else 'W'}", source, "r")
+
+
+# FCVT per width of the source and of the result.
+_FCVT = {
+    (16, 32): I_FCVTSHr,
+    (16, 64): I_FCVTDHr,
+    (32, 64): I_FCVTDSr,
+    (32, 16): I_FCVTHSr,
+    (64, 16): I_FCVTHDr,
+    (64, 32): I_FCVTSDr,
 }
 _LT = 11
 _GT = 12
@@ -370,20 +345,18 @@ def float_conversion(ctx: Context, op: Operation) -> Value:
     """fpext, fptrunc and the conversions between integers and floats."""
     (source,) = g.data_inputs(op)
     result = op.results[0]
-    if op.name is I_FPExt:
-        return _instruction(ctx, I_FCVTDSr, source)
-    if op.name is I_FPTrunc:
-        return _instruction(ctx, I_FCVTSDr, source)
+    if op.name in (I_FPExt, I_FPTrunc):
+        name = _FCVT[data_bits(source), data_bits(result)]
+        return _instruction(ctx, name, source)
     if op.name in (I_SIToFP, I_UIToFP):
         signed = op.name is I_SIToFP
         width = _width(source)
         if _bits(source) < width:
             source = _extend(ctx, source, _bits(source), width, signed)
-        name = _TO_FLOAT[signed, width, data_bits(result) == 64]
-        return _instruction(ctx, name, source)
+        return _instruction(ctx, _to_float(signed, width, result), source)
     # A narrower unsigned result fits the signed range of its register.
     signed = op.name is I_FPToSI or _bits(result) < _width(result)
-    name = _TO_INTEGER[signed, _width(result), data_bits(source) == 64]
+    name = _to_integer(signed, _width(result), source)
     return _instruction(ctx, name, source)
 
 
@@ -435,16 +408,12 @@ def float_rounding_conversion(ctx: Context, op: Operation) -> Value:
     llc. Out of range, the result is unspecified, and saturation is one."""
     kind = rounding_conversion(op)
     (source,) = g.call_arguments(op)
-    double = data_bits(source) == 64
     width = _width(op.results[0])
     if kind == "lround":
-        name = getattr(
-            instructions,
-            f"I_FCVTASU{'X' if width == 64 else 'W'}{'D' if double else 'S'}r",
-        )
+        name = _named(f"FCVTASU{'X' if width == 64 else 'W'}", source, "r")
         return _instruction(ctx, name, source)
-    rounded = _instruction(ctx, (I_FRINTXSr, I_FRINTXDr)[double], source)
-    return _instruction(ctx, _TO_INTEGER[True, width, double], rounded)
+    rounded = _instruction(ctx, _named("FRINTX", source, "r"), source)
+    return _instruction(ctx, _to_integer(True, width, source), rounded)
 
 
 def float_saturating(ctx: Context, op: Operation) -> Value:
@@ -454,8 +423,7 @@ def float_saturating(ctx: Context, op: Operation) -> Value:
     result = op.results[0]
     width = _width(result)
     bits = _bits(result)
-    name = _TO_INTEGER[signed, width, data_bits(source) == 64]
-    value = _instruction(ctx, name, source)
+    value = _instruction(ctx, _to_integer(signed, width, source), source)
     if bits == width:
         return value
     csel = I_CSELXr if width == 64 else I_CSELWr

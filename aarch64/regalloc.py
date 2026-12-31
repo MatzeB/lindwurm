@@ -137,7 +137,7 @@ def _copy(before: Operation, value: Value, cls: RegisterClass | None) -> Value:
 
 
 def _transfer(op: Operation) -> Transfer | None:
-    if op.name in (i.I_FMOVSr, i.I_FMOVDr) or (
+    if op.name in (i.I_FMOVHr, i.I_FMOVSr, i.I_FMOVDr) or (
         op.name is i.I_ORRv16i8 and op.operands[0].value is op.operands[1].value
     ):
         return Move(((0, 0),))

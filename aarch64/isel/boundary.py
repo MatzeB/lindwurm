@@ -83,6 +83,7 @@ from llvm_ir.types import (
     Type,
     typ_double,
     typ_float,
+    typ_half,
     typ_void,
 )
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
@@ -121,14 +122,14 @@ def _scalar(typ: Type) -> bool:
 
 
 def is_float_part(typ: Type) -> bool:
-    """Whether `typ` is passed in an S or D register: half, bfloat, fp128
-    and vectors are not yet."""
-    return typ is typ_float or typ is typ_double
+    """Whether `typ` is passed in an H, S or D register: bfloat, fp128 and
+    vectors are not yet."""
+    return typ is typ_half or typ is typ_float or typ is typ_double
 
 
 def float_bits(typ: Type) -> int:
-    """32 for float, 64 for double."""
-    return 32 if typ is typ_float else 64
+    """16 for half, 32 for float, 64 for double."""
+    return 16 if typ is typ_half else 32 if typ is typ_float else 64
 
 
 def _leaves(typ: Type) -> list[Type]:

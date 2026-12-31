@@ -34,7 +34,7 @@ from isel.generic_ops import (
 from isel.simplify.predicates import swapped
 from llvm_ir.gep import signed_index
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, typ_double, typ_float
+from llvm_ir.types import IntegerType, typ_double, typ_float, typ_half
 from mir.registers import RegisterClass
 
 from ..gen import registers as r
@@ -70,8 +70,8 @@ def _width(value: Value) -> int:
 
 
 def is_float_value(value: Value) -> bool:
-    """Whether `value` is a float or double, which lives in an S or D
-    register."""
+    """Whether `value` is a half, float or double, which lives in an H, S
+    or D register."""
     typ = value.type
     if isinstance(typ, LLVMValueType):
         typ = typ.llvm_type
@@ -79,19 +79,28 @@ def is_float_value(value: Value) -> bool:
         typ = typ.source_type
     else:
         return False
-    return typ is typ_float or typ is typ_double
+    return typ in _FLOAT_BITS
+
+
+_FLOAT_BITS = {typ_half: 16, typ_float: 32, typ_double: 64}
+_FLOAT_CLASSES = {16: r.CLS_FPR16, 32: r.CLS_FPR32, 64: r.CLS_FPR64}
 
 
 def float_class(value: Value) -> RegisterClass:
-    """The class of a float (FPR32) or double (FPR64) value."""
-    return r.CLS_FPR32 if g.value_type(value) is typ_float else r.CLS_FPR64
+    """The class of a half (FPR16), float (FPR32) or double (FPR64)."""
+    return _FLOAT_CLASSES[data_bits(value)]
 
 
 def data_bits(value: Value) -> int:
-    """The bits of a float, double, integer or pointer value."""
+    """The bits of a half, float, double, integer or pointer value."""
     if is_float_value(value):
-        return 32 if g.value_type(value) is typ_float else 64
+        return _FLOAT_BITS[g.value_type(value)]
     return _bits(value)
+
+
+def float_letter(value: Value) -> str:
+    """H, S or D, as LLVM's instruction names spell the width of a float."""
+    return "HSD"[data_bits(value).bit_length() - 5]
 
 
 _SHIFT_CODE: dict[OperationName, int] = {I_LShr: 64, I_AShr: 128}

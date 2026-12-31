@@ -165,6 +165,7 @@ def _stack_access(
 
 
 STACK_LOAD, STACK_STORE = _stack_access("", r.CLS_GPR64)
+STACK_LOAD_H, STACK_STORE_H = _stack_access("_h", r.CLS_FPR16)
 STACK_LOAD_S, STACK_STORE_S = _stack_access("_s", r.CLS_FPR32)
 STACK_LOAD_D, STACK_STORE_D = _stack_access("_d", r.CLS_FPR64)
 STACK_LOAD_Q, STACK_STORE_Q = _stack_access("_q", r.CLS_FPR128)

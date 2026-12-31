@@ -6,11 +6,13 @@
 of `float` or `double`, scalar or vector, by `I_FMA` where it and an `fmul`
 it reads both carry `contract`: the product's rounding goes. Its arguments
 are the latencies of the CPU, if loops matter, and the target's operations
-that a negation may be lowered to already.
+that a negation may be lowered to already; with `scalar_half` a scalar
+`half` fuses too, for a target with its fused operations.
 `R_NEGATE_FUSED` takes the sign off the result of a fused operation. A
 target with fused multiply-adds lists both; the types must be legal by then.
 `R_FORM_FMA` makes `I_FMA` of `llvm.fma` and `llvm.fmuladd` of `float` and
-`double`, scalar or vector, for a target that computes them in one rounding.
+`double`, scalar or vector, for a target that computes them in one rounding;
+`R_FORM_FMA_HALF` also of a scalar `half`.
 
 ## Which products are taken
 
@@ -82,17 +84,22 @@ from llvm_ir.instructions import (
     FLAG_NSZ,
     FLAG_REASSOC,
 )
-from llvm_ir.types import VectorType, typ_double, typ_float
+from llvm_ir.types import Type, VectorType, typ_double, typ_float, typ_half
 
 
 def _flags(operation: Operation) -> int:
     return operation.props(BinOpProperties).flags
 
 
-def _has_fused_type(operation: Operation) -> bool:
-    typ = g.value_type(operation.results[0])
+def _fused_type(typ: Type, scalar_half: bool) -> bool:
+    """Whether a fused operation of `typ` is to be formed: float or double,
+    scalar or vector, and a scalar half with `scalar_half`."""
     element = typ.element_type if isinstance(typ, VectorType) else typ
-    return element is typ_float or element is typ_double
+    return (
+        element is typ_float
+        or element is typ_double
+        or (scalar_half and typ is typ_half)
+    )
 
 
 def _is_contractable(operation: Operation | None, *names: OperationName) -> bool:
@@ -110,6 +117,7 @@ class _Target:
 
     negations: tuple[OperationName, ...]
     latencies: FloatLatencies | None
+    scalar_half: bool = False
 
 
 def _slows_recurrence(
@@ -206,7 +214,9 @@ def _discard(value: Value, negations: tuple[OperationName, ...]) -> None:
 def _contract_sum(
     ctx: GenericRewriteContext, total: Operation, target: _Target
 ) -> bool:
-    if not _flags(total) & FLAG_CONTRACT or not _has_fused_type(total):
+    if not _flags(total) & FLAG_CONTRACT or not _fused_type(
+        g.value_type(total.results[0]), target.scalar_half
+    ):
         return False
     left, right = (operand.value for operand in total.operands)
     if left is right:
@@ -348,9 +358,11 @@ def _negate_fused(_ctx: RewriteContext, negation: Operation) -> bool:
 
 
 def contract_sum_rule(
-    latencies: FloatLatencies | None, *lowered_negations: OperationName
+    latencies: FloatLatencies | None,
+    *lowered_negations: OperationName,
+    scalar_half: bool = False,
 ) -> RewriteRule[GenericRewriteContext]:
-    target = _Target((ops.I_FNeg, *lowered_negations), latencies)
+    target = _Target((ops.I_FNeg, *lowered_negations), latencies, scalar_half)
     return RewriteRule(
         partial(_contract_sum, target=target),
         operations=(ops.I_FAdd, ops.I_FSub),
@@ -360,18 +372,20 @@ def contract_sum_rule(
 R_NEGATE_FUSED = RewriteRule(_negate_fused, operations=(ops.I_FNeg,))
 
 
-def _form_native_fma(_ctx: RewriteContext, operation: Operation) -> bool:
+def _form_native_fma(
+    _ctx: RewriteContext, operation: Operation, scalar_half: bool = False
+) -> bool:
     """`llvm.fma` and `llvm.fmuladd` of `float` or `double`, scalar or
-    vector, as `I_FMA`."""
+    vector, and with `scalar_half` of a scalar `half`, as `I_FMA`."""
     call = g.call_properties(operation)
     if call.bundles:
         return False
     signature = call.function_type
     typ = signature.return_type
     lane_type = typ.element_type if isinstance(typ, VectorType) else typ
-    if lane_type not in (typ_float, typ_double):
+    if not _fused_type(typ, scalar_half):
         return False
-    width = 32 if lane_type is typ_float else 64
+    width = {typ_half: 16, typ_float: 32, typ_double: 64}[lane_type]
     vector = f"v{typ.num_elements}" if isinstance(typ, VectorType) else ""
     name = callee_name(operation)
     if name.rsplit(".", 1)[-1] != f"{vector}f{width}":
@@ -399,5 +413,10 @@ def _form_native_fma(_ctx: RewriteContext, operation: Operation) -> bool:
 R_FORM_FMA = RewriteRule(
     _form_native_fma,
     callees=("llvm.fmuladd.f32", "llvm.fmuladd.f64"),
+    callee_prefixes=("llvm.fma.", "llvm.fmuladd.v"),
+)
+R_FORM_FMA_HALF = RewriteRule(
+    partial(_form_native_fma, scalar_half=True),
+    callees=("llvm.fmuladd.f16", "llvm.fmuladd.f32", "llvm.fmuladd.f64"),
     callee_prefixes=("llvm.fma.", "llvm.fmuladd.v"),
 )
