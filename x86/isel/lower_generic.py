@@ -120,9 +120,17 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.runtime_calls import (
+    I128_CONVERSIONS,
     I128_DIVISION,
+    LIBM_FUNCTIONS,
+    RUNTIME_FUNCTIONS,
     build_runtime_call,
+    libm_intrinsic,
+    lower_frem,
+    lower_i128_conversion,
     lower_i128_division,
+    lower_libm_call,
+    lower_runtime_function,
     reads_no_order,
 )
 from isel.sum_trees import balance_sums
@@ -167,7 +175,7 @@ from llvm_ir.types import (
     typ_float,
     typ_x86_fp80,
 )
-from mir.arbitrary import arbitrary_state, is_arbitrary
+from mir.arbitrary import is_arbitrary
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -207,35 +215,6 @@ from x86.isel.vector import vector_register_bits
 from x86.isel.word_rewrites import R_TRUNCATED_FIELD, R_WIDEN_MASKED_RMW
 from x86.policy import X86Policy
 
-_LIBM = frozenset(
-    (
-        "acos",
-        "asin",
-        "atan",
-        "atan2",
-        "ceil",
-        "cos",
-        "cosh",
-        "exp",
-        "exp10",
-        "exp2",
-        "floor",
-        "log",
-        "log10",
-        "log2",
-        "nearbyint",
-        "pow",
-        "rint",
-        "round",
-        "roundeven",
-        "sin",
-        "sinh",
-        "tan",
-        "tanh",
-        "trunc",
-    )
-)
-
 
 def _lower_memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.memcpy`, `llvm.memmove` and `llvm.memset` as calls of the C
@@ -271,84 +250,35 @@ def _lower_libm_call(
 ) -> bool:
     """A scalar floating-point intrinsic as a call of the C library's
     function, except the roundings SSE4.1 selects and the `fma` FMA3 does."""
-    if g.call_properties(operation).bundles:
+    found = libm_intrinsic(operation)
+    if found is None:
         return False
-    name = callee_name(operation)
-    parts = name.split(".")
-    if len(parts) != 3:
-        return False
-    rounding = parts[1] in ROUNDING_IMMEDIATES
-    if rounding and parts[2] != "f80" and X86Feature.FeatureSSE41 in policy.features:
+    function, typ = found
+    if (
+        function in ROUNDING_IMMEDIATES
+        and typ is not typ_x86_fp80
+        and X86Feature.FeatureSSE41 in policy.features
+    ):
         # `roundss`/`roundsd` (`_rounding_intrinsic()` in x86/isel).
         return False
-    if not (
-        parts[1] in _LIBM
-        or (
-            # fma rounds once: without FMA3, fma(), fmaf() or fmal(),
-            # never a product and a sum.
-            parts[1] == "fma"
-            and (parts[2] == "f80" or X86Feature.FeatureFMA not in policy.features)
-        )
-    ) or parts[2] not in ("f32", "f64", "f80"):
-        return False
-    typ = {"f32": typ_float, "f64": typ_double, "f80": typ_x86_fp80}[parts[2]]
-    arguments = g.call_arguments(operation)
+    # fma rounds once: without FMA3, fma(), fmaf() or fmal(), never a
+    # product and a sum.
     if (
-        g.call_properties(operation).function_type.return_type is not typ
-        or len(arguments)
-        != (3 if parts[1] == "fma" else 2 if parts[1] in ("atan2", "pow") else 1)
-        or any(g.value_type(arg) is not typ for arg in arguments)
+        function == "fma"
+        and typ is not typ_x86_fp80
+        and X86Feature.FeatureFMA in policy.features
     ):
-        raise ValueError(f"Invalid floating-point intrinsic {name}")
-    call = build_runtime_call(
-        operation.block,
-        parts[1] + ("f" if typ is typ_float else "l" if typ is typ_x86_fp80 else ""),
-        typ,
-        tuple(arguments),
-        # It keeps the state of the intrinsic it stands for.
-        unordered=reads_no_order(operation),
-    )
-    replace_call(operation, call)
+        return False
+    lower_libm_call(operation, function, typ)
     return True
-
-
-# Intrinsics called by another name or with other arguments than `_LIBM`'s.
-_RUNTIME_FUNCTIONS: dict[str, tuple[str, tuple[Type, ...]]] = {
-    "llvm.ldexp.f32.i32": ("ldexpf", (typ_float, IntegerType(32))),
-    "llvm.ldexp.f64.i32": ("ldexp", (typ_double, IntegerType(32))),
-    "llvm.ldexp.f80.i32": ("ldexpl", (typ_x86_fp80, IntegerType(32))),
-    "llvm.powi.f32.i32": ("__powisf2", (typ_float, IntegerType(32))),
-    "llvm.powi.f64.i32": ("__powidf2", (typ_double, IntegerType(32))),
-    "llvm.powi.f80.i32": ("__powixf2", (typ_x86_fp80, IntegerType(32))),
-    "llvm.maxnum.f80": ("fmaxl", (typ_x86_fp80, typ_x86_fp80)),
-    "llvm.minnum.f80": ("fminl", (typ_x86_fp80, typ_x86_fp80)),
-}
 
 
 def _lower_runtime_function(_ctx: RewriteContext, operation: Operation) -> bool:
-    """The calls of `_RUNTIME_FUNCTIONS`, whose result has the type of the
-    first argument: `ldexp`, `fmaxl` and `fminl` of the C library and the
-    `powi` functions of compiler-rt and libgcc."""
-    if g.call_properties(operation).bundles:
-        return False
-    name = callee_name(operation)
-    function, types = _RUNTIME_FUNCTIONS[name]
-    arguments = tuple(g.call_arguments(operation))
-    if tuple(map(g.value_type, arguments)) != types:
-        raise ValueError(f"Invalid floating-point intrinsic {name}")
-    call = build_runtime_call(
-        operation.block,
-        function,
-        types[0],
-        arguments,
-        unordered=reads_no_order(operation),
-    )
-    replace_call(operation, call)
-    return True
+    return lower_runtime_function(operation) is not None
 
 
 R_LOWER_RUNTIME_FUNCTION = RewriteRule(
-    _lower_runtime_function, callees=tuple(_RUNTIME_FUNCTIONS)
+    _lower_runtime_function, callees=tuple(RUNTIME_FUNCTIONS)
 )
 
 
@@ -774,45 +704,16 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
     safe divisions and real state for potentially trapping ones. Pure
     conversions use an arbitrary state like frem.
     """
-    name = operation.name
-    if name in I128_DIVISION:
+    if operation.name in I128_DIVISION:
         return lower_i128_division(operation) is not None
-    typ = g.value_type(operation.results[0])
-    arguments = tuple(g.data_inputs(operation))
-    wide = IntegerType(128)
-    to_float = name in (ops.I_SIToFP, ops.I_UIToFP)
-    source_type = g.value_type(arguments[0])
-    float_type = typ if to_float else source_type
-    if (source_type if to_float else typ) != wide or float_type not in (
-        typ_float,
-        typ_double,
-        typ_x86_fp80,
-    ):
-        return False
-    suffix = (
-        "sf" if float_type is typ_float else "df" if float_type is typ_double else "xf"
-    )
-    if to_float:
-        prefix = "float" if name is ops.I_SIToFP else "floatun"
-        helper = f"__{prefix}ti{suffix}"
-    else:
-        prefix = "fix" if name is ops.I_FPToSI else "fixuns"
-        helper = f"__{prefix}{suffix}ti"
-    call = build_runtime_call(operation.block, helper, typ, arguments, unordered=True)
-    call.add_operand(arbitrary_state(ctx.function))
-    call.add_result(type_state)
-    replace_pure(operation, call)
-    return True
+    return lower_i128_conversion(ctx.function, operation) is not None
 
 
 R_LOWER_I128_RUNTIME = RewriteRule(
     _lower_i128_runtime,
     operations=(
         *I128_DIVISION,
-        ops.I_SIToFP,
-        ops.I_UIToFP,
-        ops.I_FPToSI,
-        ops.I_FPToUI,
+        *I128_CONVERSIONS,
     ),
 )
 
@@ -1039,27 +940,7 @@ R_WIDEN_OVERFLOW_ARITHMETIC = RewriteRule(
 
 
 def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
-    """A scalar `frem` calls libm's `fmod` (`fmodf` for float), which
-    computes the same remainder, truncated toward zero with the sign of the
-    dividend. Like LLVM's libcall from the entry chain, the call takes the
-    ARBITRARY state: `frem` is pure, and `fmod` at most sets `errno`, which
-    LLVM does not order either. Vector legalization has unrolled vector
-    `frem` into these; extended precision uses `fmodl`."""
-    function = ctx.function
-    typ = g.value_type(operation.results[0])
-    if typ not in (typ_float, typ_double, typ_x86_fp80):
-        return False
-    call = build_runtime_call(
-        operation.block,
-        "fmod" if typ is typ_double else "fmodl" if typ is typ_x86_fp80 else "fmodf",
-        typ,
-        (operation.operands[0].value, operation.operands[1].value),
-        unordered=True,
-    )
-    call.add_operand(arbitrary_state(function))
-    call.add_result(type_state)
-    replace_pure(operation, call)
-    return True
+    return lower_frem(ctx.function, operation) is not None
 
 
 R_LOWER_FREM = RewriteRule(_lower_frem, operations=(ops.I_FRem,))
@@ -1365,7 +1246,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         RewriteRule(
             partial(_lower_libm_call, policy=policy),
             callee_prefixes=(
-                *(f"llvm.{name}." for name in sorted(_LIBM)),
+                *(f"llvm.{name}." for name in sorted(LIBM_FUNCTIONS)),
                 "llvm.fma.",
             ),
         ),

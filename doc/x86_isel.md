@@ -1400,7 +1400,8 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | [R_SPLIT_ODD_MEMORY](isel.md#odd-width-integer-memory) | `I_Load`, `I_Store` | odd integer accesses |
 
 `_lower_libm_call` recognizes the intrinsics of libm's elementary functions and
-roundings (`_LIBM`). `_lower_runtime_function` calls `ldexp`, for
+roundings (`LIBM_FUNCTIONS` of isel/runtime_calls.py, which builds the calls
+of this paragraph for both targets). `_lower_runtime_function` calls `ldexp`, for
 extended precision `fmaxl` and `fminl` and, for an `llvm.powi` that was not
 multiplied out (doc/intrinsic_lowering.md), the runtime's `__powisf2`,
 `__powidf2` or `__powixf2`. The SSE4.1 rounding
