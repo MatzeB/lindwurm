@@ -286,6 +286,7 @@ All of it:
 | `cast.identity` | `bitcast`, `zext`, `sext`, `trunc X : T to T` is `X`; the equal-width extensions are not LLVM IR, but MIR may build them. |
 | `cast.cancel` | `cast2 (cast1 X : T to U) to T` is `X` for the pairs in the table of `_CANCELLING`: bitcast/bitcast, zext or sext/trunc, fpext/fptrunc, addrspacecast/addrspacecast, ptrtoint/inttoptr if the integer is at least as wide as the pointer, inttoptr/ptrtoint if the pointer is at least as wide as the integer, inttoptr/ptrtoaddr if its address (index) width is. |
 | `ext.trunc.nowrap` | `zext (trunc nuw X)` and `sext (trunc nsw X)` back to X's type are `X`. |
+| `ext.trunc.known` | The same without the flag when known bits show it would hold: X's bits above the narrow width known zero for `zext`, more sign bits than the width loses for `sext`. Beyond InstSimplify: LLVM's DAG removes the mask such a `zext` becomes through known bits (strength reduction's `zext (trunc (lshr X, 3))`). |
 | `ptrtoaddr.ptradd.roundtrip` | `ptrtoaddr (ptradd P, (sub X, (ptrtoint or ptrtoaddr P)))` to the index type is `X`; the ptradd is an `I_PtrAdd` or a GEP over `i8` with one index. |
 | `addrspacecast.nonnull.null` | `addrspacecast nonnull` of null in address space 0 is poison, unless the function has `null_pointer_is_valid`. |
 

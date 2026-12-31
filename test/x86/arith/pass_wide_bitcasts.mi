@@ -1284,24 +1284,23 @@ func @clear_mask_bit {
 //     %874:llvm<i64> = g.or %867, %873
 //     %875:llvm<i64> = g.iconst [63]
 //     %876:llvm<i64> = g.lshr %438, %875
-//     %877:llvm<i1> = g.trunc %876
-//     %878:llvm<i64> = g.zext %877
-//     %879:llvm<i64> = g.iconst [63]
-//     %880:llvm<i64> = g.shl %878, %879
-//     %881:llvm<i64> = g.or %874, %880
-//     %r:llvm<i128> = g.join_integers %437, %881
+//     %877:llvm<i64> = g.iconst [63]
+//     %878:llvm<i64> = g.shl %876, %877
+//     %879:llvm<i64> = g.or %874, %878
+//     %r:llvm<i128> = g.join_integers %437, %879
+//     %880:llvm<i1> = g.trunc %876
+//     %881:llvm<i64> = g.iconst [0]
 //     %882:llvm<i64> = g.iconst [0]
-//     %883:llvm<i64> = g.iconst [0]
-//     %884:llvm<i64> = g.iconst [63]
+//     %883:llvm<i64> = g.iconst [63]
+//     %884:llvm<i64> = g.iconst [0]
 //     %885:llvm<i64> = g.iconst [0]
-//     %886:llvm<i64> = g.iconst [0]
-//     %887:llvm<i64> = g.poison
-//     %888:llvm<i64> = g.iconst [63]
-//     %889:llvm<i64> = g.lshr %1, %888
-//     %890:llvm<i1> = g.trunc %889
+//     %886:llvm<i64> = g.poison
+//     %887:llvm<i64> = g.iconst [63]
+//     %888:llvm<i64> = g.lshr %1, %887
+//     %889:llvm<i1> = g.trunc %888
 //     g.return
 //     > ^exit %0, %r
-//   ^exit(%891:state, %892:llvm<i128>):
+//   ^exit(%890:state, %891:llvm<i128>):
 // }
 // ```
 func @constant_vector {
