@@ -37,7 +37,6 @@ func @funnel_left {
 // 	cmoveq	%rcx, %rdx
 // 	movl	%r8d, %ecx
 // 	shldq	%cl, %rax, %rsi
-// 	movl	%r8d, %ecx
 // 	shldq	%cl, %rdx, %rax
 // 	movq	%rsi, %rdx
 // 	retq
@@ -82,7 +81,6 @@ func @odd_funnel_right {
 // 	cmovneq	%rsi, %rdi
 // 	movl	%r8d, %ecx
 // 	shrdq	%cl, %rax, %r10
-// 	movl	%r8d, %ecx
 // 	shrdq	%cl, %rdi, %rax
 // 	movl	%eax, %edx
 // 	movq	%r10, %rax

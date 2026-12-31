@@ -21,8 +21,9 @@ A shared base/index LEA folds into nearby local memory users when its source
 registers keep their bits through the last address read.
 On slow-three-operand tunings, a LEA with a base, index and displacement
 can become a simpler LEA and an add when flags are dead.
-Repeated constants, vector zeroes and general register immediates, reuse a
-prior materialization of the same bits in the same assigned register
+Repeated constants, vector zeroes and general register immediates, and
+repeated copies of a value, reuse a prior materialization of the same
+bits in the same assigned register
 within a bounded window, following only unique predecessors and stopping
 at register writes, clobbers, block arguments, joins or cycles.
 Widened SETCC results use a free pre-zeroed register where x86/setcc.py can
@@ -918,6 +919,20 @@ def _constant_contents(operation: Operation) -> tuple[object, int] | None:
     return None
 
 
+def _repeated_contents(operation: Operation) -> tuple[object, object] | None:
+    """What `operation` leaves in its register, for finding an earlier
+    instruction that left the same: a constant (_constant_contents()), or
+    a copy of a value. A copy into a register that still holds the copied
+    value is repeated where hoisting edge moves put the same copy in front
+    of two branches one after the other."""
+    contents = _constant_contents(operation)
+    if contents is not None:
+        return contents
+    if operation.name in (I_MOV64rr, I_MOV32rr) and len(operation.operands) == 1:
+        return operation.name, operation.operands[0].value
+    return None
+
+
 def _same_view(a: Value, b: Value) -> bool:
     a_type, b_type = a.type, b.type
     return (
@@ -929,14 +944,15 @@ def _same_view(a: Value, b: Value) -> bool:
 
 
 def _previous_constant(operation: Operation, entry: Block) -> Value | None:
-    """A dominating materialization of the same constant whose assigned
-    register still holds it here.
+    """A dominating materialization of the same constant, or copy of the
+    same value, whose assigned register still holds it here. The copied
+    value is still in its own register, as `operation` reads it there.
 
     Block arguments are writes on edges, including copies implicit in the
     edge transfer. Stop there rather than inferring their incoming values.
     A unique-predecessor walk cannot cross a join or a loop's entry.
     """
-    contents = _constant_contents(operation)
+    contents = _repeated_contents(operation)
     if contents is None or any(result.uses for result in operation.results[1:]):
         # A flags result someone reads must stay.
         return None
@@ -953,7 +969,7 @@ def _previous_constant(operation: Operation, entry: Block) -> Value | None:
             if (
                 previous.results
                 and assigned_register(previous.results[0]) is register
-                and _constant_contents(previous) == contents
+                and _repeated_contents(previous) == contents
                 and (
                     operation.name in _VECTOR_ZEROS
                     or _same_view(previous.results[0], result)
@@ -1294,7 +1310,7 @@ def x86_late_combine(
             if operation.block is not block:
                 continue  # A negation _fold_negation() removed.
             operation = _copy_lea(operation)
-            if _constant_contents(operation) is not None:
+            if _repeated_contents(operation) is not None:
                 previous = _previous_constant(operation, function.entry())
                 if previous is not None:
                     replace_uses_with(operation.results[0], previous)

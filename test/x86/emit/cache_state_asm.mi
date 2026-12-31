@@ -444,7 +444,6 @@ func @monitor_wait {
 // 	movq	%rdi, %rax
 // 	movl	%esi, %ecx
 // 	monitor
-// 	movl	%esi, %ecx
 // 	movl	%edx, %eax
 // 	mwait
 // 	retq
@@ -466,7 +465,6 @@ func @monitorx_waitx {
 // 	movl	%ecx, %edi
 // 	movl	%esi, %ecx
 // 	monitorx
-// 	movl	%esi, %ecx
 // 	movl	%edx, %eax
 // 	movq	%rbx, %rdx
 // 	.cfi_register %rbx, %rdx
@@ -505,7 +503,6 @@ func @user_wait {
 // 	umwait	%esi
 // 	setb	%r8b
 // 	movq	%rdi, %rax
-// 	movl	%ecx, %edx
 // 	xorl	%ecx, %ecx
 // 	tpause	%esi
 // 	setb	%cl
