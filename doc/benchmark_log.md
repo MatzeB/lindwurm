@@ -5,6 +5,20 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Shared constant pool and target hooks
+
+From 326332869 to 78b0e2757 the shared pool took over floating and
+vector entries, including 64-bit vectors. x86 still materializes
+positive floating zero directly, folds vector loads and uses the
+shared sign-bit path for masks. Python 5cc6e095a includes the bank
+shortcut already in ff9fcf7b2.
+
+All 14,476 comparisons in each of the three modes kept identical
+assembly, diagnostics and exit status. On the nine inputs the dist
+build used 272,193,701,733 user instructions against 272,192,361,900
+(+0.00049%). Individual changes ranged from −0.0111% on 29fc463b to
++0.0068% on sqlite3.
+
 ## Register preferences on loop back edges
 
 3fa998e79 takes eeb147b56 ahead of the pin. A pending back edge
