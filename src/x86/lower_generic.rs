@@ -37,7 +37,7 @@ use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layo
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::mir::DataValue;
 use crate::mir::generic::Fields;
-use crate::mir::generic::{BinOp, Cast, FMA, GenericProps, Indices, Plain};
+use crate::mir::generic::{BinOp, Cast, GenericProps, Indices, Plain};
 use crate::mir::x86_ops::X86Op;
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
@@ -820,59 +820,6 @@ fn lower_ctpop(
         return false;
     }
     expand_intrinsic(cx, operation, expand_integer_intrinsic)
-}
-
-/// A native fused multiply-add of `llvm.fma` and `llvm.fmuladd` of floats or doubles, or of
-/// vectors of them: one `g.fma`, whose signs the negations of its operands then fold into
-/// (Python's `_form_native_fma`).
-fn form_native_fma(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let view = matchers::call_view(cx.context, operation).expect("a call");
-    if !view.bundles.is_empty() {
-        return false;
-    }
-    let crate::mir::Type::Llvm(text) = view.function_type else {
-        return false;
-    };
-    let LlvmType::Function {
-        result: ty,
-        variadic,
-        ..
-    } = LlvmType::from_mir_text(text)
-    else {
-        return false;
-    };
-    let (lane, vector) = match &*ty {
-        LlvmType::Vector { count, element, .. } => (&**element, format!("v{count}")),
-        other => (other, String::new()),
-    };
-    let width = match lane {
-        LlvmType::Float => 32,
-        LlvmType::Double => 64,
-        _ => return false,
-    };
-    let name = cx.callee_name(operation).unwrap_or_default();
-    if name.rsplit_once('.').map(|(_, suffix)| suffix) != Some(&format!("{vector}f{width}")) {
-        return false;
-    }
-    let arguments = cx.call_arguments(operation);
-    if arguments.len() != 3 || arguments.iter().any(|&a| cx.value_type(a) != *ty) || variadic {
-        panic!("Invalid floating-point intrinsic {name}");
-    }
-    let block = cx.block_of(operation);
-    use crate::isel::simplify::context::{FLAG_NINF, FLAG_NNAN};
-    let flags = crate::mir::generic::Flags(view.flags.0 & !(FLAG_NNAN | FLAG_NINF));
-    let fused = cx.build_value(
-        block,
-        GenericOp::Fma,
-        &*ty,
-        &arguments,
-        FMA {
-            flags,
-            ..FMA::new()
-        },
-    );
-    replace_pure(cx.context, operation, fused);
-    true
 }
 
 /// Fold the negations of a `g.fma`'s operands into its signs (Python's `R_FOLD_FMA_NEGATIONS`).
@@ -1994,11 +1941,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     }
     rules.push(rule_lower_constant());
     if fma {
-        rules.push(
-            RewriteRule::new("R_FORM_FMA", form_native_fma)
-                .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64"])
-                .on_callee_prefixes(&["llvm.fma.", "llvm.fmuladd.v"]),
-        );
+        rules.push(crate::isel::contraction::rule_form_fma());
     }
     rules.push(
         RewriteRule::new("R_FOLD_FMA_NEGATIONS", fold_fma_negations)
