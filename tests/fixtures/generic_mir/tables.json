@@ -2268,6 +2268,13 @@
      "default": false
     },
     {
+     "name": "variadic_types",
+     "type": "tuple[LLVMType, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
+    },
+    {
      "name": "runtime_call",
      "type": "bool",
      "init": true,
@@ -2407,6 +2414,13 @@
      "init": true,
      "kw_only": false,
      "default": false
+    },
+    {
+     "name": "variadic_types",
+     "type": "tuple[LLVMType, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
     },
     {
      "name": "runtime_call",
@@ -2557,6 +2571,13 @@
      "init": true,
      "kw_only": false,
      "default": false
+    },
+    {
+     "name": "variadic_types",
+     "type": "tuple[LLVMType, ...]",
+     "init": true,
+     "kw_only": false,
+     "default": []
     },
     {
      "name": "runtime_call",
@@ -3417,7 +3438,7 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "b8b09fc07d7dfdda5bedab699e6d28a65ae6eca61b6cc1e3655f2b78ae893e90",
+  "isel/generic_ops.py": "113110406534516f42a0c8dc65dacff3c8900a648df69fcb7c992ac14a7c0450",
   "isel/generic_ext_ops.py": "a4a55f4b921f4695fecc9fe400faa3ee0097e1b6202503d7af007aa09729e747",
   "isel/generic_symbols.py": "1be66a0f1391d7bb3d19f5109a775d65ef864af9c20d08d883deae60a9b7d3f5",
   "x86/dialect.py": "c1c6051d264ea9496e7242b734d0db0b58b172bb795b4b23d5aeb4fe0cd72b7c",

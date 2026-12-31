@@ -736,7 +736,7 @@ fn widen<X>(
         let extended = cx.build_value(
             block,
             GenericOp::Zext,
-            &LlvmType::Integer(total as u32),
+            LlvmType::Integer(total as u32),
             &[source],
             crate::mir::generic::Cast::new(),
         );
