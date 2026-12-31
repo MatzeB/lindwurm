@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
-from isel.generic_build import build_value
+from isel.generic_build import (
+    build_constant,
+    build_iconst,
+    build_value,
+    function_of,
+)
 from isel.generic_ops import (
+    BuiltinCallProperties,
     CastProperties,
     CompareProperties,
     I_And,
+    I_BuiltinCall,
     I_Constant,
     I_ExtractElement,
     I_FCmp,
@@ -20,13 +27,21 @@ from isel.generic_ops import (
     I_Select,
     I_SExt,
     I_Xor,
+    I_ZExt,
     SelectProperties,
 )
 from isel.rewrite_utils import replace_pure
+from isel.simplify.casts import fold_cast
 from isel.simplify.floating import fp_matches
 from isel.simplify.predicates import swapped
 from isel.vector_legalize import expand_vector_operations
 from isel.vector_masks import MaskTarget, lower_vector_masks
+from llvm_ir.constants import (
+    Constant,
+    ConstantAggregateZero,
+    ConstantInt,
+    ConstantVector,
+)
 from llvm_ir.float_format import FloatClass, FloatValue
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, PointerType, VectorType
@@ -149,6 +164,55 @@ def _is_mask(value: Value) -> bool:
     )
 
 
+def _fold_mask_cast(op: Operation) -> bool:
+    """Make an extension of a constant mask, such as the boundary's of a
+    returned one, the constant of its result type."""
+    source = op.operands[0].value
+    if not (g.matches(source, I_Constant) and _is_mask(source)):
+        return False
+    payload = g.payload(source)
+    if not isinstance(payload, Constant):
+        return False
+    folded = fold_cast(op.name, payload, g.value_type(op.results[0]))
+    if folded is None:
+        return False
+    replace_pure(op, build_constant(function_of(op), folded))
+    return True
+
+
+# How a reduction combines the lanes of a mask.
+_MASK_REDUCTIONS = {"and": all, "or": any, "xor": lambda lanes: sum(lanes) % 2 == 1}
+
+
+def _fold_mask_reduction(op: Operation) -> bool:
+    """Make an and, or or xor reduction of a constant mask, such as a
+    compare that mask lowering folded, the constant of its result."""
+    if op.name is not I_BuiltinCall:
+        return False
+    parts = op.props(BuiltinCallProperties).callee_name.split(".")
+    if parts[:3] != ["llvm", "vector", "reduce"] or len(op.operands) < 1:
+        return False
+    combine = _MASK_REDUCTIONS.get(parts[3])
+    arguments = g.call_arguments(op)
+    if combine is None or len(arguments) != 1:
+        return False
+    source = arguments[0]
+    if not (g.matches(source, I_Constant) and _is_mask(source)):
+        return False
+    payload = g.payload(source)
+    if isinstance(payload, ConstantAggregateZero):
+        lanes = [False]
+    elif isinstance(payload, ConstantVector) and all(
+        isinstance(lane, ConstantInt) for lane in payload.operands
+    ):
+        lanes = [bool(lane.value) for lane in payload.operands]  # ty: ignore[unresolved-attribute]
+    else:
+        return False
+    result = build_iconst(function_of(op), IntegerType(1), int(combine(lanes)))
+    replace_pure(op, result)
+    return True
+
+
 def lower_masks(function: MIFunction) -> None:
     found = False
     expand = False
@@ -157,12 +221,19 @@ def lower_masks(function: MIFunction) -> None:
             if op.name is I_Select:
                 _select_addresses(op)
                 continue
+            if op.name in (I_ZExt, I_SExt) and _fold_mask_cast(op):
+                continue
+            if _fold_mask_reduction(op):
+                continue
             if op.name in (I_ICmp, I_FCmp) and _MASKS.compare_width(op):
                 found = True
                 if op.name is I_FCmp:
                     _prepare_float_mask(op)
-            elif op.name is I_InsertElement and _is_mask(op.results[0]):
-                # A mask made of scalar booleans has no compare of lanes.
+            elif (
+                op.name in (I_InsertElement, I_Constant) and _is_mask(op.results[0])
+            ) and op.results[0].uses:
+                # A mask made of scalar booleans or constant has no compare
+                # of lanes.
                 found = True
             elif doubleword_minmax(op):
                 expand = True

@@ -143,9 +143,10 @@ def read_bits(user: Operation, lanes: Value) -> Value:
         # or true where only whether all lanes are set is observed.
         lanes, n = _padded(user, lanes, typ, lane), 1 << n.bit_length()
         typ = VectorType(lane, n)
-    # Every bit in a lane agrees. Narrow wide masks to Q. The vector
+    # Every bit in a lane agrees. Narrow wide masks to Q for a reduction;
+    # an extract reads one lane of the split vector. The vector
     # legalizer pads shorter reductions with the operation's identity.
-    if n * lane.bits > 128:
+    if user.name is not I_ExtractElement and n * lane.bits > 128:
         lane = IntegerType(128 // n)
         typ = VectorType(lane, n)
         lanes = build_value(block, I_Trunc, typ, [lanes], CastProperties())
@@ -164,6 +165,9 @@ def read_bits(user: Operation, lanes: Value) -> Value:
                     block, I_BitCast, VectorType(lane, n), [lanes], CastProperties()
                 )
             value = _reduce(block, "umax" if kind == "or" else "umin", lanes, lane, n)
+        elif kind == "xor":
+            # Lanes are 0 or -1: the low bit of their sum is the parity.
+            value = _reduce(block, "add", lanes, lane, n)
         elif kind is None:
             value = _packed(block, lanes, typ, lane)
         else:

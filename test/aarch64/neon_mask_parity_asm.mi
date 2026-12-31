@@ -1,0 +1,284 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// The parity of a mask's lanes, masks that are constants or become
+// constants, and the lanes of an odd mask read one by one.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i1 @parity4(<4 x i32>, <4 x i32>)
+declare i1 @parity16(<16 x i8>)
+declare i1 @parity3(<3 x i32>)
+declare <2 x i1> @two_bools()
+declare <2 x i64> @select_by_constant(<2 x i64>, <2 x i64>)
+declare <8 x i1> @bools8_16()
+declare <5 x i1> @bools5_32()
+declare <5 x i32> @select5_32(<5 x i32>, <5 x i32>)
+declare i1 @any4_32()
+declare i1 @never_below_zero(ptr)
+declare void @store_negative(ptr, ptr)
+declare void @llvm.masked.store.v5i32.p0(<5 x i32>, ptr, <5 x i1>)
+declare i1 @llvm.vector.reduce.and.v4i1(<4 x i1>)
+declare i1 @llvm.vector.reduce.or.v4i1(<4 x i1>)
+declare i1 @llvm.vector.reduce.xor.v16i1(<16 x i1>)
+declare i1 @llvm.vector.reduce.xor.v3i1(<3 x i1>)
+declare i1 @llvm.vector.reduce.xor.v4i1(<4 x i1>)
+}
+g = import generic
+func @parity4 {
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %r:llvm<i1>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// parity4:
+// 	.cfi_startproc
+// 	cmgt	v1.4s, v1.4s, v0.4s
+// 	addv	s0, v1.4s
+// 	umov	w0, v0.s[0]
+// 	and	w0, w0, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @parity16 {
+  ^entry(%0:state, %a:llvm<<16 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %a, %2
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v16i1", function_type=llvm<"i1 (<16 x i1>)">] %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// parity16:
+// 	.cfi_startproc
+// 	movi	v1.16b, #0
+// 	cmeq	v0.16b, v0.16b, v1.16b
+// 	addv	b0, v0.16b
+// 	umov	w0, v0.b[0]
+// 	and	w0, w0, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @parity3 {
+  ^entry(%0:state, %a:llvm<<3 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<3 x i32>> = g.constant [constant="<3 x i32> zeroinitializer"]
+    %c:llvm<<3 x i1>> = g.icmp [pred=$g.ne] %a, %2
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v3i1", function_type=llvm<"i1 (<3 x i1>)">] %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// parity3:
+// 	.cfi_startproc
+// 	movi	v1.16b, #0
+// 	cmeq	v0.4s, v0.4s, v1.4s
+// 	not	v0.16b, v0.16b
+// 	ins	v0.s[3], v1.s[0]
+// 	addv	s0, v0.4s
+// 	umov	w0, v0.s[0]
+// 	and	w0, w0, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_bools {
+  ^entry(%0:state):
+    %1:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 false>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<2 x i1>>):
+}
+// ```output
+// two_bools:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.two_bools.v64.0000000000000001
+// 	ldr	d0, [x0, :lo12:.Lconst.two_bools.v64.0000000000000001]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.two_bools.v64.0000000000000001:
+// 	.quad	1
+// ```
+func @select_by_constant {
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %1:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 false>"]
+    %r:llvm<<2 x i64>> = g.select %1, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// select_by_constant:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.select_by_constant.v128.0000000000000000ffffffffffffffff
+// 	ldr	q2, [x0, :lo12:.Lconst.select_by_constant.v128.0000000000000000ffffffffffffffff]
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	mov	v0.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.select_by_constant.v128.0000000000000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.zero	8
+// ```
+func @bools8_16 {
+  ^entry(%0:state):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 false, i1 true, i1 true, i1 false, i1 false, i1 false, i1 true, i1 true>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<8 x i1>>):
+}
+// ```output
+// bools8_16:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.bools8_16.v64.0101000000010100
+// 	ldr	d0, [x0, :lo12:.Lconst.bools8_16.v64.0101000000010100]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bools8_16.v64.0101000000010100:
+// 	.quad	72339069014704384
+// ```
+func @bools5_32 {
+  ^entry(%0:state):
+    %1:llvm<<5 x i1>> = g.constant [constant="<5 x i1> <i1 true, i1 true, i1 true, i1 false, i1 true>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<5 x i1>>):
+}
+// ```output
+// bools5_32:
+// 	.cfi_startproc
+// 	movz	w0, #1
+// 	mov	w3, wzr
+// 	movz	w1, #1
+// 	movz	w2, #1
+// 	movz	w4, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @select5_32 {
+  ^entry(%0:state, %a:llvm<<5 x i32>>, %b:llvm<<5 x i32>>):
+    %1:llvm<<5 x i1>> = g.constant [constant="<5 x i1> <i1 true, i1 true, i1 true, i1 false, i1 true>"]
+    %r:llvm<<5 x i32>> = g.select %1, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<5 x i32>>):
+}
+// ```output
+// select5_32:
+// 	.cfi_startproc
+// 	adrp	x8, .Lconst.select5_32.v128.00000000ffffffffffffffffffffffff
+// 	ldr	q0, [x8, :lo12:.Lconst.select5_32.v128.00000000ffffffffffffffffffffffff]
+// 	movi	v1.16b, #255
+// 	eor	v1.16b, v0.16b, v1.16b
+// 	dup	v2.4s, w5
+// 	ins	v2.s[1], w6
+// 	ins	v2.s[2], w7
+// 	ldr	w5, [sp]
+// 	ins	v2.s[3], w5
+// 	and	v1.16b, v1.16b, v2.16b
+// 	dup	v2.4s, w0
+// 	ins	v2.s[1], w1
+// 	ins	v2.s[2], w2
+// 	ins	v2.s[3], w3
+// 	and	v0.16b, v0.16b, v2.16b
+// 	orr	v0.16b, v0.16b, v1.16b
+// 	umov	w0, v0.s[0]
+// 	umov	w1, v0.s[1]
+// 	umov	w2, v0.s[2]
+// 	umov	w3, v0.s[3]
+// 	dup	v0.2s, w4
+// 	umov	w4, v0.s[0]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.select5_32.v128.00000000ffffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	4294967295
+// ```
+func @any4_32 {
+  ^entry(%0:state):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 false, i1 true, i1 true, i1 false>"]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// any4_32:
+// 	.cfi_startproc
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @never_below_zero {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %2:state = g.arbitrary_state
+    %3:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %r:llvm<i1>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %3, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// never_below_zero:
+// 	.cfi_startproc
+// 	mov	w0, wzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_negative {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %y:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
+    %2:llvm<<5 x i32>> = g.constant [constant="<5 x i32> zeroinitializer"]
+    %m:llvm<<5 x i1>> = g.icmp [pred=$g.slt] %y, %2
+    %3:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=1, is_string=false)), ()), callee_name="llvm.masked.store.v5i32.p0", function_type=llvm<"void (<5 x i32>, ptr, <5 x i1>)">] %y, %q, %m, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// store_negative:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	movi	v1.16b, #0
+// 	cmgt	v1.4s, v1.4s, v0.4s
+// 	umov	w2, v1.s[0]
+// 	ldr	w0, [x0, #16]
+// 	tbz	w2, #0, .LBB10_2
+// 	umov	w2, v0.s[0]
+// 	str	w2, [x1]
+// .LBB10_2:
+// 	umov	w2, v1.s[1]
+// 	tbz	w2, #0, .LBB10_4
+// 	umov	w2, v0.s[1]
+// 	str	w2, [x1, #4]
+// .LBB10_4:
+// 	umov	w2, v1.s[2]
+// 	tbz	w2, #0, .LBB10_6
+// 	umov	w2, v0.s[2]
+// 	str	w2, [x1, #8]
+// .LBB10_6:
+// 	umov	w2, v1.s[3]
+// 	tbz	w2, #0, .LBB10_8
+// 	umov	w2, v0.s[3]
+// 	str	w2, [x1, #12]
+// .LBB10_8:
+// 	movi	v0.8b, #0
+// 	dup	v1.2s, w0
+// 	cmgt	v0.2s, v0.2s, v1.2s
+// 	umov	w2, v0.s[0]
+// 	tbz	w2, #0, .LBB10_10
+// 	str	w0, [x1, #16]
+// .LBB10_10:
+// 	ret
+// 	.cfi_endproc
+// ```

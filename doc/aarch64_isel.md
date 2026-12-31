@@ -1680,7 +1680,16 @@ sign-extended to the lane. A mask read as bits or reduced with fewer
 lanes than a power of two is padded with false lanes, true lanes for a
 test that all are set, before the reduction (`read_bits()`).
 `llvm.experimental.cttz.elts` is the shared expansion to `llvm.cttz` of
-those bits.
+those bits. An xor reduction is the add reduction of the lanes, whose
+low bit is the parity as each true lane is -1 (ADDV, as llc). Lanes read
+one by one, as a masked access's expansion reads them, keep their width
+and are split with the vector; only reductions narrow a wide mask to Q.
+
+A mask constant that something reads starts the mask lowering as a
+compare does: a select by it is a select of lanes. An extension of it,
+such as the boundary's of a returned mask, and an and, or or xor
+reduction of it, such as of a compare that mask lowering folds, become
+constants, so that no mask constant is left to keep vectors unsplit.
 
 A lane read or written at a variable index goes through a stack slot,
 the index clamped to the lanes, as llc leaves it (the shared legalizer's
