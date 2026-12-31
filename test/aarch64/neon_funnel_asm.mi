@@ -1,0 +1,62 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i32> @llvm.fshl.v4i32(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <8 x i8> @llvm.fshr.v8i8(<8 x i8>, <8 x i8>, <8 x i8>)
+declare void @rotate(ptr)
+declare void @right(ptr, ptr, ptr)
+}
+g = import generic
+func @rotate {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 13, i32 13, i32 13, i32 13>"]
+    %b:llvm<<4 x i32>>, %4:state = g.builtin_call [callee_name="llvm.fshl.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %a, %a, %3, %2
+    %5:state = g.store %b, %p, %1
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// rotate:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	shl	v1.4s, v0.4s, #13
+// 	sri	v1.4s, v0.4s, #19
+// 	str	q1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @right {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<ptr>):
+    %a:llvm<<8 x i8>>, %1:state = g.load %p, %0
+    %b:llvm<<8 x i8>>, %2:state = g.load %q, %0
+    %c:llvm<<8 x i8>>, %3:state = g.load %n, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:state = g.arbitrary_state
+    %d:llvm<<8 x i8>>, %6:state = g.builtin_call [callee_name="llvm.fshr.v8i8", function_type=llvm<"<8 x i8> (<8 x i8>, <8 x i8>, <8 x i8>)">] %a, %b, %c, %5
+    %7:state = g.store %d, %p, %4
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// right:
+// 	.cfi_startproc
+// 	ldr	d0, [x2]
+// 	movi	v1.8b, #7
+// 	and	v0.8b, v0.8b, v1.8b
+// 	movi	v1.8b, #8
+// 	sub	v1.8b, v1.8b, v0.8b
+// 	ldr	d2, [x0]
+// 	ushl	v2.8b, v2.8b, v1.8b
+// 	neg	v0.8b, v0.8b
+// 	ldr	d1, [x1]
+// 	ushl	v1.8b, v1.8b, v0.8b
+// 	orr	v2.8b, v2.8b, v1.8b
+// 	str	d2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

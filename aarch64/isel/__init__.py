@@ -244,6 +244,7 @@ from .vectors import (
     binary,
     cast_lanes,
     float_arithmetic,
+    funnel_width,
     native_cast,
     pool_vector,
     vector_builtin,
@@ -448,7 +449,11 @@ def _check_operation(
         kind = name.split(".")[1] if name.startswith("llvm.") else ""
         if native_funnel(op) is not None or name.startswith(OVERFLOW_BIT):
             return
-        if vector_builtin(op) is not None or reduction(op) is not None:
+        if (
+            vector_builtin(op) is not None
+            or funnel_width(op)
+            or reduction(op) is not None
+        ):
             return
         if (
             float_intrinsic(op) is not None

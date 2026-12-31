@@ -265,7 +265,7 @@ OPCODES = (
     ),
     *(
         f"{op}v{size // bits}i{bits}_shift"
-        for op in ("SHL", "SSHR", "USHR")
+        for op in ("SHL", "SSHR", "USHR", "SRI")
         for size in (64, 128)
         for bits in (8, 16, 32, 64)
         if bits != size

@@ -96,7 +96,13 @@ from .vector_legalize import (
     short_bits,
     stage_cast,
 )
-from .vectors import native_cast, pack_short_store, vector_builtin, vector_width
+from .vectors import (
+    funnel_width,
+    native_cast,
+    pack_short_store,
+    vector_builtin,
+    vector_width,
+)
 
 
 class IntegerCarriers(ScalarLegalizationPolicy):
@@ -295,6 +301,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                         or op.name in VECTOR_BINARY
                         or op.name in FLOAT_VECTOR_OPS
                         or vector_builtin(op) is not None
+                        or funnel_width(op)
                         or (
                             op.name is I_SExt
                             and op.operands[0].value.owner.name in (I_ICmp, I_FCmp)

@@ -200,8 +200,10 @@ def pool_vector(function: MIFunction, op: Operation, size: int) -> None:
         and _splat(bits, 128, 64) is not None
         and all(
             isinstance(u, OpOperand)
-            and u.number == 1
-            and u.owner.name in (I_Shl, I_AShr, I_LShr)
+            and (
+                (u.number == 1 and u.owner.name in (I_Shl, I_AShr, I_LShr))
+                or (u.number == 2 and funnel_width(u.owner))
+            )
             for u in value.uses
         )
     ):
@@ -348,6 +350,62 @@ def float_arithmetic(ctx: Context, op: Operation) -> Value:
                 name = LANE_FORMS[form, size, bits, width]
                 return _instruction(ctx, name, *inputs[:-2], factor, source, idx=lane)
     return _instruction(ctx, VECTOR_ALU[form, size, bits], *inputs)
+
+
+def funnel_width(op: Operation) -> int:
+    """Integer lane width of a native vector funnel, or zero."""
+    if op.name is not I_BuiltinCall or not op.results:
+        return 0
+    typ = g.value_type(op.results[0])
+    if not isinstance(typ, VectorType) or not native_integer_vector(typ):
+        return 0
+    assert isinstance(typ.element_type, IntegerType)
+    bits = typ.element_type.bits
+    name = op.props(BuiltinCallProperties).callee_name
+    suffix = f"v{typ.num_elements}i{bits}"
+    if (
+        name not in (f"llvm.fshl.{suffix}", f"llvm.fshr.{suffix}")
+        or g.call_properties(op).bundles
+    ):
+        return 0
+    args = g.call_arguments(op)
+    return bits if len(args) == 3 and all(g.value_type(a) == typ for a in args) else 0
+
+
+def vector_funnel(ctx: Context, op: Operation, bits: int) -> Value | Forward:
+    """USHL takes signed counts and gives zero at either full-width shift.
+    In particular a zero count takes just the high input of a left funnel
+    or the low input of a right funnel."""
+    high, low, count = g.call_arguments(op)
+    left = op.props(BuiltinCallProperties).callee_name.startswith("llvm.fshl.")
+    size = vector_width(high)
+    if count.owner.name is I_Constant and size != bits:
+        amount = _splat(_bits(ctx.source, count), size, bits)
+        if amount is not None:
+            n = amount % bits
+            if not n:
+                return Forward(high if left else low)
+            right = bits - n if left else n
+            upper = _instruction(
+                ctx, VECTOR_ALU["shl", size, bits], high, imm=bits - right
+            )
+            return _instruction(
+                ctx, VECTOR_ALU["sri", size, bits], upper, low, imm=right - 1
+            )
+    ones = ((1 << size) - 1) // ((1 << bits) - 1)
+    mask = literal(ctx, ones * (bits - 1), size)
+    distance = _instruction(ctx, VECTOR_ALU["and", size, 8], count, mask)
+    width = literal(ctx, ones * bits, size)
+    if left:
+        up = distance
+        down = _instruction(ctx, VECTOR_ALU["sub", size, bits], distance, width)
+    else:
+        up = _instruction(ctx, VECTOR_ALU["sub", size, bits], width, distance)
+        down = _instruction(ctx, VECTOR_ALU["neg", size, bits], distance)
+    shift = VECTOR_ALU["ushl", size, bits]
+    upper = _instruction(ctx, shift, high, up)
+    lower = _instruction(ctx, shift, low, down)
+    return _instruction(ctx, VECTOR_ALU["orr", size, 8], upper, lower)
 
 
 def vector_builtin(op: Operation) -> MIOperationName | None:

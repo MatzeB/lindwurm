@@ -193,7 +193,7 @@ from .matchers import (
 )
 from .pages import direct_page
 from .reductions import horizontal, reduction
-from .vectors import vector_builtin, vector_width
+from .vectors import funnel_width, vector_builtin, vector_funnel, vector_width
 
 
 def _global(ctx: Context, source: Operation) -> Value:
@@ -619,7 +619,7 @@ def _variable_funnel(
     return _instruction(ctx, _REG[I_Or][x], upper, lower, shift=0)
 
 
-def _builtin(ctx: Context, op: Operation) -> Value:
+def _builtin(ctx: Context, op: Operation) -> Value | Forward:
     if instruction := float_intrinsic(op):
         return _instruction(ctx, instruction, *g.call_arguments(op))
     if is_copysign(op):
@@ -630,6 +630,8 @@ def _builtin(ctx: Context, op: Operation) -> Value:
         return float_rounding_conversion(ctx, op)
     if form := reduction(op):
         return horizontal(ctx, g.call_arguments(op)[0], *form)
+    if bits := funnel_width(op):
+        return vector_funnel(ctx, op, bits)
     if instruction := vector_builtin(op):
         # ABS chooses the wrapping result for INT_MIN even where the
         # intrinsic permits poison. Its second argument is an immarg.
