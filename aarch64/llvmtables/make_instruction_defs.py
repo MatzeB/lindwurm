@@ -186,6 +186,9 @@ OPCODES = (
         for fpr in "HSD"
     ),
     "DUPi64",
+    "TBLv16i8One",
+    "INSvi8lane",
+    "INSvi16lane",
     "INSvi32lane",
     "INSvi64lane",
     *(

@@ -245,6 +245,8 @@ def _instruction(
     op = new_mi_operation(name, ctx.block, name.properties_type(**fields))
     if name is I_ADRP:
         rd = name.RES_Xd
+    elif hasattr(name, "RES_Vd"):
+        rd = name.RES_Vd
     elif hasattr(name, "RES_dst"):
         rd = name.RES_dst
     else:

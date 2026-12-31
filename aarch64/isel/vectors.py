@@ -37,23 +37,35 @@ from llvm_ir.constants import (
     ConstantVector,
 )
 from llvm_ir.types import IntegerType, VectorType
-from mir.arbitrary import ARBITRARY_STATE
+from mir.arbitrary import ARBITRARY_STATE, arbitrary_state
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MIOperationName,
     MIOperationProperties,
     RegisterClassOperand,
     RegisterClassResult,
+    WriteRegister,
+    add_mi_operand,
+    new_mi_operation,
     operand_constraints,
 )
 from mir.mistate import type_state
+from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from ..gen import registers as r
-from ..gen.instructions import I_MOVID, I_FMOVDi, I_FMOVDr, I_FMOVSr
+from ..gen.instructions import (
+    I_ADRP,
+    I_MOVID,
+    I_FMOVDi,
+    I_FMOVDr,
+    I_FMOVSr,
+    I_LDRDui,
+    I_LDRQui,
+)
 from ..instruction_lists import LANE_FORMS, LOW_CASTS, VECTOR_ALU, VECTOR_MOVE
-from ..operands import encode_fp_immediate
-from .context import Context, _instruction
+from ..operands import PageReference, encode_fp_immediate
+from .context import Context, _inputs, _instruction, _result
 from .vector_legalize import (
     FLOAT_VECTOR_OPS,
     VECTOR_BINARY,
@@ -207,8 +219,26 @@ def pool_vector(function: MIFunction, op: Operation, size: int) -> None:
 
 
 def vector_constant(ctx: Context, value: Value) -> Value:
-    form = _immediate(_bits(ctx.source, value), vector_width(value))
-    assert form is not None
+    return literal(ctx, _bits(ctx.source, value), vector_width(value))
+
+
+def literal(ctx: Context, bits: int, size: int) -> Value:
+    """Late simplification can fold a shuffle of two immediate vectors
+    to a non-immediate. Load it like a pool entry from legalization."""
+    form = _immediate(bits, size)
+    if form is None:
+        entry = vector_pool_entry(ctx.function, bits, size)
+        ref = PageReference(SymbolName(entry.name), private=True)
+        base = _instruction(ctx, I_ADRP, label=ref)
+        load = I_LDRQui if size == 128 else I_LDRDui
+        props = load.properties_type(offset=ref, align=size // 8, volatile=False)
+        op = new_mi_operation(load, ctx.block, props)
+        _inputs(ctx, op, (base,))
+        add_mi_operand(op, type_state, arbitrary_state(ctx.function))
+        assert isinstance(load.RES_Rt, WriteRegister)
+        result = _result(op, load.RES_Rt)
+        op.add_result(type_state)
+        return result
     name, byte, shift = form
     if name is I_FMOVDi:
         return _instruction(ctx, name, imm=byte)

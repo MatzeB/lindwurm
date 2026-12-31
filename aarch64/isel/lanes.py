@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_ops import I_ExtractElement, I_InsertElement, I_ShuffleVector, I_Trunc
@@ -13,7 +15,7 @@ from ..gen.instructions import I_FMOVXDr
 from ..instruction_lists import LANE_FORMS, VECTOR_ALU
 from .context import Context, _instruction
 from .vector_legalize import float_lane, pointer_pair
-from .vectors import float_splat, low_lane, native_cast, vector_width
+from .vectors import float_splat, literal, low_lane, native_cast, vector_width
 
 
 def shuffle_mask(value: Value) -> bool:
@@ -86,7 +88,7 @@ def element(ctx: Context, op: Operation) -> Value | Forward:
 
 def _reverse_bytes(
     ctx: Context, source: Value, size: int, defined: list[tuple[int, int]]
-) -> Value:
+) -> Value | None:
     count = size // 8
     for group in (2, 4, 8):
         if all(k % count == (i ^ (group - 1)) for i, k in defined):
@@ -94,76 +96,147 @@ def _reverse_bytes(
     if size == 128 and all(k % count == 15 - i for i, k in defined):
         halves = _instruction(ctx, VECTOR_ALU["rev64", 128, 8], source)
         return _instruction(ctx, VECTOR_ALU["ext", 128, 8], halves, halves, imm=8)
-    raise RefusedInputError("unsupported AArch64 shuffle")
+    return None
+
+
+def _insert_lanes(
+    ctx: Context,
+    inputs: tuple[Value, Value],
+    size: int,
+    bits: int,
+    defined: list[tuple[int, int]],
+) -> Value:
+    """Keep the input with the most lanes in place, or duplicate a
+    repeated lane. Read the original inputs even for a permutation
+    that overwrites a lane before its last use."""
+    count = size // bits
+    side = max((0, 1), key=lambda s: sum(k == s * count + i for i, k in defined))
+    pending = [(i, k) for i, k in defined if k != side * count + i]
+    result = inputs[side]
+    ((common, uses),) = Counter(k for _, k in defined).most_common(1)
+    if len(defined) - uses + 1 < len(pending):
+        result = _instruction(
+            ctx,
+            LANE_FORMS["dup", size, bits, size],
+            inputs[common // count],
+            idx=common % count,
+        )
+        pending = [(i, k) for i, k in defined if k != common]
+    # A single table suffices when all indices name the same Q.
+    # Prefer up to three inserts to ADRP, LDR and TBL.
+    if size == 128 and len(pending) > 3 and inputs[0] is inputs[1]:
+        width = bits // 8
+        indices = bytearray(16)
+        for i, k in defined:
+            start = (k % count) * width
+            indices[i * width : (i + 1) * width] = range(start, start + width)
+        mask = literal(ctx, int.from_bytes(indices, "little"), 128)
+        return _instruction(ctx, VECTOR_ALU["tbl", 128, 8], inputs[0], mask)
+    for i, k in pending:
+        result = _instruction(
+            ctx,
+            LANE_FORMS["ins", size, bits, size],
+            result,
+            inputs[k // count],
+            idx=i,
+            idx2=k % count,
+        )
+    return result
 
 
 def _permutation(
     ctx: Context, op: Operation, mask: tuple[int | None, ...], size: int, bits: int
 ) -> Value | Forward:
-    """Match lane numbers in the concatenation of the two inputs. A
-    missing lane may take any value, including on either side of EXT."""
+    """Use the wider of input and output as the permutation width.
+    Widening leaves the upper lanes unspecified. Narrowing only needs
+    the low D result, so the upper output lanes impose no constraint."""
     lhs, rhs = (v.value for v in op.operands[:2])
-    count = len(mask)
+    width = vector_width(lhs)
     defined = [(i, k) for i, k in enumerate(mask) if k is not None]
-    if vector_width(lhs) != size:
-        # The shared legalizer pads a D register into Q with undefined
-        # lanes, or reads either complete half of Q. Use one lane move.
-        if size == 128:
-            if all(k == i for i, k in defined) and all(
-                g.matches(v, I_Trunc) and native_cast(g.operation(v))
-                for v in (lhs, rhs)
-            ):
-                return _instruction(
-                    ctx,
-                    VECTOR_ALU["uzp1", 128, bits],
-                    g.input_value(lhs, 0),
-                    g.input_value(rhs, 0),
-                )
-            half = count // 2
-            if all(k == i % half for i, k in defined):
-                return _instruction(ctx, LANE_FORMS["dup", 128, 64, 64], lhs, idx=0)
-        else:
-            for index in (0, 1):
-                if all(k == index * count + i for i, k in defined):
-                    return _instruction(
-                        ctx, LANE_FORMS["mov", 64, 64, 128], lhs, idx=index
-                    )
-        raise RefusedInputError("unsupported AArch64 resizing shuffle")
+    if width < size:
+        if all(k == i for i, k in defined) and all(
+            g.matches(v, I_Trunc) and native_cast(g.operation(v)) for v in (lhs, rhs)
+        ):
+            return _instruction(
+                ctx,
+                VECTOR_ALU["uzp1", 128, bits],
+                g.input_value(lhs, 0),
+                g.input_value(rhs, 0),
+            )
+        half = 64 // bits
+        if all(k == i % half for i, k in defined):
+            return _instruction(ctx, LANE_FORMS["dup", 128, 64, 64], lhs, idx=0)
+        defined = [(i, k if k < half else k + half) for i, k in defined]
+        lhs = low_lane(ctx, lhs, 128, 64, extract=False)
+        rhs = low_lane(ctx, rhs, 128, 64, extract=False)
+    if width > size:
+        for index in (0, 1):
+            if all(k == index * len(mask) + i for i, k in defined):
+                return _instruction(ctx, LANE_FORMS["mov", 64, 64, 128], lhs, idx=index)
+    result = _permute_registers(ctx, lhs, rhs, max(width, size), bits, defined)
+    if width > size:
+        return low_lane(ctx, result, 128, 64, extract=True)
+    if width == size and (result is lhs or result is rhs):
+        return Forward(result)
+    return result
+
+
+def _permute_registers(
+    ctx: Context,
+    lhs: Value,
+    rhs: Value,
+    size: int,
+    bits: int,
+    defined: list[tuple[int, int]],
+) -> Value:
+    # Neighbouring lanes that always move together can use one
+    # wider ZIP, DUP or INS, e.g. two groups of four bytes in a D.
+    while bits < size // 2 and all(i % 2 == k % 2 for i, k in defined):
+        pairs = dict.fromkeys((i // 2, k // 2) for i, k in defined)
+        if len({i for i, _ in pairs}) != len(pairs):
+            break
+        defined = list(pairs)
+        bits *= 2
+    count = size // bits
     i, k = defined[0]
-    start = (k - i) % (2 * count)
-    if all(k == (start + i) % (2 * count) for i, k in defined):
+    # Repeating one register lets EXT wrap around, ZIP duplicate
+    # adjacent lanes and UZP narrow to the even or odd lanes.
+    period = 2 * count
+    if all(j // count == k // count for _, j in defined):
+        lhs = rhs = (lhs, rhs)[k // count]
+        period = count
+        defined = [(i, j % count) for i, j in defined]
+    start = (k - i) % period
+    if all(j == (start + i) % period for i, j in defined):
         if start >= count:
             lhs, rhs, start = rhs, lhs, start - count
-    elif all(k // count == defined[0][1] // count for _, k in defined):
-        # One input, with wraparound. A reversal within each 16, 32 or
-        # 64 bits is a REV on bytes for byte lanes.
-        lhs = rhs = op.operands[k // count].value
-        start %= count
-        if not all(k % count == (start + i) % count for i, k in defined):
-            if bits == 8:
-                return _reverse_bytes(ctx, lhs, size, defined)
-            raise RefusedInputError("unsupported AArch64 shuffle")
-    else:
-        for part in (0, 1):
-            if all(
-                k == (i % 2) * count + i // 2 + part * (count // 2) for i, k in defined
-            ):
-                family = "zip"
-            elif all(k == 2 * i + part for i, k in defined):
-                family = "uzp"
-            elif all(k == (i % 2) * count + (i & ~1) + part for i, k in defined):
-                family = "trn"
-            else:
-                continue
-            return _instruction(
-                ctx, VECTOR_ALU[f"{family}{part + 1}", size, bits], lhs, rhs
-            )
-        raise RefusedInputError("unsupported AArch64 shuffle")
-    if start == 0:
-        return Forward(lhs)
-    return _instruction(
-        ctx, VECTOR_ALU["ext", size, 8], lhs, rhs, imm=start * bits // 8
-    )
+        if not start:
+            return lhs
+        return _instruction(
+            ctx, VECTOR_ALU["ext", size, 8], lhs, rhs, imm=start * bits // 8
+        )
+    if (
+        period == count
+        and bits == 8
+        and (rev := _reverse_bytes(ctx, lhs, size, defined))
+    ):
+        return rev
+    for part in (0, 1):
+        if all(
+            k == ((i % 2) * count + i // 2 + part * (count // 2)) % period
+            for i, k in defined
+        ):
+            family = "zip"
+        elif all(k == (2 * i + part) % period for i, k in defined):
+            family = "uzp"
+        elif all(k == ((i % 2) * count + (i & ~1) + part) % period for i, k in defined):
+            family = "trn"
+        else:
+            continue
+        return _instruction(
+            ctx, VECTOR_ALU[f"{family}{part + 1}", size, bits], lhs, rhs
+        )
+    return _insert_lanes(ctx, (lhs, rhs), size, bits, defined)
 
 
 def shuffle(ctx: Context, op: Operation) -> Value | Forward:
@@ -171,7 +244,7 @@ def shuffle(ctx: Context, op: Operation) -> Value | Forward:
     size, bits = vector_width(result), _lane_bits(result)
     mask = g.vector_mask(result)
     if mask is None:
-        raise RefusedInputError("unsupported AArch64 shuffle mask")
+        raise RefusedInputError(f"@{ctx.source.name}: unsupported AArch64 shuffle mask")
     typ = g.value_type(result)
     assert isinstance(typ, VectorType)
     if float_lane(typ) and size != bits:
@@ -184,11 +257,13 @@ def shuffle(ctx: Context, op: Operation) -> Value | Forward:
     lane = next((k for k in mask if k is not None), 0)
     if not all(k is None or k == lane for k in mask):
         return _permutation(ctx, op, mask, size, bits)
-    if size == bits:
-        raise RefusedInputError("unsupported AArch64 shuffle")
     count = vector_width(op.operands[0].value) // bits
     side, index = divmod(lane, count)
     source = op.operands[side].value
+    if size == bits:
+        if count == 1:
+            return Forward(source)
+        return _instruction(ctx, LANE_FORMS["mov", 64, 64, 128], source, idx=index)
     if (
         source.owner.name is I_InsertElement
         and g.int_constant(g.input_value(source, 2)) == index

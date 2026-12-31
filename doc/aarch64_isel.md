@@ -1577,6 +1577,16 @@ source), byte reversals as REV and interleaving, deinterleaving and
 transposition as ZIP, UZP and TRN. Unspecified result lanes impose no
 constraint. Each of these instructions takes two cycles in the V2 model.
 
+For a shuffle between D and Q, use Q with unspecified upper lanes on
+the D side. Neighbouring lanes can move as one larger lane only if they
+agree on both the source group and the position within it. Keep the
+input with most lanes in place or start with a DUP, then insert from
+the original inputs. A permutation of one Q needing more than three
+inserts can use a byte index constant and TBL instead. This requires
+no register group. The V2 model gives one-register TBL two cycles.
+A shuffle folded after legalization can also need a new pool entry if
+its result no longer fits an immediate.
+
 Use the shared integer mask lowering for native NEON compares. A sign
 extension of a vector comparison reads full-width lanes directly. NEON
 has no MOVMSK. A blend of complementary masks takes BSL, or BIT/BIF
