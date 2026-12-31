@@ -589,6 +589,17 @@ profiled functions use the usual zero-test and loop weights on the new
 branches. Use this loop also for constant patterns on Darwin, where LLVM
 can instead create a module constant and call `memset_pattern16`.
 
+Merge neighbouring constant stores after address lowering, as llc does
+(`merge_aarch64_constant_stores()`, doc/load_store_combining.md, "Runs of
+constant stores"). Stores merge up to 8 bytes, priced by `materialize()`,
+and a zero costs nothing, since WZR and XZR store it. Sixteen zero bytes
+stay two 8-byte zeros, which the pairs pass makes one STP XZR, XZR: a
+zero Q register would take a MOVI more. Unaligned accesses are allowed,
+and under `strict-align`, where selection refuses an unaligned merged
+store, nothing merges. Stores of a non-constant value stay unmerged.
+Their two fields already copy as LDP and STP, as short as one vector
+copy.
+
 Pass state unchanged through the invariant memory markers. The descriptor
 from `llvm.invariant.start.p0` can be arbitrary because its only consumer
 is `llvm.invariant.end`, which also emits nothing.

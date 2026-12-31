@@ -159,6 +159,13 @@ def test_with_overflow(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_constant_stores(tmp_path: Path) -> None:
+    """Merged neighbouring constant stores leave llc's bytes, with
+    overlapping, aliasing and volatile stores and loads between them."""
+    _against_llc(tmp_path, "constant_stores")
+
+
+@needs_tools
 def test_jump_table_loop(tmp_path: Path) -> None:
     """A switch in a loop on a value the loop does not change sends every
     case where llc's does."""

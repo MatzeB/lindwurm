@@ -2411,12 +2411,13 @@ Generic MIR rewriting optionally merges stores of constants to adjacent
 addresses (`isel/store_merging.py`, after LLVM's MergeConsecutiveStores):
 within a block's run of stores linked by exclusively used state results,
 the stores of constants to one object, sorted by address, become stores
-of 2, 4 or 8 bytes up to the target limit (8 bytes for x86), or one zero
-vector store of 16, so that Dhrystone's `Array1Glob[8] = 7;
+of 2, 4 or 8 bytes up to the target limit (8 bytes for x86 and AArch64),
+or one zero vector store of 16 (x86), so that Dhrystone's `Array1Glob[8] = 7;
 Array1Glob[9] = 7` is one 64-bit store of a constant in a register. The
 stores they pass must be disjoint by the alias query; a state fork, join,
 intervening load or block edge ends a run, and volatile and atomic stores
-stay as they are. Two adjacent fields copied by separate loads and stores
+stay as they are. A target can price the merged constant against the
+ones it replaces (`constant_cost`; AArch64). Two adjacent fields copied by separate loads and stores
 become one vector copy. [load_store_combining.md](load_store_combining.md)
 has the design, "Runs of constant stores" and "Copies of adjacent fields".
 

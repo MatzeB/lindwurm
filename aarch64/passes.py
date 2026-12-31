@@ -72,6 +72,7 @@ from isel.runtime_calls import (
     lower_runtime_function,
     reads_no_order,
 )
+from isel.store_merging import merge_constant_stores
 from isel.switch import SwitchLoweringPolicy
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
@@ -118,6 +119,7 @@ from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.schedule import schedule_function
 
+from .constants import materialize
 from .emit import aarch64_emit_function
 from .flags import reuse_aarch64_flags
 from .frame import lower_aarch64_frame
@@ -224,6 +226,30 @@ _ADDRESSES = rewrites_of(
 def lower_aarch64_addresses(function: MIFunction) -> None:
     apply_rewrites(
         _ADDRESSES, GenericRewriteContext(function, function.data_layout), fixpoint=True
+    )
+
+
+def _constant_cost(bits: int, size: int) -> int:
+    """Instructions to build a stored constant of `size` bytes: none for
+    zero, which WZR or XZR stores."""
+    if not bits:
+        return 0
+    return len(materialize(bits, 64 if size > 4 else 32))
+
+
+def merge_aarch64_constant_stores(function: MIFunction) -> None:
+    """Merge neighbouring constant stores as llc does: into stores of up
+    to 8 bytes where the merged constant costs no more instructions than
+    those it replaces. Two 8-byte zeros pair later as STP XZR, XZR, one
+    instruction where a zero Q register takes two. Under strict-align,
+    where an unaligned merged store is refused, nothing merges."""
+    policy = _policy(function)
+    if "strict-align" in policy.features:
+        return
+    merge_constant_stores(
+        function,
+        8,
+        constant_cost=_constant_cost,
     )
 
 
@@ -858,6 +884,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         # After aggregate constants are taken apart, before address lowering.
         Stage(expand_address_lanes, StageContext.mir),
         Stage(lower_aarch64_addresses, StageContext.mir),
+        Stage(merge_aarch64_constant_stores, StageContext.mir),
         Stage(lower_aarch64_remainders, StageContext.mir),
         Stage(lower_aarch64_intrinsics, StageContext.mir),
         Stage(

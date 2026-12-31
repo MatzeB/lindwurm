@@ -275,6 +275,23 @@ past the other, and that pair was checked. The merged store has the
 lowest store's address and alignment and no alias metadata, since it
 would hold for one part only.
 
+A target whose wide constants cost more than narrow ones passes
+`constant_cost`, the instructions a constant of a size takes to build.
+With it, a scalar merge is taken only where the merged constant costs no
+more than what it replaces. That is the parts' own constants, each value
+once, if only these stores read them. If anything else reads one, such
+as other stores of a repeated value, it stays built, and the merged
+constant may take one instruction at most. Two words, which a target
+with store pairs pairs anyway, save no store by merging. Unless zero,
+their merged constant has to be cheaper than their own, counting shared
+ones as free, unless the merged store gets an 8-byte neighbour to pair
+with: an 8-byte merge just before it or the next 8 bytes of the group,
+the pair's first store aligned to 8 or at a multiple of 8 from a base
+other than a block argument. A loop's pointer moves by its stride once
+post-increments fold, so a displacement from it is not known yet. Nor
+does a merge take a part that has a store of another value and its size
+right beside it, which it would pair with.
+
 ## Copies of adjacent fields
 
 `merge_field_copies()` (isel/store_merging.py) runs after the constant

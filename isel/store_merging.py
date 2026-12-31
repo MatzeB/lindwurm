@@ -17,6 +17,7 @@ Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -274,8 +275,11 @@ def _plan(
     max_bytes: int,
     zero_vector_bytes: int,
     pattern_vector_bytes: int,
+    constant_cost: Callable[[int, int], int] | None = None,
 ) -> list[list[_Store]]:
-    """Merges of address-adjacent stores, widest first from the left."""
+    """Merges of address-adjacent stores, widest first from the left; with
+    `constant_cost`, a scalar merge only where its constant costs no more
+    instructions than those of the stores it replaces."""
     plans: list[list[_Store]] = []
     start = 0
     previous_pattern: tuple[int, int, int] | None = None
@@ -308,14 +312,138 @@ def _plan(
                     continue
                 previous_pattern = (end, parts[0].offset + width, bits)
             elif (
-                width > max_bytes and any(part.bits for part in parts)
-            ) or not _movable(parts, run, layout, policy):
+                (width > max_bytes and any(part.bits for part in parts))
+                or (
+                    constant_cost is not None
+                    and width <= max_bytes
+                    and (
+                        not _no_dearer(
+                            parts,
+                            width,
+                            constant_cost,
+                            _merged_neighbour(group, plans, parts, start),
+                        )
+                        or _pairs_with_neighbour(parts, run, layout, policy)
+                    )
+                )
+                or not _movable(parts, run, layout, policy)
+            ):
                 continue
             plans.append(parts)
             taken = len(parts)
             break
         start += taken or 1
     return plans
+
+
+def _merged_neighbour(
+    group: list[_Store], plans: list[list[_Store]], parts: list[_Store], start: int
+) -> bool:
+    """Whether an 8-byte merge of `parts` would have an 8-byte merged
+    neighbour to pair with: the plan before it ends where it starts, or the
+    group's next stores tile 8 bytes from where it ends. The pair's first
+    store has to be aligned to 8, or at a multiple of 8 from a base other
+    than a block argument (a loop's pointer, whose register later moves
+    by the stride), for an X register pair's displacement to be a
+    multiple of 8."""
+    if plans:
+        before = plans[-1]
+        end = before[-1].offset + before[-1].size
+        if (
+            end == parts[0].offset
+            and end - before[0].offset == 8
+            and _aligned(before[0], 8)
+        ):
+            return True
+    following = _tile(group, start + len(parts), 8)
+    return (
+        bool(following)
+        and following[0].offset == parts[-1].offset + parts[-1].size
+        and _aligned(parts[0], 8)
+    )
+
+
+def _aligned(store: _Store, alignment: int) -> bool:
+    if store.operation.props(MemoryAccessProperties).align >= alignment:
+        return True
+    address = store.address
+    assert address is not None
+    return (
+        address.offset % alignment == 0
+        and not address.terms
+        and not isinstance(address.base.owner, Block)
+    )
+
+
+def _pairs_with_neighbour(
+    parts: list[_Store],
+    run: list[_Store],
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+) -> bool:
+    """Whether the first or last of `parts` has a store of another value and
+    its size right beside it in the run, which it would pair with (STP)
+    unless merged."""
+    first, last = parts[0], parts[-1]
+    assert first.address is not None
+    for store in run:
+        if store.bits is not None or store.size not in (first.size, last.size):
+            continue
+        pointer = g.data_inputs(store.operation)[1]
+        address = memory_address(pointer, layout, policy)
+        if address is None:
+            continue
+        distance = address_difference(first.address, address)
+        if distance is None:
+            continue
+        if distance >> (first.address.bits - 1):
+            distance -= 1 << first.address.bits
+        offset = distance + first.offset
+        if (store.size == first.size and offset + store.size == first.offset) or (
+            store.size == last.size and offset == last.offset + last.size
+        ):
+            return True
+    return False
+
+
+def _no_dearer(
+    parts: list[_Store],
+    width: int,
+    constant_cost: Callable[[int, int], int],
+    neighbour: bool,
+) -> bool:
+    """Whether the merged constant of `parts` costs no more to build than
+    what it replaces. If only these stores read their constants, that is
+    the constants, each value once; if anything else reads one, such as
+    other stores of a repeated value, it stays built and the merged
+    constant has to be one instruction at most. Two words, which pair
+    (STP) if not merged, save no store unless their merged store gets an
+    8-byte `neighbour` to pair with: without one, and unless zero, their
+    merged constant has to be cheaper than their own, counting those that
+    stay built as free."""
+    merged = constant_cost(_combined_bits(parts), width)
+    paired = not neighbour and len(parts) == 2 and all(part.size == 4 for part in parts)
+    if paired and merged == 0:
+        return True
+    stores = {part.operation for part in parts}
+    separate = 0
+    shared = False
+    counted: set[Value] = set()
+    for part in parts:
+        assert part.bits is not None
+        value = g.data_inputs(part.operation)[0]
+        if value in counted:
+            continue
+        counted.add(value)
+        if all(
+            isinstance(use, OpOperand) and use.owner in stores for use in value.uses
+        ):
+            separate += constant_cost(part.bits, part.size)
+        else:
+            shared = True
+    if paired:
+        return merged < separate
+    return merged <= 1 if shared else merged <= separate
 
 
 def _merge(parts: list[_Store]) -> None:
@@ -372,6 +500,7 @@ def _merge_run(
     max_bytes: int,
     zero_vector_bytes: int,
     pattern_vector_bytes: int,
+    constant_cost: Callable[[int, int], int] | None = None,
 ) -> bool:
     run = []
     for position, operation in enumerate(operations):
@@ -391,6 +520,7 @@ def _merge_run(
             max_bytes,
             zero_vector_bytes,
             pattern_vector_bytes,
+            constant_cost,
         )
     ]
     for plan in plans:
@@ -404,8 +534,12 @@ def merge_constant_stores(
     policy: DisambiguationPolicy = DEFAULT_DISAMBIGUATION,
     zero_vector_bytes: int = 0,
     pattern_vector_bytes: int = 0,
+    constant_cost: Callable[[int, int], int] | None = None,
 ) -> bool:
-    """Merge the constant stores of each run, preserving state order."""
+    """Merge the constant stores of each run, preserving state order.
+    `constant_cost(bits, size)` is the number of instructions a constant of
+    `size` bytes costs to build, for targets whose wide constants cost more
+    than narrow ones (AArch64); without it every merge is taken."""
     layout = function.data_layout
     if not layout.little_endian or max_bytes < 2:
         return False
@@ -422,6 +556,7 @@ def merge_constant_stores(
                         max_bytes,
                         zero_vector_bytes,
                         pattern_vector_bytes,
+                        constant_cost,
                     )
     return changed
 
