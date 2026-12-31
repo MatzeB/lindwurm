@@ -367,7 +367,11 @@ See doc/regalloc.md and doc/regalloc_ideas.md.
   weight, so each candidate is worth a store and reload there and every
   one goes; at the inner header, after those, it is short by one. Count
   the inner call's shortage as the inner header will see it, or leave
-  recipes the inner loop reads to the inner header.
+  recipes the inner loop reads to the inner header. Since zeros are
+  recipes, the zero the inner list starts from is rebuilt at the inner
+  preheader too, once per outer round, where it came from a slot whose
+  reload a load pair took along for nothing; the allocator does not see
+  that pairing, so the price of a reload there is too high.
 
 ### Stack-passed parameters
 
