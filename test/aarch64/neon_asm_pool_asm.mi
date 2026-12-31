@@ -1,0 +1,98 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @gpr(ptr, ptr)
+declare void @fp(ptr, ptr)
+}
+g = import generic
+func @gpr {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %xp:llvm<<2 x i64>>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 123456789, i64 56>"]
+    %yp:llvm<<2 x i64>> = g.xor %xp, %2
+    %3:state = g.store [volatile=true] %yp, %p, %1
+    %4:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{x4}", function_type=llvm<"void ()">, side_effects=true] %3
+    %xq:llvm<<2 x i64>>, %5:state = g.load [volatile=true] %q, %4
+    %6:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 123456789, i64 56>"]
+    %yq:llvm<<2 x i64>> = g.xor %xq, %6
+    %7:state = g.store [volatile=true] %yq, %q, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// gpr:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	adrp	x2, .Lconst.gpr.v128.000000000000003800000000075bcd15
+// 	ldr	q1, [x2, :lo12:.Lconst.gpr.v128.000000000000003800000000075bcd15]
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	str	q0, [x0]
+// 	//APP
+// 	nop
+// 	//NO_APP
+// 	ldr	q0, [x1]
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.gpr.v128.000000000000003800000000075bcd15:
+// 	.quad	123456789
+// 	.quad	56
+// ```
+func @fp {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %xp:llvm<<2 x i64>>, %1:state = g.load [volatile=true] %p, %0
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 123456789, i64 56>"]
+    %yp:llvm<<2 x i64>> = g.xor %xp, %2
+    %3:state = g.store [volatile=true] %yp, %p, %1
+    %4:state = g.inline_asm_call [asm_string=b"nop", constraints=b"~{v0},~{v1},~{v2},~{v3},~{v4},~{v5},~{v6},~{v7},~{v8},~{v9},~{v10},~{v11},~{v12},~{v13},~{v14},~{v15},~{v16},~{v17},~{v18},~{v19},~{v20},~{v21},~{v22},~{v23},~{v24},~{v25},~{v26},~{v27},~{v28},~{v29},~{v30},~{v31}", function_type=llvm<"void ()">, side_effects=true] %3
+    %xq:llvm<<2 x i64>>, %5:state = g.load [volatile=true] %q, %4
+    %6:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 123456789, i64 56>"]
+    %yq:llvm<<2 x i64>> = g.xor %xq, %6
+    %7:state = g.store [volatile=true] %yq, %q, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// fp:
+// 	.cfi_startproc
+// 	stp	d15, d14, [sp, #-64]!
+// 	stp	d13, d12, [sp, #16]
+// 	stp	d11, d10, [sp, #32]
+// 	stp	d9, d8, [sp, #48]
+// 	.cfi_def_cfa_offset 64
+// 	.cfi_offset b8, -8
+// 	.cfi_offset b9, -16
+// 	.cfi_offset b10, -24
+// 	.cfi_offset b11, -32
+// 	.cfi_offset b12, -40
+// 	.cfi_offset b13, -48
+// 	.cfi_offset b14, -56
+// 	.cfi_offset b15, -64
+// 	ldr	q0, [x0]
+// 	adrp	x2, .Lconst.fp.v128.000000000000003800000000075bcd15
+// 	ldr	q1, [x2, :lo12:.Lconst.fp.v128.000000000000003800000000075bcd15]
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	str	q0, [x0]
+// 	//APP
+// 	nop
+// 	//NO_APP
+// 	ldr	q0, [x1]
+// 	ldr	q1, [x2, :lo12:.Lconst.fp.v128.000000000000003800000000075bcd15]
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	str	q0, [x1]
+// 	ldp	d9, d8, [sp, #48]
+// 	ldp	d11, d10, [sp, #32]
+// 	ldp	d13, d12, [sp, #16]
+// 	ldp	d15, d14, [sp], #64
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.fp.v128.000000000000003800000000075bcd15:
+// 	.quad	123456789
+// 	.quad	56
+// ```

@@ -1126,7 +1126,8 @@ for its pool.
 
 Placement shares page addresses. After scheduling, `share_aarch64_literals`
 shares unordered reads of the same entry with the same base inside a block.
-Every call ends that reuse because no Q register survives an ordinary call.
+A clobber of the FP bank ends that reuse, including an ordinary call or
+inline assembly naming V registers. A TLS descriptor call preserves the bank.
 
 ## Darwin sections
 

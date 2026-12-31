@@ -18,7 +18,7 @@ from llvm_ir.globals import GlobalVariable
 from mir import analyses
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
-from mir.mioperation import IS_CALL, RegisterClassResult
+from mir.mioperation import MI_CLOBBERS, RegisterClassResult, clobbered_register_units
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 
@@ -62,12 +62,12 @@ def aarch64_place_operations(
 
 
 def share_aarch64_literals(function: MIFunction) -> None:
-    """Share a pool read in one scheduled block up to the next call.
+    """Share a pool read in one scheduled block up to the next FP clobber.
 
     Placement can share the ADRP but cannot tell which readers of the
-    load will run before a call. At this point a call is a hard boundary:
-    no Q register survives it. Only read private pool entries with no
-    ordering or live state result.
+    load will run before a call. Stop at FP clobbers, including inline
+    assembly, but let calls preserving the FP bank pass. Only read private
+    pool entries with no ordering or live state result.
     """
     if not function.constant_pool:
         return
@@ -79,7 +79,7 @@ def share_aarch64_literals(function: MIFunction) -> None:
     for block in function:
         loads: dict[Hashable, Operation] = {}
         for op in list(block):
-            if op.has_trait(IS_CALL):
+            if op.has_trait(MI_CLOBBERS) and clobbered_register_units(op) & r.FP_UNITS:
                 loads.clear()
             elif op.name in (I_LDRQui, I_LDRDui, I_LDRSui):
                 ref = cast(Displacement, op.properties).offset
