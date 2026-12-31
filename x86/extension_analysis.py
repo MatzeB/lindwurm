@@ -38,8 +38,12 @@ already inferred from block arguments.
 The x86 instruction rules include:
 
 - Any write to a 32-bit register clears bits 32 to 63: that is how x86-64
-  works, whatever the instruction. It shows in the result constraint, whose
-  subregister index is `sub_32bit`.
+  works. It shows in the result constraint, whose subregister index is
+  `sub_32bit`. The results of `_MAY_NOT_WRITE_32` are the exception: inline
+  assembly may write the whole register or, with an output tied to an
+  input, nothing at all, and `cmpxchg` leaves EAX alone when it succeeds.
+  `bsf` and `bsr` of zero write nothing either; the result is then the
+  fallback selection put there, a small constant or an undefined value.
 - `movzx` extends from 8 or 16 bits with zeros, `movsx` with the sign; the
   32-bit `movsx` forms sign-extend up to bit 31 only.
 - `and` with a mask of low bits clears everything above the mask.
@@ -71,12 +75,15 @@ from isel.extensions import ExtensionKind
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
 
 from .gen.instructions import (
+    I_LCMPXCHG32,
     I_ADD32ri,
     I_ADD32rr,
     I_AND32ri,
     I_AND64ri32,
     I_BEXTR64rm,
     I_BEXTR64rr,
+    I_CMPXCHG32rm,
+    I_CMPXCHG32rr,
     I_CRC32r64m8,
     I_CRC32r64m64,
     I_CRC32r64r8,
@@ -110,6 +117,7 @@ from .gen.instructions import (
     I_VPMOVMSKBrr,
 )
 from .gen.registers import X86SubReg
+from .inline_asm import INLINE_ASM
 from .instruction_lists import BITWISE, EXTENSIONS, REGISTER_EXTENSIONS
 from .operands import (
     AddressProperties,
@@ -331,11 +339,19 @@ def _constant(value: int, width: int) -> Extension:
     return Extension(inverted.bit_length() + 1, SIGN, width)
 
 
-def _writes_32(result: Value) -> bool:
+# Operations with a `sub_32bit` result whose register may keep its upper half.
+_MAY_NOT_WRITE_32 = INLINE_ASM | {I_CMPXCHG32rm, I_CMPXCHG32rr, I_LCMPXCHG32}
+
+
+def writes_32(result: Value) -> bool:
+    """Whether an operation writes `result` as a 32-bit register, which
+    clears the upper half."""
     constraint = result.type
     return (
-        isinstance(constraint, (RegisterClassResult, FixedRegisterResult))
+        isinstance(result.owner, Operation)
+        and isinstance(constraint, (RegisterClassResult, FixedRegisterResult))
         and constraint.subregister_index is X86SubReg.sub_32bit
+        and result.owner.name not in _MAY_NOT_WRITE_32
     )
 
 
@@ -405,7 +421,7 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
     assert isinstance(operation, Operation)
     name = operation.name
     facts: list[Extension] = []
-    if _writes_32(result):
+    if writes_32(result):
         facts.append(_WRITES_32)
     facts.extend(_EXTENSION_FACTS.get(name, ()))
     properties = operation.properties

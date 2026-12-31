@@ -14,9 +14,12 @@ from isel.generic_ops import (
     I_AShr,
     I_BuiltinCall,
     I_Call,
+    I_ExtractValue,
     I_FCmp,
     I_Freeze,
     I_ICmp,
+    I_InlineAsmCall,
+    I_InlineAsmCallBr,
     I_Invoke,
     I_Load,
     I_LShr,
@@ -185,13 +188,20 @@ def _extended(value: Value) -> tuple[Value, int] | None:
 
 
 def _writes_w(source: Value) -> bool:
-    """Whether the i32 definition writes W and thus clears the high half."""
-    return isinstance(source.owner, Operation) and source.owner.name not in (
+    """Whether the i32 definition writes W and thus clears the high half.
+    Inline assembly may write X or, tied to an input, nothing."""
+    owner = source.owner
+    if owner.name is I_ExtractValue:
+        # A result of several, forwarded as it is.
+        owner = g.operation(source).operands[0].value.owner
+    return isinstance(owner, Operation) and owner.name not in (
         I_Trunc,
         I_PtrToInt,
         I_Freeze,
         I_Call,
         I_Invoke,
+        I_InlineAsmCall,
+        I_InlineAsmCallBr,
     )
 
 

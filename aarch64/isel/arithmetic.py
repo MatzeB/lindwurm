@@ -537,8 +537,9 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
         return Forward(source)
     if op.name is I_IntToPtr and _bits(source) == 64:
         return Forward(source)
-    # Truncation does not write W. Incoming arguments and call results have
-    # unspecified high bits. Every other i32 definition writes W.
+    # Truncation does not write W. Incoming arguments, call results and
+    # outputs of inline assembly have unspecified high bits. Every other i32
+    # definition writes W.
     if op.name in (I_ZExt, I_IntToPtr) and g.integer_bits(source) == 32:
         if _writes_w(source):
             return Forward(source)

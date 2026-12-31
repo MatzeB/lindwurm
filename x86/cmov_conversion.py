@@ -63,6 +63,7 @@ from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 
 from .cmov_memory_carry import memory_carries
+from .extension_analysis import writes_32
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
@@ -72,7 +73,7 @@ from .gen.instructions import (
     I_MOV32rm,
     I_MOV64rm,
 )
-from .gen.registers import R_EFLAGS, X86SubReg
+from .gen.registers import R_EFLAGS
 from .latency import MISPREDICTION_PENALTY, instruction_latency
 from .operands import (
     CCODE,
@@ -179,11 +180,7 @@ def _reads_upper_bits(value: Value) -> bool:
 
 def _zero_extended(value: Value) -> bool:
     """Whether `value` was written as a 32-bit register, clearing the rest."""
-    return (
-        isinstance(value.owner, Operation)
-        and isinstance(value.type, RegisterClassResult)
-        and value.type.subregister_index is X86SubReg.sub_32bit
-    )
+    return isinstance(value.type, RegisterClassResult) and writes_32(value)
 
 
 def _unpredictable(cmov: Operation) -> bool:
