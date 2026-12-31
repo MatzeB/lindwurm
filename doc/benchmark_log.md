@@ -5,6 +5,51 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Register preferences on loop back edges
+
+3fa998e79 takes eeb147b56 ahead of the pin. A pending back edge
+no longer biases a block argument toward a register when the two
+values overlap. Rust asks for lookahead only on the first pending
+carried edge that needs the test.
+
+Against 527970067 each mode changed 669 functions in 393 files.
+These are static changes in the functions and in their hot loop
+blocks, counting a block once if its own frequency and the loop
+header frequency both reach one visit per function entry. Copies
+are register moves. Explicit stack accesses include RSP and frame
+pointer references, counting read-modify-write both ways and excluding
+address calculations, prefetch and padding. Bytes use assembled ranges.
+
+| Target | Scope | Instructions | Copies | Reads | Writes | Bytes |
+|---|---|---:|---:|---:|---:|---:|
+| Haswell tuned for znver4 | Functions | -3,305 | -1,735 | -418 | -300 | -12,223 |
+| Haswell tuned for znver4 | Hot loops | -753 | -742 | -73 | -28 | -2,977 |
+| default | Functions | -3,305 | -1,735 | -418 | -300 | -11,914 |
+| default | Hot loops | -753 | -742 | -73 | -28 | -2,767 |
+| static | Functions | -3,361 | -1,757 | -421 | -303 | -11,254 |
+| static | Hot loops | -747 | -748 | -73 | -28 | -1,630 |
+
+Executable sections including inter-function padding shrank by
+12,100, 12,212 and 10,820 bytes respectively. In the ten largest
+work-mode increases in loop stack accesses or copies, four variants
+of `_PyArena_Free` save and restore r12 on cold paths and spill rdi
+(five more reads, two more writes, seven fewer copies). Four variants
+of `schedule_insns` need a copy on a split edge. Two variants of
+`peephole2_optimize` need one extra copy across loops around
+`add_insn_after`. With static relocation, four `schedule_block` variants
+trade two copies for a store and reload. Neither `df_analyse_1` nor
+`sched_analyze_insn` changed in any mode.
+
+All 1,179 changed file and mode pairs passed `--check-regalloc`
+with identical assembly. The Python reference included the same
+ahead-of-pin changes. All 239 distinct before/after function pairs
+in work mode and 150 sampled pairs in each other mode matched it.
+Whole files matched on 200 small work inputs and 50 each in default
+and static modes. A separate saved-register audit passed on 24
+functions. The nine-file dist count went from 272,172,828,425 to
+272,166,027,835 user instructions (−0.0025%). The largest increase
+was 0.0058% on sqlite3.
+
 ## Simplifier and hot-entry alignment
 
 Between ab55374fe and b41c62567, the only differences across the

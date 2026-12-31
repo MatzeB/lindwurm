@@ -5,17 +5,17 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-The comparison includes the marked tail-call and integer reversal changes plus loop call demand ahead of the pin
-(`ef3551209`, `08fdee8d8`, `fd03ca7e8`, `87521cd93` and `827fcc289` applied to the Python reference).
-All 1,058 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
+The comparison includes the marked tail-call and integer reversal changes plus loop call demand and carried preferences ahead of the pin
+(`ef3551209`, `08fdee8d8`, `fd03ca7e8`, `87521cd93` `827fcc289` and `eeb147b56` applied to the Python reference).
+All 1,059 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,157 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8861, 8862 and 8863 each match on all 100 files
-(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 8864
+With default debug verification, seeds 8871, 8872 and 8873 each match on all 100 files
+(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 8874
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -23,8 +23,9 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Compared with `ab55374fe`, only hot-entry alignment changes in four files in Haswell
-mode, four in default mode and 16 in static mode. All 24 whole-file outputs match Python.
+Compared with `527970067`, 393 files changed in each mode. All of them pass
+`--check-regalloc` with identical assembly. All 239 distinct changed function pairs in
+Haswell mode and 150 in each other mode match Python, as do 300 whole-file comparisons.
 See the [benchmark log](doc/benchmark_log.md) for the Python comparisons.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
