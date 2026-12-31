@@ -77,11 +77,29 @@ does through its carrier type, and selection makes it a zero like one.
 A bitcast between a float or double and an integer of its size is one
 FMOV between the register banks.
 
-## Selects
+## Compares and selects
+
+An `fcmp` of floats or doubles is FCMP, against `#0.0` where one side is
++0.0 (with the predicate swapped where it is the left one; -0.0 is no
+immediate). Each predicate then reads one condition, as in llc's table:
+EQ, NE, GT, GE, HI and PL, MI and LS for the ordered less-than forms (false
+when unordered), LT and LE for the unordered ones, VC for `ord`, VS for
+`uno`. llc tests `one` and `ueq` with two conditions, two branches or two
+selects. Here FCCMP of the same operands follows when they are ordered
+(VC), and sets Z when they are not: NE then means ordered and unequal, EQ
+equal or unordered, so that every reader, a branch, CSET, CSEL or FCSEL,
+takes one condition at the same instruction count. `fcmp true` and `false`
+are constants.
+
+The readers are those of integer compares (aarch64/isel/conditions.py): a
+branch or a select compares again for itself, and a boolean is CSET, which
+needs no masking. Ands and ors of compares become chains of FCCMP and CCMP,
+float and integer leaves mixed, as llc's conjunctions; `one` and `ueq` stay
+outside a chain, as there. `condition_flags()` gives any boolean as flags
+and a condition, for selects that other selectors make.
 
 A select of floats or doubles is FCSEL on the flags of its condition,
-made as for an integer select (aarch64/isel/conditions.py). Float
-compares come with the next steps.
+made as for an integer select.
 
 ## Arithmetic
 
@@ -104,6 +122,11 @@ FNMSUB (`-c + a * b`). Like llc, every contractable sum fuses, also one
 a loop carries, where a fused operation lengthens the chain: without a
 latency model, the contraction rule gets no latencies.
 
+A product that another live operation reads stays, as in llc, which fuses
+a product of several readers only on CPUs with aggressive fusion, Neoverse
+V2 not among them. Readers that nothing needs go before the rules run
+(`lower_aarch64_intrinsics()`), as llc's DAG drops them.
+
 ## What is left
 
 - The scheduler has no AArch64 latencies yet. The table and the ordering of
@@ -112,8 +135,8 @@ latency model, the contraction rule gets no latencies.
   in registers the call leaves alone, D8 to D15, and stores carried sums
   instead, where llc rebuilds the constants with an FMOV each and keeps the
   sums (`sums_call` in test/aarch64/float_pressure_asm.mi).
-- The order of the remaining steps: compares, conversions, library calls,
-  `va_start` and `va_arg` for floats.
+- The order of the remaining steps: conversions, library calls, `va_start`
+  and `va_arg` for floats.
 
 ## NEON float transfers
 

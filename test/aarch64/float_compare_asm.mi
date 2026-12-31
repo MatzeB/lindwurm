@@ -1,0 +1,812 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @g()
+declare i32 @oeq_s(float, float)
+declare i32 @oeq_d(double, double)
+declare i32 @ogt_s(float, float)
+declare i32 @ogt_d(double, double)
+declare i32 @oge_s(float, float)
+declare i32 @oge_d(double, double)
+declare i32 @olt_s(float, float)
+declare i32 @olt_d(double, double)
+declare i32 @ole_s(float, float)
+declare i32 @ole_d(double, double)
+declare i32 @one_s(float, float)
+declare i32 @one_d(double, double)
+declare i32 @ord_s(float, float)
+declare i32 @ord_d(double, double)
+declare i32 @ueq_s(float, float)
+declare i32 @ueq_d(double, double)
+declare i32 @ugt_s(float, float)
+declare i32 @ugt_d(double, double)
+declare i32 @uge_s(float, float)
+declare i32 @uge_d(double, double)
+declare i32 @ult_s(float, float)
+declare i32 @ult_d(double, double)
+declare i32 @ule_s(float, float)
+declare i32 @ule_d(double, double)
+declare i32 @une_s(float, float)
+declare i32 @une_d(double, double)
+declare i32 @uno_s(float, float)
+declare i32 @uno_d(double, double)
+declare i32 @olt_zero_d(double)
+declare i32 @zero_olt_s(float)
+declare i32 @oeq_negzero_d(double)
+declare void @br_olt(double, double)
+declare void @br_one(double, double)
+declare void @br_ueq(double, double)
+declare void @br_uge(double, double)
+declare float @fsel_ogt(float, float, float, float)
+declare double @fsel_one(double, double)
+declare i64 @isel_ule(double, double, i64, i64)
+declare i32 @always(float, float)
+declare i32 @and2(double, double, double, double)
+declare i32 @or_mixed(double, double, i32)
+declare double @sel_and(double, double, double)
+declare i32 @and_one(double, double, double, double)
+}
+g = import generic
+// Each predicate as a boolean, float and double.
+func @oeq_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// oeq_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @oeq_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// oeq_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ogt_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ogt_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ogt_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ogt_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @oge_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oge] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// oge_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, ge
+// 	ret
+// 	.cfi_endproc
+// ```
+func @oge_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oge] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// oge_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, ge
+// 	ret
+// 	.cfi_endproc
+// ```
+func @olt_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// olt_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, mi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @olt_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// olt_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, mi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ole_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ole] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ole_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, ls
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ole_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ole] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ole_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, ls
+// 	ret
+// 	.cfi_endproc
+// ```
+func @one_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// one_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	fccmp	s0, s1, #4, vc
+// 	cset	w0, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @one_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// one_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d0, d1, #4, vc
+// 	cset	w0, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ord_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ord] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ord_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, vc
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ord_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ord] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ord_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, vc
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ueq_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ueq] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ueq_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	fccmp	s0, s1, #4, vc
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ueq_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ueq] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ueq_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d0, d1, #4, vc
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ugt_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ugt] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ugt_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, hi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ugt_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ugt] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ugt_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, hi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uge_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// uge_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, pl
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uge_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// uge_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, pl
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ult_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ult] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ult_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ult_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ult] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ult_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ule_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ule] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ule_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, le
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ule_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ule] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// ule_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, le
+// 	ret
+// 	.cfi_endproc
+// ```
+func @une_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// une_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @une_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// une_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uno_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.uno] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// uno_s:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	cset	w0, vs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uno_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.uno] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// uno_d:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	cset	w0, vs
+// 	ret
+// 	.cfi_endproc
+// ```
+// Against +0.0 on either side: FCMP #0.0, the predicate swapped on the left.
+func @olt_zero_d {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %1
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// olt_zero_d:
+// 	.cfi_startproc
+// 	fcmp	d0, #0.0
+// 	cset	w0, mi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zero_olt_s {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %1, %a
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// zero_olt_s:
+// 	.cfi_startproc
+// 	fcmp	s0, #0.0
+// 	cset	w0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+// -0.0 is no immediate.
+func @oeq_negzero_d {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x0p+0]
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %1
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// oeq_negzero_d:
+// 	.cfi_startproc
+// 	movz	x0, #32768, lsl #48
+// 	fmov	d1, x0
+// 	fcmp	d0, d1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+// A branch reads the condition directly, one and ueq after FCCMP.
+func @br_olt {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %g:llvm<ptr> = g.global [@g]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    %2:state = g.call [function_type=llvm<"void ()">] %g, %1
+    g.return
+    > ^exit %2
+  ^f(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// br_olt:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	b.mi	.LBB31_2
+// 	ret
+// .LBB31_2:
+// 	b	g
+// 	.cfi_endproc
+// ```
+func @br_one {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %g:llvm<ptr> = g.global [@g]
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    %2:state = g.call [function_type=llvm<"void ()">] %g, %1
+    g.return
+    > ^exit %2
+  ^f(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// br_one:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d0, d1, #4, vc
+// 	b.eq	.LBB32_2
+// 	b	g
+// .LBB32_2:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @br_ueq {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ueq] %a, %b
+    %g:llvm<ptr> = g.global [@g]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    %2:state = g.call [function_type=llvm<"void ()">] %g, %1
+    g.return
+    > ^exit %2
+  ^f(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// br_ueq:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d0, d1, #4, vc
+// 	b.eq	.LBB33_2
+// 	ret
+// .LBB33_2:
+// 	b	g
+// 	.cfi_endproc
+// ```
+func @br_uge {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.uge] %a, %b
+    %g:llvm<ptr> = g.global [@g]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    %2:state = g.call [function_type=llvm<"void ()">] %g, %1
+    g.return
+    > ^exit %2
+  ^f(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// br_uge:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	b.pl	.LBB34_2
+// 	ret
+// .LBB34_2:
+// 	b	g
+// 	.cfi_endproc
+// ```
+// Selects of floats (FCSEL) and integers (CSEL) on a compare.
+func @fsel_ogt {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %x:llvm<float>, %y:llvm<float>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %b
+    %r:llvm<float> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// fsel_ogt:
+// 	.cfi_startproc
+// 	fcmp	s0, s1
+// 	fcsel	s0, s2, s3, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fsel_one {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %r:llvm<double> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// fsel_one:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d0, d1, #4, vc
+// 	fcsel	d0, d0, d1, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @isel_ule {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %x:llvm<i64>, %y:llvm<i64>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ule] %a, %b
+    %r:llvm<i64> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// isel_ule:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	csel	x0, x0, x1, le
+// 	ret
+// 	.cfi_endproc
+// ```
+// fcmp true and false are constants.
+func @always {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:llvm<i32> = g.iconst [1]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// always:
+// 	.cfi_startproc
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+// Chains of compares are FCCMP and CCMP, as llc emits them; one and ueq
+// stay outside a chain.
+func @and2 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>):
+    %x:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %y:llvm<i1> = g.fcmp [pred=$g.ogt] %c, %d
+    %z:llvm<i1> = g.and %x, %y
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// and2:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d2, d3, #4, mi
+// 	cset	w0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @or_mixed {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %i:llvm<i32>):
+    %x:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %b
+    %1:llvm<i32> = g.iconst [7]
+    %y:llvm<i1> = g.icmp [pred=$g.slt] %i, %1
+    %z:llvm<i1> = g.or %x, %y
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// or_mixed:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	ccmp	w0, #7, #8, ne
+// 	cset	w0, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sel_and {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %x:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %y:llvm<i1> = g.fcmp [pred=$g.olt] %b, %c
+    %z:llvm<i1> = g.and %x, %y
+    %r:llvm<double> = g.select %z, %a, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// sel_and:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d1, d2, #0, mi
+// 	fcsel	d0, d0, d2, mi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @and_one {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>):
+    %x:llvm<i1> = g.fcmp [pred=$g.one] %a, %b
+    %y:llvm<i1> = g.fcmp [pred=$g.ogt] %c, %d
+    %z:llvm<i1> = g.and %x, %y
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// and_one:
+// 	.cfi_startproc
+// 	fcmp	d0, d1
+// 	fccmp	d0, d1, #4, vc
+// 	cset	w0, ne
+// 	fcmp	d2, d3
+// 	cset	w1, gt
+// 	and	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```

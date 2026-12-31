@@ -59,6 +59,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType
 from llvm_transform.memset_pattern import expand_memset_pattern
 from mir.critical_edges import split_critical_edges, split_edges
+from mir.dead_code import remove_dead_code
 from mir.mifunction import MIFunction, is_landing_pad
 from mir.mioperation import MIOperationProperties, new_mi_operation
 from passes.pipeline import Stage, StageRole, number_stages, phase_stages
@@ -364,6 +365,10 @@ _INTRINSICS = rewrites_of(
 
 
 def lower_aarch64_intrinsics(function: MIFunction) -> None:
+    # A reader nothing needs must not keep a product from fusing: llc's
+    # DAG has dropped it by then. The transfer removes dead code only
+    # where its simplification changed something.
+    remove_dead_code(function)
     apply_rewrites(
         _INTRINSICS,
         GenericRewriteContext(function, function.data_layout),

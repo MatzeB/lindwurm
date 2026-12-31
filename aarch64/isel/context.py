@@ -24,6 +24,7 @@ from isel.generic_ops import (
     I_AShr,
     I_Call,
     I_ExtractElement,
+    I_FCmp,
     I_ICmp,
     I_IConst,
     I_Load,
@@ -403,9 +404,10 @@ def _selection_clears(value: Value) -> bool:
             return known is not None and known.maximum <= 1
     if value.owner.name is I_ExtractElement:
         return True  # UMOV zero-extends each integer lane.
-    if value.owner.name in (I_ICmp, I_LShr):
-        # A constant shift extracts up to the logical high bit. A variable
-        # shift clears padding on its input before shifting.
+    if value.owner.name in (I_ICmp, I_FCmp, I_LShr):
+        # A compare is CSET or a constant 0 or 1. A constant shift extracts
+        # up to the logical high bit. A variable shift clears padding on its
+        # input before shifting.
         return True
     if _compare_chain(value) is not None or _overflow_bit(value) is not None:
         return True

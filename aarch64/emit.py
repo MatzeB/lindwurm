@@ -533,6 +533,9 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         inputs.pop()  # implicit NZCV
     if name in (i.I_MOVKWi, i.I_MOVKXi, i.I_XPACI):
         inputs.clear()
+    if name in (i.I_FCMPSri, i.I_FCMPDri):
+        # The zero is part of the encoding, no operand.
+        return f"fcmp\t{inputs[0].asmname}, #0.0"
     args = [] if rd is r.R_NZCV else [rd.asmname]
     args.extend(reg.asmname for reg in inputs)
     props = op.props(name.properties_type)

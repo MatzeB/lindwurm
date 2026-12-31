@@ -1,6 +1,15 @@
 """AArch64 selection of comparisons and their readers: compares and tests,
 CCMP chains, overflow flags, CSEL, CSET and conditional branches, the
-condition codes they share."""
+condition codes they share.
+
+A float or double compare is FCMP, against #0.0 where one side is +0.0,
+and every predicate reads one condition as in llc's table
+(changeFPCCToAArch64CC). `one` and `ueq`, which llc tests with two
+conditions, add FCCMP of the same operands when they are ordered (VC) and
+set Z otherwise: NE then means ordered and unequal, EQ equal or unordered.
+`condition_flags()` gives any boolean as NZCV and a condition, for
+selects that other selectors make.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +26,7 @@ from isel.generic_ops import (
     I_Add,
     I_And,
     I_AShr,
+    I_FCmp,
     I_ICmp,
     I_Load,
     I_LShr,
@@ -75,6 +85,12 @@ from ..gen.instructions import (
     I_CSINVXr,
     I_CSNEGWr,
     I_CSNEGXr,
+    I_FCCMPDrr,
+    I_FCCMPSrr,
+    I_FCMPDri,
+    I_FCMPDrr,
+    I_FCMPSri,
+    I_FCMPSrr,
     I_FCSELDrrr,
     I_FCSELSrrr,
     I_MADDXrrr,
@@ -185,6 +201,79 @@ _CONDITIONS = {
     Predicate.SGT: 12,
     Predicate.SLE: 13,
 }
+
+
+# Per float predicate, the condition after FCMP: MI and LS hold for less
+# and less or equal only when ordered, LT and LE also when unordered. ONE
+# and UEQ read the flags after FCCMP (`_fcmp()`).
+_FLOAT_CONDITIONS = {
+    Predicate.OEQ: 0,
+    Predicate.UNE: 1,
+    Predicate.OGT: 12,
+    Predicate.OGE: 10,
+    Predicate.OLT: 4,
+    Predicate.OLE: 9,
+    Predicate.UGT: 8,
+    Predicate.UGE: 5,
+    Predicate.ULT: 11,
+    Predicate.ULE: 13,
+    Predicate.ORD: 7,
+    Predicate.UNO: 6,
+    Predicate.ONE: 1,
+    Predicate.UEQ: 0,
+}
+_VC = 7
+_Z_FLAG = 4
+# The float predicates that change when the operands are exchanged.
+_FLOAT_SWAPPED = {
+    Predicate.OLT: Predicate.OGT,
+    Predicate.OGT: Predicate.OLT,
+    Predicate.OLE: Predicate.OGE,
+    Predicate.OGE: Predicate.OLE,
+    Predicate.ULT: Predicate.UGT,
+    Predicate.UGT: Predicate.ULT,
+    Predicate.ULE: Predicate.UGE,
+    Predicate.UGE: Predicate.ULE,
+}
+
+
+def _flag_instruction(
+    ctx: Context, name: MIOperationName, inputs: tuple[Value, ...], **fields: int
+) -> Value:
+    """An instruction whose only result is NZCV."""
+    selected = new_mi_operation(name, ctx.block, name.properties_type(**fields))
+    _inputs(ctx, selected, inputs)
+    return selected.add_result(FixedRegisterResult(r.R_NZCV))
+
+
+def _fcmp(ctx: Context, op: Operation) -> tuple[Value, int]:
+    pred = op.props(CompareProperties).pred
+    lhs, rhs = g.data_inputs(op)
+    if g.float_constant_bits(lhs) == 0 and g.float_constant_bits(rhs) != 0:
+        lhs, rhs, pred = rhs, lhs, _FLOAT_SWAPPED.get(pred, pred)
+    double = data_bits(lhs) == 64
+    if g.float_constant_bits(rhs) == 0:
+        flags = _flag_instruction(ctx, I_FCMPDri if double else I_FCMPSri, (lhs,))
+    else:
+        name = I_FCMPDrr if double else I_FCMPSrr
+        flags = _flag_instruction(ctx, name, (lhs, rhs))
+    if pred in (Predicate.ONE, Predicate.UEQ):
+        name = I_FCCMPDrr if double else I_FCCMPSrr
+        flags = _flag_instruction(ctx, name, (lhs, rhs, flags), nzcv=_Z_FLAG, cond=_VC)
+    return flags, _FLOAT_CONDITIONS[pred]
+
+
+def _is_compare(value: Value) -> bool:
+    """An icmp, or an fcmp that tests its operands."""
+    if g.matches(value, I_ICmp):
+        return True
+    return g.matches(value, I_FCmp) and g.operation(value).props(
+        CompareProperties
+    ).pred not in (Predicate.FCMP_TRUE, Predicate.FCMP_FALSE)
+
+
+def _compare_flags(ctx: Context, op: Operation) -> tuple[Value, int]:
+    return _fcmp(ctx, op) if op.name is I_FCmp else _icmp(ctx, op)
 
 
 def _wide_flags(ctx: Context, compare: Operation) -> tuple[Value, int]:
@@ -446,7 +535,7 @@ def _conditional_compare(
     chain = _compare_chain(value)
     if chain is None or chain.first.block is not block:
         return None
-    flags, cond = _icmp(ctx, chain.first)
+    flags, cond = _compare_flags(ctx, chain.first)
     for compare, either in chain.links:
         flags, cond = _compare_link(ctx, compare, either, flags, cond)
     return flags, cond
@@ -455,6 +544,16 @@ def _conditional_compare(
 def _compare_link(
     ctx: Context, second: Operation, either: bool, flags: Value, cond: int
 ) -> tuple[Value, int]:
+    if second.name is I_FCmp:
+        pred = second.props(CompareProperties).pred
+        result = _FLOAT_CONDITIONS[pred]
+        lhs, rhs = g.data_inputs(second)
+        name = I_FCCMPDrr if data_bits(lhs) == 64 else I_FCCMPSrr
+        fallback = _TRUE_FLAGS[result if either else result ^ 1]
+        flags = _flag_instruction(
+            ctx, name, (lhs, rhs, flags), nzcv=fallback, cond=cond ^ either
+        )
+        return flags, result
     pred, lhs, rhs, signed, number = _compare_inputs(second)
     bits = _bits(lhs)
     width = _width(lhs)
@@ -509,10 +608,10 @@ def _branch(ctx: Context, value: Value, source: Block) -> None:
         _flag_branch(ctx, *_wide_flags(ctx, g.operation(value)))
         return
     # A materialized i1 can have arbitrary bits above bit zero.
-    if not g.matches(value, I_ICmp) or not _condition_readers(value):
+    if not _is_compare(value) or not _condition_readers(value):
         _test_bit(ctx, value, 0, True)
-    elif not _compare_branch(ctx, g.operation(value)):
-        _flag_branch(ctx, *_icmp(ctx, g.operation(value)))
+    elif g.matches(value, I_FCmp) or not _compare_branch(ctx, g.operation(value)):
+        _flag_branch(ctx, *_compare_flags(ctx, g.operation(value)))
 
 
 def _flag_branch(ctx: Context, flags: Value, cond: int) -> None:
@@ -545,12 +644,12 @@ def _local_condition(
     ctx: Context, value: Value, block: Block
 ) -> tuple[Value, int] | None:
     """Keep NZCV local and give it exactly one reader."""
-    if g.matches(value, I_ICmp) and _condition_readers(value):
-        return _icmp(ctx, g.operation(value))
+    if _is_compare(value) and _condition_readers(value):
+        return _compare_flags(ctx, g.operation(value))
     if len(value.uses) != 1:
         return None
-    if g.matches(value, I_ICmp) and g.operation(value).block is block:
-        return _icmp(ctx, g.operation(value))
+    if _is_compare(value) and g.operation(value).block is block:
+        return _compare_flags(ctx, g.operation(value))
     if (bit := _overflow_bit(value)) is not None and bit.block is block:
         return _overflow_flags(ctx, bit)
     if g.matches(value, I_WideCompare) and g.operation(value).block is block:
@@ -562,14 +661,24 @@ def _condition(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
     if condition := _local_condition(ctx, value, block):
         return condition
     # Other uses take the integer boolean. A passed i1 can have dirty high bits.
-    if g.matches(value, I_ICmp):
+    if g.matches(value, I_ICmp, I_FCmp):
         return _flags(_instruction(ctx, I_SUBSWri, value, imm=0, shift=0)), 1
     # N:immr:imms = 0 encodes the mask 1 at word width.
     return _flags(_instruction(ctx, I_ANDSWri, value, imm=0)), 1
 
 
+def condition_flags(ctx: Context, value: Value, block: Block) -> tuple[Value, int]:
+    """NZCV and the condition that holds where the boolean `value` is true,
+    for a reader in `block`."""
+    return _condition(ctx, value, block)
+
+
 def _boolean(ctx: Context, op: Operation) -> Value:
-    flags, cond = _icmp(ctx, op)
+    if not _is_compare(op.results[0]):
+        # fcmp true or false.
+        true = op.props(CompareProperties).pred is Predicate.FCMP_TRUE
+        return _materialize(ctx, int(true), 32)
+    flags, cond = _compare_flags(ctx, op)
     return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
 
 

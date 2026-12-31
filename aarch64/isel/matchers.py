@@ -14,6 +14,7 @@ from isel.generic_ops import (
     I_AShr,
     I_BuiltinCall,
     I_Call,
+    I_FCmp,
     I_Freeze,
     I_ICmp,
     I_Invoke,
@@ -265,10 +266,25 @@ class _CompareChain:
         return all(link == either for _, link in self.links)
 
     def prefer_first(self) -> bool:
+        if self.first.name is I_FCmp:
+            return False
         pred, lhs, _, _, number = _compare_inputs(self.first)
         return _compares_and_with_zero(pred, lhs, number) or (
             number is not None and abs(number) >= 32
         )
+
+
+def _chained_float_compare(value: Value) -> bool:
+    """An fcmp whose predicate reads one condition after FCMP alone: `one`
+    and `ueq` need FCCMP of their own, and `true` and `false` no compare."""
+    return g.matches(value, I_FCmp) and g.operation(value).props(
+        CompareProperties
+    ).pred not in (
+        Predicate.ONE,
+        Predicate.UEQ,
+        Predicate.FCMP_TRUE,
+        Predicate.FCMP_FALSE,
+    )
 
 
 def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
@@ -279,7 +295,7 @@ def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
     of negating all the leaves. Keep LLVM's depth bound."""
     if len(value.uses) != 1:
         return None
-    if depth and g.matches(value, I_ICmp):
+    if depth and (g.matches(value, I_ICmp) or _chained_float_compare(value)):
         return _CompareChain(g.operation(value))
     if depth > 6:
         return None

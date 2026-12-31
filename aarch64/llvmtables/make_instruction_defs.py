@@ -160,6 +160,9 @@ OPCODES = (
         for shape in ("2i32", "4i32", "2i64")
     ),
     "DUPi32",
+    *(f"FCMP{size}r{form}" for size in "SD" for form in "ri"),
+    "FCCMPSrr",
+    "FCCMPDrr",
     "DUPi64",
     "INSvi32lane",
     "INSvi64lane",

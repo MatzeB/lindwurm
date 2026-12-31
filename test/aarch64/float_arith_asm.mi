@@ -24,6 +24,8 @@ declare double @llvm.fma.f64(double, double, double)
 declare float @llvm.fma.f32(float, float, float)
 declare float @llvm.fmuladd.f32(float, float, float)
 declare double @llvm.fmuladd.f64(double, double, double)
+declare double @contract_dead_reader(double, double, double)
+declare double @contract_two_sums(double, double, double, double)
 }
 g = import generic
 // One instruction per operation, S and D.
@@ -270,6 +272,46 @@ func @negfused_d {
 // negfused_d:
 // 	.cfi_startproc
 // 	fnmadd	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+// A dead second reader does not keep the product from fusing.
+func @contract_dead_reader {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %p:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %p, %c
+    %dead:llvm<double> = g.fdiv %p, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// contract_dead_reader:
+// 	.cfi_startproc
+// 	fmadd	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+// A live second reader does, even another contractable sum: llc fuses a
+// product of several readers only with aggressive fusion, which Neoverse V2
+// does not enable.
+func @contract_two_sums {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>):
+    %p:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %p, %c
+    %s:llvm<double> = g.fadd [flags=("contract")] %p, %d
+    %t:llvm<double> = g.fmul %r, %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// contract_two_sums:
+// 	.cfi_startproc
+// 	fmul	d0, d0, d1
+// 	fadd	d2, d0, d2
+// 	fadd	d0, d0, d3
+// 	fmul	d0, d2, d0
 // 	ret
 // 	.cfi_endproc
 // ```
