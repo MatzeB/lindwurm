@@ -1807,7 +1807,14 @@ recipes the loop keeps, are set against each call's demand, the live-ins in
 registers added up over their ranges. The k-th unread live-in, a recipe
 first, then by `_dormant_eviction_cost()`, goes only if that is below a
 store and a reload at each call still short by k or more registers, and
-never one read where it runs more often than the header. Calls on cold paths
+never one read where it runs more often than the header. With
+`call_room_recipes` a recipe the loop reads is a candidate as well, priced
+at one rebuild in each block of the loop that reads it: the constants of a
+loop whose carried values cross a call go before those values, as
+AArch64's floating-point constants rebuilt by one `fmov` each. A target
+opts in; on x86 the constant's register went to a value that then needed
+copies on the back edge about as often as it saved a store and reload.
+Calls on cold paths
 count at their frequency, so a rarely taken one turns out nobody. It keeps a
 nested loop's word in a callee-saved register across the allocation call of
 the inner loop, recreating an outer loop's constant instead. With static

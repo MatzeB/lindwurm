@@ -202,7 +202,7 @@ func @sums_call {
 // ```output
 // sums_call:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-160]!
+// 	stp	x29, x30, [sp, #-128]!
 // 	stp	x25, x26, [sp, #16]
 // 	stp	x27, x28, [sp, #32]
 // 	stp	d15, d14, [sp, #48]
@@ -210,25 +210,21 @@ func @sums_call {
 // 	stp	d11, d10, [sp, #80]
 // 	stp	d9, d8, [sp, #96]
 // 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 160
-// 	.cfi_offset b8, -56
-// 	.cfi_offset b9, -64
-// 	.cfi_offset b10, -72
-// 	.cfi_offset b11, -80
-// 	.cfi_offset b12, -88
-// 	.cfi_offset b13, -96
-// 	.cfi_offset b14, -104
-// 	.cfi_offset b15, -112
-// 	.cfi_offset w28, -120
-// 	.cfi_offset w27, -128
-// 	.cfi_offset w26, -136
-// 	.cfi_offset w25, -144
-// 	.cfi_offset w30, -152
-// 	.cfi_offset w29, -160
-// 	fmov	d8, #2.00000000
-// 	fmov	d9, #3.00000000
-// 	fmov	d10, #4.00000000
-// 	fmov	d11, #5.00000000
+// 	.cfi_def_cfa w29, 128
+// 	.cfi_offset b8, -24
+// 	.cfi_offset b9, -32
+// 	.cfi_offset b10, -40
+// 	.cfi_offset b11, -48
+// 	.cfi_offset b12, -56
+// 	.cfi_offset b13, -64
+// 	.cfi_offset b14, -72
+// 	.cfi_offset b15, -80
+// 	.cfi_offset w28, -88
+// 	.cfi_offset w27, -96
+// 	.cfi_offset w26, -104
+// 	.cfi_offset w25, -112
+// 	.cfi_offset w30, -120
+// 	.cfi_offset w29, -128
 // 	fmov	d0, #10.00000000
 // 	fmov	d1, #11.00000000
 // 	mov	x3, xzr
@@ -248,60 +244,60 @@ func @sums_call {
 // 	fmov	d7, d2
 // 	b	.LBB1_2
 // .LBB1_1:
+// 	fmov	d3, d8
+// 	fmov	d4, d9
+// 	fmov	d5, d10
+// 	fmov	d6, d11
 // 	fmov	d1, #11.00000000
 // 	fmov	d0, #10.00000000
-// 	ldp	d3, d4, [sp, #112]
-// 	ldp	d5, d6, [sp, #128]
-// 	ldp	d7, d2, [sp, #144]
+// 	ldp	d7, d2, [sp, #112]
 // .LBB1_2:
 // 	ldr	d16, [x28], #8
 // 	ldr	x0, [x27], #8
-// 	fmul	d17, d16, d8
-// 	fadd	d15, d15, d17
-// 	fmul	d17, d16, d9
-// 	fadd	d14, d14, d17
-// 	fmul	d17, d16, d10
-// 	fadd	d13, d13, d17
-// 	fmul	d17, d16, d11
-// 	fadd	d12, d12, d17
-// 	fmov	d17, #6.00000000
+// 	fmov	d17, #2.00000000
 // 	fmul	d18, d16, d17
-// 	fadd	d3, d3, d18
-// 	fmov	d18, #7.00000000
+// 	fadd	d15, d15, d18
+// 	fmov	d18, #3.00000000
 // 	fmul	d19, d16, d18
-// 	fadd	d4, d4, d19
-// 	fmov	d19, #8.00000000
+// 	fadd	d14, d14, d19
+// 	fmov	d19, #4.00000000
 // 	fmul	d20, d16, d19
-// 	fadd	d5, d5, d20
-// 	fmov	d20, #9.00000000
+// 	fadd	d13, d13, d20
+// 	fmov	d20, #5.00000000
 // 	fmul	d21, d16, d20
-// 	fadd	d6, d6, d21
-// 	fmul	d21, d16, d0
-// 	fadd	d7, d7, d21
+// 	fadd	d12, d12, d21
+// 	fmov	d21, #6.00000000
+// 	fmul	d22, d16, d21
+// 	fadd	d8, d3, d22
+// 	fmov	d3, #7.00000000
+// 	fmul	d22, d16, d3
+// 	fadd	d9, d4, d22
+// 	fmov	d4, #8.00000000
+// 	fmul	d22, d16, d4
+// 	fadd	d10, d5, d22
+// 	fmov	d5, #9.00000000
+// 	fmul	d22, d16, d5
+// 	fadd	d11, d6, d22
+// 	fmul	d6, d16, d0
+// 	fadd	d6, d7, d6
 // 	fmul	d16, d16, d1
 // 	fadd	d2, d2, d16
 // 	add	x26, x26, x0
 // 	mov	x0, x26
-// 	stp	d7, d2, [sp, #144]
-// 	stp	d5, d6, [sp, #128]
-// 	stp	d3, d4, [sp, #112]
+// 	stp	d6, d2, [sp, #112]
 // 	bl	g
 // 	sub	x25, x25, #1
 // 	cbnz	x25, .LBB1_1
 // 	fadd	d15, d15, d14
 // 	fadd	d15, d15, d13
 // 	fadd	d15, d15, d12
+// 	fadd	d15, d15, d8
+// 	fadd	d15, d15, d9
+// 	fadd	d15, d15, d10
+// 	fadd	d15, d15, d11
 // 	ldr	d0, [sp, #112]
 // 	fadd	d15, d15, d0
 // 	ldr	d0, [sp, #120]
-// 	fadd	d15, d15, d0
-// 	ldr	d0, [sp, #128]
-// 	fadd	d15, d15, d0
-// 	ldr	d0, [sp, #136]
-// 	fadd	d15, d15, d0
-// 	ldr	d0, [sp, #144]
-// 	fadd	d15, d15, d0
-// 	ldr	d0, [sp, #152]
 // 	fadd	d0, d15, d0
 // 	ldp	d9, d8, [sp, #96]
 // 	ldp	d11, d10, [sp, #80]
@@ -309,7 +305,7 @@ func @sums_call {
 // 	ldp	d15, d14, [sp, #48]
 // 	ldp	x27, x28, [sp, #32]
 // 	ldp	x25, x26, [sp, #16]
-// 	ldp	x29, x30, [sp], #160
+// 	ldp	x29, x30, [sp], #128
 // 	ret
 // 	.cfi_endproc
 // ```

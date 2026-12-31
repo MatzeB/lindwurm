@@ -1609,7 +1609,15 @@ dispatch either.
 **Left.** The register a turn-out frees goes to whichever value the walk
 places next; in a loop whose crossing value is the next round's header
 argument, it may take a different register than the argument and copy on
-every round (Shootout-C++/moments under PGO, luaL_findtable).
+every round (Shootout-C++/moments under PGO, luaL_findtable). AArch64's
+`sums_call` in test/aarch64/float_pressure_asm.mi shows the same with
+recipes: the four sums placed before the room turns out the constants
+arrive in D3 to D6 and are copied into D8 to D11 on the back edge each
+round. Making the room between the values that arrive in registers and
+the others removed the copies there, but over the corpora it stored
+more than it saved, and --check-regalloc rejected two functions (the
+caller's frame pointer lost at a call; a reload from a slot with no store
+on one path), which were not examined further.
 
 ## Mandel: invariant residency and scalar spill carriers
 

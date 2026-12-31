@@ -355,6 +355,10 @@ See doc/regalloc.md and doc/regalloc_ideas.md.
   0.5% fewer stack accesses at 0.001% more instructions; on AArch64, no
   change. Not understood: the losses in a range decoder (`do_deari`) and
   sqlite3RunParser.
+- A value the call room turns out at a loop entry is charged its store at
+  the definition (weight 31 in GCC's `sched_analyze_insn`), yet the store
+  runs once per set bit of the enclosing bit scan. Find out why deferred
+  spill placement takes the edges there and not the definition.
 
 ### Stack-passed parameters
 

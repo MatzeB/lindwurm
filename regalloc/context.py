@@ -474,6 +474,10 @@ class RegAllocContext:
     # Copy fixed call inputs out of the way before occupying their
     # registers. A cycle may use a temporary clobbered by the call.
     order_call_inputs: bool = False
+    # Let a recipe the loop reads give up a register that survives calls
+    # for a value crossing them (_make_call_room()). Off on x86, where it
+    # traded a constant for more copies at the back edge as often as not.
+    call_room_recipes: bool = False
     # The weight of the recreations of each such value that is read several
     # times, were every call to drop it (_prepare_address_recreations()).
     address_recreations: dict[Value, float] = field(default_factory=dict)

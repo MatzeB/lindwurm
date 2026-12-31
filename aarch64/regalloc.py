@@ -403,6 +403,7 @@ def aarch64_allocate_registers(
         keep_long_recreations=True,
         release_sparse_recipes=True,
         order_call_inputs=True,
+        call_room_recipes=True,
         experiments=experiments,
     )
     try:

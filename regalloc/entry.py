@@ -1941,7 +1941,11 @@ def _make_call_room(
     each of which would otherwise store and reload a crossing value: it
     goes if that is dearer than turning it out (_dormant_eviction_cost()),
     a constant first, then the cheapest, never one read where it runs more
-    often than the header. Ties stay.
+    often than the header. With `call_room_recipes`, a recipe the loop
+    reads is a candidate too, at one rebuild in each block reading it
+    (_recipe_rebuild_cost()): a constant one instruction rebuilds leaves a
+    register that survives calls before a value that would be stored and
+    reloaded around them. Ties stay.
     """
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop[block]
@@ -1978,15 +1982,19 @@ def _make_call_room(
             value = occupants.get(register)
             if value is None or value.owner is block or value_block(value) in members:
                 continue
-            if (
-                _loop_reads(ctx, loop, value)
-                or next_uses.lookahead(value).use_weight > header_weight
-            ):
+            if not _loop_reads(ctx, loop, value):
+                if next_uses.lookahead(value).use_weight > header_weight:
+                    continue
+                cost = _dormant_eviction_cost(ctx, block, state, next_uses, value)
+            elif ctx.call_room_recipes and _is_rematerializable(value):
+                # A recipe the loop reads is rebuilt in each block reading it.
+                cost = _recipe_rebuild_cost(ctx, loop, value)
+            else:
                 continue
             unread.append(
                 (
                     not _is_rematerializable(value),
-                    _dormant_eviction_cost(ctx, block, state, next_uses, value),
+                    cost,
                     ctx.value_order[value],
                     value,
                     register,
@@ -1994,7 +2002,7 @@ def _make_call_room(
             )
         if not unread:
             continue
-        # The registers the calls leave, less those of unread live-ins,
+        # The registers the calls leave, less those of the candidates,
         # serve the values crossing a call and the recipes the loop keeps
         # in such a register for its reads. A live-in arriving in memory is
         # read from its slot after the call and needs none.
@@ -2029,6 +2037,19 @@ def _make_call_room(
                 print(f"  Call room: turn out {value} ({cost} < {benefit})")
             _turn_out(ctx, state, (value, register))
             taken += 1
+
+
+def _recipe_rebuild_cost(
+    ctx: RegAllocContext, loop: Loop[Block], value: Value
+) -> float:
+    """What rebuilding a recipe at its reads in `loop` costs: once in each
+    block of the loop that reads it."""
+    region = ctx.loop_members[loop]
+    return sum(
+        _weight(ctx, region.blocks[index])
+        for index in ctx.loop_read_positions[value]
+        if region.start <= index < region.stop
+    )
 
 
 def _turn_out(
