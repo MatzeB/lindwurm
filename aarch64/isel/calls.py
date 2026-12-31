@@ -81,7 +81,6 @@ from ..policy import AArch64Policy
 from ..stack import (
     READ_FP,
     READ_LR,
-    SAVE_VARARG_Q,
     STACK_ADDRESS,
     STACK_LOAD,
     STACK_STORE,
@@ -104,6 +103,7 @@ from .leaf import (
     ARGUMENT_REGISTERS,
     FLOAT_ARGUMENT_INDEX,
     FLOAT_ARGUMENT_REGISTERS,
+    Q_ARGUMENT_REGISTERS,
     boundary,
     call_locations,
     call_part_arguments,
@@ -448,16 +448,19 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
             arg = ctx.entry.add_argument(FixedRegisterResult(reg))
             state = _store_at(ctx, state, base, index * 8, arg)
         gp_top = _instruction(ctx, I_ADDXri, base, imm=gp_size, shift=0)
-    fp_size = 128 if "fp-armv8" in policy.features else 0
+    fp_size = 16 * (len(Q_ARGUMENT_REGISTERS) - vector)
+    if "fp-armv8" not in policy.features:
+        fp_size = 0
     if fp_size:
+        # Each unnamed Q register is an argument of the entry, as the X
+        # registers are, so that nothing takes it before it is saved.
         base = _va_area(ctx, fp_size, 16)
-        save = new_mi_operation(SAVE_VARARG_Q, ctx.entry)
-        _inputs(ctx, save, (base,))
-        add_mi_operand(save, type_state, state)
-        state = save.add_result(type_state)
+        for index, reg in enumerate(Q_ARGUMENT_REGISTERS[vector:]):
+            arg = ctx.entry.add_argument(FixedRegisterResult(reg))
+            state = _store_at(ctx, state, base, index * 16, arg, size=16)
         fp_top = _instruction(ctx, I_ADDXri, base, imm=fp_size, shift=0)
-    # All eight Q registers are saved; va_arg starts after the named ones.
-    fp_offset = -16 * (len(FLOAT_ARGUMENT_REGISTERS) - vector) if fp_size else 0
+    # va_arg starts after the named registers, at the bottom of the area.
+    fp_offset = -fp_size
     ctx.varargs = ((gp_top, -gp_size), (fp_top, fp_offset))
     ctx.after_saves = state
 

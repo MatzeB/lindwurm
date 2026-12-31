@@ -31,7 +31,6 @@ from .instruction_lists import (
     TLS_LENGTHS,
 )
 from .isel.jump_tables import JUMP_TABLE_DEST_INSTRUCTIONS, is_jump_table_dest
-from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
 
 
 def emits_instruction(op: Operation) -> bool:
@@ -97,8 +96,6 @@ def _body_size(block: Block) -> int:
         if op.name in INLINE_ASM
         else JUMP_TABLE_DEST_INSTRUCTIONS
         if is_jump_table_dest(op)
-        else VARARG_Q_PAIRS
-        if op.name is SAVE_VARARG_Q
         else GUARD_LENGTHS[op.name]
         if op.name in GUARD_LENGTHS
         else TLS_LENGTHS.get(op.name, emits_instruction(op))

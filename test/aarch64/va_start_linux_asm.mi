@@ -35,21 +35,21 @@ func @none {
 // 	stp	x4, x5, [sp, #32]
 // 	stp	x6, x7, [sp, #48]
 // 	add	x0, sp, #64
-// 	stp	q0, q1, [x0, #0]
-// 	stp	q2, q3, [x0, #32]
-// 	stp	q4, q5, [x0, #64]
-// 	stp	q6, q7, [x0, #96]
-// 	adrp	x1, :got:list
-// 	ldr	x1, [x1, :got_lo12:list]
-// 	add	x2, sp, #192
+// 	stp	q0, q1, [sp, #64]
+// 	stp	q2, q3, [sp, #96]
+// 	stp	q4, q5, [sp, #128]
+// 	stp	q6, q7, [sp, #160]
+// 	add	x1, sp, #192
+// 	adrp	x2, :got:list
+// 	ldr	x2, [x2, :got_lo12:list]
 // 	add	x8, x8, #64
-// 	stp	x2, x8, [x1]
+// 	stp	x1, x8, [x2]
 // 	add	x0, x0, #128
-// 	str	x0, [x1, #16]
+// 	str	x0, [x2, #16]
 // 	movn	w0, #63
-// 	str	w0, [x1, #24]
+// 	str	w0, [x2, #24]
 // 	movn	w0, #127
-// 	str	w0, [x1, #28]
+// 	str	w0, [x2, #28]
 // 	add	sp, sp, #192
 // 	ret
 // 	.cfi_endproc
@@ -76,11 +76,10 @@ func @three {
 // 	stp	x3, x4, [sp, #32]
 // 	stp	x5, x6, [sp, #48]
 // 	str	x7, [sp, #64]
-// 	add	x3, sp, #80
-// 	stp	q0, q1, [x3, #0]
-// 	stp	q2, q3, [x3, #32]
-// 	stp	q4, q5, [x3, #64]
-// 	stp	q6, q7, [x3, #96]
+// 	stp	q0, q1, [sp, #80]
+// 	stp	q2, q3, [sp, #112]
+// 	stp	q4, q5, [sp, #144]
+// 	stp	q6, q7, [sp, #176]
 // 	stp	x1, x0, [sp, #16]
 // 	bl	touch
 // 	add	x0, sp, #208
@@ -118,10 +117,10 @@ func @eight {
 // 	sub	sp, sp, #128
 // 	.cfi_def_cfa_offset 128
 // 	add	x1, sp, #0
-// 	stp	q0, q1, [x1, #0]
-// 	stp	q2, q3, [x1, #32]
-// 	stp	q4, q5, [x1, #64]
-// 	stp	q6, q7, [x1, #96]
+// 	stp	q0, q1, [sp]
+// 	stp	q2, q3, [sp, #32]
+// 	stp	q4, q5, [sp, #64]
+// 	stp	q6, q7, [sp, #96]
 // 	add	x2, sp, #128
 // 	str	x2, [x0]
 // 	add	x1, x1, #128
@@ -163,10 +162,10 @@ func @no_neon {
 // 	sub	sp, sp, #128
 // 	.cfi_def_cfa_offset 128
 // 	add	x1, sp, #0
-// 	stp	q0, q1, [x1, #0]
-// 	stp	q2, q3, [x1, #32]
-// 	stp	q4, q5, [x1, #64]
-// 	stp	q6, q7, [x1, #96]
+// 	stp	q0, q1, [sp]
+// 	stp	q2, q3, [sp, #32]
+// 	stp	q4, q5, [sp, #64]
+// 	stp	q6, q7, [sp, #96]
 // 	add	x2, sp, #128
 // 	str	x2, [x0]
 // 	add	x1, x1, #128
@@ -191,10 +190,10 @@ func @implicit {
 // 	sub	sp, sp, #128
 // 	.cfi_def_cfa_offset 128
 // 	add	x1, sp, #0
-// 	stp	q0, q1, [x1, #0]
-// 	stp	q2, q3, [x1, #32]
-// 	stp	q4, q5, [x1, #64]
-// 	stp	q6, q7, [x1, #96]
+// 	stp	q0, q1, [sp]
+// 	stp	q2, q3, [sp, #32]
+// 	stp	q4, q5, [sp, #64]
+// 	stp	q6, q7, [sp, #96]
 // 	add	x2, sp, #128
 // 	str	x2, [x0]
 // 	add	x1, x1, #128

@@ -1317,14 +1317,15 @@ remaining general registers through X7 and, with `fp-armv8`, Q0 to Q7.
 The first unnamed register follows the last named register, including
 alignment gaps. X8 for a result pointer is outside this bank. A named
 integer argument on the stack exhausts the general bank, a named float
-on the stack the V bank. The Q save does not depend on the named floats:
-the V offset of `va_list` starts after them (doc/aarch64_float.md). Both areas are escaping locals and
+on the stack the V bank. The V offset of `va_list` starts after the
+named floats (doc/aarch64_float.md). Both areas are escaping locals and
 move with the local area in either frame layout.
 
-The fixed general inputs use ordinary stores. The integer backend has no
-vector definitions before a call. One opaque `save_vararg_q` reads the
-incoming Q registers and writes four pairs through a base register.
-Branch relaxation counts four instructions. Even with `noimplicitfloat`
+The unnamed general and Q registers are arguments of the entry block,
+saved by ordinary stores (pairs after pairing), so that the allocator
+keeps each one until its store: code before the save may well define V
+registers, as a named vector in Q0 to Q3 is taken apart. Only the unnamed
+Q registers are saved, at the top of their area. Even with `noimplicitfloat`
 or without NEON a foreign caller can supply doubles for a function such
 as `vfprintf`. Only disabling FP removes that area. Both saves feed the
 entry state and the dependency of the first call, even a speculatable

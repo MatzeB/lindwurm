@@ -1,0 +1,135 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// The named vector takes Q0 to Q3 and is taken apart before va_start;
+// the unnamed Q4 to Q7 are entry arguments, kept until they are saved.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @consume(ptr, i64)
+declare void @llvm.va_start.p0(ptr)
+declare void @llvm.va_end.p0(ptr)
+declare void @named_vector(<16 x float>, ...)
+}
+g = import generic
+func @named_vector {
+  ^entry(%0:state, %a:llvm<<16 x float>>):
+    %1:llvm<i32> = g.iconst [1]
+    %list:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[32 x i8]>] %1
+    %2:state = g.builtin_call [callee_name="llvm.va_start.p0", function_type=llvm<"void (ptr)">] %list, %0
+    %consume:llvm<ptr> = g.global [@consume]
+    %3:llvm<i32> = g.iconst [0]
+    %e0:llvm<float> = g.extract_element %a, %3
+    %e1:llvm<float> = g.extract_element %a, %1
+    %s0:llvm<float> = g.fmul %e0, %e1
+    %4:llvm<i32> = g.iconst [2]
+    %e2:llvm<float> = g.extract_element %a, %4
+    %5:llvm<i32> = g.iconst [3]
+    %e3:llvm<float> = g.extract_element %a, %5
+    %s1:llvm<float> = g.fmul %e2, %e3
+    %s8:llvm<float> = g.fmul %s0, %s1
+    %6:llvm<i32> = g.iconst [4]
+    %e4:llvm<float> = g.extract_element %a, %6
+    %7:llvm<i32> = g.iconst [5]
+    %e5:llvm<float> = g.extract_element %a, %7
+    %s2:llvm<float> = g.fmul %e4, %e5
+    %8:llvm<i32> = g.iconst [6]
+    %e6:llvm<float> = g.extract_element %a, %8
+    %9:llvm<i32> = g.iconst [7]
+    %e7:llvm<float> = g.extract_element %a, %9
+    %s3:llvm<float> = g.fmul %e6, %e7
+    %s9:llvm<float> = g.fmul %s2, %s3
+    %s12:llvm<float> = g.fmul %s8, %s9
+    %10:llvm<i32> = g.iconst [8]
+    %e8:llvm<float> = g.extract_element %a, %10
+    %11:llvm<i32> = g.iconst [9]
+    %e9:llvm<float> = g.extract_element %a, %11
+    %s4:llvm<float> = g.fmul %e8, %e9
+    %12:llvm<i32> = g.iconst [10]
+    %e10:llvm<float> = g.extract_element %a, %12
+    %13:llvm<i32> = g.iconst [11]
+    %e11:llvm<float> = g.extract_element %a, %13
+    %s5:llvm<float> = g.fmul %e10, %e11
+    %s10:llvm<float> = g.fmul %s4, %s5
+    %14:llvm<i32> = g.iconst [12]
+    %e12:llvm<float> = g.extract_element %a, %14
+    %15:llvm<i32> = g.iconst [13]
+    %e13:llvm<float> = g.extract_element %a, %15
+    %s6:llvm<float> = g.fmul %e12, %e13
+    %16:llvm<i32> = g.iconst [14]
+    %e14:llvm<float> = g.extract_element %a, %16
+    %17:llvm<i32> = g.iconst [15]
+    %e15:llvm<float> = g.extract_element %a, %17
+    %s7:llvm<float> = g.fmul %e14, %e15
+    %s11:llvm<float> = g.fmul %s6, %s7
+    %s13:llvm<float> = g.fmul %s10, %s11
+    %s14:llvm<float> = g.fmul %s12, %s13
+    %x:llvm<i32> = g.bitcast %s14
+    %z:llvm<i64> = g.zext %x
+    %18:state = g.call [function_type=llvm<"void (ptr, i64)">] %consume, %list, %z, %2
+    %19:state = g.builtin_call [callee_name="llvm.va_end.p0", function_type=llvm<"void (ptr)">] %list, %18
+    g.return
+    > ^exit %19
+  ^exit(%20:state):
+}
+// ```output
+// named_vector:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-176]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 176
+// 	.cfi_offset w30, -168
+// 	.cfi_offset w29, -176
+// 	fmov	s16, s0
+// 	mov	s17, v0.s[1]
+// 	fmul	s16, s16, s17
+// 	mov	s17, v0.s[2]
+// 	mov	s0, v0.s[3]
+// 	fmul	s17, s17, s0
+// 	fmul	s16, s16, s17
+// 	fmov	s0, s1
+// 	mov	s17, v1.s[1]
+// 	fmul	s0, s0, s17
+// 	mov	s17, v1.s[2]
+// 	mov	s1, v1.s[3]
+// 	fmul	s17, s17, s1
+// 	fmul	s0, s0, s17
+// 	fmul	s16, s16, s0
+// 	fmov	s0, s2
+// 	mov	s1, v2.s[1]
+// 	fmul	s0, s0, s1
+// 	mov	s1, v2.s[2]
+// 	mov	s2, v2.s[3]
+// 	fmul	s1, s1, s2
+// 	fmul	s0, s0, s1
+// 	fmov	s1, s3
+// 	mov	s2, v3.s[1]
+// 	fmul	s1, s1, s2
+// 	mov	s2, v3.s[2]
+// 	mov	s3, v3.s[3]
+// 	fmul	s2, s2, s3
+// 	fmul	s1, s1, s2
+// 	fmul	s0, s0, s1
+// 	fmul	s16, s16, s0
+// 	fmov	w8, s16
+// 	add	x9, sp, #16
+// 	add	x10, sp, #48
+// 	stp	x0, x1, [sp, #48]
+// 	stp	x2, x3, [sp, #64]
+// 	stp	x4, x5, [sp, #80]
+// 	stp	x6, x7, [sp, #96]
+// 	add	x0, sp, #112
+// 	stp	q4, q5, [sp, #112]
+// 	stp	q6, q7, [sp, #144]
+// 	add	x1, sp, #176
+// 	add	x10, x10, #64
+// 	stp	x1, x10, [sp, #16]
+// 	add	x0, x0, #64
+// 	str	x0, [sp, #32]
+// 	movn	w0, #63
+// 	stp	w0, w0, [sp, #40]
+// 	mov	x0, x9
+// 	mov	w1, w8
+// 	bl	consume
+// 	ldp	x29, x30, [sp], #176
+// 	ret
+// 	.cfi_endproc
+// ```

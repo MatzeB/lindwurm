@@ -357,7 +357,7 @@ ARGUMENT_REGISTERS = (r.R_X0, r.R_X1, r.R_X2, r.R_X3, r.R_X4, r.R_X5, r.R_X6, r.
 # V0 through V7 as D registers, and their S views.
 FLOAT_ARGUMENT_REGISTERS = r.D_REGISTERS[:8]
 # V0 through V7 as Q registers.
-_Q_ARGUMENT_REGISTERS = (
+Q_ARGUMENT_REGISTERS = (
     r.R_Q0,
     r.R_Q1,
     r.R_Q2,
@@ -371,7 +371,7 @@ _Q_ARGUMENT_REGISTERS = (
 FLOAT_ARGUMENT_INDEX = {
     reg: index
     for index, (q, d) in enumerate(
-        zip(_Q_ARGUMENT_REGISTERS, FLOAT_ARGUMENT_REGISTERS, strict=True)
+        zip(Q_ARGUMENT_REGISTERS, FLOAT_ARGUMENT_REGISTERS, strict=True)
     )
     for reg in (
         q,
@@ -386,7 +386,7 @@ def _float_register(index: int, typ: LLVMType) -> Register:
     """V register `index` as the view of a part of type `typ`."""
     bits = register_part_bits(typ)
     if bits == 128:
-        return _Q_ARGUMENT_REGISTERS[index]
+        return Q_ARGUMENT_REGISTERS[index]
     reg = FLOAT_ARGUMENT_REGISTERS[index]
     if bits == 64:
         return reg

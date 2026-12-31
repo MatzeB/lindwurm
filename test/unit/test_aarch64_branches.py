@@ -8,7 +8,6 @@ import pytest
 
 from aarch64.branches import plan_branches
 from aarch64.gen import instructions as i
-from aarch64.stack import SAVE_VARARG_Q
 from ir.ir import Block
 from mir.mifunction import MIFunction
 from mir.mioperation import new_mi_operation
@@ -43,18 +42,6 @@ def test_forward(padding: int, expand: bool) -> None:
     (jump,) = plan_branches(f, conditional_bits=3)[first]
     assert jump.cond == 1 and jump.target is last
     assert jump.expanded is expand
-
-
-def test_vector_argument_saves() -> None:
-    # The back edge is five instructions away: four STPs and one MOV.
-    f = _blocks(1, 0, 0)
-    first, middle, last, _ = f.blocks
-    new_mi_operation(SAVE_VARARG_Q, first)
-    new_mi_operation(i.I_B, first)
-    first.add_successor(middle)
-    _branch(middle, first, last)
-    new_mi_operation(i.I_RET, last)
-    assert plan_branches(f, conditional_bits=3)[middle][0].expanded
 
 
 @pytest.mark.parametrize(("padding", "expand"), [(4, False), (5, True)])

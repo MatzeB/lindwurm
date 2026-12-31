@@ -112,8 +112,6 @@ from .stack import (
     READ_FP,
     READ_LR,
     READ_SP,
-    SAVE_VARARG_Q,
-    VARARG_Q_PAIRS,
     WRITE_SP,
 )
 from .thread_local import (
@@ -497,12 +495,6 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             count = cast(_VectorShift, op.props(name.properties_type)).imm
             regs.append(f"#{count + (mnemonic != 'shl')}")
         return f"{mnemonic}\t{', '.join(regs)}"
-    if name is SAVE_VARARG_Q:
-        base = _input(op, 0).asmname
-        return "\n\t".join(
-            f"stp\tq{2 * n}, q{2 * n + 1}, [{base}, #{32 * n}]"
-            for n in range(VARARG_Q_PAIRS)
-        )
     if name in (BLR, BLR_INVOKE):
         return f"blr\t{_input(op, 1).asmname}"
     if name in (BL, BL_INVOKE):
