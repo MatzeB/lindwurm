@@ -127,6 +127,25 @@ a product of several readers only on CPUs with aggressive fusion, Neoverse
 V2 not among them. Readers that nothing needs go before the rules run
 (`lower_aarch64_intrinsics()`), as llc's DAG drops them.
 
+## Conversions
+
+Each conversion is one instruction, as llc selects it: FCVT between float
+and double, SCVTF and UCVTF from a W or X register, FCVTZS and FCVTZU into
+one. An integer narrower than its register is sign- or zero-extended
+first. A conversion to an unsigned integer narrower than its register is
+FCVTZS, as in llc: every value of the narrow unsigned range is in the
+signed range of the register, anything outside is poison, so the result
+needs no masking either.
+
+`llvm.fptosi.sat` and `llvm.fptoui.sat` saturate in the instruction for 32
+and 64 bits, NaN to zero. A narrower result clamps with CMP and CSEL
+against the maximum, and for a signed one against the minimum; an
+unsigned clamp leaves the high bits clear. llc computes the clamp of an
+`i1` with a shifted ANDS or CSINC instead, one instruction shorter.
+
+Integers wider than 64 bits and `half` stay refused: their conversions
+are library calls, which come with that step.
+
 ## What is left
 
 - The scheduler has no AArch64 latencies yet. The table and the ordering of
@@ -135,8 +154,8 @@ V2 not among them. Readers that nothing needs go before the rules run
   in registers the call leaves alone, D8 to D15, and stores carried sums
   instead, where llc rebuilds the constants with an FMOV each and keeps the
   sums (`sums_call` in test/aarch64/float_pressure_asm.mi).
-- The order of the remaining steps: conversions, library calls, `va_start`
-  and `va_arg` for floats.
+- The order of the remaining steps: library calls, `va_start` and `va_arg`
+  for floats.
 
 ## NEON float transfers
 

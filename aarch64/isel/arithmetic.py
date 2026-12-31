@@ -170,7 +170,7 @@ from .context import (
     _reference,
     _result,
 )
-from .floats import float_intrinsic
+from .floats import float_intrinsic, float_saturating, saturating_conversion
 from .matchers import (
     _bits,
     _extended,
@@ -614,6 +614,8 @@ def _variable_funnel(
 def _builtin(ctx: Context, op: Operation) -> Value:
     if instruction := float_intrinsic(op):
         return _instruction(ctx, instruction, g.call_arguments(op)[0])
+    if saturating_conversion(op) is not None:
+        return float_saturating(ctx, op)
     if form := reduction(op):
         return horizontal(ctx, g.call_arguments(op)[0], *form)
     if instruction := vector_builtin(op):

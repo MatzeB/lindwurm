@@ -52,6 +52,10 @@ from isel.generic_ops import (
     I_Fence,
     I_FMul,
     I_FNeg,
+    I_FPExt,
+    I_FPToSI,
+    I_FPToUI,
+    I_FPTrunc,
     I_Freeze,
     I_FSub,
     I_Global,
@@ -72,9 +76,11 @@ from isel.generic_ops import (
     I_Select,
     I_SExt,
     I_ShuffleVector,
+    I_SIToFP,
     I_Store,
     I_ThreadLocal,
     I_Trunc,
+    I_UIToFP,
     I_UndefValue,
     I_Unreachable,
     I_VAArg,
@@ -182,11 +188,13 @@ from .floats import (
     float_binary,
     float_bitcast,
     float_constant,
+    float_conversion,
     float_fused,
     float_intrinsic,
     float_negate,
     float_zero,
     is_float_bitcast,
+    saturating_conversion,
 )
 from .inline_asm import constraints, select_asm
 from .lanes import element, shuffle, shuffle_mask
@@ -265,6 +273,10 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_FDiv: float_binary,
     I_FNeg: float_negate,
     I_FMA: float_fused,
+    **dict.fromkeys(
+        (I_FPExt, I_FPTrunc, I_SIToFP, I_UIToFP, I_FPToSI, I_FPToUI),
+        float_conversion,
+    ),
     I_Global: _global,
     I_Constant: _block_address,
     I_BitCast: _bitcast,
@@ -424,7 +436,7 @@ def _check_operation(
             return
         if vector_builtin(op) is not None or reduction(op) is not None:
             return
-        if float_intrinsic(op) is not None:
+        if float_intrinsic(op) is not None or saturating_conversion(op) is not None:
             return
         if name in CRC32:
             policy = function.policy
@@ -523,10 +535,40 @@ def _check_operation(
         return
     if op.name is I_Constant and (before_legalization or _is_block_address(op)):
         return
+    if op.name in _CONVERSIONS and not _selectable_conversion(op):
+        # Wider integers, half and vectors: library calls and vector
+        # selection to come.
+        types = " to ".join(
+            type_text(g.value_type(v)) for v in (op.operands[0].value, op.results[0])
+        )
+        raise RefusedInputError(
+            f"@{function.name}: unsupported AArch64 {op.name.name} {types}"
+        )
     if op.name not in _RULES or op.name is I_Constant:
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 operation {op.name.name}"
         )
+
+
+_CONVERSIONS = (I_FPExt, I_FPTrunc, I_SIToFP, I_UIToFP, I_FPToSI, I_FPToUI)
+
+
+def _selectable_conversion(op: Operation) -> bool:
+    """A scalar conversion between float or double and an integer of at
+    most 64 bits, or between float and double (`float_conversion()`)."""
+    source, result = op.operands[0].value, op.results[0]
+    if op.name in (I_FPExt, I_FPTrunc):
+        return is_float_value(source) and is_float_value(result)
+    number, integer = (
+        (source, result)
+        if op.name in (I_FPToSI, I_FPToUI)
+        else (
+            result,
+            source,
+        )
+    )
+    typ = g.value_type(integer)
+    return is_float_value(number) and isinstance(typ, IntegerType) and typ.bits <= 64
 
 
 def _check_atomic_alignment(

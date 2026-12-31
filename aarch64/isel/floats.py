@@ -1,5 +1,5 @@
 """Selection of float and double values for AArch64: constants, the bit
-casts between S or D and W or X registers, and arithmetic.
+casts between S or D and W or X registers, arithmetic and conversions.
 
 A float lives in an FPR32 value, a double in an FPR64 one (S and D of the
 V registers). A constant is made as llc makes it (isFPImmLegal): +0.0 by
@@ -16,6 +16,16 @@ negation reads. `FLOAT_REWRITES` make `I_FMA` of `llvm.fma`,
 `llvm.fmuladd` and contractable sums, and take negations into it, for
 FMADD, FMSUB, FNMADD and FNMSUB (isel/contraction.py,
 isel/fma_negation.py).
+
+Conversions are one instruction as in llc: FCVT between S and D, SCVTF and
+UCVTF from an integer extended to its W or X register, FCVTZS and FCVTZU
+to one. A conversion to an unsigned integer narrower than its register
+is FCVTZS, which is exact on the whole range, and its result needs no
+masking: one outside the range is poison. `llvm.fptosi.sat` and
+`llvm.fptoui.sat` are FCVTZS and FCVTZU, which saturate to 32 or 64 bits
+themselves (NaN gives zero); a narrower result clamps afterwards with CMP
+and CSEL. Wider integers and half are refused until library calls come
+(`_selectable_conversion()` of the selector's check).
 """
 
 from __future__ import annotations
@@ -34,9 +44,14 @@ from isel.generic_ops import (
     I_FConst,
     I_FDiv,
     I_FMul,
+    I_FPExt,
+    I_FPToSI,
+    I_FPTrunc,
     I_FSub,
     I_PoisonValue,
+    I_SIToFP,
     I_Store,
+    I_UIToFP,
     I_UndefValue,
     LegalizedScalarType,
     MemoryAccessProperties,
@@ -49,12 +64,17 @@ from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mioperation import MIOperationName
 
 from ..constants import materialize
+from ..gen import instructions
 from ..gen.instructions import (
     I_MOVID,
+    I_CSELWr,
+    I_CSELXr,
     I_FABSDr,
     I_FABSSr,
     I_FADDDrr,
     I_FADDSrr,
+    I_FCVTDSr,
+    I_FCVTSDr,
     I_FDIVDrr,
     I_FDIVSrr,
     I_FMADDDrrr,
@@ -81,10 +101,12 @@ from ..gen.instructions import (
     I_FSQRTSr,
     I_FSUBDrr,
     I_FSUBSrr,
+    I_SUBSWrs,
+    I_SUBSXrs,
 )
 from ..operands import encode_fp_immediate
-from .context import Context, _instruction, _materialize
-from .matchers import _bits, data_bits, is_float_value
+from .context import Context, _compare_imm, _extend, _flags, _instruction, _materialize
+from .matchers import _bits, _width, data_bits, is_float_value
 
 
 def float_immediate(typ: Type, bits: int) -> bool:
@@ -274,3 +296,114 @@ def float_intrinsic(op: Operation) -> MIOperationName | None:
     if typ is not (typ_float if parts[2] == "f32" else typ_double):
         return None
     return _INTRINSICS[parts[1]][parts[2] == "f64"]
+
+
+# Per signedness, register width and float width (`_converting()`).
+_TO_FLOAT = {
+    (signed, width, double): getattr(
+        instructions,
+        f"I_{'S' if signed else 'U'}CVTFU{'X' if width == 64 else 'W'}"
+        f"{'D' if double else 'S'}ri",
+    )
+    for signed in (False, True)
+    for width in (32, 64)
+    for double in (False, True)
+}
+_TO_INTEGER = {
+    (signed, width, double): getattr(
+        instructions,
+        f"I_FCVTZ{'S' if signed else 'U'}U{'X' if width == 64 else 'W'}"
+        f"{'D' if double else 'S'}r",
+    )
+    for signed in (False, True)
+    for width in (32, 64)
+    for double in (False, True)
+}
+_LT = 11
+_GT = 12
+_LO = 3
+
+
+def float_conversion(ctx: Context, op: Operation) -> Value:
+    """fpext, fptrunc and the conversions between integers and floats."""
+    (source,) = g.data_inputs(op)
+    result = op.results[0]
+    if op.name is I_FPExt:
+        return _instruction(ctx, I_FCVTDSr, source)
+    if op.name is I_FPTrunc:
+        return _instruction(ctx, I_FCVTSDr, source)
+    if op.name in (I_SIToFP, I_UIToFP):
+        signed = op.name is I_SIToFP
+        width = _width(source)
+        if _bits(source) < width:
+            source = _extend(ctx, source, _bits(source), width, signed)
+        name = _TO_FLOAT[signed, width, data_bits(result) == 64]
+        return _instruction(ctx, name, source)
+    # A narrower unsigned result fits the signed range of its register.
+    signed = op.name is I_FPToSI or _bits(result) < _width(result)
+    name = _TO_INTEGER[signed, _width(result), data_bits(source) == 64]
+    return _instruction(ctx, name, source)
+
+
+def saturating_conversion(op: Operation) -> bool | None:
+    """Whether `op` is `llvm.fptosi.sat` (True) or `llvm.fptoui.sat`
+    (False) from a float or double to an integer of at most 64 bits."""
+    name = op.props(BuiltinCallProperties).callee_name
+    if not name.startswith(("llvm.fptosi.sat.", "llvm.fptoui.sat.")):
+        return None
+    props = g.call_properties(op)
+    args = g.call_arguments(op)
+    typ = props.function_type.return_type
+    if (
+        props.bundles
+        or len(args) != 1
+        or not is_float_value(args[0])
+        or not isinstance(typ, IntegerType)
+        or typ.bits > 64
+    ):
+        return None
+    return name.startswith("llvm.fptosi.sat.")
+
+
+def float_saturating(ctx: Context, op: Operation) -> Value:
+    signed = saturating_conversion(op)
+    assert signed is not None
+    (source,) = g.call_arguments(op)
+    result = op.results[0]
+    width = _width(result)
+    bits = _bits(result)
+    name = _TO_INTEGER[signed, width, data_bits(source) == 64]
+    value = _instruction(ctx, name, source)
+    if bits == width:
+        return value
+    csel = I_CSELXr if width == 64 else I_CSELWr
+    high = (1 << (bits - signed)) - 1
+    value = _instruction(
+        ctx,
+        csel,
+        value,
+        _materialize(ctx, high, width),
+        _limit_flags(ctx, value, high, width),
+        cond=_LT if signed else _LO,
+    )
+    if not signed:
+        return value
+    low = -(1 << (bits - 1))
+    return _instruction(
+        ctx,
+        csel,
+        value,
+        _materialize(ctx, low, width),
+        _limit_flags(ctx, value, low, width),
+        cond=_GT,
+    )
+
+
+def _limit_flags(ctx: Context, value: Value, limit: int, width: int) -> Value:
+    flags = _compare_imm(ctx, value, limit, width)
+    if flags is not None:
+        return flags
+    name = I_SUBSXrs if width == 64 else I_SUBSWrs
+    return _flags(
+        _instruction(ctx, name, value, _materialize(ctx, limit, width), shift=0)
+    )

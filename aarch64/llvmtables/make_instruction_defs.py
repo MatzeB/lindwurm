@@ -163,6 +163,20 @@ OPCODES = (
     *(f"FCMP{size}r{form}" for size in "SD" for form in "ri"),
     "FCCMPSrr",
     "FCCMPDrr",
+    "FCVTDSr",
+    "FCVTSDr",
+    *(
+        f"{op}U{gpr}{fpr}ri"
+        for op in ("SCVTF", "UCVTF")
+        for gpr in "WX"
+        for fpr in "SD"
+    ),
+    *(
+        f"{op}U{gpr}{fpr}r"
+        for op in ("FCVTZS", "FCVTZU")
+        for gpr in "WX"
+        for fpr in "SD"
+    ),
     "DUPi64",
     "INSvi32lane",
     "INSvi64lane",

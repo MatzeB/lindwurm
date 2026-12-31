@@ -20,11 +20,14 @@ from isel.generic_ext_ops import (
     I_WideCompare,
 )
 from isel.generic_ops import (
+    BuiltinCallProperties,
     I_And,
     I_AShr,
+    I_BuiltinCall,
     I_Call,
     I_ExtractElement,
     I_FCmp,
+    I_FPToUI,
     I_ICmp,
     I_IConst,
     I_Load,
@@ -404,6 +407,14 @@ def _selection_clears(value: Value) -> bool:
             return known is not None and known.maximum <= 1
     if value.owner.name is I_ExtractElement:
         return True  # UMOV zero-extends each integer lane.
+    if value.owner.name is I_FPToUI and _bits(value) < _width(value):
+        # FCVTZS: a result outside the unsigned range is poison.
+        return True
+    if value.owner.name is I_BuiltinCall and g.operation(value).props(
+        BuiltinCallProperties
+    ).callee_name.startswith("llvm.fptoui.sat."):
+        # FCVTZU and a clamp to the unsigned maximum.
+        return True
     if value.owner.name in (I_ICmp, I_FCmp, I_LShr):
         # A compare is CSET or a constant 0 or 1. A constant shift extracts
         # up to the logical high bit. A variable shift clears padding on its

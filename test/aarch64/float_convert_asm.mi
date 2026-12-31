@@ -1,0 +1,454 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @ext(float)
+declare float @trunc(double)
+declare float @si8(i8)
+declare double @ui32(i32)
+declare i16 @tou16(float)
+declare i64 @tos64(double)
+declare i8 @sat8(float)
+declare i32 @usat32(double)
+declare float @ui64f(i64)
+declare double @si16d(i16)
+declare i32 @tos32(float)
+declare i32 @tou32(double)
+declare i64 @tou64(float)
+declare i1 @tou1(float)
+declare i16 @usat16(float)
+declare i64 @sat64(double)
+declare i48 @sat48(double)
+declare double @rt(double)
+declare i1 @ssat1(float)
+declare i1 @usat1(float)
+declare i32 @usat8z(double)
+declare i32 @tou8z(double)
+declare float @ui1(i1)
+declare float @si1(i1)
+declare double @si40(i40)
+declare i40 @tou40(double)
+declare i8 @llvm.fptosi.sat.i8.f32(float)
+declare i32 @llvm.fptoui.sat.i32.f64(double)
+declare i16 @llvm.fptoui.sat.i16.f32(float)
+declare i64 @llvm.fptosi.sat.i64.f64(double)
+declare i48 @llvm.fptosi.sat.i48.f64(double)
+declare i1 @llvm.fptosi.sat.i1.f32(float)
+declare i1 @llvm.fptoui.sat.i1.f32(float)
+declare i8 @llvm.fptoui.sat.i8.f64(double)
+}
+g = import generic
+// One instruction each, as llc; a narrower integer is extended first, and a
+// narrower unsigned result is FCVTZS.
+func @ext {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<double> = g.fpext %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// ext:
+// 	.cfi_startproc
+// 	fcvt	d0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @trunc {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<float> = g.fptrunc %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// trunc:
+// 	.cfi_startproc
+// 	fcvt	s0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @si8 {
+  ^entry(%0:state, %a:llvm<i8>):
+    %r:llvm<float> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// si8:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #7
+// 	scvtf	s0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ui32 {
+  ^entry(%0:state, %a:llvm<i32>):
+    %r:llvm<double> = g.uitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// ui32:
+// 	.cfi_startproc
+// 	ucvtf	d0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tou16 {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<i16> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i16>):
+}
+// ```output
+// tou16:
+// 	.cfi_startproc
+// 	fcvtzs	w0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tos64 {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<i64> = g.fptosi %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// tos64:
+// 	.cfi_startproc
+// 	fcvtzs	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sat8 {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.fptosi.sat.i8.f32", function_type=llvm<"i8 (float)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// sat8:
+// 	.cfi_startproc
+// 	fcvtzs	w0, s0
+// 	movz	w1, #127
+// 	cmp	w0, #127
+// 	csel	w0, w0, w1, lt
+// 	movn	w1, #127
+// 	cmn	w0, #128
+// 	csel	w0, w0, w1, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usat32 {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.fptoui.sat.i32.f64", function_type=llvm<"i32 (double)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// usat32:
+// 	.cfi_startproc
+// 	fcvtzu	w0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ui64f {
+  ^entry(%0:state, %a:llvm<i64>):
+    %r:llvm<float> = g.uitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// ui64f:
+// 	.cfi_startproc
+// 	ucvtf	s0, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @si16d {
+  ^entry(%0:state, %a:llvm<i16>):
+    %r:llvm<double> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// si16d:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #15
+// 	scvtf	d0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tos32 {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<i32> = g.fptosi %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// tos32:
+// 	.cfi_startproc
+// 	fcvtzs	w0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tou32 {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<i32> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// tou32:
+// 	.cfi_startproc
+// 	fcvtzu	w0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tou64 {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<i64> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// tou64:
+// 	.cfi_startproc
+// 	fcvtzu	x0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tou1 {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<i1> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// tou1:
+// 	.cfi_startproc
+// 	fcvtzs	w0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usat16 {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.fptoui.sat.i16.f32", function_type=llvm<"i16 (float)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// usat16:
+// 	.cfi_startproc
+// 	fcvtzu	w0, s0
+// 	movz	w1, #65535
+// 	cmp	w0, w1
+// 	csel	w0, w0, w1, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sat64 {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.fptosi.sat.i64.f64", function_type=llvm<"i64 (double)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// sat64:
+// 	.cfi_startproc
+// 	fcvtzs	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sat48 {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i48>, %2:state = g.builtin_call [callee_name="llvm.fptosi.sat.i48.f64", function_type=llvm<"i48 (double)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i48>):
+}
+// ```output
+// sat48:
+// 	.cfi_startproc
+// 	fcvtzs	x0, d0
+// 	orr	x1, xzr, #0x7fffffffffff
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, lt
+// 	orr	x1, xzr, #0xffff800000000000
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @rt {
+  ^entry(%0:state, %a:llvm<double>):
+    %f:llvm<float> = g.fptrunc %a
+    %e:llvm<double> = g.fpext %f
+    %s:llvm<double> = g.fadd %e, %a
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// rt:
+// 	.cfi_startproc
+// 	fcvt	s1, d0
+// 	fcvt	d1, s1
+// 	fadd	d0, d1, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+// Saturating forms below 32 bits clamp; unsigned results need no masking.
+func @ssat1 {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i1>, %2:state = g.builtin_call [callee_name="llvm.fptosi.sat.i1.f32", function_type=llvm<"i1 (float)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// ssat1:
+// 	.cfi_startproc
+// 	fcvtzs	w0, s0
+// 	mov	w1, wzr
+// 	cmp	w0, #0
+// 	csel	w0, w0, w1, lt
+// 	movn	w1, #0
+// 	cmn	w0, #1
+// 	csel	w0, w0, w1, gt
+// 	and	w0, w0, #0x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usat1 {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i1>, %2:state = g.builtin_call [callee_name="llvm.fptoui.sat.i1.f32", function_type=llvm<"i1 (float)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// usat1:
+// 	.cfi_startproc
+// 	fcvtzu	w0, s0
+// 	movz	w1, #1
+// 	cmp	w0, #1
+// 	csel	w0, w0, w1, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usat8z {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.fptoui.sat.i8.f64", function_type=llvm<"i8 (double)">] %a, %1
+    %z:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// usat8z:
+// 	.cfi_startproc
+// 	fcvtzu	w0, d0
+// 	movz	w1, #255
+// 	cmp	w0, #255
+// 	csel	w0, w0, w1, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tou8z {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<i8> = g.fptoui %a
+    %z:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// tou8z:
+// 	.cfi_startproc
+// 	fcvtzs	w0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ui1 {
+  ^entry(%0:state, %a:llvm<i1>):
+    %r:llvm<float> = g.uitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// ui1:
+// 	.cfi_startproc
+// 	and	w0, w0, #0x1
+// 	ucvtf	s0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @si1 {
+  ^entry(%0:state, %a:llvm<i1>):
+    %r:llvm<float> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// si1:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #0, #0
+// 	scvtf	s0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @si40 {
+  ^entry(%0:state, %a:llvm<i40>):
+    %r:llvm<double> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// si40:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #0, #39
+// 	scvtf	d0, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tou40 {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<i40> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i40>):
+}
+// ```output
+// tou40:
+// 	.cfi_startproc
+// 	fcvtzs	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
