@@ -1,0 +1,99 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @mfloor1f64(ptr)
+declare <1 x double> @llvm.floor.v1f64(<1 x double>)
+declare void @mfma1f64(ptr, ptr, ptr)
+declare <1 x double> @llvm.fma.v1f64(<1 x double>, <1 x double>, <1 x double>)
+declare void @mvector_reduce_fmin8f32(ptr)
+declare float @llvm.vector.reduce.fmin.v8f32(<8 x float>)
+declare void @mvector_reduce_fmaximum5f64(ptr)
+declare double @llvm.vector.reduce.fmaximum.v5f64(<5 x double>)
+}
+g = import generic
+func @mfloor1f64 {
+  ^entry(%0:state, %p0:llvm<ptr>):
+    %x0:llvm<<1 x double>>, %1:state = g.load %p0, %0
+    %2:state = g.arbitrary_state
+    %z:llvm<<1 x double>>, %3:state = g.builtin_call [callee_name="llvm.floor.v1f64", function_type=llvm<"<1 x double> (<1 x double>)">] %x0, %2
+    %4:state = g.store %z, %p0, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// mfloor1f64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	frintm	d0, d0
+// 	str	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mfma1f64 {
+  ^entry(%0:state, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %x0:llvm<<1 x double>>, %1:state = g.load %p0, %0
+    %x1:llvm<<1 x double>>, %2:state = g.load %p1, %0
+    %x2:llvm<<1 x double>>, %3:state = g.load %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:state = g.arbitrary_state
+    %z:llvm<<1 x double>>, %6:state = g.builtin_call [callee_name="llvm.fma.v1f64", function_type=llvm<"<1 x double> (<1 x double>, <1 x double>, <1 x double>)">] %x0, %x1, %x2, %5
+    %7:state = g.store %z, %p0, %4
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// mfma1f64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	ldr	d2, [x2]
+// 	fmadd	d0, d0, d1, d2
+// 	str	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mvector_reduce_fmin8f32 {
+  ^entry(%0:state, %p0:llvm<ptr>):
+    %x0:llvm<<8 x float>>, %1:state = g.load %p0, %0
+    %2:state = g.arbitrary_state
+    %z:llvm<float>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v8f32", function_type=llvm<"float (<8 x float>)">] %x0, %2
+    %4:state = g.store %z, %p0, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// mvector_reduce_fmin8f32:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	fminnm	v0.4s, v0.4s, v1.4s
+// 	fminnmv	s0, v0.4s
+// 	str	s0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mvector_reduce_fmaximum5f64 {
+  ^entry(%0:state, %p0:llvm<ptr>):
+    %x0:llvm<<5 x double>>, %1:state = g.load %p0, %0
+    %2:state = g.arbitrary_state
+    %z:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v5f64", function_type=llvm<"double (<5 x double>)">] %x0, %2
+    %4:state = g.store %z, %p0, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// mvector_reduce_fmaximum5f64:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	fmax	v0.2d, v0.2d, v1.2d
+// 	fmaxp	d0, v0.2d
+// 	ldr	d1, [x0, #32]
+// 	fmax	d0, d0, d1
+// 	str	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

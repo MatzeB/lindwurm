@@ -190,9 +190,10 @@ func @intult1f64 {
 // 	.cfi_startproc
 // 	ldr	d0, [x0]
 // 	ldr	d1, [x1]
-// 	fcmge	d0, d0, d1
-// 	not	v0.8b, v0.8b
-// 	str	d0, [x2]
+// 	fcmp	d0, d1
+// 	cset	w0, lt
+// 	sbfm	x0, x0, #0, #0
+// 	str	x0, [x2]
 // 	ret
 // 	.cfi_endproc
 // ```

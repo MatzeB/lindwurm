@@ -204,7 +204,8 @@ def prepare_vectors(
                     # A GEP still needs per-lane address computation even
                     # when the resulting pair of pointers fits in Q.
                     if (
-                        op.name is I_GetElementPtr
+                        (typ.num_elements == 1 and float_lane(typ))
+                        or op.name is I_GetElementPtr
                         or (op.name in FP_CONVERSIONS and not lane_conversion(op))
                         or must_unroll(op)
                     ):

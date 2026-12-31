@@ -360,6 +360,8 @@ class NeonPolicy(VectorLegalizationPolicy):
         ):
             return TypeAction.LEGAL
         if not typ.scalable and (bits := float_lane(typ)):
+            if typ.num_elements == 1:
+                return TypeAction.SCALARIZE
             width = typ.num_elements * bits
             if width in (64, 128):
                 return TypeAction.LEGAL

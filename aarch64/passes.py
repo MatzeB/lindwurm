@@ -80,7 +80,13 @@ from isel.wide_integers import (
     expand_wide_saturating,
     lower_wide_integers,
 )
-from llvm_ir.constants import Constant, GetElementPtrConstantExpr, PtrAddConstantExpr
+from llvm_ir.constants import (
+    Constant,
+    ConstantInt,
+    ConstantVector,
+    GetElementPtrConstantExpr,
+    PtrAddConstantExpr,
+)
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_half
 from llvm_transform.memset_pattern import expand_memset_pattern
@@ -428,9 +434,46 @@ def _extremum(op: Operation) -> Value | None:
     fn = function_of(op)
     kind = op.props(ops.BuiltinCallProperties).callee_name.split(".")[3]
     suffix = "f32" if typ.element_type is typ_float else "f64"
-    name = f"llvm.{FLOAT_MINMAX_OPERATIONS[kind]}.{suffix}"
-    result = _math_lane(op, vector, build_iconst(fn, IntegerType(64), 0))
-    for number in range(1, typ.num_elements):
+    stem = FLOAT_MINMAX_OPERATIONS[kind]
+    name = f"llvm.{stem}.{suffix}"
+    # Combine complete Q pieces vertically before one horizontal
+    # reduction. A D pair of floats also has a native reduction.
+    width = 4 if typ.element_type is typ_float and typ.num_elements >= 4 else 2
+    count = typ.num_elements // width
+    if count:
+        piece_type = VectorType(typ.element_type, width)
+        shape = f"v{width}{suffix}"
+        combined = None
+        i32 = IntegerType(32)
+        for start in range(0, count * width, width):
+            mask = ConstantVector(
+                VectorType(i32, width),
+                [ConstantInt(i32, start + j) for j in range(width)],
+            )
+            piece = build_value(
+                op.block,
+                ops.I_ShuffleVector,
+                piece_type,
+                (vector, build_poison(fn, typ), build_constant(fn, mask)),
+                MIOperationProperties(),
+            )
+            combined = (
+                piece
+                if combined is None
+                else build_math_call(
+                    op.block, f"llvm.{stem}.{shape}", piece_type, (combined, piece)
+                )
+            )
+        assert combined is not None
+        result = build_math_call(
+            op.block,
+            f"llvm.vector.reduce.{kind}.{shape}",
+            typ.element_type,
+            (combined,),
+        )
+    else:
+        result = _math_lane(op, vector, build_iconst(fn, IntegerType(64), 0))
+    for number in range(max(1, count * width), typ.num_elements):
         lane = _math_lane(op, vector, build_iconst(fn, IntegerType(64), number))
         result = build_math_call(op.block, name, typ.element_type, (result, lane))
     return result

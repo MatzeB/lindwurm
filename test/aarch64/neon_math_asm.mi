@@ -148,9 +148,13 @@ func @mvector_reduce_fmin3f32 {
 // ```output
 // mvector_reduce_fmin3f32:
 // 	.cfi_startproc
-// 	ldp	s0, s1, [x0]
-// 	fminnm	s0, s0, s1
+// 	ldr	d0, [x0]
+// 	dup	v0.2d, v0.d[0]
 // 	ldr	s1, [x0, #8]
+// 	fmov	s2, s1
+// 	ins	v0.s[2], v2.s[0]
+// 	mov	d0, v0.d[0]
+// 	fminnmp	s0, v0.2s
 // 	fminnm	s0, s0, s1
 // 	str	s0, [x0]
 // 	ret
