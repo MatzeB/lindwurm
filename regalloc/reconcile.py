@@ -473,6 +473,9 @@ def reconcile_edge(
         """A register to take one value of a cycle out of the way: one that
         no pending register move writes either. Final loads run after the
         permutation, so their destinations can be borrowed until then."""
+        # The search covers the class a copy of the source may use, not the
+        # target's: an edge into a narrower class finds a register outside
+        # it as well, and takes three copies rather than a target swap.
         # A fixed target, such as a returned value, can wait in any register
         # a copy of its source may use, where parking it would store it:
         # a value already in its slot, or one recreated, costs one restore
