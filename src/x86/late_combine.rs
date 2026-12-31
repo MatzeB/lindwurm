@@ -5,8 +5,10 @@
 //! ADD/SUB, or INC/DEC when policy permits, a scaled index alone becomes SHL, and a plain 64-bit
 //! base with no displacement becomes MOV. `movl $0` becomes MOV32r0. Zero moves can move before
 //! a local flags definition. Identity copies are removed, an addition of a negation becomes a
-//! subtraction, as does a LEA that sums one, made in a copy, with another register, shared LEAs fold into memory users, repeated vector zeroes are reused, widened
-//! SETCCs get a pre-zeroed register, and an adjustment of RSP by one slot becomes a push or pop.
+//! subtraction, as does a LEA that sums one, made in a copy, with another register, shared LEAs
+//! fold into memory users, repeated constants and repeated copies of a value reuse the earlier one
+//! in the same register, widened SETCCs get a pre-zeroed register, and an adjustment of RSP by one
+//! slot becomes a push or pop.
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::{ClassConstraint, Context, MIFunction, OperationProperties, Type, add_mi_operand};
 use crate::regalloc::post_regalloc_liveness::RegisterLivenessQuery;
@@ -1161,6 +1163,22 @@ fn constant_contents(cx: &Context, operation: OperationId) -> Option<(Opcode, u6
     None
 }
 
+/// What `operation` leaves in its register, for finding an earlier instruction that left the same: a
+/// constant (`constant_contents`), or a copy of a value. A copy into a register that still holds the
+/// copied value is repeated where hoisting edge moves put the same copy in front of two branches
+/// one after the other.
+fn repeated_contents(
+    cx: &Context,
+    operation: OperationId,
+) -> Option<(Opcode, u64, Option<ValueId>)> {
+    if let Some((opcode, bits)) = constant_contents(cx, operation) {
+        return Some((opcode, bits, None));
+    }
+    let opcode = opcode_of(cx, operation)?;
+    (matches!(opcode, MOV64rr | MOV32rr) && cx.operation(operation).operands().len() == 1)
+        .then(|| (opcode, 0, Some(operand_value(cx, operation, 0))))
+}
+
 fn same_view(cx: &Context, a: ValueId, b: ValueId) -> bool {
     match (&cx.value(a).ty, &cx.value(b).ty) {
         (Type::Class(a), Type::Class(b)) => a.class == b.class && a.subregister == b.subregister,
@@ -1168,14 +1186,15 @@ fn same_view(cx: &Context, a: ValueId, b: ValueId) -> bool {
     }
 }
 
-/// A dominating materialization of the same constant whose assigned register still holds it
-/// here.
+/// A dominating materialization of the same constant, or copy of the same value, whose assigned
+/// register still holds it here. The copied value is still in its own register, as `operation` reads
+/// it there.
 ///
 /// Block arguments are writes on edges, including copies implicit in the edge transfer. Stop
 /// there rather than inferring their incoming values. A unique-predecessor walk cannot cross a
 /// join or a loop's entry.
 fn previous_constant(cx: &Context, operation: OperationId, entry: BlockId) -> Option<ValueId> {
-    let contents = constant_contents(cx, operation)?;
+    let contents = repeated_contents(cx, operation)?;
     let results = cx.operation(operation).results();
     if results[1..].iter().any(|&r| !cx.value(r).uses().is_empty()) {
         // A flags result someone reads must stay.
@@ -1194,7 +1213,7 @@ fn previous_constant(cx: &Context, operation: OperationId, entry: BlockId) -> Op
         for &previous in operations[end.saturating_sub(budget)..end].iter().rev() {
             if let Some(&first) = cx.operation(previous).results().first()
                 && assigned_register(cx, first) == Some(register)
-                && constant_contents(cx, previous) == Some(contents)
+                && repeated_contents(cx, previous) == Some(contents)
                 && (vector || same_view(cx, first, result))
             {
                 return Some(first);
@@ -1478,7 +1497,7 @@ pub fn x86_late_combine(
                 continue; // A negation fold_negation() removed.
             }
             let mut operation = copy_lea(cx, original);
-            if constant_contents(cx, operation).is_some()
+            if repeated_contents(cx, operation).is_some()
                 && let Some(previous) = previous_constant(cx, operation, entry)
             {
                 let result = cx.operation(operation).results()[0];
