@@ -969,11 +969,38 @@ fn compile_llvm_marked(
         }
         llvm_transform::verify_module_between_passes(&llvm).ctx()?;
     }
-    if last < 4 {
+    // A stop at a stage skipped by a naked function never fires for it.
+    // Keep the intervening LLVM definitions in input order, transferring
+    // only the naked functions with their original assembly numbers.
+    let stop_llvm = last < 4 && selection.stop_before.as_deref() != Some(STAGES[3]);
+    if last < 4 && (!stop_llvm || naked.is_empty()) {
         return crate::llvm_print::print_module(&llvm)
             .ctx()
             .map(|text| (text.into(), Vec::new()));
     }
+    let (targets, numbers, stopped) = if stop_llvm {
+        let mut groups = vec![Vec::new()];
+        let mut emit = Vec::new();
+        for (function, number) in targets.into_iter().zip(numbers) {
+            if naked.contains(&function) {
+                emit.push((function, number));
+                groups.push(Vec::new());
+            } else {
+                groups
+                    .last_mut()
+                    .unwrap()
+                    .push(crate::llvm_ir::ModuleItem::Function(function));
+            }
+        }
+        let (targets, numbers) = emit.into_iter().unzip();
+        (
+            targets,
+            numbers,
+            crate::llvm_print::stopped_functions(&llvm, groups).ctx()?,
+        )
+    } else {
+        (targets, numbers, Vec::new())
+    };
     let triple = target_triple(&llvm, DEFAULT_TRIPLE)?;
     let data_layout = llvm
         .target_data_layout_text()
@@ -1001,6 +1028,13 @@ fn compile_llvm_marked(
     } else {
         Vec::new()
     };
+    // When the first definitions went straight to assembly, the first MIR
+    // data block still declares them, as Python's write_mir does.
+    if last > 4 && last < STAGES.len() {
+        for &id in targets.iter().take_while(|id| naked.contains(id)) {
+            roots.push(llvm.function(id).ctx()?.value);
+        }
+    }
     roots.extend(later_roots);
     for callee in debug_callees {
         if !roots.contains(&callee) {
@@ -1017,6 +1051,7 @@ fn compile_llvm_marked(
     // one the load folding reads initializers with: one naming, one constant plan.
     module.initializers.borrow_mut().printing = Some(printing);
     let mut transfer = Transfer {
+        stopped,
         targets,
         naked,
         detached,
@@ -1039,6 +1074,7 @@ fn compile_llvm_marked(
 
 /// What the transfer of the functions of an LLVM module needs, one function at a time.
 struct Transfer {
+    stopped: Vec<String>,
     targets: Vec<crate::llvm_ir::FunctionId>,
     naked: crate::hash::HashSet<crate::llvm_ir::FunctionId>,
     /// Block probes detached before the debug records.
@@ -1214,7 +1250,7 @@ fn write_functions(
             extra.push(used);
         }
     }
-    let (mut printer, mut out) = crate::mir_print::FilePrinter::new(module, extra);
+    let (mut printer, mut header) = crate::mir_print::FilePrinter::new(module, extra);
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
     // (`unsupported @name: message`) and left out, so that the others can be compared.
     let keep_going = std::env::var_os("LLPARSE_KEEP_GOING").is_some();
@@ -1223,6 +1259,15 @@ fn write_functions(
         .iter()
         .position(|s| *s == "x86.emit.x86_emit_function");
     let emitting = emit_stage.is_some_and(|e| stages.clone().any(|s| s == e));
+    // Python filters the pipeline before testing for a stop. For naked
+    // functions only transfer and emission can observe a stop boundary.
+    let skipped_stop =
+        (!from_mir || selection.start_before.is_some() || selection.start_after.is_some())
+            && selection
+                .stop_before
+                .as_ref()
+                .or(selection.stop_after.as_ref())
+                .is_some_and(|stop| stop != STAGES[3] && stop != "x86.emit.x86_emit_function");
     let mut writer = crate::x86::emit::AsmWriter::with_split_dwarf(
         module,
         selection.split_dwarf_file.as_deref(),
@@ -1271,9 +1316,13 @@ fn write_functions(
     };
     for index in 0..count {
         if let Some(transfer) = transfer.as_deref_mut() {
+            if let Some(text) = transfer.stopped.get(index) {
+                writer.out.push_str(text);
+            }
             timing::time(STAGES[3], || transfer.next(module, index))?;
         }
-        if plan_first {
+        let emit_naked = skipped_stop && crate::x86::naked::is_naked(&module.functions[index]);
+        if plan_first && !emit_naked {
             crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
         }
         // Refuse unsupported attributes when deciding the policy, before the first pass.
@@ -1318,7 +1367,7 @@ fn write_functions(
             let context = &mut contexts[index];
             mir::finalize_frame_names(context, &mut functions[index]);
         }
-        if emitting {
+        if emitting || emit_naked {
             if let Err(error) = timing::time("x86.emit.x86_emit_function", || {
                 crate::x86::emit::emit_function(module, index, &mut writer)
             }) {
@@ -1336,11 +1385,16 @@ fn write_functions(
             continue;
         }
         let notes = analysis_notes(module, index, &selection.analyses)?;
-        out.push_bytes(&timing::time("(print MIR)", || {
+        writer.out.push_bytes(&header);
+        header.clear();
+        writer.out.push_bytes(&timing::time("(print MIR)", || {
             printer.function_with_notes(module, index, &notes)
         }));
         // As after emission: printed, the function's arena is done with.
         module.contexts[index] = mir::Context::default();
+    }
+    if let Some(text) = transfer.as_ref().and_then(|t| t.stopped.last()) {
+        writer.out.push_str(text);
     }
     if let Some(rows) = writer.stack_usage.take() {
         STACK_USAGE.with(|usage| usage.borrow_mut().1 = rows);
@@ -1359,7 +1413,7 @@ fn write_functions(
                     .is_some_and(|data| !data.module_asm().is_empty()))
             && selection.stop_before.is_none()
             && selection.stop_after.is_none());
-    if emitting && finish {
+    if (emitting || writer.emitted) && finish {
         timing::time("(emit module data)", || {
             crate::x86::emit::finish_module(module, &mut writer)
         })
@@ -1373,7 +1427,14 @@ fn write_functions(
         }
         return Ok((writer.out, writer.marks));
     }
-    Ok((out, Vec::new()))
+    Ok((
+        if writer.out.is_empty() {
+            header
+        } else {
+            writer.out
+        },
+        Vec::new(),
+    ))
 }
 
 /// The notes the requested analyses make about a finished function, each with its short name.

@@ -761,6 +761,18 @@ fn print_module_impl(module: &Module, verify: bool) -> Result<String, IrError> {
     print_items(module, module.items().to_vec(), false)
 }
 
+/// LLVM output between naked functions when only the latter reach emission.
+pub(crate) fn stopped_functions(
+    module: &Module,
+    groups: Vec<Vec<ModuleItem>>,
+) -> Result<Vec<String>, IrError> {
+    let context = ValuePrintContext::new(module, true, false)?;
+    groups
+        .into_iter()
+        .map(|items| print_items_in(&context, items, false))
+        .collect()
+}
+
 /// Print `items` as a module's text. With `symbol_only`, functions print as declarations of
 /// their symbol: no body, no argument names, nothing attached.
 fn print_items(

@@ -1161,3 +1161,55 @@ fn parse_errors_precede_target_pipeline_errors() {
         "argument --stop-after: unknown pass 'bad_pass' (use --list-passes)"
     );
 }
+
+#[test]
+fn naked_functions_observe_only_transfer_and_emission_stops() {
+    let naked =
+        "define void @n() naked {\n call void asm sideeffect \"nop\", \"\"()\n unreachable\n}\n";
+    let options = |stage: &str| Options {
+        selection: Selection {
+            stop_after: Some(driver::resolve_stage(stage).unwrap().into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let assembly = driver::compile_llvm(naked, &Options::default()).unwrap();
+    let transfer = driver::compile_llvm(naked, &options("llvm2mir")).unwrap();
+    assert!(
+        transfer
+            .clone()
+            .into_utf8()
+            .unwrap()
+            .contains("g.inline_asm_call")
+    );
+    for stage in ["x86_strength_reduce", "x86_allocate_registers"] {
+        let opt = options(stage);
+        assert_eq!(driver::compile_llvm(naked, &opt).unwrap(), assembly);
+        let mixed =
+            format!("define void @a() {{ ret void }}\n{naked}define void @b() {{ ret void }}\n");
+        let text = driver::compile_llvm(mixed, &opt)
+            .unwrap()
+            .into_utf8()
+            .unwrap();
+        let start = text.find("n:\n").unwrap();
+        assert!(
+            text.find("@a(").unwrap() < start && start < text.rfind("@b").unwrap(),
+            "{text}"
+        );
+        assert!(text.contains(".Lfunc_end1:"));
+        let bad = naked.replace("\"nop\", \"\"()", "\"nop\", \"r\"(i32 1)");
+        assert_eq!(
+            driver::compile_llvm(&bad, &opt).unwrap_err().to_string(),
+            driver::compile_llvm(bad, &Options::default())
+                .unwrap_err()
+                .to_string()
+        );
+    }
+    let mut resume = options("x86_allocate_registers");
+    resume.selection.start_after = Some(driver::resolve_stage("llvm2mir").unwrap().into());
+    let body = driver::run_mir(transfer, &resume)
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    assert!(body.starts_with("n:\n\t#APP\n\tnop\n"), "{body}");
+}

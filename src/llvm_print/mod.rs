@@ -1,5 +1,6 @@
 //! LLVM IR text output generated from module-owned values and operand links.
 mod module;
+pub(crate) use module::stopped_functions;
 pub use module::{
     DataPrinter, PrintState, ValuePrinter, print_data, print_module, print_module_unverified,
 };

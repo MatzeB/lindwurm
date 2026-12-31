@@ -45,7 +45,6 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 - the LLVM parser folds `getelementptr (i8, ptr @g, i64 0)` to `@g`, as LLVM does, where Python keeps the
   expression (`test/x86/memory/store_runs_check.ll`), and an `addrspacecast` of an `addrspacecast` back to
   the original space to its operand (`test/x86/emit/cg_profile.ll`);
-- naked functions with `--stop-after` can print generic MIR here where Python prints assembly or refuses the input;
 - a module without functions stopped after a pass: Python writes nothing, Rust the target lines.
 
 `--rewrite-statistics` agrees with Python's but for one rule only Rust has, `retag_thread_local`:
