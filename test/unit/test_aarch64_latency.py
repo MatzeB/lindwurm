@@ -6,7 +6,7 @@ import pytest
 
 from aarch64.gen import instructions as i
 from aarch64.gen import registers as r
-from aarch64.latency import instruction_latency
+from aarch64.latency import family_latency, instruction_latency
 from aarch64.moves import MoveImmediateProperties, MOVi64imm
 from aarch64.stack import STACK_LOAD, STACK_LOAD_D
 from ir.ir import Block, Operation
@@ -53,6 +53,7 @@ def _operation(
         (i.I_ADDv4i32, None, 2),
         (i.I_FCMEQ64, None, 2),
         (i.I_FCVTLv2i32, None, 3),
+        (i.I_SCVTFv4f32, None, 4),
         (i.I_MULv8i16, None, 4),
         (i.I_FMLAv2f64, None, 4),
         (i.I_ADDVv16i8v, None, 6),
@@ -108,3 +109,13 @@ def test_extr_rotate_idiom() -> None:
     extract.add_operand(other)
     assert instruction_latency(rotate) == 1
     assert instruction_latency(extract) == 3
+
+
+def test_every_instruction_has_an_entry() -> None:
+    # A new opcode must be placed in a family of aarch64/latency.py.
+    missing = sorted(
+        name.name
+        for name in vars(i).values()
+        if isinstance(name, MIOperationName) and family_latency(name.name) is None
+    )
+    assert not missing, missing

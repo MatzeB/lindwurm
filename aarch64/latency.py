@@ -4,25 +4,29 @@ estimates.
 `instruction_latency(operation)` gives the cycles from an operation's
 inputs to its results, as the Neoverse V2 scheduling model of LLVM
 (AArch64SchedNeoverseV2.td) has them, for a pass that compares
-dependence chains, as x86/latency.py does for x86. The table is built
-once from the opcode families of that model; queries look the opcode up
-and read operands only where the model does: a shifted-register operation
+dependence chains, as x86/latency.py does for x86. An opcode is matched
+against the families of that model on its first query and cached by its
+name, so a compile pays only for the opcodes it uses; queries read operands
+only where the model does: a shifted-register operation
 is cheap without shift or, for arithmetic, with LSL by at most 4; EXTR of
 one register twice is a rotate; a zero MOVZ, MOVI or MOVID is an idiom
 without latency. doc/aarch64_isel.md, "Latencies", has the table and what
 it leaves out.
 
-Operations that emit no code take 0, anything the table does not know 1.
+Operations that emit no code take 0. Every generated instruction belongs
+to a family (`family_latency()`, checked by a unit test); pseudos the table
+does not name take 1.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from typing import Protocol, cast
 
 from ir.frozendict_compat import frozendict
 from ir.ir import Operation, OperationName
-from mir.mioperation import MIOperationName, is_mi_operation
+from mir.mioperation import is_mi_operation
 from mir.registers import assigned_register
 from mir.traits import NO_CODE
 
@@ -43,8 +47,9 @@ LOAD_LATENCY = 4
 FLOAT_LOAD_LATENCY = 6
 
 # Opcode families, the first match wins; by name, as the model's regular
-# expressions. Stores, branches, barriers and prefetches have no result a
-# chain waits for and take the default.
+# expressions. Every generated instruction belongs to one (a unit test
+# checks), so a new opcode needs a decision here rather than taking a
+# default unnoticed.
 _FAMILIES: tuple[tuple[str, int], ...] = (
     # Loads: of an H, S, D or Q register 6, LDPSW 5, others 4. Atomics are
     # not in the model; they count as loads.
@@ -82,62 +87,98 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
     (r"FML[AS]v.*", 4),
     (r"FMULv.*", 3),
     (r"FCVT[LN]v2i32", 3),
+    (r"(FCVTZ[SU]|[SU]CVTF)v(2f32|2f64|1i64)", 3),
+    (r"(FCVTZ[SU]|[SU]CVTF)v4f32", 4),
     (r"MULv.*", 4),
     (r"[SU]?(ADD|MIN|MAX)Vv(4i16|4i32)v", 3),
     (r"[SU]?(ADD|MIN|MAX)Vv(8i8|8i16)v", 5),
     (r"[SU]?(ADD|MIN|MAX)Vv16i8v", 6),
     (r"DUPv.*gpr", 3),
     (r"INSvi.*gpr.*", 5),
-    # Everything else on V registers.
-    (r".*v\d+[if]\d+.*|.*v\d+[bdsh].*|MOVID|DUPi.*|UMOVvi.*|INSvi.*", 2),
-    (r"FCM(EQ|GE|GT)64", 2),
+    # The other NEON operations: lanes, compares, logic, permutes, moves.
+    (
+        r"(ABS|ADD|ADDP|AND|BIF|BIT|BSL|CMEQ|CMGE|CMGT|CMHI|CMHS|DUP|EOR|EXT"
+        r"|FABS|FADD|FCMEQ|FCMGE|FCMGT|FMOV|FNEG|FSUB|INS|MOVI|MVNI|NEG|NOT"
+        r"|ORR|REV16|REV32|REV64|SHL|SMAX|SMAXP|SMIN|SMINP|SRI|SSHL|SSHLL"
+        r"|SSHR|SUB|TBL|TRN1|TRN2|UMAX|UMAXP|UMIN|UMINP|UMOV|UQSUB|USHL"
+        r"|USHLL|USHR|UZP1|UZP2|XTN|ZIP1|ZIP2)(v|i\d).*",
+        2,
+    ),
+    (r"MOVID|FCM(EQ|GE|GT)64", 2),
+    # Integer operations of one cycle; shifted registers by the operand
+    # rule of instruction_latency().
+    (r"(ADD|SUB|AND|ORR|EOR|ORN|BIC|EON)S?[WX]r[is]", 1),
+    (r"(ADC|SBC)S?[WX]r|(LSL|LSR|ASR|ROR)V[WX]r|(RBIT|CLZ|REV16|REV)[WX]r", 1),
+    (r"(CSEL|CSINC|CSINV|CSNEG)[WX]r|CCM[NP][WX][ir]", 1),
+    (r"MOV[NZK][WX]i|[SU]BFM[WX]ri|ADRP|XPACI", 1),
+    # Without a result a chain waits for: stores, prefetches, branches,
+    # barriers.
+    (r"ST(R|UR|P|LR|LUR).*|PRF(M|UM).*", 1),
+    (r"B|Bcc|BR|RET|CBN?Z[WX]|TBN?Z[WX]|DMB", 1),
 )
 
 # Shifted-register forms; logical ones are cheap only without shift.
 _ARITHMETIC_SHIFTED = r"(ADD|SUB)S?[WX]rs"
 _LOGICAL_SHIFTED = r"(AND|ORR|EOR|ORN|BIC|EON)S?[WX]rs"
-_ZERO_IDIOMS = (i.I_MOVZWi, i.I_MOVZXi, i.I_MOVID, i.I_MOVIv2d_ns)
 _LSL = 0
 
 
-def _family_latencies() -> Mapping[OperationName, int]:
-    table: dict[OperationName, int] = {}
-    for name in vars(i).values():
-        if not isinstance(name, MIOperationName):
-            continue
-        for pattern, latency in _FAMILIES:
-            if re.fullmatch(pattern, name.name):
-                table[name] = latency
-                break
-    table.update(
-        {
-            STACK_LOAD: LOAD_LATENCY,
-            STACK_LOAD_H: FLOAT_LOAD_LATENCY,
-            STACK_LOAD_S: FLOAT_LOAD_LATENCY,
-            STACK_LOAD_D: FLOAT_LOAD_LATENCY,
-            STACK_LOAD_Q: FLOAT_LOAD_LATENCY,
-            # ADRP, then ADD, LDR or LDR LDR.
-            MOVaddr: 2,
-            TLS_LE: 2,
-            TLS_IE: 1 + LOAD_LATENCY,
-            GUARD_DIRECT: 1 + LOAD_LATENCY,
-            GUARD_GOT: 1 + 2 * LOAD_LATENCY,
-        }
-    )
-    return frozendict(table)
+_PSEUDOS: Mapping[OperationName, int] = frozendict(
+    {
+        STACK_LOAD: LOAD_LATENCY,
+        STACK_LOAD_H: FLOAT_LOAD_LATENCY,
+        STACK_LOAD_S: FLOAT_LOAD_LATENCY,
+        STACK_LOAD_D: FLOAT_LOAD_LATENCY,
+        STACK_LOAD_Q: FLOAT_LOAD_LATENCY,
+        # ADRP, then ADD, LDR or LDR LDR.
+        MOVaddr: 2,
+        TLS_LE: 2,
+        TLS_IE: 1 + LOAD_LATENCY,
+        GUARD_DIRECT: 1 + LOAD_LATENCY,
+        GUARD_GOT: 1 + 2 * LOAD_LATENCY,
+    }
+)
+
+# How instruction_latency() reads an opcode's operands.
+_PLAIN, _ARITHMETIC, _LOGICAL = range(3)
+_CACHE: dict[OperationName, tuple[int, int]] = {}
 
 
-def _shifted(pattern: str) -> frozenset[OperationName]:
-    return frozenset(
-        name
-        for name in vars(i).values()
-        if isinstance(name, MIOperationName) and re.fullmatch(pattern, name.name)
-    )
+class _Shifted(Protocol):
+    shift: int
 
 
-_LATENCIES = _family_latencies()
-_ARITHMETIC = _shifted(_ARITHMETIC_SHIFTED)
-_LOGICAL = _shifted(_LOGICAL_SHIFTED)
+class _Immediate(Protocol):
+    imm: int
+
+
+class _Immediate8(Protocol):
+    imm8: int
+
+
+def family_latency(opcode: str) -> int | None:
+    """The latency of the first family `opcode` belongs to, or None."""
+    for pattern, latency in _FAMILIES:
+        if re.fullmatch(pattern, opcode):
+            return latency
+    return None
+
+
+def _entry(name: OperationName) -> tuple[int, int]:
+    entry = _CACHE.get(name)
+    if entry is None:
+        latency = _PSEUDOS.get(name)
+        if latency is None:
+            latency = family_latency(name.name) if name.namespace == "aarch64" else None
+        kind = (
+            _ARITHMETIC
+            if re.fullmatch(_ARITHMETIC_SHIFTED, name.name)
+            else _LOGICAL
+            if re.fullmatch(_LOGICAL_SHIFTED, name.name)
+            else _PLAIN
+        )
+        entry = _CACHE[name] = (1 if latency is None else latency, kind)
+    return entry
 
 
 def _same_register(operation: Operation) -> bool:
@@ -153,21 +194,28 @@ def instruction_latency(operation: Operation) -> int:
     if not is_mi_operation(operation) or operation.has_trait(NO_CODE):
         return 0
     name = operation.name
-    if name in _ARITHMETIC or name in _LOGICAL:
-        shift: int = getattr(operation.properties, "shift")  # noqa: B009
+    latency, kind = _entry(name)
+    if kind != _PLAIN:
+        shift = cast(_Shifted, operation.properties).shift
         amount = shift & 63
         cheap = amount == 0 or (
-            name in _ARITHMETIC and shift >> 6 == _LSL and amount <= 4
+            kind == _ARITHMETIC and shift >> 6 == _LSL and amount <= 4
         )
         return 1 if cheap else 2
     if name in (MOVi32imm, MOVi64imm):
         # Each MOVK waits for the move before it.
         return move_immediate_length(operation)
-    if name in _ZERO_IDIOMS:
-        props = operation.properties
-        immediate = getattr(props, "imm", getattr(props, "imm8", None))
-        if immediate == 0:
-            return 0
+    if (
+        name in (i.I_MOVZWi, i.I_MOVZXi)
+        and cast(_Immediate, operation.properties).imm == 0
+    ):
+        return 0
+    if (
+        name in (i.I_MOVID, i.I_MOVIv2d_ns)
+        and cast(_Immediate8, operation.properties).imm8 == 0
+    ):
+        return 0
     if name in (i.I_EXTRWrri, i.I_EXTRXrri) and _same_register(operation):
         return 1
-    return _LATENCIES.get(name, 1)
+    # Pseudos of other modules (copies, calls, inline assembly) take 1.
+    return latency

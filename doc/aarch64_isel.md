@@ -1529,8 +1529,11 @@ Clang. A forced object format must agree with the triple. Refuse
 `instruction_latency()` of aarch64/latency.py gives a pass that compares
 dependence chains the cycles from an operation's inputs to its results,
 from LLVM's Neoverse V2 model (AArch64SchedNeoverseV2.td), as
-x86/latency.py does for x86. The table is built once at import from the
-model's opcode families:
+x86/latency.py does for x86. An opcode is matched against the model's
+opcode families on its first query and cached, so a compile pays only for
+the opcodes it uses. Every generated instruction belongs to a family, the
+ones without a result a chain waits for included; a unit test fails for a
+new opcode that does not, so it cannot take a default unnoticed:
 
 - Integer: 1 for ALU operations, moves, conditional selects and compares;
   2 for MADD, MSUB, the long multiply-adds, CRC32 and an extended
@@ -1543,7 +1546,9 @@ model's opcode families:
   4 for FMADD and its relatives; FDIV 7, 10 and 15 and FSQRT 7, 9 and 16
   for H, S and D.
 - NEON: 2 by default, the scalar FCMEQ, FCMGE and FCMGT of D included; 3 for
-  FMUL, FCVTL and FCVTN of two lanes, 4 for MUL, FMLA and FMLS; FDIV and
+  FMUL, FCVTL and FCVTN of two lanes and the conversions between
+  integer and float lanes, 4 for those of four lanes and for MUL, FMLA
+  and FMLS; FDIV and
   FSQRT 10, of two doubles 15 and 16; across-lane reductions 3 of four
   lanes, 5 of eight, 6 of sixteen; DUP from a general register 3, INS
   from one 5.
