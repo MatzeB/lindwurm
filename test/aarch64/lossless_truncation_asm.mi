@@ -1,0 +1,81 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Extensions of truncations that lost nothing.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @zext_cleared(i64)
+declare i64 @zext_one_bit_left(i64)
+declare i64 @sext_copies(i64)
+declare i64 @sext_too_few(i64)
+}
+g = import generic
+func @zext_cleared {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %s:llvm<i64> = g.lshr %x, %1
+    %t:llvm<i61> = g.trunc %s
+    %z:llvm<i64> = g.zext %t
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_cleared:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #3, #63
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_one_bit_left {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %s:llvm<i64> = g.lshr %x, %1
+    %t:llvm<i61> = g.trunc %s
+    %z:llvm<i64> = g.zext %t
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_one_bit_left:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #2, #63
+// 	and	x0, x0, #0x1fffffffffffffff
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_copies {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [40]
+    %s:llvm<i64> = g.ashr %x, %1
+    %t:llvm<i32> = g.trunc %s
+    %e:llvm<i64> = g.sext %t
+    g.return
+    > ^exit %0, %e
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_copies:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #40, #63
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_too_few {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [31]
+    %s:llvm<i64> = g.ashr %x, %1
+    %t:llvm<i32> = g.trunc %s
+    %e:llvm<i64> = g.sext %t
+    g.return
+    > ^exit %0, %e
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_too_few:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #31, #63
+// 	sbfm	x0, x0, #0, #31
+// 	ret
+// 	.cfi_endproc
+// ```

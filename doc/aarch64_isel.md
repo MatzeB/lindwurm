@@ -541,6 +541,14 @@ uses UBFM for a logical right shift or SBFM for an arithmetic one. The
 rotation is R minus L modulo the register width. The highest source bit
 is the logical sign bit minus L, even for a narrow value. If L exceeds
 R, the field starts above zero low bits.
+A zero or sign extension of a truncation back to the truncated value's
+type is no instruction when known bits show the truncation lost nothing:
+bits above the narrow width known zero for a zext, more sign bits than
+it drops for a sext (`_lossless_truncation()`). LLVM's DAG drops the
+mask such a zext becomes through known bits; strength reduction writes
+`(n >> 3) << 3` as `zext (trunc (lshr n, 3) to i61)`. The rule is
+AArch64's own: in the shared simplification it removed masks x86 shared
+between several readers.
 
 Before CMP, CCMP or a zero branch, a byte or halfword load already
 clears the upper bits of W. For equality and unsigned comparisons,

@@ -12,7 +12,6 @@ from collections.abc import Sequence
 from fractions import Fraction
 
 from ir.ir import Operation, OperationName, Value
-from isel.generic_analysis.known_bits import known_bits, num_sign_bits
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import (
     GetElementPtrProperties,
@@ -473,7 +472,7 @@ def _simplify_cast(
 ) -> Simplified | None:
     """casts.md for every cast but bitcast: `cast.constant`,
     `addrspacecast.nonnull.null`, `cast.identity`, `cast.cancel`,
-    `ext.trunc.nowrap`, `ext.trunc.known` and `ptrtoaddr.ptradd.roundtrip`."""
+    `ext.trunc.nowrap` and `ptrtoaddr.ptradd.roundtrip`."""
     # A cast is pure: its only operand is the source, it takes no state.
     source = operands[0]
     constant = as_constant(source)
@@ -503,38 +502,15 @@ def _simplify_cast(
         x = inner.operands[0].value
         if logical_type(x.type) == typ and _cancels(ctx, name, inner, typ):
             return x
-    # ext.trunc.nowrap: zext (trunc nuw X) -> X, sext (trunc nsw X) -> X;
-    # ext.trunc.known: the same when known bits show the flag would hold.
+    # ext.trunc.nowrap: zext (trunc nuw X) -> X, sext (trunc nsw X) -> X
     elif inner_name is I_Trunc and (required := _NOWRAP_FLAGS.get(name, 0)):
         assert isinstance(inner, Operation)
         x = inner.operands[0].value
-        if logical_type(x.type) == typ and (
-            property_flags(inner) & required or _truncation_keeps(name, inner, x, typ)
-        ):
+        if logical_type(x.type) == typ and property_flags(inner) & required:
             return x
     if name is I_PtrToAddr:
         return _ptrtoaddr_roundtrip(ctx, source, typ)
     return None
-
-
-def _truncation_keeps(
-    name: OperationName, trunc: Operation, x: Term, typ: LLVMType
-) -> bool:
-    """ext.trunc.known: the truncation of X loses nothing that the extension
-    would not restore: the bits above the narrow width are known zero for a
-    zext, copies of the narrow sign bit for a sext, as if the truncation had
-    its nuw or nsw. LLVM's DAG removes the mask a zext of a truncation
-    becomes through known bits."""
-    narrow_type = term_type(trunc.results[0])
-    narrow = None if narrow_type is None else scalar(narrow_type)
-    wide = scalar(typ)
-    if not isinstance(narrow, IntegerType) or not isinstance(wide, IntegerType):
-        return False
-    if name is I_ZExt:
-        known = known_bits(x)
-        high = ((1 << wide.bits) - 1) & ~((1 << narrow.bits) - 1)
-        return known is not None and known.zero & high == high
-    return num_sign_bits(x) > wide.bits - narrow.bits
 
 
 def simplify_trunc(

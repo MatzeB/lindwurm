@@ -8,6 +8,7 @@ from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import matchers as g
 from isel.carry_chain import chained_carry
 from isel.generic_analysis.bounds import unsigned_upper_bound
+from isel.generic_analysis.known_bits import known_bits, num_sign_bits
 from isel.generic_ext_ops import (
     I_PtrAdd,
     I_SubBorrow,
@@ -533,6 +534,28 @@ def _binary(ctx: Context, op: Operation) -> Value:
     )
 
 
+def _lossless_truncation(op: Operation, source: Value) -> Value | None:
+    """The value truncated to `source`, when extending `source` back to
+    that value's type gives it again: its bits above the narrow width are
+    known zero for a zext, copies of the narrow sign bit for a sext. Then
+    the extension needs no instruction, where LLVM's DAG drops the mask
+    through known bits; strength reduction writes (n >> 3) << 3 as
+    zext (trunc (lshr n, 3) to i61)."""
+    if source.owner.name is not I_Trunc:
+        return None
+    (value,) = g.data_inputs(g.operation(source))
+    # The same MIR type, declared extensions of the carrier included.
+    if value.type != op.results[0].type:
+        return None
+    wide = g.integer_bits(value)
+    narrow = g.integer_bits(source)
+    if op.name is I_ZExt:
+        known = known_bits(value)
+        high = ((1 << wide) - 1) & ~((1 << narrow) - 1)
+        return value if known is not None and known.zero & high == high else None
+    return value if num_sign_bits(value) > wide - narrow else None
+
+
 def _cast(ctx: Context, op: Operation) -> Value | Forward:
     (source,) = g.data_inputs(op)
     dest = op.results[0]
@@ -543,6 +566,8 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
         return lane
     if op.name is I_ZExt and _clears_high_bits(ctx, source):
         return Forward(source)
+    if op.name in (I_ZExt, I_SExt) and (kept := _lossless_truncation(op, source)):
+        return Forward(kept)
     if op.name in (I_Trunc, I_PtrToAddr, I_PtrToInt):
         return Forward(source)
     if op.name is I_IntToPtr and _bits(source) == 64:

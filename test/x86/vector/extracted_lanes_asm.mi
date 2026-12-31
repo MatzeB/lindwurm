@@ -90,11 +90,12 @@ func @words {
 }
 // ```output
 // words:
-// 	movq	(%rdi), %rax
-// 	movq	%rax, %rcx
-// 	shrq	$48, %rcx
-// 	shldl	$16, %eax, %ecx
-// 	movl	%ecx, %eax
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, %rax
+// 	shrq	$48, %rax
+// 	shll	$16, %eax
+// 	shrl	$16, %edi
+// 	addl	%edi, %eax
 // 	retq
 // ```
 func @stored_behind {

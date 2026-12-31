@@ -326,11 +326,12 @@ func @wide_count {
 //   ^entry(%0:state, %x:llvm<i64>):
 //     %1:llvm<i64> = g.iconst [32]
 //     %shifted:llvm<i64> = g.lshr %x, %1
-//     %2:llvm<i64> = g.iconst [4294967295]
-//     %3:llvm<i32> = g.trunc %shifted
+//     %2:llvm<i32> = g.trunc %shifted
+//     %word:llvm<i64> = g.zext %2
+//     %3:llvm<i64> = g.iconst [4294967295]
 //     %4:llvm<i32> = g.iconst [-1]
 //     g.return
-//     > ^exit %0, %shifted
+//     > ^exit %0, %word
 //   ^exit(%5:state, %6:llvm<i64>):
 // }
 // ```
