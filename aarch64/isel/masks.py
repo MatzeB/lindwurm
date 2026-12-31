@@ -13,10 +13,13 @@ from isel.generic_ops import (
     I_ExtractElement,
     I_FCmp,
     I_ICmp,
+    I_IntToPtr,
     I_Or,
+    I_PtrToInt,
     I_Select,
     I_SExt,
     I_Xor,
+    SelectProperties,
 )
 from isel.rewrite_utils import replace_pure
 from isel.simplify.floating import fp_matches
@@ -25,13 +28,13 @@ from isel.vector_legalize import expand_vector_operations
 from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.float_format import FloatClass, FloatValue
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, VectorType
+from llvm_ir.types import IntegerType, PointerType, VectorType
 from mir.mifunction import MIFunction
 
 from ..instruction_lists import VECTOR_ALU
 from .context import Context, _instruction
 from .mask_bits import read_bits
-from .vector_legalize import NEON, doubleword_minmax, float_lane
+from .vector_legalize import NEON, doubleword_minmax, float_lane, pointer_pair
 from .vectors import _bits, literal, vector_width
 
 
@@ -44,6 +47,9 @@ class NeonMasks(MaskTarget):
             return None
         if compare.name is I_FCmp:
             return float_lane(typ) or None
+        if pointer_pair(typ):
+            # Two addresses compare as doublewords.
+            return 64
         # Legalization splits or pads the compare with its mask reader.
         lane = typ.element_type
         if (
@@ -102,11 +108,42 @@ def _prepare_float_mask(test: Operation) -> None:
         b.set(first)
 
 
+def _select_addresses(op: Operation) -> None:
+    """Choose between vectors of addresses as doublewords: the shared mask
+    pass blends integer and floating lanes only."""
+    typ = g.value_type(op.results[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or not isinstance(typ.element_type, PointerType)
+        or typ.element_type.address_space_id != 0
+        or not isinstance(g.value_type(op.operands[0].value), VectorType)
+    ):
+        return
+    block = op.block
+    integer = VectorType(IntegerType(64), typ.num_elements)
+    a, b = (
+        build_value(block, I_PtrToInt, integer, [operand.value], CastProperties())
+        for operand in op.operands[1:3]
+    )
+    chosen = build_value(
+        block,
+        I_Select,
+        integer,
+        [op.operands[0].value, a, b],
+        op.props(SelectProperties),
+    )
+    replace_pure(op, build_value(block, I_IntToPtr, typ, [chosen], CastProperties()))
+
+
 def lower_masks(function: MIFunction) -> None:
     found = False
     expand = False
     for block in function:
-        for op in block:
+        for op in list(block):
+            if op.name is I_Select:
+                _select_addresses(op)
+                continue
             if op.name in (I_ICmp, I_FCmp) and _MASKS.compare_width(op):
                 found = True
                 if op.name is I_FCmp:

@@ -29,10 +29,16 @@ from isel.generic_ops import (
 )
 from isel.isel import Forward
 from isel.pool_entries import vector_pool_entry
-from isel.rewrite_utils import append_operation
-from isel.vector_constants import constant_number
+from isel.rewrite_utils import append_operation, replace_pure
+from isel.vector_constants import (
+    build_lanes,
+    constant_number,
+    expand_vector_constants,
+    is_number_vector,
+)
 from llvm_ir.constant_pool import signed_integer
 from llvm_ir.constants import (
+    Constant,
     ConstantAggregateZero,
     ConstantVector,
 )
@@ -115,6 +121,28 @@ def _bits(function: MIFunction, value: Value) -> int:
             bits |= number << (width * i)
         return bits
     raise RefusedInputError("unsupported AArch64 vector constant")
+
+
+def expand_address_lanes(function: MIFunction) -> bool:
+    """Make vector constants of addresses from scalar ones before address
+    lowering: lanes that hold addresses are inserted into the vector of the
+    numbers, a splat is one lane duplicated (`build_lanes()`). Masks and
+    expressions on whole vectors come first (`expand_vector_constants()`)."""
+    changed = expand_vector_constants(function)
+    layout = function.data_layout
+    for block in function:
+        for op in list(block):
+            if op.name is not I_Constant:
+                continue
+            typ = g.value_type(op.results[0])
+            if not isinstance(typ, VectorType) or typ.scalable:
+                continue
+            constant = g.payload(op.results[0])
+            assert isinstance(constant, Constant)
+            if not is_number_vector(constant, layout):
+                replace_pure(op, build_lanes(block, constant))
+                changed = True
+    return changed
 
 
 def pack_short_store(function: MIFunction, op: Operation) -> None:

@@ -94,6 +94,7 @@ from .vector_legalize import (
     NEON,
     VECTOR_BINARY,
     VECTOR_TRANSFERS,
+    divide_by_power_of_two,
     float_lane,
     lane_conversion,
     must_unroll,
@@ -197,7 +198,9 @@ def prepare_vectors(
         return
     split = False
     for block in function:
-        for op in block:
+        for op in list(block):
+            if divide_by_power_of_two(op):
+                continue
             for result in op.results:
                 if not isinstance(result.type, LLVMValueType):
                     continue
@@ -225,13 +228,27 @@ def prepare_vectors(
                 if not typ.scalable and float_lane(typ):
                     split = True
                     continue
-                if (
-                    typ.scalable
-                    or not isinstance(typ.element_type, IntegerType)
-                    or typ.element_type.bits not in (1, 8, 16, 32, 64)
-                ):
+                if typ.scalable:
+                    # No SVE: the function is refused whatever else it
+                    # holds, for this vector rather than another one left
+                    # unsplit.
+                    raise RefusedInputError(
+                        f"@{function.name}: unsupported AArch64 "
+                        f"{op.name.name} type {type_text(typ)}"
+                    )
+                if not isinstance(
+                    typ.element_type, IntegerType
+                ) or typ.element_type.bits not in (1, 8, 16, 32, 64):
                     return
                 if typ.element_type.bits == 1:
+                    if not result.uses and op.name in (
+                        I_Constant,
+                        I_PoisonValue,
+                        I_UndefValue,
+                    ):
+                        # A mask constant nothing reads any more.
+                        invalidate_operation(op)
+                        break
                     if not mask_compare(op):
                         return
                     continue

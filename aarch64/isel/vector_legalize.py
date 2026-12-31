@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from ir.ir import Operation, OperationName, Value
 from isel import matchers as g
-from isel.generic_build import build_value
+from isel.generic_build import build_splat, build_value, function_of
 from isel.generic_ext_ops import I_FMA
 from isel.generic_ops import (
+    BinOpProperties,
     BuiltinCallProperties,
     CastProperties,
     I_Add,
@@ -21,6 +22,7 @@ from isel.generic_ops import (
     I_BitCast,
     I_BuiltinCall,
     I_Call,
+    I_Constant,
     I_ExtractElement,
     I_FAdd,
     I_FCmp,
@@ -43,24 +45,30 @@ from isel.generic_ops import (
     I_Or,
     I_PtrToAddr,
     I_PtrToInt,
+    I_SDiv,
     I_Select,
     I_SExt,
     I_Shl,
     I_ShuffleVector,
     I_SIToFP,
+    I_SRem,
     I_Store,
     I_Sub,
     I_Trunc,
+    I_UDiv,
     I_UIToFP,
+    I_URem,
     I_Xor,
     I_ZExt,
     LLVMValueType,
 )
+from isel.rewrite_utils import replace_pure
 from isel.vector_legalize import (
     OperationAction,
     TypeAction,
     VectorLegalizationPolicy,
 )
+from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
 from mir.mioperation import MIOperationName
@@ -224,11 +232,97 @@ def doubleword_minmax(op: Operation) -> bool:
     )
 
 
+_DIVISIONS = frozenset((I_SDiv, I_UDiv, I_SRem, I_URem))
+
+
+def _splat_divisor(value: Value) -> int | None:
+    payload = g.payload(value) if g.matches(value, I_Constant) else None
+    if isinstance(payload, ConstantVector):
+        lanes = {
+            c.value if isinstance(c, ConstantInt) else None for c in payload.operands
+        }
+        if len(lanes) == 1 and None not in lanes:
+            return lanes.pop()
+    return None
+
+
+def divide_by_power_of_two(op: Operation) -> bool:
+    """A division or remainder of integer lanes by a splat power of two as
+    shifts, as LLVM's `BuildSDIVPow2` does: the sign's bias added below
+    the shift for a signed one (`cmlt`, `usra`, `sshr`), the remainder
+    what the shifted-out bits leave. Other divisors go lane by lane."""
+    if op.name not in _DIVISIONS:
+        return False
+    typ = g.value_type(op.results[0])
+    if not isinstance(typ, VectorType) or not native_integer_vector(typ):
+        return False
+    lane = typ.element_type
+    assert isinstance(lane, IntegerType)
+    bits = lane.bits
+    divisor = _splat_divisor(op.operands[1].value)
+    signed = op.name in (I_SDiv, I_SRem)
+    if divisor is None:
+        return False
+    divisor &= (1 << bits) - 1
+    if (
+        divisor < 2
+        or divisor & (divisor - 1)
+        or (signed and divisor >= 1 << (bits - 1))
+    ):
+        return False
+    shift = divisor.bit_length() - 1
+    block = op.block
+    function = function_of(block)
+    x = op.operands[0].value
+    if not signed:
+        if op.name is I_UDiv:
+            amount = build_splat(function, typ, shift)
+            result = build_value(block, I_LShr, typ, [x, amount], BinOpProperties())
+        else:
+            mask = build_splat(function, typ, divisor - 1)
+            result = build_value(block, I_And, typ, [x, mask], BinOpProperties())
+        replace_pure(op, result)
+        return True
+    sign = build_value(
+        block, I_AShr, typ, [x, build_splat(function, typ, bits - 1)], BinOpProperties()
+    )
+    bias = build_value(
+        block,
+        I_LShr,
+        typ,
+        [sign, build_splat(function, typ, bits - shift)],
+        BinOpProperties(),
+    )
+    biased = build_value(block, I_Add, typ, [x, bias], BinOpProperties())
+    if op.name is I_SDiv:
+        result = build_value(
+            block,
+            I_AShr,
+            typ,
+            [biased, build_splat(function, typ, shift)],
+            BinOpProperties(),
+        )
+    else:
+        rounded = build_value(
+            block,
+            I_And,
+            typ,
+            [biased, build_splat(function, typ, -divisor)],
+            BinOpProperties(),
+        )
+        result = build_value(block, I_Sub, typ, [x, rounded], BinOpProperties())
+    replace_pure(op, result)
+    return True
+
+
 def must_unroll(op: Operation) -> bool:
-    """Operations that need scalar lanes even at a legal register width."""
-    if op.name is I_Mul:
+    """Operations that need scalar lanes even at a legal register width:
+    NEON has no integer division and no product of doublewords."""
+    if op.name is I_Mul or op.name in _DIVISIONS:
         typ = g.value_type(op.results[0])
-        return isinstance(typ, VectorType) and typ.element_type == IntegerType(64)
+        return isinstance(typ, VectorType) and (
+            op.name is not I_Mul or typ.element_type == IntegerType(64)
+        )
     return _scalar_saturation(op)
 
 

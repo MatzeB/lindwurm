@@ -1648,6 +1648,22 @@ A pair of address-space-zero pointers fits in Q. For vector GEPs the
 shared legalizer computes each address, including the sign extension
 of each index and its stride. Other fixed pointer counts use scalar
 lanes as well, including shuffles that repeat a pair into four pointers.
+Two addresses compare as doublewords (CMEQ, CMHI). A select of address
+vectors by a mask becomes one of doublewords between two conversions,
+because the shared mask lowering blends integer and floating lanes only.
+
+A vector constant whose lanes hold addresses is built from scalar
+registers, as llc builds it, before address lowering sees the scalar
+constants: the lanes that hold addresses are inserted into the vector of
+the numbers, and a splat is one address duplicated by DUP
+(`expand_address_lanes()`, with `build_lanes()` of
+isel/vector_constants.py, after the shared expansion of masks and of
+expressions on whole vectors).
+
+Scalable vectors are refused, as there is no SVE selection; the refusal
+names the first scalable value rather than a fixed vector that its
+presence would leave unsplit. A mask constant that no operation reads
+any more after mask lowering is removed rather than refused.
 
 For constants, try an immediate MOVI or MVNI (including LSL, MSL and byte
 masks), or FMOV for matching bit patterns. LLVM's Neoverse V2 model gives
@@ -1694,6 +1710,15 @@ shared vector expansion produces a comparison and a select before mask
 lowering, so selection can use CMGT or CMHI and a blend. Signed and
 unsigned saturating addition and subtraction have native forms up to
 64 bits. LLVM models each of these instructions at two cycles on V2.
+
+NEON has no integer division. A division or remainder by a splat power
+of two becomes shifts before splitting, LLVM's `BuildSDIVPow2`: USHR or
+AND for an unsigned one; for a signed one the sign's bias (SSHR of the
+sign, USHR to the low bits) is added before SSHR, and a remainder
+subtracts the rounded quotient's multiple (AND with the negated divisor).
+Every other division of lanes, at any width, goes lane by lane through
+the scalar rules, which use the magic number of a constant divisor. llc
+multiplies on vectors instead (SMULL, SMULL2, UZP2, MLS); that is left.
 
 Vector legalization can unroll a connected group after scalar intrinsic
 expansion has run. Apply the integer rules again after splitting, including

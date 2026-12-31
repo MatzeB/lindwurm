@@ -1,0 +1,191 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Vectors of addresses: compares and selects as doublewords, constants
+// of symbolic lanes built from scalar registers, and carried masks with no
+// constant mask left behind.
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@a = global [8 x i32] zeroinitializer
+@b = global [8 x i32] zeroinitializer
+declare void @select_addresses(<2 x i32>, ptr)
+declare <2 x i64> @compare_addresses(<2 x ptr>, <2 x i64>)
+declare <2 x ptr> @select_pointer_pairs(<2 x ptr>, <2 x ptr>)
+declare void @store_splat_address(ptr)
+declare void @store_address_and_null(ptr)
+declare void @store_offset_addresses(ptr)
+declare i32 @any_differs(ptr, ptr, i64)
+}
+g = import generic
+func @select_addresses {
+  ^entry(%0:state, %x:llvm<<2 x i32>>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 2>"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.ult] %x, %1
+    %2:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> <ptr @a, ptr @a>"]
+    %3:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> <ptr @b, ptr @b>"]
+    %s:llvm<<2 x ptr>> = g.select %c, %2, %3
+    %4:state = g.store %s, %out, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// select_addresses:
+// 	.cfi_startproc
+// 	movi	v1.2s, #2
+// 	cmhi	v1.2s, v1.2s, v0.2s
+// 	sshll	v0.2d, v1.2s, #0
+// 	adrp	x1, :got:a
+// 	ldr	x1, [x1, :got_lo12:a]
+// 	dup	v1.2d, x1
+// 	adrp	x1, :got:b
+// 	ldr	x1, [x1, :got_lo12:b]
+// 	dup	v2.2d, x1
+// 	bsl	v0.16b, v1.16b, v2.16b
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @compare_addresses {
+  ^entry(%0:state, %p:llvm<<2 x ptr>>, %y:llvm<<2 x i64>>):
+    %1:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.eq] %p, %1
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
+    %s:llvm<<2 x i64>> = g.select %c, %2, %y
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// compare_addresses:
+// 	.cfi_startproc
+// 	movi	v2.16b, #0
+// 	cmeq	v0.2d, v0.2d, v2.2d
+// 	orr	v0.16b, v0.16b, v1.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @select_pointer_pairs {
+  ^entry(%0:state, %p:llvm<<2 x ptr>>, %q:llvm<<2 x ptr>>):
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.ult] %p, %q
+    %s:llvm<<2 x ptr>> = g.select %c, %p, %q
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<<2 x ptr>>):
+}
+// ```output
+// select_pointer_pairs:
+// 	.cfi_startproc
+// 	cmhi	v2.2d, v1.2d, v0.2d
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	mov	v0.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_splat_address {
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> <ptr @a, ptr @a>"]
+    %2:state = g.store %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_splat_address:
+// 	.cfi_startproc
+// 	adrp	x1, :got:a
+// 	ldr	x1, [x1, :got_lo12:a]
+// 	dup	v0.2d, x1
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_address_and_null {
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> <ptr @a, ptr null, ptr @a, ptr null>"]
+    %2:state = g.store %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_address_and_null:
+// 	.cfi_startproc
+// 	adrp	x1, :got:a
+// 	ldr	x1, [x1, :got_lo12:a]
+// 	stp	x1, xzr, [x0]
+// 	stp	x1, xzr, [x0, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_offset_addresses {
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> <ptr getelementptr (i8, ptr @a, i64 16), ptr @b>"]
+    %2:state = g.store %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_offset_addresses:
+// 	.cfi_startproc
+// 	adrp	x1, :got:a
+// 	ldr	x1, [x1, :got_lo12:a]
+// 	add	x1, x1, #16
+// 	dup	v0.2d, x1
+// 	adrp	x1, :got:b
+// 	ldr	x1, [x1, :got_lo12:b]
+// 	ins	v0.d[1], x1
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @any_differs {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [16]
+    %5:llvm<i4> = g.iconst [0]
+    g.br
+    > ^loop %0, %p, %q, %n, %1
+  ^loop(%6:state, %lsr.iv2:llvm<ptr>, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>, %m:llvm<<4 x i1>>):
+    %x:llvm<<4 x i32>>, %7:state = g.load [align=4] %lsr.iv2, %6
+    %y:llvm<<4 x i32>>, %8:state = g.load [align=4] %lsr.iv1, %6
+    %9:state = g.state_join %7:state, %8:state
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv2, %4
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %4
+    %d:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %x, %y
+    %or:llvm<<4 x i1>> = g.or %m, %d
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %9
+    > ^loop %9, %scevgep1, %scevgep, %lsr.iv.next, %or
+  ^exit(%10:state):
+    %f:llvm<<4 x i1>> = g.freeze %or
+    %bits:llvm<i4> = g.bitcast %f
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %bits, %5
+    %r:llvm<i32> = g.zext %none
+    g.return
+    > ^abi_exit %10, %r
+  ^abi_exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// any_differs:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// .LBB6_1:
+// 	ldr	q1, [x0], #16
+// 	ldr	q2, [x1], #16
+// 	sub	x2, x2, #1
+// 	cmeq	v1.4s, v1.4s, v2.4s
+// 	not	v1.16b, v1.16b
+// 	orr	v0.16b, v0.16b, v1.16b
+// 	cbnz	x2, .LBB6_1
+// 	umaxv	s0, v0.4s
+// 	umov	w0, v0.s[0]
+// 	tst	w0, #0xf
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
