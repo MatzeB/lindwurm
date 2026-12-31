@@ -203,7 +203,7 @@ from .floats import (
     rounding_conversion,
     saturating_conversion,
 )
-from .inline_asm import constraints, select_asm
+from .inline_asm import constraints, select_asm, uses_vector_registers
 from .lanes import element, shuffle, shuffle_mask
 from .leaf import (
     CARRIERS,
@@ -345,6 +345,7 @@ def _check_leaf(function: MIFunction, *, before_legalization: bool) -> tuple[int
         for op in reversed(order[block]):
             if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 clobbers |= constraints(op).clobbers
+                needs_fp |= uses_vector_registers(op)
             else:
                 _check_operation(function, op, before_legalization)
     return clobbers, needs_fp

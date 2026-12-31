@@ -530,7 +530,13 @@ define i32 @sum() {
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ('call void asm sideeffect "", "w"(i64 %x)', "constraint w"),
+        ('call void asm sideeffect "", "y"(<4 x i32> zeroinitializer)', "constraint y"),
+        ('call void asm sideeffect "", "x"(double 1.0)', "x needs a Q value"),
+        ('call void asm sideeffect "", "w"(i8 0)', "V register operand i8"),
+        ('call void asm sideeffect "", "w"(i128 0)', "V register operand i128"),
+        ('call void asm sideeffect "", "{d3}"(double 1.0)', "register {d3}"),
+        ('call void asm sideeffect "", "{v32}"(double 1.0)', "register {v32}"),
+        ('call void asm sideeffect "${0:x}", "w"(double 1.0)', "modifier x"),
         ('call void asm sideeffect "", "r"(i128 0)', "register pair i128"),
         ('call void asm sideeffect "", "~{sp}"()', "clobber of sp"),
         ('call void asm sideeffect "", "~{x29}"()', "register x29"),

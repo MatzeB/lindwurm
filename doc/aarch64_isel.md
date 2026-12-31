@@ -1548,7 +1548,7 @@ survive. Integer code and the TLV stub satisfy that promise. Refuse other
 calls, including invokes and helpers introduced by lowering, until we can
 save these registers around a dynamic initializer.
 
-## Integer inline assembly
+## Inline assembly
 
 `aarch64/isel/inline_asm.py` uses the shared LLVM syntax in
 `isel/inline_asm.py`. Each direct output becomes a register result.
@@ -1580,11 +1580,25 @@ its state, register operands and clobber mask. An assembly operation has
   and explicit LR operands, X18 on Darwin or with `+reserve-x18`, and
   fixed X16 when frame lowering needs scratch space. The scratch dies
   at each access, so the template may still clobber it. Reject writes to SP,
-  register pairs, FP/vector registers and templates that can unwind.
+  register pairs and templates that can unwind.
+- `w` takes a V register by the value's size, as llc's: H for a half,
+  S for a float or i32, D for a double, an i64 or a D vector, Q for a Q
+  vector. An i32 or i64 moves over with FMOV and its result back. `x`
+  takes a Q vector in V0 to V15, which needs a class of its own,
+  FPR128_lo. The value may live in any V register, so selection reads it
+  through a copy into that class, and move expansion drops the copy that
+  allocation left in its source's register. `{vN}` names the view of V
+  register N the type asks for; llc takes no other spelling, nor `y`
+  (SVE only), nor i8, i16 or i128 values. A function with such an
+  operand needs the FP bank and saves D8 to D15 as with a clobber. In
+  MIR an input in a V register is a `v` binding, so that the verifier
+  knows its bank.
 
 An unmodified general register prints as X. Modifiers `w` and `x`
 choose a view, `a` brackets the address, `c` prints a constant and
-`n` negates it. ELF comments start with `//` and a semicolon separates
+`n` negates it. A V register prints as vN, so that `$0.4s` names an
+arrangement, and `b`, `h`, `s`, `d` and `q` print that view; `w`, `x`
+and `a` on it are refused (llc prints the Q register for `w` and `x`). ELF comments start with `//` and a semicolon separates
 statements. On Darwin a semicolon begins a comment and `%%` separates
 statements. Reject the Intel dialect. For branch ranges count statements,
 including both kinds of separator. Directives can emit additional data

@@ -1,8 +1,10 @@
-"""Integer INLINEASM and its bindings in LLVM operand order.
+"""INLINEASM and its bindings in LLVM operand order.
 
-Each r or m entry reads an ordinary X register. Memory constraints only
-name a base. Fixed registers, early writes and ties live in the usual
-register constraints. Preserve the ties in MIR text for the reader.
+Each r or m entry reads an ordinary X register, each v entry a V register
+(w, x or a named V register). Memory constraints only name a base. Fixed
+registers, early writes and ties live in the usual register constraints.
+Preserve the ties in MIR text for the reader. A V register prints as vN,
+or with the modifier b, h, s, d or q as that view, as llc prints it.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from .gen import registers as r
 class Kind(Enum):
     RESULT = "o"
     INPUT = "r"
+    VECTOR = "v"
     MEMORY = "m"
     IMMEDIATE = "i"
     SYMBOL = "s"
@@ -72,11 +75,12 @@ def parse_binding(text: str) -> Binding:
     kind = Kind(text[:1])
     if kind in (Kind.SYMBOL, Kind.PRIVATE) and detail:
         return Binding(kind, int(number), SymbolName(detail))
-    if kind is Kind.INPUT and detail:
+    if kind in (Kind.INPUT, Kind.VECTOR) and detail:
         return Binding(kind, int(number), tied=int(detail))
     if detail or kind not in (
         Kind.RESULT,
         Kind.INPUT,
+        Kind.VECTOR,
         Kind.MEMORY,
         Kind.IMMEDIATE,
         Kind.LABEL,
@@ -85,7 +89,7 @@ def parse_binding(text: str) -> Binding:
     return Binding(kind, int(number))
 
 
-_READS = (Kind.INPUT, Kind.MEMORY)
+_READS = (Kind.INPUT, Kind.VECTOR, Kind.MEMORY)
 
 
 @dataclass(slots=True)
@@ -96,7 +100,11 @@ class Bindings:
         return (b.index for b in self.entries if b.kind in _READS)
 
     def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
-        return ((i, r.CLS_GPR64) for i in self.operand_indices())
+        return (
+            (b.index, r.CLS_FPR128 if b.kind is Kind.VECTOR else r.CLS_GPR64)
+            for b in self.entries
+            if b.kind in _READS
+        )
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         self.entries = tuple(
@@ -214,9 +222,13 @@ def _operand(
             )
             reg = assigned_register(value)
             assert reg is not None
-        if modifier == "a" or (modifier is None and b.kind is Kind.MEMORY):
+        if reg.register_units & r.FP_UNITS:
+            # llc's: vN without a modifier, else the view it names.
+            if modifier is None or modifier in "bhsdq":
+                return f"{modifier or 'v'}{reg.asmname[1:]}"
+        elif modifier == "a" or (modifier is None and b.kind is Kind.MEMORY):
             return f"[{reg.asmname}]"
-        if b.kind is not Kind.MEMORY:
+        elif b.kind is not Kind.MEMORY:
             if modifier == "w":
                 return reg.sub_registers[r.AArch64SubReg.sub_32].asmname
             if modifier in (None, "x"):

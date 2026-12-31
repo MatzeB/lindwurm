@@ -1,8 +1,11 @@
-"""Bind AArch64 integer asm constraints before scheduling.
+"""Bind AArch64 asm constraints before scheduling.
 
 An assembly operation uses the ordinary state chain. The constraints
 supply fixed registers, ties and early clobbers in place of an ABI.
-Indirect arguments already hold the address that Q and m require.
+Indirect arguments already hold the address that Q and m require. The
+w and x constraints and named V registers take a half, float, double,
+i32 or i64 value or a D or Q vector in a V register, as llc's: w any of
+them, x a Q vector in V0 to V15; an integer moves between the banks.
 """
 
 from __future__ import annotations
@@ -22,30 +25,48 @@ from isel.generic_ops import (
     IndicesProperties,
     InlineAsmCallProperties,
 )
+from isel.generic_print import type_text
 from isel.inline_asm import Constraint, ConstraintParser, Constraints
 from isel.isel import isel_set_or_enqueue
 from llvm_ir.constants import BlockAddress, ConstantPointerNull
 from llvm_ir.globals import GlobalValue
 from llvm_ir.linkage import Linkage
-from llvm_ir.types import IntegerType, PointerType, StructType, Type, typ_void
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    StructType,
+    Type,
+    typ_double,
+    typ_float,
+    typ_half,
+    typ_void,
+)
 from mir.arbitrary import ARBITRARY
 from mir.block_address import constant_block_address_symbol
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
+    MIOperationProperties,
     RegisterClassOperand,
     RegisterClassResult,
     add_mi_operand,
     new_mi_operation,
 )
 from mir.mistate import type_state
-from mir.registers import Register
+from mir.registers import Register, RegisterClass
 from mir.symbol import SymbolName
 from passes.refusal import RefusedInputError
 
 from ..constants import materialize
 from ..gen import registers as r
-from ..gen.instructions import I_CSINCWr
+from ..gen.instructions import (
+    I_CSINCWr,
+    I_FMOVDXr,
+    I_FMOVSWr,
+    I_FMOVWSr,
+    I_FMOVXDr,
+    I_ORRv16i8,
+)
 from ..inline_asm import (
     INLINEASM,
     INLINEASM_BR,
@@ -57,11 +78,27 @@ from ..inline_asm import (
 )
 from ..instruction_lists import CONDITIONS
 from ..operands import encode_logical
+from .boundary import vector_part_bits
 from .context import Context, _instruction
 from .matchers import _bits
 
 _REGISTERS = {reg.asmname: reg for reg in r.CLS_GPR64}
 _REGISTERS.update({"fp": r.R_FP, "lr": r.R_LR, "sp": r.R_SP})
+# {vN} names the view of V register N the operand's type asks for; llc
+# takes no other spelling of a V register.
+_REGISTERS.update({f"v{reg.asmname[1:]}": reg for reg in r.CLS_FPR128})
+
+_VECTOR_CLASSES = {
+    16: r.CLS_FPR16,
+    32: r.CLS_FPR32,
+    64: r.CLS_FPR64,
+    128: r.CLS_FPR128,
+}
+_VIEWS = {
+    64: r.AArch64SubReg.dsub,
+    32: r.AArch64SubReg.ssub,
+    16: r.AArch64SubReg.hsub,
+}
 
 
 def _register(name: str) -> Register:
@@ -104,7 +141,7 @@ def _codes(
         if cond in CONDITIONS[:14]:
             c.condition = CONDITIONS.index(cond)
             return
-    if not code or any(ch not in "rQminKLIJSMNZ" for ch in code):
+    if not code or any(ch not in "rwxQminKLIJSMNZ" for ch in code):
         raise RefusedInputError(f"unsupported AArch64 inline asm constraint {entry}")
     c.codes = code
 
@@ -165,6 +202,49 @@ def _immediate(arg: Value, codes: str) -> Binding | None:
     return None
 
 
+def _vector_bits(typ: Type) -> int:
+    """The bits of a value a V register can take, else 0."""
+    if typ in (typ_half, typ_float, typ_double):
+        return {typ_half: 16, typ_float: 32, typ_double: 64}[typ]
+    if isinstance(typ, IntegerType) and typ.bits in (32, 64):
+        return typ.bits
+    return vector_part_bits(typ)
+
+
+def _wants_vector(c: Constraint[int], typ: Type) -> bool:
+    """Whether `c` puts a value of type `typ` into a V register: a named V
+    register, or w or x where r does not take an integer or pointer."""
+    if c.register is not None:
+        return c.register in r.CLS_FPR128
+    if not any(code in c.codes for code in "wx"):
+        return False
+    return "r" not in c.codes or not isinstance(typ, (IntegerType, PointerType))
+
+
+def _vector_class(c: Constraint[int], typ: Type) -> RegisterClass:
+    """The V register class for a value of type `typ` under `c`, as llc's:
+    w by size, x only a Q value, in V0 to V15."""
+    bits = _vector_bits(typ)
+    if not bits:
+        raise RefusedInputError(
+            f"unsupported inline asm V register operand {type_text(typ)}"
+        )
+    if c.register is None and "w" not in c.codes:
+        if bits != 128:
+            raise RefusedInputError("inline asm constraint x needs a Q value")
+        return r.CLS_FPR128_lo
+    return _VECTOR_CLASSES[bits]
+
+
+def _view(reg: Register, bits: int) -> Register:
+    """The H, S, D or Q register of V register `reg` for `bits`."""
+    view = reg
+    for bits_left in (64, 32, 16):
+        if bits <= bits_left:
+            view = view.sub_registers[_VIEWS[bits_left]]
+    return view
+
+
 def _width(typ: Type) -> int:
     if isinstance(typ, PointerType) and typ.address_space_id == 0:
         return 64
@@ -200,6 +280,10 @@ def _score(op: Operation, column: Constraints[int]) -> int:
             typ = next(results, None)
             if typ is None:
                 raise RefusedInputError("inline asm output count")
+            if _wants_vector(c, typ):
+                _vector_class(c, typ)
+                cost += 1
+                continue
             _width(typ)
             if c.condition is not None:
                 if op.name is I_InlineAsmCallBr:
@@ -211,7 +295,20 @@ def _score(op: Operation, column: Constraints[int]) -> int:
             arg = next(args, None)
             if arg is None:
                 raise RefusedInputError("inline asm argument count")
-            _width(g.value_type(arg))
+            typ = g.value_type(arg)
+            target = None if c.tied is None else outputs.get(c.tied)
+            if (
+                target is not None
+                and target.condition is None
+                and _wants_vector(target, typ)
+            ):
+                _vector_class(target, typ)
+                continue
+            if not c.indirect and c.tied is None and _wants_vector(c, typ):
+                _vector_class(c, typ)
+                cost += 1
+                continue
+            _width(typ)
             if c.register is r.R_SP and arg.owner.name not in (
                 I_UndefValue,
                 I_PoisonValue,
@@ -252,6 +349,26 @@ def constraints(op: Operation) -> Constraints[int]:
     return column
 
 
+def uses_vector_registers(op: Operation) -> bool:
+    """Whether an operand of the asm `op` lives in a V register, so that the
+    function needs the FP bank and its saves."""
+    column = constraints(op)
+    results = iter(_results(op))
+    args = iter(g.call_arguments(op))
+    for c in column.operands:
+        if c.label:
+            continue
+        if c.output and not c.indirect:
+            typ = next(results)
+        else:
+            typ = g.value_type(next(args))
+            if c.tied is not None:
+                c = column.operands[c.tied]
+        if c.condition is None and not c.indirect and _wants_vector(c, typ):
+            return True
+    return False
+
+
 def prints_symbol(use: OpOperand) -> bool:
     """Whether the asm argument of `use` is printed as a symbol (S or i),
     with no register to hold its address."""
@@ -275,6 +392,55 @@ def prints_symbol(use: OpOperand) -> bool:
             )
         index += 1
     return False
+
+
+def _vector_output(
+    ctx: Context, op: Operation, c: Constraint[int], typ: Type
+) -> tuple[Value, Value]:
+    """The V register result of `op` and the value it gives `typ`."""
+    cls = _vector_class(c, typ)
+    if c.register is not None:
+        reg = _view(c.register, cls.size_bits)
+        result = op.add_result(FixedRegisterResult(reg, None, c.early_clobber))
+    else:
+        result = op.add_result(RegisterClassResult(cls, early_clobber=c.early_clobber))
+    if isinstance(typ, IntegerType):
+        move = I_FMOVSWr if typ.bits == 32 else I_FMOVDXr
+        return result, _instruction(ctx, move, result)
+    return result, result
+
+
+def _vector_input(
+    ctx: Context,
+    op: Operation,
+    value: Value,
+    c: Constraint[int],
+    tied: int | None = None,
+) -> Binding:
+    """Read `value` in the V register `c` asks for."""
+    typ = g.value_type(value)
+    cls = _vector_class(c, typ)
+    if c.register is not None:
+        read = FixedRegisterOperand(_view(c.register, cls.size_bits))
+    else:
+        read = RegisterClassOperand(cls)
+    index = len(op.operands)
+    operand = add_mi_operand(op, read)
+    if isinstance(typ, IntegerType):
+        move = I_FMOVWSr if typ.bits == 32 else I_FMOVXDr
+        operand.set(_instruction(ctx, move, value))
+    elif cls is r.CLS_FPR128_lo:
+        # A copy into V0 to V15, which allocation folds where the value
+        # already lives there: the value itself may be in any V register.
+        copy = new_mi_operation(I_ORRv16i8, ctx.block, MIOperationProperties())
+        for _ in range(2):
+            isel_set_or_enqueue(
+                ctx, add_mi_operand(copy, RegisterClassOperand(r.CLS_FPR128)), value
+            )
+        operand.set(copy.add_result(RegisterClassResult(cls)))
+    else:
+        isel_set_or_enqueue(ctx, operand, value)
+    return Binding(Kind.VECTOR, index, tied=tied)
 
 
 def _output(op: Operation, c: Constraint[int], bits: int) -> Value:
@@ -334,7 +500,13 @@ def select_asm(ctx: Context, source: Operation, state: Value) -> Value:
             entries.append(Binding(Kind.LABEL, label))
             continue
         if c.output and not c.indirect:
-            bits = _width(next(results))
+            typ = next(results)
+            if _wants_vector(c, typ):
+                result, value = _vector_output(ctx, op, c, typ)
+                data.append(value)
+                entries.append(Binding(Kind.RESULT, result.number))
+                continue
+            bits = _width(typ)
             if c.condition is not None:
                 if flags is None:
                     flags = op.add_result(FixedRegisterResult(r.R_NZCV))
@@ -354,12 +526,17 @@ def select_asm(ctx: Context, source: Operation, state: Value) -> Value:
             entry = _input(ctx, op, arg, None, memory=True)
         elif c.tied is not None:
             output = entries[c.tied]
+            target = col.operands[c.tied]
             if output.kind is Kind.MEMORY:
                 entry = output
+            elif _wants_vector(target, g.value_type(arg)):
+                entry = _vector_input(ctx, op, arg, target, tied=output.index)
             else:
                 entry = _input(
                     ctx, op, arg, col.operands[c.tied].register, tied=output.index
                 )
+        elif _wants_vector(c, g.value_type(arg)):
+            entry = _vector_input(ctx, op, arg, c)
         else:
             entry = _immediate(arg, c.codes) or _input(ctx, op, arg, c.register)
         entries.append(entry)

@@ -19,6 +19,7 @@ from isel.generic_ops import (
     I_BitCast,
     I_BuiltinCall,
     I_Constant,
+    I_ExtractValue,
     I_FCmp,
     I_GetElementPtr,
     I_ICmp,
@@ -404,7 +405,11 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                 _width(function, "block argument", arg, wide=wide)
                 needs_fp |= is_float_value(arg)
         for op in block.operations:
-            if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
+            if op.name in (I_InlineAsmCall, I_InlineAsmCallBr) or (
+                op.name is I_ExtractValue
+                and op.operands[0].value.owner.name
+                in (I_InlineAsmCall, I_InlineAsmCallBr)
+            ):
                 # Each direct output has its own constraint.
                 continue
             if neon and (

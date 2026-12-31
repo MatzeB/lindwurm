@@ -234,6 +234,14 @@ def test_compare_shift(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_inline_asm_vector(tmp_path: Path) -> None:
+    """Inline assembly with w, x and named V register operands, ties, early
+    clobbers, two results and integers moved to V registers gives llc's
+    values."""
+    _against_llc(tmp_path, "inline_asm_vector")
+
+
+@needs_tools
 @pytest.mark.parametrize("ours", ["callee", "caller", "both"])
 def test_va_start(tmp_path: Path, ours: str) -> None:
     """Cross the Linux variadic boundary in both directions. The mixed

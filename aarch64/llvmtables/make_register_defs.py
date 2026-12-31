@@ -25,7 +25,10 @@ _INTEGER = (
 )
 
 
-_FP = {"FPR16": 16, "FPR32": 32, "FPR64": 64, "FPR128": 128}
+_FP = {"FPR16": 16, "FPR32": 32, "FPR64": 64, "FPR128": 128, "FPR128_lo": 128}
+# Classes AArch64.td writes as a truncation of another: inline asm's x
+# constraint asks for V0 to V15.
+_LOW = {"FPR128_lo": ("FPR128", 16)}
 CLASSES = (*_INTEGER, *_FP)
 
 
@@ -85,7 +88,12 @@ class AArch64SubReg(IntEnum):
     for name in CLASSES:
         record = data[name]
         mask = 0
-        members = classes.members(name)
+        if name in _LOW:
+            parent, count = _LOW[name]
+            record = data[parent]
+            members = [m for m in classes.members(parent) if int(m[1:]) < count]
+        else:
+            members = classes.members(name)
         if name in _FP:
             # Avoid paying a D save for a temporary while a volatile
             # V register is available.

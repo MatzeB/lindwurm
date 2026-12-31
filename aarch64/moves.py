@@ -8,7 +8,8 @@ which as instructions the allocator could not rebuild. Without inputs the
 scheduler places one at its reader, and the allocator rebuilds it instead
 of spilling it. `expand_aarch64_moves()` writes the instructions after
 allocation, next to each other and all into the final register, so that
-MOVZ and MOVK stay adjacent and fuse.
+MOVZ and MOVK stay adjacent and fuse. It also drops a Q register copy
+that selection wrote and allocation left in its source's register.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import Block, Operation, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -84,7 +86,7 @@ def expand_aarch64_moves(function: MIFunction) -> None:
     original operation and its result as the final instruction."""
     for block in function.blocks:
         expanded: list[Operation] = []
-        for op in block.operations:
+        for op in list(block.operations):
             if op.name is MOVaddr:
                 reg = assigned_register(op.results[0])
                 assert reg is not None
@@ -98,8 +100,23 @@ def expand_aarch64_moves(function: MIFunction) -> None:
             elif op.name in MOVimm:
                 expanded.extend(_expand_immediate(function, block, op))
                 continue
+            elif _same_register_copy(op):
+                # A copy selection wrote (inline asm's x into V0 to V15)
+                # that allocation left in its source's register.
+                replace_uses_with(op.results[0], op.operands[0].value)
+                invalidate_operation(op)
+                continue
             expanded.append(op)
         block.operations[:] = expanded
+
+
+def _same_register_copy(op: Operation) -> bool:
+    if op.name is not i.I_ORRv16i8:
+        return False
+    source, other = (operand.value for operand in op.operands)
+    return source is other and assigned_register(op.results[0]) is assigned_register(
+        source
+    )
 
 
 def _expand_immediate(

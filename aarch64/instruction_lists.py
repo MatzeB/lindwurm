@@ -1046,6 +1046,7 @@ FP_COPIES = frozendict(
         r.CLS_FPR32: instructions.I_FMOVSr,
         r.CLS_FPR64: instructions.I_FMOVDr,
         r.CLS_FPR128: instructions.I_ORRv16i8,
+        r.CLS_FPR128_lo: instructions.I_ORRv16i8,
     }
 )
 FP_SPILLS = frozendict(
@@ -1054,6 +1055,7 @@ FP_SPILLS = frozendict(
         r.CLS_FPR32: (STACK_LOAD_S, STACK_STORE_S),
         r.CLS_FPR64: (STACK_LOAD_D, STACK_STORE_D),
         r.CLS_FPR128: (STACK_LOAD_Q, STACK_STORE_Q),
+        r.CLS_FPR128_lo: (STACK_LOAD_Q, STACK_STORE_Q),
     }
 )
 FP_SLOT_BYTES = frozendict(
