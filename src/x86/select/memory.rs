@@ -3,6 +3,7 @@
 //! `_isel_load` and `_isel_store`).
 use super::address::{AddressEnv, AddressMatch};
 use super::{Result, Selected, Selector};
+use crate::hash::HashSet;
 use crate::ir::{OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, OperationProperties, Type};
@@ -718,8 +719,82 @@ impl Selector<'_> {
         }
     }
 
-    /// Select a load: the state and the value it makes (Python's `_isel_load`).
+    /// Select a load of its own: its state and its value (Python's `_isel_load`).
+    ///
+    /// An instruction may have folded the load before. Its only reader was a comparison, say, whose
+    /// flags a branch takes, and another reader of the comparison, in another block or as the mask
+    /// of an FP select, reads the operands again. Both instructions then read the memory, and what
+    /// comes after the load comes after both, also where it is selected already. A load without a
+    /// place among the effects needs none of that; it folds across blocks.
     pub fn select_load(&mut self, load: OperationId) -> Result<(ValueId, ValueId)> {
+        let folded = self.state_map.get(&load).copied();
+        let (state, value) = self.select_own_load(load)?;
+        let Some(Selected::Value(folded)) = folded else {
+            return Ok((state, value));
+        };
+        if self.is_independent_load(load) {
+            return Ok((state, value));
+        }
+        let ValueProducer::Operation(owner) = self.cx.value(folded).owner else {
+            panic!("AssertionError: a folded load's state is an instruction's");
+        };
+        assert!(
+            !crate::x86::extension_analysis::opcode_of(self.cx, owner)
+                .is_some_and(|opcode| opcode.info().has_trait(traits::MAY_STORE))
+        );
+        self.folded_again.push(owner);
+        let readers = self.cx.value(folded).uses().to_vec();
+        let block = self.parent(load);
+        let both = crate::mir::state::join_states(self.cx, block, &[folded, state], None);
+        for reader in readers {
+            self.cx.set_operand(reader, Some(both));
+        }
+        self.map_state(load, Selected::Value(both));
+        Ok((both, value))
+    }
+
+    /// Take the instructions of `folded_again` whose result nothing needs out of the state order,
+    /// so that they go as dead code: a selection may try a comparison with the load folded and
+    /// take another form in the end. The join of the states would keep them.
+    pub(super) fn drop_unread_folds(&mut self) {
+        for operation in std::mem::take(&mut self.folded_again) {
+            if self.result_unread(operation) {
+                let state = crate::mir::state::state_result(self.cx, operation);
+                let before = crate::mir::state::input_state(self.cx, operation);
+                self.cx.replace_uses_with(state, Some(before));
+            }
+        }
+    }
+
+    /// Whether the data results of `operation` reach no effect and no other block, directly or
+    /// through operations without effects.
+    fn result_unread(&self, operation: OperationId) -> bool {
+        let mut pending = vec![operation];
+        let mut seen = HashSet::from_iter([operation]);
+        while let Some(current) = pending.pop() {
+            for &result in self.cx.operation(current).results() {
+                if self.cx.value(result).ty == Type::State {
+                    continue;
+                }
+                for &use_ in self.cx.value(result).uses() {
+                    let OperandOwner::Operation(reader) = self.cx.operand(use_).owner else {
+                        return false;
+                    };
+                    if self.cx.has_trait(reader, &Trait::Terminator)
+                        || crate::mir::state::optional_input_state(self.cx, reader).is_some()
+                    {
+                        return false;
+                    }
+                    if seen.insert(reader) {
+                        pending.push(reader);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn select_own_load(&mut self, load: OperationId) -> Result<(ValueId, ValueId)> {
         let pointer = matchers::operand_value(self.cx, self.cx.operation(load).operands()[0]);
         let result = self
             .cx

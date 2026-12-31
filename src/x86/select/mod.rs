@@ -222,6 +222,9 @@ pub struct Selector<'a> {
     /// The function's `arbitrary_state`, once selection needs it.
     arbitrary_state: Option<ValueId>,
     state_joins: HashMap<ValueId, ValueId>,
+    /// Instructions with a folded load that got one of its own later (`select_load`); those
+    /// nothing reads go at the end of selection.
+    folded_again: Vec<OperationId>,
 }
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -525,10 +528,12 @@ impl<'a> Selector<'a> {
             low_priority: VecDeque::new(),
             arbitrary_state: None,
             state_joins: HashMap::default(),
+            folded_again: Vec::new(),
         }
     }
 
     fn finish(mut self) -> Result<MIFunction> {
+        self.drop_unread_folds();
         self.pass_asm_goto_results();
         crate::isel::dynamic_stack::thread_stack_pointer(
             self.cx,
