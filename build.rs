@@ -60,6 +60,9 @@ fn main() {
         .args(["-c", "print([i for i in range(1, 0x110000) if chr(i).isprintable() != chr(i-1).isprintable()])"])
         .stdout(std::fs::File::create(printable).expect("create printable.rs")));
 
+    #[cfg(feature = "aarch64")]
+    aarch64(&root, &python, &out.with_file_name("aarch64_tables"));
+
     let dump = match std::env::var_os("LLPARSE_X86_DUMP") {
         Some(dir) => PathBuf::from(dir),
         None => root.join("build/gen"),
@@ -133,6 +136,91 @@ fn main() {
     std::fs::write(&stamp, wanted).expect("write the inputs hash");
 }
 
+/// This target has its own dump and inputs. Never look for either on an x86-only build.
+#[cfg(feature = "aarch64")]
+fn aarch64(root: &Path, python: &str, out: &Path) {
+    const GENERATOR: &str = "scripts/generate_aarch64_tables.py";
+    println!("cargo:rerun-if-env-changed=LLPARSE_AARCH64_DUMP");
+    println!("cargo:rerun-if-changed={GENERATOR}");
+    let dump = match std::env::var_os("LLPARSE_AARCH64_DUMP") {
+        Some(path) => PathBuf::from(path),
+        None => {
+            let dir = root.join("build/aarch64/gen");
+            if !dir.join("aarch64.json").exists() {
+                std::fs::create_dir_all(dir.parent().unwrap()).expect("create build/aarch64");
+                run(Command::new("nix")
+                    .args(["build", ".#tablegen-aarch64", "--out-link"])
+                    .arg(&dir)
+                    .current_dir(root.join("python")));
+            }
+            dir
+        }
+    };
+    let dump = dump
+        .canonicalize()
+        .unwrap_or_else(|e| fail(&format!("{}: {e}", dump.display())));
+    let mut hash = Fnv::new();
+    for name in ["aarch64.json", "AArch64GenInstrInfo.inc"] {
+        let path = dump.join(name);
+        if !path.is_file() {
+            fail(&format!("missing {}", path.display()));
+        }
+        println!("cargo:rerun-if-changed={}", path.display());
+        if dump.starts_with("/nix/store") {
+            hash.bytes(path.to_string_lossy().as_bytes());
+        } else {
+            hash.file(&path);
+        }
+    }
+    let repo = root.join("python");
+    for name in [
+        GENERATOR,
+        "scripts/tablegen.py",
+        "python/Makefile",
+        "python/flake.lock",
+    ] {
+        hash.file(&root.join(name));
+    }
+    for dir in ["aarch64", "llvmtables", "mir", "ir"] {
+        println!("cargo:rerun-if-changed=python/{dir}");
+        hash.tree(&repo, &repo.join(dir));
+    }
+    let stamp = out.join("inputs.hash");
+    let wanted = format!("{:016x}\n", hash.0);
+    let tables = ["features", "registers"];
+    if tables
+        .iter()
+        .all(|table| out.join(format!("{table}.rs")).exists())
+        && std::fs::read_to_string(&stamp).is_ok_and(|text| text == wanted)
+    {
+        return;
+    }
+    // Store paths all have the same timestamp. Treat both inputs as new
+    // when the stamp changes, including a switch between prepared dumps.
+    let json = dump.join("aarch64.json");
+    let info = dump.join("AArch64GenInstrInfo.inc");
+    run(Command::new("make")
+        .arg("-C")
+        .arg(&repo)
+        .arg(format!("PYTHON={python}"))
+        .arg(format!("LLPARSE_AARCH64_JSON={}", json.display()))
+        .arg(format!("LLPARSE_AARCH64_INSTR_INFO={}", info.display()))
+        .arg("-W")
+        .arg(json)
+        .arg("-W")
+        .arg(info)
+        .arg("generated-aarch64"));
+    run(Command::new(python)
+        .arg(root.join(GENERATOR))
+        .arg("--dump")
+        .arg(dump)
+        .arg("--python-repo")
+        .arg(repo)
+        .arg("--out")
+        .arg(out));
+    std::fs::write(stamp, wanted).expect("write AArch64 inputs hash");
+}
+
 /// What the Python repository holds that is no source of the tables.
 const IGNORED: &[&str] = &[
     ".git",
@@ -180,7 +268,7 @@ impl Fnv {
         for entry in entries {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
-            if IGNORED.contains(&name.as_str()) {
+            if IGNORED.contains(&name.as_str()) || (name == "gen" && dir == base.join("aarch64")) {
                 continue;
             }
             if path.is_dir() {

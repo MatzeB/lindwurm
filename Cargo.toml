@@ -17,6 +17,8 @@ tikv-jemallocator = { version = "0.6", optional = true }
 
 [features]
 default = ["jemalloc"]
+# Generate AArch64 tables only. The driver still accepts x86-64 only.
+aarch64 = []
 # jemalloc as the global allocator of every binary and test: the compiler allocates many small,
 # short-lived sets and vectors, which jemalloc serves faster than the system allocator. A program
 # that embeds the crate and has an allocator of its own builds with `default-features = false`

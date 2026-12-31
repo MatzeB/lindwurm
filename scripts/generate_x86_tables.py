@@ -18,6 +18,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from tablegen import (
     OperandPool, Record, closure, constraints, def_name, instruction_flags, is_a,
     layouts_in_order, load, register_class_of, rust_str, rust_units,

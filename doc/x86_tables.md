@@ -11,6 +11,10 @@ Python repository's sources, `flake.lock`, the dump's store path), not when a ti
 `OUT_DIR/x86_tables/inputs.hash`. Moving the `python/` pin regenerates them.
 
 
+Keep both generator files together. `scripts/generate_x86_tables.py` loads
+`scripts/tablegen.py` from its own directory, even under isolated Python.
+Both files contribute to the input hash.
+
 ## Pinned input (Nix)
 
 `flake.nix` has a second input, `nixpkgs-llvm`, pinned to nixpkgs revision 4975466d (the one
