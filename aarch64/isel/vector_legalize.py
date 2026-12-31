@@ -206,7 +206,31 @@ def _whole_cast(src: VectorType, dst: VectorType, short: bool) -> bool:
     )
 
 
-def scalar_saturation(op: Operation) -> bool:
+def doubleword_minmax(op: Operation) -> bool:
+    if op.name is not I_BuiltinCall:
+        return False
+    name = op.props(BuiltinCallProperties).callee_name
+    if not name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
+        return False
+    props = g.call_properties(op)
+    typ = props.function_type.return_type
+    return (
+        not props.bundles
+        and isinstance(typ, VectorType)
+        and not typ.scalable
+        and typ.element_type == IntegerType(64)
+    )
+
+
+def must_unroll(op: Operation) -> bool:
+    """Operations that need scalar lanes even at a legal register width."""
+    if op.name is I_Mul:
+        typ = g.value_type(op.results[0])
+        return isinstance(typ, VectorType) and typ.element_type == IntegerType(64)
+    return _scalar_saturation(op)
+
+
+def _scalar_saturation(op: Operation) -> bool:
     """Use the scalar saturating conversion for unequal lane widths.
     A plain truncation would wrap after saturating to the wider type."""
     if op.name is not I_BuiltinCall or not op.results:
@@ -378,12 +402,6 @@ class NeonPolicy(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
-        if operation.name is I_Mul:
-            # A truncation no longer forces its whole component to lanes.
-            # NEON still has no multiply for 64-bit integer lanes.
-            typ = g.value_type(operation.results[0])
-            if isinstance(typ, VectorType) and typ.element_type == IntegerType(64):
-                return OperationAction.UNROLL
         if operation.name in (I_SExt, I_ZExt, I_Trunc):
             src = g.value_type(operation.operands[0].value)
             dst = g.value_type(operation.results[0])
@@ -397,7 +415,9 @@ class NeonPolicy(VectorLegalizationPolicy):
             ):
                 return OperationAction.LEGAL
             return OperationAction.UNROLL
-        if scalar_saturation(operation):
+        if doubleword_minmax(operation):
+            return OperationAction.EXPAND
+        if must_unroll(operation):
             return OperationAction.UNROLL
         if lane_conversion(operation):
             return OperationAction.LEGAL

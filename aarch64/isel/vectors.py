@@ -432,8 +432,13 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
         for kind, mnemonic in (("fptosi", "fcvtzs"), ("fptoui", "fcvtzu")):
             if name == f"llvm.{kind}.sat.v{lanes}i{bits}.v{lanes}f{bits}":
                 return VECTOR_ALU[mnemonic, size, bits]
-    if name == f"llvm.usub.sat.v{typ.num_elements}i{bits}":
-        return VECTOR_ALU["uqsub", size, bits]
+    if ".sat." in name:
+        kind = name.split(".")[1]
+        if (
+            kind in ("sadd", "ssub", "uadd", "usub")
+            and name == f"llvm.{kind}.sat.v{typ.num_elements}i{bits}"
+        ):
+            return VECTOR_ALU[kind[0] + "q" + kind[1:], size, bits]
     if name == "llvm.aarch64.neon.addp.v16i8" and size == 128 and bits == 8:
         return VECTOR_ALU["addp", 128, 8]
     kind = name.split(".")[1] if name.startswith("llvm.") else ""

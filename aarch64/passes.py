@@ -461,6 +461,21 @@ def _i128_conversion(ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+_INTEGER_LANES = RewriteRule(
+    _integer_intrinsic,
+    callee_prefixes=(
+        "llvm.ctpop.",
+        "llvm.fshl.",
+        "llvm.fshr.",
+        *_SATURATING,
+        "llvm.smin.",
+        "llvm.smax.",
+        "llvm.umin.",
+        "llvm.umax.",
+    ),
+)
+_AFTER_SPLIT = rewrites_of(*FLOAT_REWRITES, *OVERFLOW_REWRITES, _INTEGER_LANES)
+
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,
     *FLOAT_REWRITES,
@@ -496,19 +511,7 @@ _INTRINSICS = rewrites_of(
         ),
     ),
     *OVERFLOW_REWRITES,
-    RewriteRule(
-        _integer_intrinsic,
-        callee_prefixes=(
-            "llvm.ctpop.",
-            "llvm.fshl.",
-            "llvm.fshr.",
-            *_SATURATING,
-            "llvm.smin.",
-            "llvm.smax.",
-            "llvm.umin.",
-            "llvm.umax.",
-        ),
-    ),
+    _INTEGER_LANES,
 )
 
 
@@ -608,7 +611,12 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(lower_switches, StageContext.mir, lambda _: (_SWITCH_POLICY,)),
         Stage(lower_aarch64_memory_calls, StageContext.mir),
         Stage(lower_aarch64_allocas, StageContext.mir),
-        Stage(check_aarch64_leaf, StageContext.mir, phase=GenericPhase.VECTOR_PIECES),
+        Stage(
+            check_aarch64_leaf,
+            StageContext.mir,
+            lambda _: (_AFTER_SPLIT,),
+            phase=GenericPhase.VECTOR_PIECES,
+        ),
         Stage(remove_unread_loads, StageContext.mir),
         Stage(
             lower_wide_integers,

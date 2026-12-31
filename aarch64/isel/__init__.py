@@ -90,6 +90,7 @@ from isel.generic_ops import (
     is_noreturn_call,
 )
 from isel.generic_print import type_text
+from isel.generic_rewrite import GenericRewriteContext
 from isel.inline_asm import pass_results
 from isel.isel import (
     Forward,
@@ -100,6 +101,7 @@ from isel.isel import (
 )
 from isel.phases import GenericPhase
 from isel.returns_twice import arrival_call
+from isel.rewrite import Rewrites
 from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_double, typ_void
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state, new_arbitrary
@@ -634,10 +636,12 @@ def _check_lse(function: MIFunction, op: Operation) -> None:
     _check_atomic_alignment(function, op, align, bits)
 
 
-def check_aarch64_leaf(function: MIFunction) -> None:
+def check_aarch64_leaf(
+    function: MIFunction, after_split: Rewrites[GenericRewriteContext]
+) -> None:
     GenericPhase.VECTOR_PIECES.enter(function)
     lower_masks(function)
-    prepare_vectors(function)
+    prepare_vectors(function, after_split)
     _, has_vectors = _check_leaf(function, before_legalization=True)
     if has_vectors:
         for block in function.blocks:

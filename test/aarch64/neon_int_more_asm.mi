@@ -1,0 +1,134 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i32> @llvm.uadd.sat.v4i32(<4 x i32>, <4 x i32>)
+declare <4 x i32> @llvm.ssub.sat.v4i32(<4 x i32>, <4 x i32>)
+declare <4 x i32> @llvm.sadd.sat.v4i32(<4 x i32>, <4 x i32>)
+declare <4 x i64> @llvm.abs.v4i64(<4 x i64>, i1 immarg)
+declare <2 x i64> @llvm.smin.v2i64(<2 x i64>, <2 x i64>)
+declare <2 x i64> @llvm.umax.v2i64(<2 x i64>, <2 x i64>)
+declare <2 x i64> @llvm.sadd.sat.v2i64(<2 x i64>, <2 x i64>)
+declare <2 x i64> @llvm.fshr.v2i64(<2 x i64>, <2 x i64>, <2 x i64>)
+declare void @sat(ptr, ptr)
+declare void @abs_wide(ptr)
+declare void @extrema(ptr, ptr)
+declare void @unrolled(ptr, ptr)
+}
+g = import generic
+func @sat {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %a:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.uadd.sat.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %b:llvm<<4 x i32>>, %6:state = g.builtin_call [callee_name="llvm.ssub.sat.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %c:llvm<<4 x i32>>, %7:state = g.builtin_call [callee_name="llvm.sadd.sat.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %a, %b, %4
+    %8:state = g.store %c, %p, %3
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// sat:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	uqadd	v2.4s, v0.4s, v1.4s
+// 	sqsub	v0.4s, v0.4s, v1.4s
+// 	sqadd	v2.4s, v2.4s, v0.4s
+// 	str	q2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @abs_wide {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<4 x i64>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %3:llvm<i1> = g.iconst [0]
+    %v:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.abs.v4i64", function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %x, %3, %2
+    %5:state = g.store %v, %p, %1
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// abs_wide:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	abs	v0.2d, v0.2d
+// 	abs	v1.2d, v1.2d
+// 	stp	q0, q1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @extrema {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<2 x i64>>, %1:state = g.load %p, %0
+    %y:llvm<<2 x i64>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %v:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.smin.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %x, %y, %4
+    %r:llvm<<2 x i64>>, %6:state = g.builtin_call [callee_name="llvm.umax.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %x, %v, %4
+    %7:state = g.store %r, %p, %3
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// extrema:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	cmgt	v2.2d, v1.2d, v0.2d
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	cmhi	v1.2d, v0.2d, v2.2d
+// 	bsl	v1.16b, v0.16b, v2.16b
+// 	str	q1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @unrolled {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<2 x i64>>, %1:state = g.load %p, %0
+    %y:llvm<<2 x i64>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %v:llvm<<2 x i64>> = g.mul %x, %y
+    %b:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.sadd.sat.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %v, %x, %4
+    %r:llvm<<2 x i64>>, %6:state = g.builtin_call [callee_name="llvm.fshr.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %v, %y, %b, %4
+    %7:state = g.store %r, %p, %3
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// unrolled:
+// 	.cfi_startproc
+// 	ldp	x2, x3, [x0]
+// 	ldp	x4, x1, [x1]
+// 	madd	x5, x2, x4, xzr
+// 	adds	x2, x5, x2
+// 	sbfm	x6, x2, #63, #63
+// 	eor	x6, x6, #0x8000000000000000
+// 	csel	x6, x6, x2, vs
+// 	orn	w2, wzr, w6
+// 	ubfm	x5, x5, #63, #62
+// 	lsl	x5, x5, x2
+// 	lsr	x4, x4, x6
+// 	orr	x5, x5, x4
+// 	madd	x2, x3, x1, xzr
+// 	adds	x3, x2, x3
+// 	sbfm	x4, x3, #63, #63
+// 	eor	x4, x4, #0x8000000000000000
+// 	csel	x4, x4, x3, vs
+// 	orn	w3, wzr, w4
+// 	ubfm	x2, x2, #63, #62
+// 	lsl	x2, x2, x3
+// 	lsr	x1, x1, x4
+// 	orr	x2, x2, x1
+// 	stp	x5, x2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

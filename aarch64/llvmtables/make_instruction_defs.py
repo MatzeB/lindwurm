@@ -249,7 +249,10 @@ OPCODES = (
         for op in (
             "ADD",
             "SUB",
+            "UQADD",
             "UQSUB",
+            "SQADD",
+            "SQSUB",
             "MUL",
             "NEG",
             "USHL",

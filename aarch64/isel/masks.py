@@ -21,6 +21,7 @@ from isel.generic_ops import (
 from isel.rewrite_utils import replace_pure
 from isel.simplify.floating import fp_matches
 from isel.simplify.predicates import swapped
+from isel.vector_legalize import expand_vector_operations
 from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.float_format import FloatClass, FloatValue
 from llvm_ir.instructions import Predicate
@@ -30,7 +31,7 @@ from mir.mifunction import MIFunction
 from ..instruction_lists import VECTOR_ALU
 from .context import Context, _instruction
 from .mask_bits import read_bits
-from .vector_legalize import float_lane
+from .vector_legalize import NEON, doubleword_minmax, float_lane
 from .vectors import _bits, literal, vector_width
 
 
@@ -103,13 +104,20 @@ def _prepare_float_mask(test: Operation) -> None:
 
 def lower_masks(function: MIFunction) -> None:
     found = False
+    expand = False
     for block in function:
         for op in block:
             if op.name in (I_ICmp, I_FCmp) and _MASKS.compare_width(op):
                 found = True
                 if op.name is I_FCmp:
                     _prepare_float_mask(op)
-    if found:
+            elif doubleword_minmax(op):
+                expand = True
+    if expand:
+        # No NEON integer min/max of doublewords. Let the mask pass see
+        # the compare and select before legalization breaks them up.
+        expand_vector_operations(function, NEON)
+    if found or expand:
         lower_vector_masks(function, _MASKS)
         # The shared pass leaves a compare used only by extracts for
         # lane-wise legalization. NEON can read its lanes directly.

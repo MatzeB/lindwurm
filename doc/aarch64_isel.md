@@ -1580,9 +1580,15 @@ so a zero count needs no separate select.
 REV16, REV32 and REV64 reverse bytes within each integer lane. ABS
 has the wrapping result for the most negative lane, which is also a
 valid choice when the intrinsic permits poison. Signed and unsigned
-min/max use their native 8-, 16- and 32-bit forms. UQSUB implements
-unsigned saturating subtraction including 64-bit lanes. LLVM models these
-operations at two cycles on Neoverse V2.
+min/max use their native 8-, 16- and 32-bit forms. For 64-bit lanes the
+shared vector expansion produces a comparison and a select before mask
+lowering, so selection can use CMGT or CMHI and a blend. Signed and
+unsigned saturating addition and subtraction have native forms up to
+64 bits. LLVM models each of these instructions at two cycles on V2.
+
+Vector legalization can unroll a connected group after scalar intrinsic
+expansion has run. Apply the integer rules again after splitting, including
+the overflow rewrites for scalar signed saturation.
 
 After splats, match consecutive lanes as EXT (including rotation of one
 source), byte reversals as REV and interleaving, deinterleaving and

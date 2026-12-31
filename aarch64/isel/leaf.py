@@ -37,7 +37,7 @@ from isel.legalize import (
     ScalarLegalizationPolicy,
 )
 from isel.pool_entries import R_POOL_FLOAT_CONSTANTS
-from isel.rewrite import apply_rewrites, rewrites_of
+from isel.rewrite import Rewrites, apply_rewrites
 from isel.vector_legalize import legalize_vectors
 from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.attributes import Attribute
@@ -76,7 +76,6 @@ from .boundary import (
     returns_in_memory,
 )
 from .floats import (
-    FLOAT_REWRITES,
     R_FLOAT_UNDEFINED,
     R_STORE_FLOAT_BITS,
     float_immediate,
@@ -92,7 +91,7 @@ from .vector_legalize import (
     VECTOR_TRANSFERS,
     float_lane,
     lane_conversion,
-    scalar_saturation,
+    must_unroll,
     short_bits,
     stage_cast,
 )
@@ -178,10 +177,9 @@ def _width(
     )
 
 
-_AFTER_SPLIT = rewrites_of(*FLOAT_REWRITES)
-
-
-def prepare_vectors(function: MIFunction) -> None:
+def prepare_vectors(
+    function: MIFunction, after_split: Rewrites[GenericRewriteContext]
+) -> None:
     """Keep store-only literals packed, then split or pad vectors.
 
     Only compares with full-lane sign-extension readers can remain after
@@ -193,7 +191,6 @@ def prepare_vectors(function: MIFunction) -> None:
     if not policy.neon or fast_tls(function):
         return
     split = False
-    split_float = False
     for block in function:
         for op in block:
             for result in op.results:
@@ -208,7 +205,7 @@ def prepare_vectors(function: MIFunction) -> None:
                     if (
                         op.name is I_GetElementPtr
                         or (op.name in FP_CONVERSIONS and not lane_conversion(op))
-                        or scalar_saturation(op)
+                        or must_unroll(op)
                     ):
                         split = True
                     continue
@@ -220,7 +217,7 @@ def prepare_vectors(function: MIFunction) -> None:
                     split = True
                     continue
                 if not typ.scalable and float_lane(typ):
-                    split = split_float = True
+                    split = True
                     continue
                 if (
                     typ.scalable
@@ -245,14 +242,14 @@ def prepare_vectors(function: MIFunction) -> None:
             legalize_vectors(function, NEON)
         except ValueError as e:
             raise RefusedInputError(f"@{function.name}: {e}") from e
-        if split_float:
-            # A second reader of a wide product may need only one piece.
-            # Retry contraction on the pieces whose only reader is a sum.
-            apply_rewrites(
-                _AFTER_SPLIT,
-                GenericRewriteContext(function, function.data_layout),
-                fixpoint=True,
-            )
+        # Unrolling can leave new scalar integer intrinsics. A second
+        # reader of a wide product may also need only one piece, so retry
+        # contraction on the pieces whose only reader is a sum.
+        apply_rewrites(
+            after_split,
+            GenericRewriteContext(function, function.data_layout),
+            fixpoint=True,
+        )
         # Splitting can create a shuffle mask and fold the shuffle
         # immediately. The shared pass cleans up the original constants
         # only. A dead mask need not fit in a NEON register.
