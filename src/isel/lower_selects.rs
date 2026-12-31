@@ -334,10 +334,10 @@ fn siblings(
                 )
                 && !in_select_chain(context, operation)
                 && accept(context, operation)
-                && !(policy.load_arms
-                    && [1, 2]
+                && (!policy.load_arms
+                    || [1, 2]
                         .iter()
-                        .any(|&arm| arm_load(context, operation, arm).is_some()))
+                        .all(|&arm| arm_load(context, operation, arm).is_none()))
         })
         .collect();
     if found.is_empty() {
