@@ -90,10 +90,10 @@ func @srem_5 {
 // 	movz	w1, #26215
 // 	movk	w1, #26214, lsl #16
 // 	smaddl	x1, w0, w1, xzr
-// 	sbfm	x2, x1, #33, #63
-// 	add	x2, x2, x1, lsr #63
-// 	add	w2, w2, w2, lsl #2
-// 	sub	w0, w0, w2
+// 	sbfm	x1, x1, #33, #63
+// 	add	w1, w1, w1, lsr #31
+// 	add	w1, w1, w1, lsl #2
+// 	sub	w0, w0, w1
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -136,10 +136,10 @@ func @srem_12 {
 // 	movz	w1, #43691
 // 	movk	w1, #10922, lsl #16
 // 	smaddl	x1, w0, w1, xzr
-// 	sbfm	x2, x1, #33, #63
-// 	add	x2, x2, x1, lsr #63
-// 	movz	w1, #12
-// 	msub	w0, w2, w1, w0
+// 	sbfm	x1, x1, #33, #63
+// 	add	w1, w1, w1, lsr #31
+// 	movz	w2, #12
+// 	msub	w0, w1, w2, w0
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -433,17 +433,17 @@ func @exact_after_remainder {
 // ```output
 // exact_after_remainder:
 // 	.cfi_startproc
-// 	movz	w1, #26215
-// 	movk	w1, #26214, lsl #16
-// 	smaddl	x1, w0, w1, xzr
-// 	sbfm	x2, x1, #33, #63
-// 	add	x2, x2, x1, lsr #63
-// 	add	w2, w2, w2, lsl #2
-// 	subs	w2, w0, w2
 // 	movz	w1, #52429
 // 	movk	w1, #52428, lsl #16
-// 	madd	w0, w0, w1, wzr
-// 	csel	w0, w0, w2, eq
+// 	madd	w1, w0, w1, wzr
+// 	movz	w2, #26215
+// 	movk	w2, #26214, lsl #16
+// 	smaddl	x2, w0, w2, xzr
+// 	sbfm	x2, x2, #33, #63
+// 	add	w2, w2, w2, lsr #31
+// 	add	w2, w2, w2, lsl #2
+// 	subs	w0, w0, w2
+// 	csel	w0, w1, w0, eq
 // 	ret
 // 	.cfi_endproc
 // ```

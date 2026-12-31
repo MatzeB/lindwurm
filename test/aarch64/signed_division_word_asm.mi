@@ -1,0 +1,141 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// 32-bit signed divisions by constants leave bits 32 to 63 clear.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @quotient_by_5(i32)
+declare i64 @quotient_by_minus_5(i32)
+declare i64 @quotient_by_7(i32)
+declare i64 @remainder_by_5(i32)
+declare i64 @quotient_by_5_sext(i32)
+declare i64 @unsigned_by_5(i32)
+}
+g = import generic
+func @quotient_by_5 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [5]
+    %d:llvm<i32> = g.sdiv %x, %2, %1
+    %z:llvm<i64> = g.zext %d
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// quotient_by_5:
+// 	.cfi_startproc
+// 	movz	w1, #26215
+// 	movk	w1, #26214, lsl #16
+// 	smaddl	x0, w0, w1, xzr
+// 	sbfm	x0, x0, #33, #63
+// 	add	w0, w0, w0, lsr #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @quotient_by_minus_5 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [-5]
+    %d:llvm<i32> = g.sdiv %x, %2, %1
+    %z:llvm<i64> = g.zext %d
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// quotient_by_minus_5:
+// 	.cfi_startproc
+// 	orr	w1, wzr, #0x99999999
+// 	smaddl	x0, w0, w1, xzr
+// 	sbfm	x0, x0, #33, #63
+// 	add	w0, w0, w0, lsr #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @quotient_by_7 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %d:llvm<i32> = g.sdiv %x, %2, %1
+    %z:llvm<i64> = g.zext %d
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// quotient_by_7:
+// 	.cfi_startproc
+// 	movz	w1, #9363
+// 	movk	w1, #37449, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	add	x0, x0, x1, lsr #32
+// 	sbfm	w1, w0, #2, #31
+// 	add	w0, w1, w0, lsr #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @remainder_by_5 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [5]
+    %d:llvm<i32> = g.srem %x, %2, %1
+    %z:llvm<i64> = g.zext %d
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// remainder_by_5:
+// 	.cfi_startproc
+// 	movz	w1, #26215
+// 	movk	w1, #26214, lsl #16
+// 	smaddl	x1, w0, w1, xzr
+// 	sbfm	x1, x1, #33, #63
+// 	add	w1, w1, w1, lsr #31
+// 	add	w1, w1, w1, lsl #2
+// 	sub	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @quotient_by_5_sext {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [5]
+    %d:llvm<i32> = g.sdiv %x, %2, %1
+    %e:llvm<i64> = g.sext %d
+    g.return
+    > ^exit %0, %e
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// quotient_by_5_sext:
+// 	.cfi_startproc
+// 	movz	w1, #26215
+// 	movk	w1, #26214, lsl #16
+// 	smaddl	x0, w0, w1, xzr
+// 	sbfm	x0, x0, #33, #63
+// 	add	w0, w0, w0, lsr #31
+// 	sbfm	x0, x0, #0, #31
+// 	ret
+// 	.cfi_endproc
+// ```
+func @unsigned_by_5 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [5]
+    %d:llvm<i32> = g.udiv %x, %2, %1
+    %z:llvm<i64> = g.zext %d
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// unsigned_by_5:
+// 	.cfi_startproc
+// 	movz	w1, #52429
+// 	movk	w1, #52428, lsl #16
+// 	umaddl	x0, w0, w1, xzr
+// 	ubfm	x0, x0, #34, #63
+// 	ret
+// 	.cfi_endproc
+// ```

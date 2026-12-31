@@ -982,9 +982,11 @@ def _signed_magic(ctx: Context, x: Value, bits: int, divisor: int, width: int) -
     magic = _materialize(ctx, plan.magic % (1 << 32), 32)
     product = _instruction(ctx, I_SMADDLrrr, x, magic, None)
     if not fix_up:
-        # Bit 63 of the product is the sign of its high half.
+        # The shifted product is the quotient rounded down, which fits in
+        # 32 bits: its bit 31 is the sign to add back. The sum is written
+        # to W, as an i32 result must leave bits 32 to 63 clear.
         t = _right(ctx, product, 32 + plan.shift, 64, signed=True)
-        return _plus(ctx, t, product, 64, _LSR + 63)
+        return _plus(ctx, t, t, 32, _LSR + 31)
     if divisor > 0:
         # The high half added to all of x's register: only the low 32 bits
         # of the sum are read.
