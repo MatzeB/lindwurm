@@ -1580,7 +1580,8 @@ so a zero count needs no separate select.
 REV16, REV32 and REV64 reverse bytes within each integer lane. ABS
 has the wrapping result for the most negative lane, which is also a
 valid choice when the intrinsic permits poison. Signed and unsigned
-min/max use their native 8-, 16- and 32-bit forms. LLVM models these
+min/max use their native 8-, 16- and 32-bit forms. UQSUB implements
+unsigned saturating subtraction including 64-bit lanes. LLVM models these
 operations at two cycles on Neoverse V2.
 
 After splats, match consecutive lanes as EXT (including rotation of one

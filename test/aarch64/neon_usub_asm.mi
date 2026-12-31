@@ -1,0 +1,30 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i32> @llvm.usub.sat.v4i32(<4 x i32>, <4 x i32>)
+declare void @subtract(ptr, ptr)
+}
+g = import generic
+func @subtract {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %c:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.usub.sat.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %a, %b, %4
+    %6:state = g.store %c, %p, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// subtract:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	uqsub	v0.4s, v0.4s, v1.4s
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
