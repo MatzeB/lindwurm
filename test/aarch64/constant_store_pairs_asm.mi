@@ -1,0 +1,181 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Stores of Q constants loaded from the pool, as pairs.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @g()
+declare void @vecs(ptr)
+declare void @after_call(ptr)
+declare void @call_between(ptr)
+declare void @two_bases(ptr, ptr)
+}
+g = import generic
+func @vecs {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 3, i32 4>"]
+    %2:state = g.store [align=16] %1, %p, %0
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 5, i32 6, i32 7, i32 8>"]
+    %4:llvm<i64> = g.iconst [16]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store [align=16] %3, %a, %2
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 9, i32 10, i32 11, i32 12>"]
+    %7:llvm<i64> = g.iconst [32]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %8:state = g.store [align=16] %6, %b, %5
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 13, i32 14, i32 15, i32 16>"]
+    %10:llvm<i64> = g.iconst [48]
+    %c:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %10
+    %11:state = g.store [align=16] %9, %c, %8
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// vecs:
+// 	.cfi_startproc
+// 	adrp	x1, .Lconst.vecs.v128.00000004000000030000000200000001
+// 	ldr	q0, [x1, :lo12:.Lconst.vecs.v128.00000004000000030000000200000001]
+// 	adrp	x1, .Lconst.vecs.v128.00000008000000070000000600000005
+// 	ldr	q1, [x1, :lo12:.Lconst.vecs.v128.00000008000000070000000600000005]
+// 	stp	q0, q1, [x0]
+// 	adrp	x1, .Lconst.vecs.v128.0000000c0000000b0000000a00000009
+// 	ldr	q0, [x1, :lo12:.Lconst.vecs.v128.0000000c0000000b0000000a00000009]
+// 	adrp	x1, .Lconst.vecs.v128.000000100000000f0000000e0000000d
+// 	ldr	q1, [x1, :lo12:.Lconst.vecs.v128.000000100000000f0000000e0000000d]
+// 	stp	q0, q1, [x0, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.vecs.v128.00000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// .section	.rodata
+// .Lconst.vecs.v128.00000008000000070000000600000005:
+// 	.quad	25769803781
+// 	.quad	34359738375
+// .section	.rodata
+// .Lconst.vecs.v128.0000000c0000000b0000000a00000009:
+// 	.quad	42949672969
+// 	.quad	51539607563
+// .section	.rodata
+// .Lconst.vecs.v128.000000100000000f0000000e0000000d:
+// 	.quad	60129542157
+// 	.quad	68719476751
+// ```
+func @after_call {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.call [function_type=llvm<"void ()">] %g, %0
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 3, i32 4>"]
+    %3:state = g.store [align=16] %2, %p, %1
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 5, i32 6, i32 7, i32 8>"]
+    %5:llvm<i64> = g.iconst [16]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %6:state = g.store [align=16] %4, %a, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// after_call:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x0, [sp, #16]
+// 	bl	g
+// 	adrp	x0, .Lconst.after_call.v128.00000004000000030000000200000001
+// 	ldr	q0, [x0, :lo12:.Lconst.after_call.v128.00000004000000030000000200000001]
+// 	ldr	x0, [sp, #16]
+// 	adrp	x1, .Lconst.after_call.v128.00000008000000070000000600000005
+// 	ldr	q1, [x1, :lo12:.Lconst.after_call.v128.00000008000000070000000600000005]
+// 	stp	q0, q1, [x0]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.after_call.v128.00000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// .section	.rodata
+// .Lconst.after_call.v128.00000008000000070000000600000005:
+// 	.quad	25769803781
+// 	.quad	34359738375
+// ```
+func @call_between {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 3, i32 4>"]
+    %2:state = g.store [align=16] %1, %p, %0
+    %g:llvm<ptr> = g.global [@g]
+    %3:state = g.call [function_type=llvm<"void ()">] %g, %2
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 5, i32 6, i32 7, i32 8>"]
+    %5:llvm<i64> = g.iconst [16]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %6:state = g.store [align=16] %4, %a, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_between:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	adrp	x1, .Lconst.call_between.v128.00000004000000030000000200000001
+// 	ldr	q0, [x1, :lo12:.Lconst.call_between.v128.00000004000000030000000200000001]
+// 	str	q0, [x0]
+// 	str	x0, [sp, #16]
+// 	bl	g
+// 	adrp	x0, .Lconst.call_between.v128.00000008000000070000000600000005
+// 	ldr	q0, [x0, :lo12:.Lconst.call_between.v128.00000008000000070000000600000005]
+// 	ldr	x0, [sp, #16]
+// 	str	q0, [x0, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.call_between.v128.00000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// .section	.rodata
+// .Lconst.call_between.v128.00000008000000070000000600000005:
+// 	.quad	25769803781
+// 	.quad	34359738375
+// ```
+func @two_bases {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 3, i32 4>"]
+    %2:state = g.store [align=16] %1, %p, %0
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 5, i32 6, i32 7, i32 8>"]
+    %4:llvm<i64> = g.iconst [16]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %4
+    %5:state = g.store [align=16] %3, %a, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// two_bases:
+// 	.cfi_startproc
+// 	adrp	x2, .Lconst.two_bases.v128.00000004000000030000000200000001
+// 	ldr	q0, [x2, :lo12:.Lconst.two_bases.v128.00000004000000030000000200000001]
+// 	str	q0, [x0]
+// 	adrp	x0, .Lconst.two_bases.v128.00000008000000070000000600000005
+// 	ldr	q0, [x0, :lo12:.Lconst.two_bases.v128.00000008000000070000000600000005]
+// 	str	q0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.two_bases.v128.00000004000000030000000200000001:
+// 	.quad	8589934593
+// 	.quad	17179869187
+// .section	.rodata
+// .Lconst.two_bases.v128.00000008000000070000000600000005:
+// 	.quad	25769803781
+// 	.quad	34359738375
+// ```

@@ -54,9 +54,11 @@ or of the second, with the first moved down.
   only their state chain orders them, so a load whose state follows the
   first, or that the second's state follows, stays where it is. Acquiring
   loads are other instructions and conflict. An access off the same base
-  at other bytes never conflicts; anything else with a state operand or result (a call,
-  a barrier, an access through another pointer) ends the search for that
-  pair.
+  at other bytes never conflicts, and neither does a non-volatile load
+  from the function's private constant pool between two stores: no
+  store writes it and its state is arbitrary. Anything else with a state
+  operand or result (a call, a barrier, an access through another
+  pointer) ends the search for that pair.
 - Registers: a load moved up must find its result register neither read
   nor written between, and a load moved down must have no reader between
   and its register untouched as well. A store moved up needs its data
@@ -83,6 +85,22 @@ loop-carried reader rule and the pressure scheduler), was measured on the
 corpus in executed instructions and lost in all (+0.12%): loops such as a
 matrix multiply then load everything before the multiplies. AArch64 does
 without it until the scheduler's front-loading in such loops is cured.
+
+## Constants for store pairs
+
+Neighbouring Q stores of pool constants, each loaded right before its
+store, all get the same register from the allocator: each value lives
+from its load to its store only. The second load then writes the
+register between the two stores and they cannot pair. Before pairing,
+`_spread_constant_stores()` gives the second of two such constants a
+caller-saved Q register that nothing reads or writes between its load
+and its store (a call clobbers it) and that is dead after the store
+(post-allocation liveness), so the pair forms as llc's: two loads, then
+STP Q. This is done after allocation rather than as an order before it,
+because only then is it known which register is free, and it changes
+nothing else. When the scheduler has placed many constant loads far
+ahead of their stores, every Q register is busy and no pair forms; that
+needs the loads placed next to their stores.
 
 ## Left out
 

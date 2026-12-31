@@ -9,21 +9,28 @@ place of the first or the second; both search directions stop after
 `SEARCH_LIMIT` instructions, as llc's. Neither may be volatile. A load
 pair needs distinct registers. Between the two, no conflicting memory
 access and no write of a moved operand's register or read or write of
-a moved result's register. The state operands order the pair with what
-came before either access. Then fold in-place updates into single or paired
-transfers without moving the access or changing its state. Frame saves
-and restores stay as they are for unwinding. See doc/aarch64_pairs.md.
+a moved result's register; a load from the function's constant pool
+does not conflict with two stores. The state operands order the pair with
+what came before either access. Before pairing, the second of two
+neighbouring stores of pool constants that share a register gets a
+caller-saved Q register free over its span (_spread_constant_stores()). Then fold
+in-place updates into single or paired transfers without moving the
+access or changing its state. Frame saves and restores stay as they are
+for unwinding. See doc/aarch64_pairs.md.
 """
 
 from __future__ import annotations
 
 from collections.abc import Hashable
 from dataclasses import dataclass
+from typing import cast
 
 from ir.ir import INVALID_BLOCK, Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel.rewrite_utils import move_operation
+from llvm_ir.globals import GlobalVariable
 from mir import analyses
+from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -39,10 +46,11 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import STATE_JOIN, StateType, type_state
-from mir.registers import assigned_register
+from mir.registers import Register, assigned_register, step_backward
 from mir.returns_twice import dispatch_block
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
+from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen import instructions as i
 from .gen import registers as r
@@ -52,7 +60,7 @@ from .instruction_lists import (
     UNORDERED_LOADS,
     WRITEBACK_FORMS,
 )
-from .operands import ImmediateOperand, MemoryProperties
+from .operands import Displacement, ImmediateOperand, MemoryProperties, PageReference
 
 # llc's aarch64-load-store-scan-limit.
 SEARCH_LIMIT = 20
@@ -189,6 +197,7 @@ def _memory_allows(
     first: _Access,
     second: _Access,
     positions: dict[Operation, float],
+    pool: frozenset[str],
 ) -> bool:
     before_second: set[Operation] | None = None
     for op in between:
@@ -206,6 +215,8 @@ def _memory_allows(
             if _unordered_load(op, first, positions, before_second):
                 continue
             return False
+        if not first.load and _pool_load(op, pool):
+            continue
         if not _disjoint(op, first, second):
             return False
     return True
@@ -383,7 +394,7 @@ def _in_reach(first: _Access, second: _Access) -> bool:
     return low % first.size == 0 and -64 * first.size <= low < 64 * first.size
 
 
-def _pair_block(block: Block, saves: set[tuple[int, int]]) -> int:
+def _pair_block(block: Block, saves: set[tuple[int, int]], pool: frozenset[str]) -> int:
     formed = 0
     k = 0
     # Pairs keep these ordered as they replace accesses (_insert()).
@@ -404,7 +415,7 @@ def _pair_block(block: Block, saves: set[tuple[int, int]]) -> int:
             ):
                 continue
             between = operations[k + 1 : n]
-            if not _memory_allows(between, first, second, positions):
+            if not _memory_allows(between, first, second, positions, pool):
                 continue
             at = _placement(block, positions, between, first, second)
             if at is None:
@@ -608,8 +619,106 @@ def _writebacks(block: Block) -> None:
         block.operations[:] = [op for op in block if op.block is block]
 
 
+# Caller-saved Q registers: a constant held only from its load to its store
+# needs no save.
+_SCRATCH_Q = tuple(getattr(r, f"R_Q{n}") for n in (*range(8), *range(16, 32)))
+
+
+def _pool_load(op: Operation, pool: frozenset[str]) -> bool:
+    """A load from the function's constant pool, which no store changes:
+    the private entry stays read-only and the load keeps no order."""
+    if op.name not in (i.I_LDRQui, i.I_LDRDui, i.I_LDRSui):
+        return False
+    ref = cast(Displacement, op.properties).offset
+    return (
+        isinstance(ref, PageReference)
+        and ref.private
+        and ref.symbol in pool
+        and not _memory(op).volatile
+        and is_arbitrary(_state_operand(op))
+    )
+
+
+def _constant_load(value: Value, pool: frozenset[str]) -> Operation | None:
+    """The load of a Q constant from the pool, read only by one store."""
+    op = value.owner
+    if not isinstance(op, Operation) or op.name is not i.I_LDRQui:
+        return None
+    if len(value.uses) != 1 or not _pool_load(op, pool):
+        return None
+    return op
+
+
+def _reassign(value: Value, register: Register) -> None:
+    old = value.type
+    assert isinstance(old, RegisterClassResult)
+    new = RegisterClassResult(old.register_class, old.tied_to, old.early_clobber)
+    new.subregister_index = old.subregister_index
+    new._register = register
+    value.type = new
+
+
+def _spread_constant_stores(
+    block: Block,
+    saves: set[tuple[int, int]],
+    liveness: RegisterLivenessQuery,
+    pool: frozenset[str],
+) -> None:
+    """Two stores of loaded Q constants off one base at neighbouring offsets
+    whose loads got the same register cannot pair: the second load writes it
+    between them. Give the second constant a caller-saved Q register that
+    nothing reads or writes from its load to its store and that is dead
+    after the store, so that pairing finds two."""
+    operations = block.operations
+    positions = {op: n for n, op in enumerate(operations)}
+    # Scratch units live after each operation, from the block's end back.
+    live_after: list[int] = [0] * len(operations)
+    live = liveness.live_out(block)
+    for n in range(len(operations) - 1, -1, -1):
+        live_after[n] = live
+        live = step_backward(operations[n], live)
+    busy_until = -1
+    for k, op in enumerate(operations):
+        first = _access(op, saves)
+        if first is None or first.load or first.size != 16:
+            continue
+        if _constant_load(first.data, pool) is None:
+            continue
+        register = assigned_register(first.data)
+        for n in range(k + 1, min(k + 1 + SEARCH_LIMIT, len(operations))):
+            second = _access(operations[n], saves)
+            if second is None or not _in_reach(first, second):
+                continue
+            load = _constant_load(second.data, pool)
+            if load is None or assigned_register(second.data) is not register:
+                break
+            start = positions[load]
+            if not k < start < n or start <= busy_until:
+                break
+            span = operations[start + 1 : n + 1]
+            # Untouched between the load and the store and dead after the
+            # store, the register is free over the whole span.
+            units = live_after[n]
+            for other in span:
+                units |= _reads(other) | _writes(other)
+            for candidate in _SCRATCH_Q:
+                if not candidate.register_units & units:
+                    _reassign(second.data, candidate)
+                    busy_until = n
+                    break
+            break
+
+
 def pair_aarch64_accesses(function: MIFunction) -> None:
     saves = _save_slots(function)
+    pool = frozenset(
+        entry.name
+        for entry in function.constant_pool
+        if isinstance(entry, GlobalVariable)
+    )
+    liveness = RegisterLivenessQuery(function, frozenset(_SCRATCH_Q)) if pool else None
     for block in function.blocks:
-        _pair_block(block, saves)
+        if liveness is not None:
+            _spread_constant_stores(block, saves, liveness, pool)
+        _pair_block(block, saves, pool)
         _writebacks(block)
