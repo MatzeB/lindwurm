@@ -26,6 +26,16 @@ declare i64 @bits4i1(i64, i64)
 declare i64 @ref_bits4i1(i64, i64)
 declare i64 @select4i1(i64, i64)
 declare i64 @ref_select4i1(i64, i64)
+declare i64 @store8i7(i64, i64)
+declare i64 @ref_store8i7(i64, i64)
+declare i64 @copy4i10(i64, i64)
+declare i64 @ref_copy4i10(i64, i64)
+declare i64 @store2i24(i64, i64)
+declare i64 @ref_store2i24(i64, i64)
+declare i64 @store2i9(i64, i64)
+declare i64 @ref_store2i9(i64, i64)
+declare i64 @copy16i3(i64, i64)
+declare i64 @ref_copy16i3(i64, i64)
 
 @n0 = private constant [9 x i8] c"store2i5\00"
 @n1 = private constant [10 x i8] c"store2i31\00"
@@ -37,10 +47,15 @@ declare i64 @ref_select4i1(i64, i64)
 @n7 = private constant [9 x i8] c"store4i1\00"
 @n8 = private constant [8 x i8] c"bits4i1\00"
 @n9 = private constant [10 x i8] c"select4i1\00"
+@n10 = private constant [9 x i8] c"store8i7\00"
+@n11 = private constant [9 x i8] c"copy4i10\00"
+@n12 = private constant [10 x i8] c"store2i24\00"
+@n13 = private constant [9 x i8] c"store2i9\00"
+@n14 = private constant [9 x i8] c"copy16i3\00"
 
-@ours = private constant [10 x ptr] [ptr @store2i5, ptr @store2i31, ptr @store2i33, ptr @store4i19, ptr @zext4i19, ptr @sext2i33, ptr @add2i5, ptr @store4i1, ptr @bits4i1, ptr @select4i1]
-@refs = private constant [10 x ptr] [ptr @ref_store2i5, ptr @ref_store2i31, ptr @ref_store2i33, ptr @ref_store4i19, ptr @ref_zext4i19, ptr @ref_sext2i33, ptr @ref_add2i5, ptr @ref_store4i1, ptr @ref_bits4i1, ptr @ref_select4i1]
-@names = private constant [10 x ptr] [ptr @n0, ptr @n1, ptr @n2, ptr @n3, ptr @n4, ptr @n5, ptr @n6, ptr @n7, ptr @n8, ptr @n9]
+@ours = private constant [15 x ptr] [ptr @store2i5, ptr @store2i31, ptr @store2i33, ptr @store4i19, ptr @zext4i19, ptr @sext2i33, ptr @add2i5, ptr @store4i1, ptr @bits4i1, ptr @select4i1, ptr @store8i7, ptr @copy4i10, ptr @store2i24, ptr @store2i9, ptr @copy16i3]
+@refs = private constant [15 x ptr] [ptr @ref_store2i5, ptr @ref_store2i31, ptr @ref_store2i33, ptr @ref_store4i19, ptr @ref_zext4i19, ptr @ref_sext2i33, ptr @ref_add2i5, ptr @ref_store4i1, ptr @ref_bits4i1, ptr @ref_select4i1, ptr @ref_store8i7, ptr @ref_copy4i10, ptr @ref_store2i24, ptr @ref_store2i9, ptr @ref_copy16i3]
+@names = private constant [15 x ptr] [ptr @n0, ptr @n1, ptr @n2, ptr @n3, ptr @n4, ptr @n5, ptr @n6, ptr @n7, ptr @n8, ptr @n9, ptr @n10, ptr @n11, ptr @n12, ptr @n13, ptr @n14]
 @values = private constant [29 x i64] [i64 0, i64 1, i64 -1, i64 2, i64 -2, i64 126, i64 127, i64 128, i64 -127, i64 -128, i64 -129, i64 255, i64 32766, i64 32767, i64 32768, i64 -32767, i64 -32768, i64 -32769, i64 65535, i64 2147483646, i64 2147483647, i64 -2147483647, i64 -2147483648, i64 4294967295, i64 9223372036854775807, i64 -9223372036854775808, i64 -9223372036854775807, i64 6000, i64 -6000]
 
 ; Edge pairs first, then 65536 pairs from a linear congruential generator.
@@ -78,9 +93,9 @@ entry:
 function:
   %f = phi i64 [ 0, %entry ], [ %f.next, %function.next ]
   %bad = phi i32 [ 0, %entry ], [ %bad.next, %function.next ]
-  %pours = getelementptr [10 x ptr], ptr @ours, i64 0, i64 %f
+  %pours = getelementptr [15 x ptr], ptr @ours, i64 0, i64 %f
   %our = load ptr, ptr %pours
-  %prefs = getelementptr [10 x ptr], ptr @refs, i64 0, i64 %f
+  %prefs = getelementptr [15 x ptr], ptr @refs, i64 0, i64 %f
   %ref = load ptr, ptr %prefs
   br label %pair
 pair:
@@ -96,7 +111,7 @@ pair.next:
   %more = icmp ult i64 %k.next, 66377
   br i1 %more, label %pair, label %function.next
 fail:
-  %pname = getelementptr [10 x ptr], ptr @names, i64 0, i64 %f
+  %pname = getelementptr [15 x ptr], ptr @names, i64 0, i64 %f
   %name = load ptr, ptr %pname
   call i32 @puts(ptr %name)
   br label %function.next
@@ -104,7 +119,7 @@ function.next:
   %failed = phi i32 [ 0, %pair.next ], [ 1, %fail ]
   %bad.next = add i32 %bad, %failed
   %f.next = add i64 %f, 1
-  %done = icmp eq i64 %f.next, 10
+  %done = icmp eq i64 %f.next, 15
   br i1 %done, label %exit, label %function
 exit:
   ret i32 %bad.next

@@ -1889,7 +1889,9 @@ packed, which the packed bit reader gathers.
 
 Lanes of widths no NEON lane has, such as `<2 x i5>` or `<4 x i19>`, and
 compares of them become scalar lanes in the shared legalizer, which also
-packs their stores. llc promotes them inside the register instead (a
+packs their stores. A packed integer no access has, such as the i56 of
+`<8 x i7>`, is split into pieces after legalization as a scalar store
+of it is earlier (`R_SPLIT_ODD_MEMORY`). llc promotes them inside the register instead (a
 truncation is free, a zero extension one AND), which would need a
 promoting type action in the shared legalizer.
 

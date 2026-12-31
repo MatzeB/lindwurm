@@ -699,7 +699,13 @@ _INTEGER_LANES = RewriteRule(
         "llvm.umax.",
     ),
 )
-_AFTER_SPLIT = rewrites_of(*FLOAT_REWRITES, *OVERFLOW_REWRITES, _INTEGER_LANES)
+_AFTER_SPLIT = rewrites_of(
+    *FLOAT_REWRITES,
+    *OVERFLOW_REWRITES,
+    _INTEGER_LANES,
+    # A store of odd lanes packs them into an integer no access has.
+    RewriteRule(_split_memory, operations=(ops.I_Load, ops.I_Store)),
+)
 
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,

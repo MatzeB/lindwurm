@@ -127,3 +127,57 @@ define i64 @select4i1(i64 %a, i64 %b) {
   %r = call i64 @fold(<2 x i64> %v)
   ret i64 %r
 }
+
+; Stores of odd lanes whose packed integer no access has: i56, i40, i48,
+; i18 and i48 are split into pieces as a scalar store of them is.
+define i64 @store8i7(i64 %a, i64 %b) {
+  %v = bitcast i64 %a to <8 x i8>
+  %t = trunc <8 x i8> %v to <8 x i7>
+  %m = alloca i64
+  store i64 %b, ptr %m
+  store <8 x i7> %t, ptr %m
+  %r = load i64, ptr %m
+  ret i64 %r
+}
+
+define i64 @copy4i10(i64 %a, i64 %b) {
+  %m = alloca i64
+  %n = alloca i64
+  store i64 %a, ptr %m
+  store i64 %b, ptr %n
+  %v = load <4 x i10>, ptr %m
+  store <4 x i10> %v, ptr %n
+  %r = load i64, ptr %n
+  ret i64 %r
+}
+
+define i64 @store2i24(i64 %a, i64 %b) {
+  %p = call <2 x i64> @pair(i64 %a, i64 %b)
+  %t = trunc <2 x i64> %p to <2 x i24>
+  %m = alloca i64
+  store i64 -1, ptr %m
+  store <2 x i24> %t, ptr %m
+  %r = load i64, ptr %m
+  ret i64 %r
+}
+
+define i64 @store2i9(i64 %a, i64 %b) {
+  %p = call <2 x i64> @pair(i64 %a, i64 %b)
+  %t = trunc <2 x i64> %p to <2 x i9>
+  %m = alloca i64
+  store i64 %a, ptr %m
+  store <2 x i9> %t, ptr %m
+  %r = load i64, ptr %m
+  ret i64 %r
+}
+
+define i64 @copy16i3(i64 %a, i64 %b) {
+  %m = alloca i64
+  %n = alloca i64
+  store i64 %a, ptr %m
+  store i64 %b, ptr %n
+  %v = load <16 x i3>, ptr %m
+  store <16 x i3> %v, ptr %n
+  %r = load i64, ptr %n
+  ret i64 %r
+}
