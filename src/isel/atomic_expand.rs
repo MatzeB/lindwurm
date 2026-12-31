@@ -32,6 +32,11 @@
 //! A floating-point `xchg` needs no loop: it is the `xchg` of the bits, as LLVM's
 //! `shouldCastAtomicRMWIInIR()` has it. Vector operations, and types the target has no
 //! compare-exchange of, are left to raise in selection.
+//!
+//! [`integer_atomic_float_rule`] makes the rule that turns an atomic load or store of a
+//! floating-point type among those it is given into one of the integer of its width and a bitcast
+//! (for unordered and monotonic ones only where the target asks), as LLVM's
+//! `shouldCastAtomicLoadInIR()` and `shouldCastAtomicStoreInIR()` have it.
 
 use super::expand::{FLOAT_MINMAX_OPERATIONS, float_minmax};
 use super::generic_build::{ResultType, build_iconst, build_values};
@@ -470,4 +475,91 @@ pub fn atomic_rmw_rule<X: CfgAnalyses + 'static>(
         expand_atomic_rmw(cx, rmw, native, &exchange_widths, load_bits)
     })
     .on_operations(&[GenericOp::AtomicRmw])
+}
+
+/// An atomic load or store of a type `takes` accepts as one of the integer of its width and a
+/// bitcast; unordered and monotonic ones only if `relaxed`.
+fn integer_atomic_float<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    takes: fn(&LlvmType) -> bool,
+    relaxed: bool,
+) -> bool {
+    let properties = matchers::generic(cx.context, operation);
+    let ordering = match properties {
+        GenericProps::Load(r) => r.ordering,
+        GenericProps::Store(r) => r.ordering,
+        _ => None,
+    };
+    let Some(ordering) = ordering else {
+        return false;
+    };
+    if !relaxed
+        && matches!(
+            ordering,
+            AtomicOrdering::Unordered | AtomicOrdering::Monotonic
+        )
+    {
+        return false;
+    }
+    let properties = properties.clone();
+    let load = cx.context.opcode(operation) == GenericOp::Load.id();
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let ty = cx.value_type(if load {
+        cx.result(operation)
+    } else {
+        inputs[0]
+    });
+    if !takes(&ty) {
+        return false;
+    }
+    let carrier = float_bits(&ty).expect("a floating-point type");
+    let block = cx.block_of(operation);
+    let state = input_state(cx.context, operation);
+    let outgoing = if load {
+        let mut operands = inputs.clone();
+        operands.push(state);
+        let [bits, outgoing] = build_values(
+            cx.context,
+            block,
+            GenericOp::Load,
+            [(&carrier).result_type(), Type::State],
+            &operands,
+            properties,
+        )[..] else {
+            unreachable!("a load's value and state")
+        };
+        let value = cx.build_value(block, GenericOp::Bitcast, &ty, &[bits], Cast::new());
+        let result = cx.result(operation);
+        cx.context.replace_uses_with(result, Some(value));
+        outgoing
+    } else {
+        let (source, address) = (inputs[0], inputs[1]);
+        let bits = cx.build_value(block, GenericOp::Bitcast, &carrier, &[source], Cast::new());
+        build_values(
+            cx.context,
+            block,
+            GenericOp::Store,
+            [Type::State],
+            &[bits, address, state],
+            properties,
+        )[0]
+    };
+    let last = state_result(cx.context, operation);
+    cx.context.replace_uses_with(last, Some(outgoing));
+    cx.context.invalidate_operation(operation);
+    true
+}
+
+/// The rule for atomic loads and stores of the floating-point types `takes` accepts; for unordered
+/// and monotonic ones too if `relaxed`, where the target's plain floating-point accesses are not
+/// atomic.
+pub fn integer_atomic_float_rule<X: 'static>(
+    takes: fn(&LlvmType) -> bool,
+    relaxed: bool,
+) -> RewriteRule<X> {
+    RewriteRule::new("integer_atomic_float", move |cx, operation| {
+        integer_atomic_float(cx, operation, takes, relaxed)
+    })
+    .on_operations(&[GenericOp::Load, GenericOp::Store])
 }

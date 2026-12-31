@@ -526,18 +526,17 @@ impl<'p> Legalizer<'p> {
         let name = GenericOp::from_id(cx.context.opcode(operation))?;
         match name {
             GenericOp::Load | GenericOp::Store => {
-                let (volatile, ordered, elementwise) =
-                    match matchers::generic(cx.context, operation) {
-                        crate::mir::generic::GenericProps::Load(r) => {
-                            (r.volatile, r.ordering.is_some(), r.elementwise)
-                        }
-                        crate::mir::generic::GenericProps::Store(r) => {
-                            (r.volatile, r.ordering.is_some(), false)
-                        }
-                        _ => return None,
-                    };
-                if volatile || ordered || (name == GenericOp::Load && elementwise) {
-                    return Some("Cannot split volatile or atomic vector memory".into());
+                // A volatile access splits as llc's does: each piece volatile, each byte accessed
+                // once, in order (`parallel_load`).
+                let whole = match matchers::generic(cx.context, operation) {
+                    crate::mir::generic::GenericProps::Load(r) => {
+                        r.ordering.is_some() || r.elementwise
+                    }
+                    crate::mir::generic::GenericProps::Store(r) => r.ordering.is_some(),
+                    _ => return None,
+                };
+                if whole {
+                    return Some("Cannot split atomic vector memory".into());
                 }
             }
             GenericOp::ExtractElement | GenericOp::InsertElement => {
@@ -1127,6 +1126,16 @@ impl Legalizer<'_> {
         gcd(align, offset)
     }
 
+    /// Whether the pieces of load `operation` take its incoming state each, rather than forming a
+    /// chain: not for a volatile one.
+    fn parallel_load(&self, cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+        self.parallel_loads
+            && !matches!(
+                matchers::generic(cx.context, operation),
+                crate::mir::generic::GenericProps::Load(r) if r.volatile
+            )
+    }
+
     /// The state a load of `operation` reads: that of the original load, or the previous part's
     /// where loads are not in parallel.
     pub fn load_state(
@@ -1134,7 +1143,7 @@ impl Legalizer<'_> {
         cx: &RewriteContext<'_, ()>,
         operation: OperationId,
     ) -> Option<ValueId> {
-        if !self.parallel_loads
+        if !self.parallel_load(cx, operation)
             && let Some(previous) = self.states.get(&operation).and_then(|s| s.last())
         {
             return Some(*previous);
@@ -3247,7 +3256,7 @@ impl Legalizer<'_> {
             if let [state] = states[..] {
                 let outputs = self.states.get(&operation).cloned().unwrap_or_default();
                 let opcode = cx.context.opcode(operation);
-                let parallel = self.parallel_loads
+                let parallel = self.parallel_load(cx, operation)
                     && (opcode == GenericOp::Load.id() || opcode == GenericOp::Gather.id());
                 let chosen: Vec<ValueId> = if parallel {
                     outputs

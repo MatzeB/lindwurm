@@ -1439,75 +1439,12 @@ fn rule_expand_round(sse41: bool) -> RewriteRule<GenericExtra> {
         .on_callee_prefixes(&["llvm.round."])
 }
 
-/// Order atomic float accesses as bitwise integer accesses of the same width.
-fn integer_atomic_float(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let properties = matchers::generic(cx.context, operation);
-    let ordered = match properties {
-        GenericProps::Load(r) => r.ordering.is_some(),
-        GenericProps::Store(r) => r.ordering.is_some(),
-        _ => false,
-    };
-    if !ordered {
-        return false;
-    }
-    let properties = properties.clone();
-    let load = cx.context.opcode(operation) == GenericOp::Load.id();
-    let inputs = matchers::data_inputs(cx.context, operation);
-    let ty = cx.value_type(if load {
-        cx.result(operation)
-    } else {
-        inputs[0]
-    });
-    let carrier = match ty {
-        LlvmType::Float => LlvmType::Integer(32),
-        LlvmType::Double => LlvmType::Integer(64),
-        _ => return false,
-    };
-    let block = cx.block_of(operation);
-    let state = crate::mir::state::input_state(cx.context, operation);
-    let outgoing = if load {
-        let mut operands = inputs.clone();
-        operands.push(state);
-        let [bits, outgoing] = build_values(
-            cx.context,
-            block,
-            GenericOp::Load,
-            [(&carrier).result_type(), crate::mir::Type::State],
-            &operands,
-            properties,
-        )[..] else {
-            unreachable!("a load's value and state")
-        };
-        let value = cx.build_value(block, GenericOp::Bitcast, &ty, &[bits], Cast::new());
-        let result = cx.result(operation);
-        cx.context.replace_uses_with(result, Some(value));
-        outgoing
-    } else {
-        let (source, address) = (inputs[0], inputs[1]);
-        let bits = cx.build_value(block, GenericOp::Bitcast, &carrier, &[source], Cast::new());
-        build_values(
-            cx.context,
-            block,
-            GenericOp::Store,
-            [crate::mir::Type::State],
-            &[bits, address, state],
-            properties,
-        )[0]
-    };
-    let last = *cx
-        .context
-        .operation(operation)
-        .results()
-        .last()
-        .expect("a state result");
-    cx.context.replace_uses_with(last, Some(outgoing));
-    cx.context.invalidate_operation(operation);
-    true
-}
-
+/// Atomic loads and stores of `float` and `double`; x86 has none of a half or bfloat yet.
 fn rule_integer_atomic_float() -> RewriteRule<GenericExtra> {
-    RewriteRule::new("R_INTEGER_ATOMIC_FLOAT", integer_atomic_float)
-        .on_operations(&[GenericOp::Load, GenericOp::Store])
+    crate::isel::atomic_expand::integer_atomic_float_rule(
+        |ty| matches!(ty, LlvmType::Float | LlvmType::Double),
+        true,
+    )
 }
 
 fn tls_model_name(model: u8) -> &'static str {
