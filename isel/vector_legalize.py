@@ -56,6 +56,7 @@ from isel.generic_build import (
     function_of,
 )
 from isel.generic_ext_ops import (
+    I_FMA,
     I_Gather,
     I_PtrAdd,
     I_Scatter,
@@ -160,6 +161,7 @@ _LANEWISE = {
     ops.I_FDiv,
     ops.I_FRem,
     ops.I_FNeg,
+    I_FMA,
     ops.I_Freeze,
     ops.I_ICmp,
     ops.I_FCmp,

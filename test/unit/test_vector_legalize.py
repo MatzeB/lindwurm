@@ -9,8 +9,11 @@ import pytest
 from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ext_ops import I_PtrAdd
+from isel.contraction import R_FORM_FMA
+from isel.generic_ext_ops import I_FMA, FMAProperties, I_PtrAdd
+from isel.generic_rewrite import GenericRewriteContext
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
+from isel.rewrite import apply_rewrites, rewrites_of
 from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, VectorType, typ_double
 from llvm_parse.parser import parse
@@ -330,3 +333,35 @@ def test_scalar_fallback_does_not_hide_missing_features() -> None:
     """)
     with pytest.raises(ValueError, match="requires SSE2"):
         _legalize(source, function)
+
+
+def test_split_fused_operation() -> None:
+    source, function = _transfer("""
+        declare <4 x double> @llvm.fma.v4f64(<4 x double>, <4 x double>, <4 x double>)
+        define void @f(ptr %p, ptr %q, ptr %r) {
+            %x = load <4 x double>, ptr %p
+            %y = load <4 x double>, ptr %q
+            %z = load <4 x double>, ptr %r
+            %v = call contract <4 x double> @llvm.fma.v4f64(
+                <4 x double> %x, <4 x double> %y, <4 x double> %z)
+            store <4 x double> %v, ptr %r
+            ret void
+        }
+    """)
+    # Model a target that contracts before splitting.
+    apply_rewrites(
+        rewrites_of(R_FORM_FMA), GenericRewriteContext(function, function.data_layout)
+    )
+    (original,) = _ops(function, I_FMA)
+    props = original.props(FMAProperties)
+    assert props.flags
+    assert _legalize(source, function)
+    pieces = _ops(function, I_FMA)
+    assert len(pieces) == 2
+    for piece in pieces:
+        assert piece.props(FMAProperties) == props
+        assert len(piece.operands) == 3
+        assert all(
+            g.value_type(operand.value) == VectorType(typ_double, 2)
+            for operand in piece.operands
+        )
