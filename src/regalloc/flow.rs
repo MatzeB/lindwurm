@@ -39,6 +39,7 @@ pub const LOOP_EXIT_PENALTY: i64 = 1 << 20;
 
 /// Four positions per instruction: fixed-input conflicts, reads, writes, defs.
 const NEVER: i64 = 4 * NO_NEXT_USE;
+const DEFINE_PHASE: i64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hint {
@@ -96,6 +97,11 @@ impl Summary {
     pub fn distance(&self) -> i64 {
         self.next_use.div_euclid(4)
     }
+    /// Whether the value is read again, here or after the block.
+    pub fn used(&self) -> bool {
+        self.next_use != NEVER
+    }
+
     /// The hint with the greatest weight, then the smallest distance, then the smallest name.
     pub fn desired_register(&self) -> Option<Register> {
         let mut best: Option<&Hint> = None;
@@ -472,7 +478,7 @@ fn block_events(
                 results.push(result);
                 events.push(Event {
                     value: result,
-                    position: position + 3,
+                    position: position + DEFINE_PHASE,
                     kind: Kind::Define,
                     units: RegisterUnits::EMPTY,
                     fixed: None,
@@ -927,6 +933,14 @@ impl FlowCursor {
         }
     }
 
+    /// Look ahead from the definitions of `operation`, past its own reads.
+    pub fn move_past(&mut self, operation: OperationId) {
+        if let Some(&position) = self.block_positions().get(&operation) {
+            assert!(position >= self.position);
+            self.position = position + DEFINE_PHASE;
+        }
+    }
+
     /// The positions of the operations of the cursor's block.
     pub fn block_positions(&self) -> &HashMap<OperationId, i64> {
         &self.flow.data[self.flow.blocks[&self.block]].positions
@@ -1100,6 +1114,43 @@ func @f scheduled {{
             .iter()
             .map(|&v| cursor.lookahead(v))
             .collect()
+    }
+
+    #[test]
+    fn definitions_follow_their_own_reads() {
+        let module = crate::mir_parse::parse_file(
+            r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64"
+x = import x86
+func @f scheduled {
+  ^entry(%a:x.gr64, %b:x.gr64):
+    %first:x.gr64, %f:x.eflags = x.ADD64rr %a:x.gr64, %b:x.gr64
+    %second:x.gr64, %g:x.eflags = x.ADD64rr %first:x.gr64, %b:x.gr64
+    x.RET64 %second:x.rax
+}
+"#,
+        )
+        .unwrap();
+        let cx = &module.contexts[0];
+        let f = &module.functions[0];
+        let entry = f.entry(cx).unwrap();
+        let loops = crate::graph::loops::compute_loopinfo(
+            entry,
+            |b| cx.predecessors_iter(b),
+            |b| cx.successors_iter(b),
+        );
+        let live = crate::scheduler::pressure::compute_liveness(cx, f);
+        let flow = Rc::new(compute_flow(cx, f, &live, Rc::new(loops), None, None));
+        let [a, b] = *cx.block(entry).arguments() else {
+            panic!()
+        };
+        let first = cx.block(entry).operations()[0];
+        let mut cursor = flow.cursor(entry);
+        cursor.move_to(first);
+        assert!(cursor.lookahead(a).used());
+        cursor.move_past(first);
+        assert!(!cursor.lookahead(a).used());
+        assert!(cursor.lookahead(b).used());
     }
 
     #[test]

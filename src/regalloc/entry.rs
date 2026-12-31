@@ -2255,6 +2255,10 @@ fn yield_register(env: &mut Env, state: &mut AllocState, value: ValueId) {
 /// argument, even when the argument itself dies before the call, as when the loop's first
 /// instruction updates the counter it carries.
 ///
+/// When the argument is still read after the carried value is defined, their
+/// lifetimes overlap. A list walk can then keep the current pointer in the
+/// argument register of free while the next pointer lives across the call.
+///
 /// The register the carried value is defined in counts too, as often as the edge runs
 /// (`defined_registers`): a loop that carries a call's result wants the argument in the call's
 /// result register, where the entry edge would vote for whatever its own value is in.
@@ -2268,6 +2272,7 @@ fn carried_preferences(
     let flow = ctx.flow.as_ref().expect("lookahead");
     let mut units = RegisterUnits::EMPTY;
     let mut hints: Vec<Hint> = Vec::new();
+    let mut wanted = None;
     for &edge in cx.block(block).incoming() {
         if allocated.contains(&cx.edge(edge).source) {
             continue;
@@ -2291,7 +2296,21 @@ fn carried_preferences(
         let mut cursor = flow.cursor(definition_block);
         cursor.move_to(definition);
         let carried = cursor.lookahead(value);
-        units.insert(&carried.may_clobber);
+        cursor.move_past(definition);
+        if cursor.lookahead(argument).used() {
+            // Only a pending input that overlaps the argument needs this lookahead.
+            let wanted = wanted.get_or_insert_with(|| {
+                let own = flow.cursor(block).lookahead(argument);
+                let mut registers = RegisterUnits::EMPTY;
+                for hint in own.hints {
+                    registers.insert(&hint.register.units());
+                }
+                registers.without(&own.may_clobber)
+            });
+            units.insert(&carried.may_clobber.without(wanted));
+        } else {
+            units.insert(&carried.may_clobber);
+        }
         // A register the carried value cannot keep until the back edge is no preference for the
         // argument: the copy happens either way.
         hints.extend(
