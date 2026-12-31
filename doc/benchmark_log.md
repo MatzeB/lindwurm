@@ -5,6 +5,38 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Simplifier and hot-entry alignment
+
+Between ab55374fe and b41c62567, the only differences across the
+14,476-file sweeps were preferred alignments. For every file below,
+`--rewrite-statistics` and MIR immediately before `x86_align_hot_entry`
+were identical. Only `prefalign` changed in that pass. Omitting the
+non-emitting `g.arbitrary_state` from the size estimate moved the entry
+across the eight- or sixteen-instruction threshold. All 24 changed
+outputs matched Python as whole files. No instruction changed, so
+there was no corpus IR transformation to check with Alive2.
+
+| Function | Corpus file prefixes | Modes | Alignment in bytes |
+|---|---|---|---:|
+| `synth_mult` | 7faf2612, 997d18c3, aaee492f, d4c7f639 | Haswell tuned for Zen 4, default, static | 64 → 32 |
+| `get_attr_memory` | 1d42d61f, 69709780, 92fd1e81, d4f7eed6 | static | 64 → 32 |
+| `gen_rtx_CONST_INT` | 48cf219c, 938b6681, c3329949, c38e1324 | static | 64 → 32 |
+| `PyLong_FromDouble` | a409e129, da9c8842, ecc276ab, ff248c41 | static | 16 → 64 |
+
+The dist build used 272,147,484,748 → 272,158,116,282 user instructions
+on nine files (+0.004%). The largest increase was 0.028% on SQLite.
+
+On the 247 CombineSpec simplify files, the Python harness went from
+2,069 to 2,099 passes and 427 to 397 failures, with 59 missing, nine
+known and one skipped in both. Rust printed the same simplified MIR
+as Python for every file. The 30 new passes were seven equality
+substitutions, seven reads through insert chains, 15 insert/extract
+round trips and a pointer select. Each result matched the expected
+body before the harness canonicalized it. None returned poison or
+undef. Alive2 a68009c proved all 30 source-to-expected refinements
+and rejected all 30 replacements by poison. This includes the five
+round trips that start with a partially defined aggregate.
+
 ## Making room for values live across loop calls
 
 35a224666 took Python 827fcc289 ahead of the pin. ff9fcf7b2 skips
