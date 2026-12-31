@@ -369,11 +369,7 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
     if not isinstance(typ.element_type, IntegerType):
         return None
     bits = typ.element_type.bits
-    if (
-        bits in (32, 64)
-        and size != bits
-        and name.startswith(("llvm.fptosi.sat.", "llvm.fptoui.sat."))
-    ):
+    if bits in (32, 64) and name.startswith(("llvm.fptosi.sat.", "llvm.fptoui.sat.")):
         lanes = typ.num_elements
         for kind, mnemonic in (("fptosi", "fcvtzs"), ("fptoui", "fcvtzu")):
             if name == f"llvm.{kind}.sat.v{lanes}i{bits}.v{lanes}f{bits}":

@@ -1,0 +1,163 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i8> @llvm.fptoui.sat.v4i8.v4f32(<4 x float>)
+declare void @bytes(ptr, ptr)
+declare void @shorts(ptr, ptr)
+declare void @pack(ptr, ptr)
+declare void @clamp(ptr, ptr)
+declare i1 @any(ptr, ptr)
+declare void @wide_int(ptr, ptr, ptr)
+}
+g = import generic
+func @bytes {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<8 x i8>>, %1:state = g.load %p, %0
+    %v:llvm<<8 x float>> = g.sitofp %x
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// bytes:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	sshll	v0.8h, v0.8b, #0
+// 	sshll	v1.4s, v0.4h, #0
+// 	scvtf	v1.4s, v1.4s
+// 	sshll2	v0.4s, v0.8h, #0
+// 	scvtf	v0.4s, v0.4s
+// 	stp	q1, q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shorts {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<2 x i16>>, %1:state = g.load %p, %0
+    %v:llvm<<2 x double>> = g.uitofp %x
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// shorts:
+// 	.cfi_startproc
+// 	ldr	s0, [x0]
+// 	ushll	v0.4s, v0.4h, #0
+// 	ushll	v0.2d, v0.2s, #0
+// 	ucvtf	v0.2d, v0.2d
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @pack {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load %p, %0
+    %v:llvm<<4 x i8>> = g.fptosi %x
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// pack:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	fcvtzs	v0.4s, v0.4s
+// 	xtn	v0.4h, v0.4s
+// 	xtn	v0.8b, v0.8h
+// 	str	s0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clamp {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %v:llvm<<4 x i8>>, %3:state = g.builtin_call [callee_name="llvm.fptoui.sat.v4i8.v4f32", function_type=llvm<"<4 x i8> (<4 x float>)">] %x, %2
+    %4:state = g.store %v, %q, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// clamp:
+// 	.cfi_startproc
+// 	ldp	s0, s1, [x0]
+// 	fcvtzu	w2, s0
+// 	movz	w3, #255
+// 	cmp	w2, #255
+// 	csel	w2, w2, w3, lo
+// 	ldp	s0, s2, [x0, #8]
+// 	strb	w2, [x1]
+// 	fcvtzu	w0, s1
+// 	cmp	w0, #255
+// 	csel	w0, w0, w3, lo
+// 	strb	w0, [x1, #1]
+// 	fcvtzu	w0, s0
+// 	cmp	w0, #255
+// 	csel	w0, w0, w3, lo
+// 	strb	w0, [x1, #2]
+// 	fcvtzu	w0, s2
+// 	cmp	w0, #255
+// 	csel	w0, w0, w3, lo
+// 	strb	w0, [x1, #3]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @any {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load %p, %0
+    %y:llvm<<8 x float>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %mask:llvm<i8> = g.bitcast %c
+    %4:llvm<i8> = g.iconst [0]
+    %test:llvm<i1> = g.icmp [pred=$g.ne] %mask, %4
+    g.return
+    > ^exit %3, %test
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// any:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x1]
+// 	fcmgt	v2.4s, v2.4s, v0.4s
+// 	fcmgt	v3.4s, v3.4s, v1.4s
+// 	uzp1	v2.8h, v2.8h, v3.8h
+// 	umaxv	h0, v2.8h
+// 	umov	w0, v0.h[0]
+// 	tst	w0, #0xff
+// 	cset	w0, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_int {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<8 x i32>> = g.select %m, %a, %b
+    %4:state = g.store %s, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// wide_int:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x1]
+// 	cmgt	v4.4s, v2.4s, v0.4s
+// 	bsl	v4.16b, v0.16b, v2.16b
+// 	cmgt	v0.4s, v3.4s, v1.4s
+// 	bsl	v0.16b, v1.16b, v3.16b
+// 	stp	q4, q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```

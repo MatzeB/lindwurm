@@ -41,7 +41,16 @@ class NeonMasks(MaskTarget):
                 return float_lane(typ) or None
         if compare.name is I_ICmp:
             typ = g.value_type(compare.operands[0].value)
-            if isinstance(typ, VectorType) and native_integer_vector(typ):
+            if isinstance(typ, VectorType) and (
+                native_integer_vector(typ)
+                or (
+                    not typ.scalable
+                    and isinstance(typ.element_type, IntegerType)
+                    and typ.element_type.bits in (8, 16, 32, 64)
+                    and typ.element_type.bits * typ.num_elements > 128
+                    and typ.num_elements in (4, 8, 16)
+                )
+            ):
                 assert isinstance(typ.element_type, IntegerType)
                 return typ.element_type.bits
         return None

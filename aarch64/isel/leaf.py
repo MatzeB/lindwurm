@@ -91,6 +91,7 @@ from .vector_legalize import (
     VECTOR_TRANSFERS,
     float_lane,
     lane_conversion,
+    scalar_saturation,
     short_bits,
     stage_cast,
 )
@@ -195,7 +196,9 @@ def prepare_vectors(function: MIFunction) -> None:
                 if not isinstance(typ, VectorType):
                     continue
                 if vector_width(result) or shuffle_mask(result):
-                    if op.name in FP_CONVERSIONS and not lane_conversion(op):
+                    if (
+                        op.name in FP_CONVERSIONS and not lane_conversion(op)
+                    ) or scalar_saturation(op):
                         split = True
                     continue
                 if not typ.scalable and float_lane(typ):

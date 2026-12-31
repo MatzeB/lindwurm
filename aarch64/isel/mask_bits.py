@@ -106,8 +106,20 @@ def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> V
 def read_bits(user: Operation, lanes: Value) -> Value:
     typ = g.value_type(lanes)
     assert isinstance(typ, VectorType)
+    # All bits in a comparison lane agree. Narrow a wide mask to
+    # one register before the usual bit packing or any/all reduction.
+    if (
+        isinstance(typ.element_type, IntegerType)
+        and typ.num_elements in (4, 8, 16)
+        and typ.element_type.bits * typ.num_elements > 128
+    ):
+        typ = VectorType(IntegerType(128 // typ.num_elements), typ.num_elements)
+        lanes = build_value(user.block, I_Trunc, typ, [lanes], CastProperties())
     if not native_integer_vector(typ) or typ.num_elements < 2:
-        raise RefusedInputError(f"unsupported AArch64 mask of {typ.num_elements} lanes")
+        raise RefusedInputError(
+            f"@{function_of(user).name}: unsupported AArch64 mask "
+            f"of {typ.num_elements} lanes"
+        )
     lane = typ.element_type
     assert isinstance(lane, IntegerType)
     block = user.block
@@ -134,7 +146,9 @@ def read_bits(user: Operation, lanes: Value) -> Value:
         elif kind is None:
             value = _packed(block, lanes, typ, lane)
         else:
-            raise RefusedInputError(f"unsupported AArch64 mask reduction {kind}")
+            raise RefusedInputError(
+                f"@{function_of(user).name}: unsupported AArch64 mask reduction {kind}"
+            )
     source = g.value_type(value)
     assert isinstance(source, IntegerType)
     if source == dest:

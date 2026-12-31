@@ -280,3 +280,14 @@ For a scalar test of two vector arms, take NZCV and the condition from
 the same reader as a scalar select. FCSEL copies the selected D bit for
 bit. For Q, CSINV makes a word of all zeros or ones. DUP broadcasts
 that word and BSL selects all 128 bits.
+
+Extend i8 and i16 to i32 in stages before converting to float or double.
+For ordinary FP to i8 or i16, convert to i32 then narrow in stages. The
+splitter can use SSHLL or USHLL and XTN on whole registers. Saturating
+conversions between different widths use the scalar rules per lane.
+Narrowing a saturated result by truncation would wrap at the smaller
+width.
+
+A wide comparison mask of four, eight or sixteen lanes fits in Q after
+truncating each lane to 32, 16 or 8 bits respectively. Every bit in a
+lane agrees, so both bit packing and any/all can use that narrower mask.

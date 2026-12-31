@@ -13,6 +13,7 @@ from isel import matchers as g
 from isel.generic_build import build_value
 from isel.generic_ext_ops import I_FMA
 from isel.generic_ops import (
+    BuiltinCallProperties,
     CastProperties,
     I_Add,
     I_And,
@@ -205,9 +206,64 @@ def _whole_cast(src: VectorType, dst: VectorType, short: bool) -> bool:
     )
 
 
+def scalar_saturation(op: Operation) -> bool:
+    """Use the scalar saturating conversion for unequal lane widths.
+    A plain truncation would wrap after saturating to the wider type."""
+    if op.name is not I_BuiltinCall or not op.results:
+        return False
+    name = op.props(BuiltinCallProperties).callee_name
+    if not name.startswith(("llvm.fptosi.sat.v", "llvm.fptoui.sat.v")):
+        return False
+    typ = g.value_type(op.results[0])
+    args = g.call_arguments(op)
+    if not isinstance(typ, VectorType) or typ.scalable or len(args) != 1:
+        return False
+    source = g.value_type(args[0])
+    return (
+        isinstance(source, VectorType)
+        and float_lane(source) != 0
+        and typ.element_type != IntegerType(float_lane(source))
+    )
+
+
+def _stage_narrow_conversion(op: Operation) -> None:
+    """Make narrow int conversions through i32. The final truncation
+    keeps every defined FP-to-int result. Extension to i32 is exact."""
+    value = op.operands[0].value
+    src, dst = g.value_type(value), g.value_type(op.results[0])
+    if not isinstance(src, VectorType) or not isinstance(dst, VectorType):
+        return
+    to_float = op.name in (I_SIToFP, I_UIToFP)
+    number, integer = (dst, src) if to_float else (src, dst)
+    lane = integer.element_type
+    if (
+        not float_lane(number)
+        or not isinstance(lane, IntegerType)
+        or lane.bits not in (8, 16)
+    ):
+        return
+    if to_float:
+        extend = I_SExt if op.name is I_SIToFP else I_ZExt
+        bits = lane.bits
+        while bits < 32:
+            bits *= 2
+            typ = VectorType(IntegerType(bits), src.num_elements)
+            value = build_value(op.block, extend, typ, [value], CastProperties())
+        op.operands[0].set(value)
+    else:
+        assert isinstance(op.name, MIOperationName)
+        typ = VectorType(IntegerType(32), src.num_elements)
+        value = build_value(op.block, op.name, typ, [value], op.props(CastProperties))
+        op.name = I_Trunc
+        op.properties = CastProperties()
+        op.operands[0].set(value)
+
+
 def stage_cast(op: Operation) -> None:
     """Make one doubling or halving per cast. The shared splitter then
     takes a D half of each Q or joins two narrowed halves with a shuffle."""
+    if op.name in (I_SIToFP, I_UIToFP, I_FPToSI, I_FPToUI):
+        _stage_narrow_conversion(op)
     name = op.name
     if name not in (I_SExt, I_ZExt, I_Trunc):
         return
@@ -340,6 +396,8 @@ class NeonPolicy(VectorLegalizationPolicy):
                 )
             ):
                 return OperationAction.LEGAL
+            return OperationAction.UNROLL
+        if scalar_saturation(operation):
             return OperationAction.UNROLL
         if lane_conversion(operation):
             return OperationAction.LEGAL
