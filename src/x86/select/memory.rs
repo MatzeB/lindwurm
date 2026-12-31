@@ -949,7 +949,8 @@ impl Selector<'_> {
         let operands = self.cx.operation(store).operands().to_vec();
         let stored = matchers::operand_value(self.cx, operands[0]);
         let pointer = matchers::operand_value(self.cx, operands[1]);
-        if !props.volatile
+        if props.ordering.is_none()
+            && !props.volatile
             && let Some(lane) = self.select_lane_store(store, stored, pointer)?
         {
             return Ok(lane);
