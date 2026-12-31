@@ -1,0 +1,80 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc
+// The join of the loop takes %offset, %byte and %next. An argument that
+// arrives in no register on any allocated edge takes a free register, but
+// not one a later argument of the join arrives in: taking it moved that
+// argument on to the next one's register, a copy on each edge
+// (regalloc/entry.py, _awaited_units()). With join-takes-arrivals the loop
+// has three copies more.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @join_arrivals(i64, i8)
+}
+g = import generic
+func @join_arrivals {
+  ^entry(%0:state, %start:llvm<i64>, %kind:llvm<i8>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i8> = g.iconst [92]
+    %3:llvm<i8> = g.iconst [39]
+    %4:llvm<i8> = g.iconst [34]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br
+    > ^loop %0, %1
+  ^loop(%9:state, %position:llvm<i64>):
+    g.switch [probabilities=(0x20000000, 0x20000000, 0x20000000, 0x20000000)] %kind, %2, %3, %4
+    > ^plain %9
+    > ^escape %9
+    > ^join %9, %start, %5, %1
+    > ^join %9, %start, %5, %1
+  ^escape(%10:state):
+    %odd:llvm<i64> = g.or %position, %7
+    %address:llvm<ptr> = g.ptr_add %6, %odd
+    %escaped:llvm<i8>, %11:state = g.load [align=1] %address, %10
+    g.br
+    > ^join %11, %1, %escaped, %odd
+  ^plain(%12:state):
+    g.br
+    > ^join %12, %1, %5, %position
+  ^join(%13:state, %offset:llvm<i64>, %byte:llvm<i8>, %next:llvm<i64>):
+    %target:llvm<ptr> = g.ptr_add %8, %offset
+    %14:state = g.store [align=1] %byte, %target, %13
+    g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+    > ^loop %14, %next
+    > ^join.never %14
+  ^join.never(%15:state):
+    g.unreachable %15
+  ^exit(%16:state, %17:llvm<i32>):
+}
+// ```output
+// join_arrivals:
+// 	.cfi_startproc
+// 	and	w1, w1, #0xff
+// 	mov	x3, xzr
+// 	mov	x2, xzr
+// 	b	.LBB0_3
+// .LBB0_1:
+// 	mov	x5, x0
+// 	mov	x2, xzr
+// 	mov	w4, wzr
+// .LBB0_2:
+// 	strb	w4, [x3, x5]
+// .LBB0_3:
+// 	cmp	w1, #34
+// 	b.eq	.LBB0_1
+// 	cmp	w1, #39
+// 	b.eq	.LBB0_1
+// 	cmp	w1, #92
+// 	b.eq	.LBB0_7
+// 	mov	x5, xzr
+// 	mov	w4, wzr
+// 	b	.LBB0_2
+// .LBB0_7:
+// 	orr	x2, x2, #0x1
+// 	ldrb	w4, [x3, x2]
+// 	mov	x5, xzr
+// 	b	.LBB0_2
+// 	.cfi_endproc
+// ```

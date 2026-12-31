@@ -423,6 +423,7 @@ def aarch64_allocate_registers(
         rematerialize=_rematerialize,
         long_recreation=_long_recreation,
         keep_long_recreations=True,
+        spare_join_arrivals=True,
         release_sparse_recipes=True,
         order_call_inputs=True,
         call_room_recipes=True,

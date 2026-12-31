@@ -49,6 +49,39 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — Join arguments spare later arrivals, AArch64 only
+
+Static counts on the AArch64 samples, main 484e894df against the change
+(the rule changes nothing else; counts in instructions):
+
+| sample | functions | instructions | copies | stack loads | stack stores | longer / shorter |
+|---|---:|---:|---:|---:|---:|---|
+| l2 | 5,664 | 485,035 → 484,839 (−196) | −213 | −10 | +5 | 17 / 67 |
+| l2f | 5,842 | 831,078 → 830,893 (−185) | — | — | — | 79 changed |
+| l2v | 5,763 | 779,896 → 779,578 (−318) | −302 | −1 | +4 | 18 / 72 |
+
+- Largest (on bb447315e): lzma_decode −65 (−61 copies), very_real_unpack −26, inflate −20,
+  set_ftstring_expr −19, PAQ8p jpegModel −25.
+- Worst: je_malloc_vsnprintf +11, hmmer WriteSeq +8, pifft mp_sub +6; no
+  other function grows by more than 5.
+
+x86, haswell+znver4, not enabled: the corpus of 1,100 files lost 987
+instructions (−1,083 copies, +118 stack loads, +15 stores; 226 functions
+shorter, 25 longer; on e20440c31), but DynamoRIO counts it executing more where it matters:
+
+| workload | main | with the rule |
+|---|---:|---:|
+| zstd decompress | 51,543,574,867 | 51,723,245,799 (+0.35%) |
+| zstd ref | 48,773,587,154 | 48,850,063,642 (+0.16%) |
+| xz decode | 8,544,290,664 | 8,533,506,916 |
+| bzip2 decode | 23,609,327,398 | 23,580,538,187 |
+| CPython regex_dna | 17,837,806,467 | 17,836,069,219 |
+
+- zstd: ZSTD_decompressSequences +198M; its hot sequence loop gets three
+  copies and a reload, from arguments placed after the spared ones taking
+  registers their own uses do not want. Mixed, so x86 keeps the old choice
+  without tuning.
+
 ## 2026-12-31 — Room for calls at loop entries, timed
 
 Main `4ee0afd2c`, before `827fcc289` (room at a loop entry for the values

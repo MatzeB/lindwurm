@@ -29,6 +29,7 @@ REGALLOC_EXPERIMENTS = (
     "join-drops-slot",
     "join-hint-any-edge",
     "join-slot-whole-chain",
+    "join-takes-arrivals",
     "keep-addresses",
     "unread-out-first",
 )

@@ -130,6 +130,10 @@ from .loop_invariants import CarriedValue
 #   filled, rather than entering in memory, or where it is a recipe that
 #   arrives in another register, rather than being rebuilt where it is read
 #   (_place_loop_live_in()).
+# - join-takes-arrivals: where the target spares join arrivals, an argument
+#   of an ordinary join that takes any free register takes the first free
+#   one, also where a later argument of the join arrives in it, rather than
+#   leaving those to them (_awaited_units()).
 # - keep-addresses: the address of a symbol, which a target's
 #   `long_recreation` hook names, keeps a register that calls leave rather
 #   than being recreated after each call.
@@ -153,6 +157,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "unread-out-first",
         "keep-addresses",
         "entry-takes-clobbered",
+        "join-takes-arrivals",
     }
 )
 
@@ -468,6 +473,11 @@ class RegAllocContext:
     # Opt into keeping long recipes across calls when a register is
     # available. The keep-addresses experiment permits eviction too.
     keep_long_recreations: bool = False
+    # An argument of an ordinary join that takes any free register leaves
+    # those the join's later arguments arrive in (_awaited_units()). On x86
+    # this means fewer copies statically but more executed in zstd's sequence
+    # decoder, so only AArch64 opts in.
+    spare_join_arrivals: bool = False
     # Price infrequent reads by their combined weight instead of keeping
     # every recipe at the loop header when the bank is over capacity.
     release_sparse_recipes: bool = False

@@ -244,7 +244,17 @@ recreate or reload it there. Where every edge has its value in memory
 already, the read folds or reloads it as cheaply, and a register would only
 add a reload per edge. When no register is free, the argument takes that of
 a value living through the join whose next read comes later, as at a loop
-entry (`_displaced_live_in()`), and that value goes to memory. Live-ins
+entry (`_displaced_live_in()`), and that value goes to memory. A target
+can have an argument that takes any free register, in these cases or
+because the registers it arrives in are taken, leave those that the join's
+arguments still to come arrive in (`_awaited_units()`,
+`spare_join_arrivals`). Taking the first free one by register order moved
+the argument arriving there to another register, whose owner moved on in
+turn: at the resumption labels of xz's `lzma_decode` chains of up to six
+arguments, a copy on each hot edge for every one. AArch64 opts in. On x86 the
+copies fall statically as well, but zstd's sequence decoder runs more of
+them: the arguments placed later take registers their own uses do not
+want. `join-takes-arrivals` takes the first free register again. Live-ins
 inherit the complete incoming location bundle with the greatest combined
 edge frequency. Before committing these choices, joins reject rarely used
 values that would create likely spill/reload work, as described below.

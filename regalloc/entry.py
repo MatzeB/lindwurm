@@ -702,7 +702,11 @@ def _entry_state(
             # free register, Belady at a join as at a loop entry: a value
             # living through that is read later gives up its register.
             register = _available_from_class(
-                assigned_units | reserved_units, argument_type.register_class
+                assigned_units | reserved_units,
+                argument_type.register_class,
+                _awaited_units(
+                    ctx, block, None if joining is None else joining[position + 1 :]
+                ),
             )
             displaced = (
                 None
@@ -2251,6 +2255,7 @@ def _argument_register(
         )
     # Ordinary boundaries reconcile existing residency; they do not reload a
     # value merely because a future use would prefer it in a register.
+    awaited_units = _awaited_units(ctx, block, unassigned)
     if not incoming:
         if _rematerialized_on_every_edge(ctx, block, argument):
             # Each edge recreates its constant in a register as cheaply as
@@ -2258,6 +2263,7 @@ def _argument_register(
             return _available_from_class(
                 assigned_units | _shared_branch_units(ctx, block),
                 argument_type.register_class,
+                awaited_units,
             )
         return None
     candidates = [
@@ -2304,7 +2310,31 @@ def _argument_register(
     return _available_from_class(
         assigned_units | _shared_branch_units(ctx, block),
         argument_type.register_class,
+        awaited_units,
     )
+
+
+def _awaited_units(
+    ctx: RegAllocContext, block: Block, unassigned: list[Value] | None
+) -> RegisterUnits:
+    """The registers that the arguments of the ordinary join `block` still
+    to be placed arrive in, which an argument taking any free register leaves
+    to them where it can: taking one moves that argument to another register,
+    whose owner moves on in turn, a copy on every edge each (lzma_decode's
+    resumption labels). Nothing where the target does not opt in
+    (`spare_join_arrivals`) or under `join-takes-arrivals`."""
+    if (
+        not ctx.spare_join_arrivals
+        or "join-takes-arrivals" in ctx.experiments
+        or not unassigned
+    ):
+        return 0
+    units = 0
+    for other in unassigned:
+        if other.owner is block:
+            for register in _arrivals(ctx, block, other):
+                units |= register.register_units
+    return units
 
 
 def _shared_branch_units(ctx: RegAllocContext, block: Block) -> RegisterUnits:
