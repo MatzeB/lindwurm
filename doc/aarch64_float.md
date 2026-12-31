@@ -40,8 +40,10 @@ argument on the stack in an eight-byte slot.
 A Linux variadic definition saves all eight Q registers when it calls
 `va_start` (doc/aarch64_isel.md, "Integer stack arguments"). The offset
 of the first unnamed V register in `va_list` skips the named ones, so
-the save itself does not depend on the signature. Retrieval with
-`va_arg` is still the integer one.
+the save itself does not depend on the signature. Clang expands `va_arg`
+for Linux in IR, reading these areas with ordinary loads. On Darwin,
+`va_arg` of a double loads its eight-byte slot into D, and of a float
+rounds that double with FCVT, as llc does: C passes a float as a double.
 
 ## Memory
 
@@ -179,8 +181,6 @@ where llc keeps a frame for the i128 conversions.
 - llc calls `sincos` once for a `sin` and a `cos` of the same value.
 - `half` is refused. Neoverse V2 has FP16: H registers, FCVT to and from S
   and D, and its arithmetic in H.
-- The order of the remaining steps: `half`, `va_start` and `va_arg` for
-  floats.
 
 ## NEON float transfers
 

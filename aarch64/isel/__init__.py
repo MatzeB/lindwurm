@@ -382,10 +382,17 @@ def _check_operation(
     if op.name is I_VAArg:
         policy = function.policy
         assert isinstance(policy, AArch64Policy)
-        if not policy.darwin or _bits(op.results[0]) > 64:
+        result = op.results[0]
+        if not policy.darwin or not (
+            is_float_value(result)
+            or (
+                isinstance(g.value_type(result), (IntegerType, PointerType))
+                and _bits(result) <= 64
+            )
+        ):
             typ = g.value_type(op.results[0])
             raise RefusedInputError(
-                f"@{function.name}: unsupported AArch64 va_arg {typ}"
+                f"@{function.name}: unsupported AArch64 va_arg {type_text(typ)}"
             )
         return
     if op.name in (I_Load, I_Store):

@@ -1289,7 +1289,8 @@ An empty area has offset zero and its end pointer stays untouched.
 one on Darwin). The copies share the saved arguments. `va_end` passes
 state through. On Darwin `va_arg` reads the current pointer, advances
 the cursor by eight bytes, then loads the old slot as W or X. Smaller
-integers use a word, as in LLVM's `LowerVAARG`. Linux requires Clang's
+integers use a word, as in LLVM's `LowerVAARG`; a float or double reads
+the slot as D (doc/aarch64_float.md). Linux requires Clang's
 expanded IR for argument retrieval. Forwarding unnamed registers by
 `musttail` is still unsupported (see "Sibling calls").
 
