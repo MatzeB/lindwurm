@@ -232,8 +232,17 @@ def _fold_wide_casts(function: MIFunction) -> None:
         if g.matches(source, I_Load) and len(source.uses) == 1:
             load = g.operation(source)
             props = load.props(LoadProperties)
-            if not _simple(load) or props.extension or props.memory_bits:
+            if (
+                not _simple(load)
+                or props.extension
+                or props.memory_bits
+                or props.elementwise
+            ):
                 continue
+            # A range or nonnull speaks about the old type: per lane on a
+            # vector, about the whole number on an i128. Alias facts and
+            # alignment describe the memory and stay.
+            props = replace(props, range=None, nonnull=False)
             pointer, state = load.operands[0].value, load.operands[1].value
             value, out = build_values(
                 load.block, I_Load, (typ, type_state), (pointer, state), props

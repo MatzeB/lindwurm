@@ -1,0 +1,132 @@
+// RUN: --run-pass=aarch64.isel.check_aarch64_leaf
+// A load the bitcast folds into keeps no range or nonnull of the old type:
+// per lane on a vector, about the whole number on an i128.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @lanes_below_two(ptr)
+declare i1 @whole_below_two(ptr)
+declare i128 @masked(ptr)
+declare i64 @number_to_lanes(ptr)
+declare <2 x i64> @lane_mask(ptr)
+}
+g = import generic
+func @lanes_below_two {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=16, range=(0, 2)] %p, %0
+    %w:llvm<i128> = g.bitcast %v
+    %2:llvm<i128> = g.iconst [64]
+    %h:llvm<i128> = g.lshr %w, %2
+    %t:llvm<i64> = g.trunc %h
+    g.return
+    > ^exit %1, %t
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// func @lanes_below_two {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<i128>, %2:state = g.load [align=16] %p, %0
+//     %3:llvm<i128> = g.iconst [64]
+//     %h:llvm<i128> = g.lshr %1, %3
+//     %t:llvm<i64> = g.trunc %h
+//     g.return
+//     > ^exit %2, %t
+//   ^exit(%4:state, %5:llvm<i64>):
+// }
+// ```
+func @whole_below_two {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=16, range=(0, 2)] %p, %0
+    %w:llvm<i128> = g.bitcast %v
+    %2:llvm<i128> = g.iconst [2]
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %w, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// func @whole_below_two {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<i128>, %2:state = g.load [align=16] %p, %0
+//     %3:llvm<i128> = g.iconst [2]
+//     %c:llvm<i1> = g.icmp [pred=$g.ult] %1, %3
+//     g.return
+//     > ^exit %2, %c
+//   ^exit(%4:state, %5:llvm<i1>):
+// }
+// ```
+func @masked {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=16, range=(0, 2)] %p, %0
+    %w:llvm<i128> = g.bitcast %v
+    %2:llvm<i128> = g.iconst [36893488147419103231]
+    %c:llvm<i128> = g.and %w, %2
+    %3:llvm<i64> = g.trunc %c
+    %4:llvm<i128> = g.iconst [64]
+    %5:llvm<i128> = g.lshr %c, %4
+    %6:llvm<i64> = g.trunc %5
+    g.return
+    > ^exit %1, %3, %6
+  ^exit(%7:state, %8:llvm<i64>, %9:llvm<i64>):
+}
+// ```output
+// func @masked {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<i128>, %2:state = g.load [align=16] %p, %0
+//     %3:llvm<i128> = g.iconst [36893488147419103231]
+//     %c:llvm<i128> = g.and %1, %3
+//     %4:llvm<i64> = g.trunc %c
+//     %5:llvm<i128> = g.iconst [64]
+//     %6:llvm<i128> = g.lshr %c, %5
+//     %7:llvm<i64> = g.trunc %6
+//     g.return
+//     > ^exit %2, %4, %7
+//   ^exit(%8:state, %9:llvm<i64>, %10:llvm<i64>):
+// }
+// ```
+func @number_to_lanes {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i128>, %1:state = g.load [align=16, range=(0, 2)] %p, %0
+    %w:llvm<<2 x i64>> = g.bitcast %v
+    %2:llvm<i64> = g.iconst [0]
+    %a:llvm<i64> = g.extract_element %w, %2
+    %3:llvm<i64> = g.iconst [1]
+    %c:llvm<i64> = g.and %a, %3
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// func @number_to_lanes {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<<2 x i64>>, %2:state = g.load [align=16] %p, %0
+//     %3:llvm<i64> = g.iconst [0]
+//     %a:llvm<i64> = g.extract_element %1, %3
+//     %4:llvm<i64> = g.iconst [1]
+//     %c:llvm<i64> = g.and %a, %4
+//     g.return
+//     > ^exit %2, %c
+//   ^exit(%5:state, %6:llvm<i64>):
+// }
+// ```
+func @lane_mask {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i128>, %1:state = g.load [align=16, range=(18446744073709551616, 18446744073709551700)] %p, %0
+    %w:llvm<<2 x i64>> = g.bitcast %v
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 255, i64 255>"]
+    %c:llvm<<2 x i64>> = g.and %w, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// func @lane_mask {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<<2 x i64>>, %2:state = g.load [align=16] %p, %0
+//     %3:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 255, i64 255>"]
+//     %c:llvm<<2 x i64>> = g.and %1, %3
+//     g.return
+//     > ^exit %2, %c
+//   ^exit(%4:state, %5:llvm<<2 x i64>>):
+// }
+// ```
