@@ -209,6 +209,28 @@ impl Reconciler<'_, '_> {
             .or_else(|| self.source.register.get(&value).copied())
     }
 
+    /// Whether the move into `start` waits on a chain of moves that comes back to the register it
+    /// reads: each move waits on the one that reads its target.
+    fn on_cycle(&self, start: Register) -> bool {
+        let source = self.holder(self.moves[&start].source);
+        let mut register = start;
+        for _ in 0..self.moves.len() {
+            let reader = self
+                .moves
+                .iter()
+                .filter(|(_, t)| self.holder(t.source) == Some(register))
+                .last();
+            let Some((&target, _)) = reader else {
+                return false;
+            };
+            if Some(target) == source {
+                return true;
+            }
+            register = target;
+        }
+        false
+    }
+
     /// Satisfy the destination's stack copy independently of its register.
     ///
     /// A join can inherit both copies from one predecessor even when another has only the
@@ -645,6 +667,23 @@ fn reconcile_edge(
                 );
                 r.moves.insert(target_register, transfer.clone());
             }
+        }
+    }
+
+    // A recipe on a cycle of register moves would go through a scratch register. Recreated after
+    // the moves instead, it breaks the cycle for the same one instruction a copy costs.
+    let recipes: Vec<_> = r
+        .moves
+        .iter()
+        .filter(|(_, t)| {
+            is_rematerializable(r.env.cx, t.source) && !hooks::long_recreation(r.env.cx, t.source)
+        })
+        .map(|(&register, _)| register)
+        .collect();
+    for register in recipes {
+        if r.on_cycle(register) {
+            let transfer = r.moves.remove(&register).expect("a pending move");
+            r.loads.push((transfer, register));
         }
     }
 
