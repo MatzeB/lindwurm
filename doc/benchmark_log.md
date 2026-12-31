@@ -49,6 +49,25 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — Room for calls at loop entries, timed
+
+Main `4ee0afd2c`, before `827fcc289` (room at a loop entry for the values
+crossing the loop's calls), against main `d0d74cc0d`, `-march=haswell
+-mtune=znver4`; bench.py with both configurations interleaved run by
+run, 4 code offsets x 5 repeats. Cycles main/before, plain / PGO+ThinLTO,
+with DynamoRIO's executed instructions:
+
+- five11: 0.99 / 0.98 (1.71G -> 1.67G); Ir -0.92% / -0.85%.
+- Shootout-C++/lists: 1.00 / 1.02 (4.82G -> 4.92G, ±2% on both sides);
+  Ir -0.41% / -0.41%. The hot loops of `main` differ only in registers
+  and three copies fewer per iteration, loads and stores the same, so the
+  PGO 1.02 is placement.
+- Shootout/lists 1.00 / 1.00 (Ir 0 / -0.09%); sqlite3 1.00 / 1.00
+  (Ir +0.10% / -0.004%).
+- lists1 (3000000) and lpbench are untimed in the catalog; by hand, 10
+  interleaved perf stat runs each, their runs of 0.3 to 0.5 s spread by 5
+  to 13%: says nothing.
+
 ## 2026-12-31 — Leads closed without a change: rare-edge hoists, reloads after stores, tail-jump restores
 
 - Edge moves hoisted onto a rarely taken edge (main `9ea12b2cb`,
