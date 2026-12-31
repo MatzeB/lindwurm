@@ -128,7 +128,7 @@ class _Numbering:
     changed: bool = False
 
 
-def _units(value: Value) -> int:
+def register_units_of(value: Value) -> int:
     """How many register units `value`'s registers have, 0 for none."""
     constraint = value.type
     if isinstance(constraint, FixedRegisterResult):
@@ -395,7 +395,7 @@ def _candidates(
             if widths.setdefault(slot, transfer.bits) != transfer.bits:
                 mixed.add(slot)
             if not isinstance(transfer, SlotConstant):
-                size = _units(
+                size = register_units_of(
                     operation.operands[transfer.operand].value
                     if isinstance(transfer, SlotStore)
                     else operation.results[transfer.result]

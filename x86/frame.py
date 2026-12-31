@@ -438,7 +438,7 @@ def _unsaved_returns(
     return total
 
 
-def _references(function: MIFunction) -> References:
+def stack_references(function: MIFunction) -> References:
     """What each symbolic stack address does to its object."""
     references: list[tuple[Operation, StackObject, Reference]] = []
     for operation, _, properties in stack_addresses(function):
@@ -685,7 +685,7 @@ def _colors(
 ) -> dict[StackObject, StackColor]:
     """The colors whose members share an offset; pushed slots take none."""
     return stack_colors(
-        function, stack_objects, excluded, _references(function), stack_coloring
+        function, stack_objects, excluded, stack_references(function), stack_coloring
     )
 
 
@@ -758,7 +758,7 @@ def _offsets(
         density_order(
             units,
             colors,
-            _references(function),
+            stack_references(function),
             analysis.get_analysis(analyses.frequencies),
             policy.has_frame_pointer,
         )

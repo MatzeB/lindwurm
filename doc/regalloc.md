@@ -2115,6 +2115,39 @@ accepts the slot's later reads (doc/regalloc_check.md, "Equal block
 arguments"). Such arguments are better made one before allocation, which
 saves the allocator the second home.
 
+## Dead stores into a slot
+
+Deferred spill placement fills a slot before every point that needs it
+(an eviction point, an edge that displaced the value at a boundary), and
+edge reconciliation stores for its own moves. Each of those decides for one
+value at a time, so none of them sees whether the slot is read again
+before the next store into it: a loop argument that one inner loop's entry
+turns out is recorded as displaced on every edge where it was in its
+register then, also on the edge that leads straight back to the header,
+where the next round's value is stored again before anything reads it.
+Placed value by value, the stores that make such a store dead are the
+same value's own later stores, which do not exist yet when it is placed.
+
+`remove_dead_slot_stores()` (`regalloc/dead_slot_stores.py`) therefore
+runs after the walk, on the allocated MIR, right after
+`remove_filled_stores()`: liveness of the allocator's slots, one bit per
+slot, backwards over the CFG. Every access the target lists for frame
+layout (`RegAllocContext.stack_references`, the list slot sharing already
+relies on) reads the slot, a folded memory form or the read a trap keeps in
+its metadata included, unless the value flow classification calls it a
+store into that slot; a store writes all of it. The edges are the CFG's:
+landing pads, asm goto targets and the abnormal edges of returns-twice
+calls are successors like any other. A store after which its slot is dead
+goes, whichever step placed it. Slots whose address is taken, whose
+lifetime is marked, or that are accessed at different widths or register
+sizes are left alone, as a narrower store would not write what a wider
+read sees.
+
+The order matters where a store at the definition and a repeated one in a
+loop both stand: `remove_filled_stores()` removes the repeated one first,
+and the one at the definition is live then; the other way round, the store
+at the definition would be dead and go, and the loop would keep its store.
+
 ## Printing the analyses
 
 `cg_test.py --print-analysis=NAME` prints what the allocator's analyses say

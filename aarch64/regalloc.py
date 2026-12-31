@@ -40,6 +40,7 @@ from regalloc.liveness import LivenessInfo, compute_liveness
 from regalloc.regalloc import allocate_registers
 
 from .calls import uses_fp
+from .frame import stack_references
 from .gen import instructions as i
 from .gen import registers as r
 from .inline_asm import AsmProperties
@@ -361,6 +362,7 @@ def aarch64_allocate_registers(
         make_copy=_copy,
         copy_register_class=_copy_class,
         classify=_transfer,
+        stack_references=stack_references,
         can_commute=lambda _: (),
         make_spill_slot=slots.slot if slots else make_spill_slot,
         spill=slots.store if slots else spill,

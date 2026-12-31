@@ -260,7 +260,7 @@ def _spill_accesses(function: MIFunction, saved: set[StackObject]) -> list[Stack
     return accesses
 
 
-def _references(function: MIFunction) -> References:
+def stack_references(function: MIFunction) -> References:
     """What each stack pseudo does to its slot (regalloc/frame_layout.py).
     An address is no access: the lifetime proof covers the accesses through
     it, which state orders between the markers."""
@@ -299,7 +299,7 @@ def _place_locals(
         and slot.incoming_offset is None
         and slot.outgoing_offset is None
     ]
-    references = _references(function)
+    references = stack_references(function)
     # Do not color protected arrays into the ordinary locals or fill
     # alignment holes below them with a larger protection class.
     protected = [s for s in function.stack_objects if s.protected_array or s.protector]

@@ -1,0 +1,139 @@
+// Stores into a spill slot that nothing reads before the next store go
+// (regalloc/dead_slot_stores.py). The index and the mask cross the inner
+// loop's call in their slots; on the round that skips the inner loop the
+// next round's stores come before any reload, so that edge stores nothing.
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @visit(ptr, i32)
+declare void @rounds(ptr, i64, ptr, i64, i64)
+}
+g = import generic
+func @rounds {
+  ^entry(%0:state, %table:llvm<ptr>, %row:llvm<i64>, %lists:llvm<ptr>, %pick:llvm<i64>, %limit:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [112]
+    %3:llvm<i64> = g.iconst [24]
+    %visit:llvm<ptr> = g.global [@visit]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [63]
+    g.br
+    > ^header %0, %1, %1
+  ^header(%6:state, %index:llvm<i64>, %mask:llvm<i64>):
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %mask, %1
+    %bit:llvm<i64> = g.shl %4, %index
+    g.br [probabilities=(0x30000000, 0x50000000)] %clear
+    > ^latch %6, %1
+    > ^inner.preheader %6
+  ^inner.preheader(%7:state):
+    g.br
+    > ^inner %7, %1
+  ^inner(%8:state, %n:llvm<i64>):
+    %gep.prep.2:llvm<i64> = g.mul %row, %2
+    %entryp:llvm<ptr> = g.ptr_add %table, %gep.prep.2
+    %e:llvm<ptr>, %9:state = g.load [align=8] %entryp, %8
+    %gep.prep.0:llvm<i64> = g.mul %pick, %3
+    %listp:llvm<ptr> = g.ptr_add %lists, %gep.prep.0
+    %l:llvm<ptr>, %10:state = g.load [align=8] %listp, %8
+    %v:llvm<i32>, %11:state = g.load [align=4] %l, %8
+    %12:state = g.state_join %9:state, %10:state, %11:state
+    %13:state = g.call [function_type=llvm<"void (ptr, i32)">] %visit, %e, %v, %12
+    %n.next:llvm<i64> = g.add %n, %4
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %n.next, %limit
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^inner %13, %n.next
+    > ^inner.loopexit %13
+  ^inner.loopexit(%14:state):
+    g.br
+    > ^latch %14, %bit
+  ^latch(%15:state, %mask.next:llvm<i64>):
+    %index.next:llvm<i64> = g.or %index, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %index.next, %5
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^header %15, %index.next, %mask.next
+    > ^exit %15
+  ^exit(%16:state):
+    g.return
+    > ^abi_exit %16
+  ^abi_exit(%17:state):
+}
+// ```output
+// rounds:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 64
+// 	imulq	$112, %rsi, %rbx
+// 	leaq	(%rcx,%rcx,2), %r14
+// 	xorl	%r15d, %r15d
+// 	xorl	%eax, %eax
+// 	movq	%rdi, %r12
+// 	movq	%rdx, %r13
+// 	movq	%r8, %rbp
+// 	.p2align	4
+// .LBB0_1:
+// 	testq	%rax, %rax
+// 	je	.LBB0_6
+// 	movq	%r15, (%rsp)
+// 	xorl	%r15d, %r15d
+// 	.p2align	4
+// .LBB0_3:
+// 	movq	(%r13,%r14,8), %rax
+// 	movl	(%rax), %esi
+// 	movq	(%r12,%rbx), %rdi
+// 	callq	visit@PLT
+// 	incq	%r15
+// 	cmpq	%rbp, %r15
+// 	jb	.LBB0_3
+// 	movq	(%rsp), %rcx
+// 	movl	$1, %eax
+// 	shlq	%cl, %rax
+// 	movq	%rcx, %r15
+// 	orq	$1, %r15
+// 	cmpq	$63, %r15
+// 	jb	.LBB0_1
+// 	jmp	.LBB0_7
+// 	.p2align	4
+// .LBB0_6:
+// 	movq	%r15, %rcx
+// 	xorl	%eax, %eax
+// 	movq	%rcx, %r15
+// 	orq	$1, %r15
+// 	cmpq	$63, %r15
+// 	jb	.LBB0_1
+// .LBB0_7:
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

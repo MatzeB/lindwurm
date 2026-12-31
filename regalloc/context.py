@@ -38,6 +38,7 @@ from ir.ir import (
 )
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import (
+    MIFunction,
     get_value_name,
 )
 from mir.mioperation import (
@@ -66,6 +67,7 @@ from .flow import (
     FlowCursor,
     FlowInfo,
 )
+from .frame_layout import References
 from .liveness import (
     LivenessInfo,
     LiveValues,
@@ -439,6 +441,10 @@ class RegAllocContext:
     classify: Callable[[Operation], ValueTransfer | None] = field(
         default=lambda _: None
     )
+    # Every access to a stack object in program order, as frame layout takes
+    # them (regalloc/frame_layout.py); None where the target lists none, and
+    # stores into a slot nothing reads afterwards then stay.
+    stack_references: Callable[[MIFunction], References] | None = None
     # Registers a non-destructive copy of this value may use; None prohibits
     # preservation. In particular, a fixed incoming register is not its class.
     copy_register_class: Callable[[Value], RegisterClass | None] = field(

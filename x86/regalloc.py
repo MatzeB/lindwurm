@@ -27,6 +27,7 @@ from passes.run import managed_pass
 from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
 from regalloc.context import NoRegisterError, RegAllocContext
+from regalloc.frame_layout import Reference, References
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import allocate_registers
 
@@ -40,6 +41,7 @@ from .evex import (
     wider_result,
 )
 from .extension_analysis import KnownExtensions, x86_extension_rule
+from .frame import stack_references
 from .gen import registers
 from .gen.features import X86Feature
 from .gen.instructions import I_LEA64r, I_MOV64ri, I_MOV64rm
@@ -85,7 +87,7 @@ from .mutate import (
 )
 from .operands import MemorySourceProperties, RelocationType
 from .policy import X86Policy, function_policy
-from .trap import KEEPING, fold_trap, trap_operands
+from .trap import KEEPING, TrapProperties, fold_trap, trap_operands
 from .vex import use_vex_moves
 
 RESERVED = (
@@ -101,6 +103,24 @@ RESERVED = (
 # copied or spilled, so the scheduler keeps intervening clobbers outside each
 # live range.
 UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
+
+
+def _slot_references(function: MIFunction) -> References:
+    """Frame layout's references, and the slots read by the traps that keep
+    the caller's values (x86/trap.py), which frame layout has from stack
+    contents reconstruction instead. A trap ends its block, so its reads come
+    last among the block's, as the allocator takes them."""
+    references = list(stack_references(function))
+    for block in function.blocks:
+        if not block.operations:
+            continue
+        terminator = block.terminator()
+        if terminator.name in KEEPING:
+            references.extend(
+                (terminator, slot, Reference.ACCESS)
+                for slot in terminator.props(TrapProperties).slots
+            )
+    return references
 
 
 def _copy_cheaper(value: Value) -> bool:
@@ -451,6 +471,7 @@ def x86_allocate_registers(
         swap=moves.swap,
         stand_in_type=moves.stand_in_type,
         classify=classify_transfer,
+        stack_references=_slot_references,
         copy_register_class=copy_register_class,
         copy_cheaper=_copy_cheaper,
         wider_result=partial(wider_result, forms=forms),

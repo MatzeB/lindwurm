@@ -1,0 +1,90 @@
+// Stores into a spill slot that nothing reads before the next store go
+// (regalloc/dead_slot_stores.py). A trap that keeps the caller's values
+// reads the slots of the callee-saved registers in its metadata: that read
+// keeps the store on the path into it.
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@sink = external global ptr
+declare i32 @report(ptr, ptr)
+declare i64 @next_code()
+declare void @describe(i64, ptr, i64)
+declare void @quit(i32) noreturn nounwind
+declare void @fail(ptr) noreturn nounwind uwtable "target-cpu"="haswell" "tune-cpu"="znver4"
+}
+g = import generic
+func @fail {
+  attributes nounwind uwtable "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %message:llvm<ptr>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %stream:llvm<ptr>, %1:state = g.load %sink, %0
+    %report:llvm<ptr> = g.global [@report]
+    %r0:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %report, %stream, %message, %1
+    %next_code:llvm<ptr> = g.global [@next_code]
+    %code:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 ()">] %next_code, %2
+    %4:llvm<i64> = g.iconst [0]
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %code, %4
+    %describe:llvm<ptr> = g.global [@describe]
+    %5:llvm<i32> = g.iconst [1]
+    %buffer:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[256 x i8]>] %5
+    %6:llvm<i64> = g.iconst [256]
+    %quit:llvm<ptr> = g.global [@quit]
+    %7:llvm<i32> = g.iconst [126]
+    g.br [probabilities=(0x40000000, 0x40000000)] %none
+    > ^exit %3
+    > ^loop.preheader %3
+  ^loop.preheader(%8:state):
+    g.br
+    > ^loop %8, %code
+  ^loop(%9:state, %c:llvm<i64>):
+    %10:state = g.call [function_type=llvm<"void (i64, ptr, i64)">] %describe, %c, %buffer, %6, %9
+    %s:llvm<ptr>, %11:state = g.load %sink, %10
+    %r1:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (ptr, ptr)">] %report, %s, %buffer, %11
+    %next:llvm<i64>, %13:state = g.call [function_type=llvm<"i64 ()">] %next_code, %12
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %4
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %done
+    > ^loop.loopexit %13
+    > ^loop %13, %next
+  ^loop.loopexit(%14:state):
+    g.br
+    > ^exit %14
+  ^exit(%15:state):
+    %16:state = g.call [function_type=llvm<"void (i32)">] %quit, %7, %15
+    g.unreachable %16
+  ^abi_exit(%17:state):
+}
+// ```output
+// fail:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$256, %rsp
+// 	.cfi_def_cfa_offset 272
+// 	movq	sink@GOTPCREL(%rip), %rbx
+// 	movq	%rdi, %rax
+// 	movq	(%rbx), %rdi
+// 	movq	%rax, %rsi
+// 	callq	report@PLT
+// 	callq	next_code@PLT
+// 	movq	%rax, %rdi
+// 	testq	%rax, %rax
+// 	je	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%rsp, %rsi
+// 	movl	$256, %edx
+// 	callq	describe@PLT
+// 	movq	(%rbx), %rdi
+// 	movq	%rsp, %rsi
+// 	callq	report@PLT
+// 	callq	next_code@PLT
+// 	movq	%rax, %rdi
+// 	testq	%rax, %rax
+// 	jne	.LBB0_1
+// .LBB0_2:
+// 	movl	$126, %edi
+// 	callq	quit@PLT
+// 	.cfi_endproc
+// ```

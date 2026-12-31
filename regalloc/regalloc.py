@@ -25,8 +25,8 @@ Its order: carrying loop invariants, then the flow summaries, the loop
 costs, the call reloads and slot coalescing, which uses liveness from
 before allocation; the walk; `_keep_unused_loop_values_in_memory()`, edge
 reconciliation and deferred spill placement, in that order; then the
-boundary parameters, `remove_filled_stores()` before
-`_fold_allocated_reloads()`, and dead code before
+boundary parameters, `remove_filled_stores()`, then
+`remove_dead_slot_stores()`, before `_fold_allocated_reloads()`, and dead code before
 `_fold_allocated_constants()`."""
 
 from __future__ import annotations
@@ -97,6 +97,7 @@ from .costs import (
     _edge_weight,
     _prepare_loop_costs,
 )
+from .dead_slot_stores import remove_dead_slot_stores
 from .deferred_spills import _emit_deferred_spills, _snapshot
 from .entry import _check_demoted_arguments, _entry_state, _is_temporary
 from .filled_stores import remove_filled_stores
@@ -658,7 +659,15 @@ def allocate_registers(
     _simplify_boundary_parameters(ctx)
     # Before the folds: a restore read once more than by the store that goes
     # may fold into that reader.
-    remove_filled_stores(function, set(ctx.spill_infos.values()), ctx.classify)
+    slots = set(ctx.spill_infos.values())
+    remove_filled_stores(function, slots, ctx.classify)
+    # After the stores that repeat what the slot holds: a store at the
+    # definition that one of those repeated becomes live then, and the
+    # repeated one goes rather than it.
+    if slots and ctx.stack_references is not None:
+        remove_dead_slot_stores(
+            function, slots, ctx.classify, ctx.stack_references(function)
+        )
     _fold_allocated_reloads(ctx, function)
     # Allocation leaves values nobody reads: a preservation chain a later
     # spill made unnecessary, a definition every use of which got its own
