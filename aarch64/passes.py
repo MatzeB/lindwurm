@@ -14,6 +14,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.aggregates import split_aggregates
+from isel.byte_combine import combine_byte_accesses
 from isel.calls import callee_name
 from isel.cse import cse_constants
 from isel.divisibility import R_DIVISIBILITY_TEST
@@ -783,6 +784,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda _: (_WIDE_INTEGERS,),
             phase=GenericPhase.WIDE_INTEGERS_LOWERED,
         ),
+        Stage(combine_byte_accesses, StageContext.mir, lambda _: (8,)),
         Stage(plan_aarch64_abi, StageContext.mir, role=StageRole.PLAN_ABI),
         Stage(
             legalize_scalar_types,

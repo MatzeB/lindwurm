@@ -580,6 +580,11 @@ a cast that kept only the low 32 bits without writing W.
 Expand `llvm.load.relative` with the shared rule. Load a signed 32-bit
 displacement at the indexed address and add it to the original base.
 
+Before scalar legalization, use the shared byte combiner on exact runs
+of up to eight bytes. It recognizes both byte orders for integer loads
+and stores. A reversed run uses REV16, REV W or REV X. Ordered and
+volatile accesses stay separate.
+
 Use the generic GEP rewrite to expose byte offsets. A displacement is
 unsigned in units of the access size when it fits twelve bits, otherwise
 signed in bytes when it fits nine. Larger constants need a separate add.

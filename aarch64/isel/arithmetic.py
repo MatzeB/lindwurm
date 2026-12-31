@@ -682,7 +682,14 @@ def _builtin(ctx: Context, op: Operation) -> Value | Forward:
         if kind == "cttz":
             arg = _instruction(ctx, I_RBITWr if word else I_RBITXr, arg)
         return _instruction(ctx, I_CLZWr if word else I_CLZXr, arg)
-    if kind == "bswap":
+    return _reverse(ctx, arg, kind == "bswap")
+
+
+def _reverse(ctx: Context, arg: Value, bytes_only: bool) -> Value:
+    width = _width(arg)
+    bits = _bits(arg)
+    word = width == 32
+    if bytes_only:
         if bits == 16:
             return _instruction(ctx, I_REV16Wr, arg)
         name = I_REVWr if word else I_REVXr

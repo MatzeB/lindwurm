@@ -1,0 +1,90 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @network(ptr, i32)
+declare i16 @load_pair(ptr)
+declare void @ordered(ptr, i16)
+}
+g = import generic
+func @network {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [24]
+    %s:llvm<i32> = g.lshr %x, %1
+    %a:llvm<i8> = g.trunc %s
+    %2:state = g.store %a, %p, %0
+    %3:llvm<i32> = g.iconst [16]
+    %t:llvm<i32> = g.lshr %x, %3
+    %b:llvm<i8> = g.trunc %t
+    %4:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store %b, %q, %2
+    %6:llvm<i32> = g.iconst [8]
+    %u:llvm<i32> = g.lshr %x, %6
+    %c:llvm<i8> = g.trunc %u
+    %7:llvm<i64> = g.iconst [2]
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
+    %8:state = g.store %c, %r, %5
+    %d:llvm<i8> = g.trunc %x
+    %9:llvm<i64> = g.iconst [3]
+    %end:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %9
+    %10:state = g.store %d, %end, %8
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// network:
+// 	.cfi_startproc
+// 	rev	w1, w1
+// 	str	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_pair {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %hi:llvm<i8>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %lo:llvm<i8>, %3:state = g.load %q, %0
+    %4:state = g.state_join %1:state, %3:state
+    %a:llvm<i16> = g.zext %hi
+    %5:llvm<i16> = g.iconst [8]
+    %c:llvm<i16> = g.shl %a, %5
+    %b:llvm<i16> = g.zext %lo
+    %v:llvm<i16> = g.or %c, %b
+    g.return
+    > ^exit %4, %v
+  ^exit(%6:state, %7:llvm<i16>):
+}
+// ```output
+// load_pair:
+// 	.cfi_startproc
+// 	ldrh	w0, [x0]
+// 	rev16	w0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ordered {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i16>):
+    %1:llvm<i16> = g.iconst [8]
+    %h:llvm<i16> = g.lshr %x, %1
+    %a:llvm<i8> = g.trunc %h
+    %2:state = g.store [volatile=true] %a, %p, %0
+    %b:llvm<i8> = g.trunc %x
+    %3:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store %b, %q, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ordered:
+// 	.cfi_startproc
+// 	ubfm	w2, w1, #8, #15
+// 	strb	w2, [x0]
+// 	strb	w1, [x0, #1]
+// 	ret
+// 	.cfi_endproc
+// ```

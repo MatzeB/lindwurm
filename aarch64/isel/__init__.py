@@ -40,6 +40,7 @@ from isel.generic_ops import (
     I_AtomicRMW,
     I_BitCast,
     I_Br,
+    I_BSwap,
     I_BuiltinCall,
     I_Call,
     I_Constant,
@@ -158,6 +159,7 @@ from .arithmetic import (
     _global,
     _is_block_address,
     _multiply,
+    _reverse,
     _select_link,
     _shift,
 )
@@ -270,6 +272,7 @@ def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
 
 _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_BuiltinCall: _builtin,
+    I_BSwap: lambda ctx, op: _reverse(ctx, op.operands[0].value, True),
     I_Alloca: _alloca,
     I_ICmp: _boolean,
     I_FCmp: _boolean,
