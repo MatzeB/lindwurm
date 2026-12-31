@@ -1004,6 +1004,8 @@ pub struct WideIntegerPolicy {
     pub carry_operations: bool,
     /// The target can select the high half of a signed limb product.
     pub signed_high: bool,
+    /// Split program block arguments for targets that cannot select wide values on edges.
+    pub limb_arguments: bool,
 }
 
 fn sign_copy<X>(cx: &RewriteContext<'_, X>, high: ValueId, low: ValueId) -> bool {
@@ -2084,12 +2086,33 @@ pub fn lower_wide_integers<X>(
     // The operations are expanded in their definition order: the limbs come out in the order
     // in which the wide operations are visited.
     crate::mir::definition_order::sort_into_definition_order(cx.context, cx.function);
-    let operations: Vec<OperationId> = cx
-        .blocks()
-        .into_iter()
-        .flat_map(|b| cx.context.block(b).operations().to_vec())
-        .collect();
-    let wide: Vec<OperationId> = operations
+    let mut arguments = Vec::new();
+    let mut operations = Vec::new();
+    for block in cx.blocks() {
+        operations.extend_from_slice(cx.context.block(block).operations());
+        if policy.limb_arguments {
+            for argument in cx.context.block(block).arguments().to_vec() {
+                if let Some(bits) = wide_bits(cx, argument)
+                    && super::aggregates::program_argument(cx.context, cx.function, block, argument)
+                {
+                    arguments.push((argument, limb_arguments(cx, block, argument, bits)));
+                }
+            }
+        }
+    }
+    // Include the new joins even if no original operation used a wide integer.
+    let with_joins;
+    let candidates = if arguments.is_empty() {
+        &operations
+    } else {
+        with_joins = cx
+            .blocks()
+            .into_iter()
+            .flat_map(|b| cx.context.block(b).operations().iter().copied())
+            .collect::<Vec<_>>();
+        &with_joins
+    };
+    let wide: Vec<OperationId> = candidates
         .iter()
         .copied()
         .filter(|&op| {
@@ -2110,6 +2133,9 @@ pub fn lower_wide_integers<X>(
         if cx.context.is_live(operation) {
             rewrite(cx, operation, policy, parallel_loads)?;
         }
+    }
+    for (argument, limbs) in arguments {
+        feed_limbs(cx, argument, &limbs)?;
     }
     // A producer need not precede its consumer in unscheduled MIR. Resolve extractions after
     // every producer has acquired its explicit pair.
@@ -2140,6 +2166,52 @@ pub fn lower_wide_integers<X>(
     // removal ran before.
     crate::isel::unread_loads::remove_unread_loads(cx.context, cx.function);
     Ok(true)
+}
+
+/// Replace readers with a join before connecting any edges, including back edges.
+fn limb_arguments<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: crate::ir::BlockId,
+    argument: ValueId,
+    bits: u32,
+) -> Vec<ValueId> {
+    let words: Vec<_> = (0..limbs(bits))
+        .map(|_| cx.context.add_argument(block, Type::Llvm(I64.mir_text())))
+        .collect();
+    let joined = cx.build_value(
+        block,
+        GenericOp::JoinIntegers,
+        &LlvmType::Integer(bits),
+        &words,
+        Plain,
+    );
+    cx.context.replace_uses_with(argument, Some(joined));
+    words
+}
+
+/// Pass zero-padded limbs in argument order, then remove the original argument.
+fn feed_limbs<X>(cx: &mut RewriteContext<'_, X>, argument: ValueId, words: &[ValueId]) -> R<()> {
+    let ValueProducer::Block(block) = cx.context.value(argument).owner else {
+        panic!("a block argument")
+    };
+    for edge in cx.context.block(block).incoming().to_vec() {
+        let source = cx.context.edge(edge).source;
+        let value = super::aggregates::passed(cx.context, edge, argument);
+        let anchor = cx.context.block(source).terminator().expect("edge source");
+        let passed = parts(cx, anchor, value)?;
+        assert_eq!(words.len(), passed.len());
+        for (&word, value) in words.iter().zip(passed) {
+            let operand = cx
+                .context
+                .add_operand(OperandOwner::Edge(edge), Some(value));
+            assert_eq!(
+                cx.context.operand(operand).number(),
+                cx.context.value(word).number()
+            );
+        }
+    }
+    cx.context.remove_block_argument(argument);
+    Ok(())
 }
 
 /// Remove the pure operations the pass made that nothing reads: limb constants that folding or
@@ -2371,4 +2443,108 @@ pub(crate) fn wide_computation(c: &crate::mir::Context, operation: OperationId) 
             matches!(&c.value(v).ty, Type::Llvm(text) if text.starts_with('i')
                 && matches!(LlvmType::from_mir_text(text), LlvmType::Integer(bits) if bits > 64))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lower(body: &str) -> crate::mir::Module {
+        let mut module = crate::mir_parse::parse_file(format!(
+            r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @f {{
+  ^entry(%s:state, %a:llvm<i128>, %b:llvm<i128>, %c:llvm<i1>):
+{body}
+}}"#
+        ))
+        .unwrap();
+        let mut cx = RewriteContext::new(
+            &mut module.contexts[0],
+            &module.functions[0],
+            &mut module.data,
+            (),
+        );
+        assert!(
+            lower_wide_integers(
+                &mut cx,
+                WideIntegerPolicy {
+                    limb_arguments: true,
+                    ..Default::default()
+                },
+                true
+            )
+            .unwrap()
+        );
+        module
+    }
+
+    #[test]
+    fn back_edge_swaps_both_pairs_of_limbs() {
+        let module = lower(
+            "    g.br
+    > ^loop %s, %a, %b
+  ^loop(%t:state, %p:llvm<i128>, %q:llvm<i128>):
+    g.br %c
+    > ^loop %t, %q, %p
+    > ^done %t
+  ^done(%d:state):
+    g.return
+    > ^exit %d, %p
+  ^exit(%e:state, %r:llvm<i128>):",
+        );
+        let cx = &module.contexts[0];
+        let block = cx.block(module.functions[0].blocks(cx)[1]);
+        let &[s, lo, hi, other_lo, other_hi] = block.arguments() else {
+            panic!("two limb pairs")
+        };
+        let edge = cx.edge(block.incoming()[1]);
+        let passed: Vec<_> = edge
+            .operands()
+            .iter()
+            .map(|&o| matchers::operand_value(cx, o))
+            .collect();
+        assert_eq!(passed, [s, other_lo, other_hi, lo, hi]);
+    }
+
+    #[test]
+    fn a_wide_phi_alone_or_unread_still_gets_limbs() {
+        for (returned, exit) in [(", %p", ", %r:llvm<i128>"), ("", "")] {
+            let module = lower(&format!(
+                "    g.br %c
+    > ^join %s, %a
+    > ^join %s, %b
+  ^join(%t:state, %p:llvm<i128>):
+    g.return
+    > ^exit %t{returned}
+  ^exit(%e:state{exit}):"
+            ));
+            let cx = &module.contexts[0];
+            let function = &module.functions[0];
+            let block = cx.block(function.blocks(cx)[1]);
+            // The final dead-code walk drops both limbs of an unread phi.
+            let arity = if returned.is_empty() { 1 } else { 3 };
+            assert_eq!(block.arguments().len(), arity);
+            for &edge in block.incoming() {
+                assert_eq!(cx.edge(edge).operands().len(), arity);
+            }
+            for &word in &block.arguments()[1..] {
+                assert_eq!(cx.value(word).ty, Type::Llvm(I64.mir_text()));
+            }
+            assert_eq!(
+                block
+                    .operations()
+                    .iter()
+                    .filter(|&&op| cx.opcode(op) == GenericOp::JoinIntegers.id())
+                    .count(),
+                usize::from(!returned.is_empty())
+            );
+            assert_eq!(cx.block(function.entry(cx).unwrap()).arguments().len(), 4);
+            assert_eq!(
+                cx.block(function.exit(cx).unwrap()).arguments().len(),
+                1 + usize::from(!returned.is_empty())
+            );
+        }
+    }
 }

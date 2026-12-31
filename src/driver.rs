@@ -1984,6 +1984,7 @@ fn run_stage(
                 crate::isel::wide_integers::WideIntegerPolicy {
                     carry_operations: true,
                     signed_high: false,
+                    limb_arguments: false,
                 },
                 true,
             )

@@ -561,23 +561,35 @@ impl Splitter<'_, '_> {
     }
 }
 
-fn passed(context: &crate::mir::Context, edge: crate::ir::EdgeId, argument: ValueId) -> ValueId {
+pub(super) fn passed(
+    context: &crate::mir::Context,
+    edge: crate::ir::EdgeId,
+    argument: ValueId,
+) -> ValueId {
     let number = context.value(argument).number();
     let operand = context.edge(edge).operands()[number];
     matchers::operand_value(context, operand)
 }
 
-/// Whether a block argument is the program's to split: not one that the function's callers, its
-/// returns, the unwinder or a second return set.
 pub(crate) fn splits_argument(
     context: &crate::mir::Context,
     function: &crate::mir::MIFunction,
     block: BlockId,
     argument: ValueId,
 ) -> bool {
+    is_aggregate(context, argument) && program_argument(context, function, block, argument)
+}
+
+/// Whether a block argument is the program's to split: not one that the function's callers, its
+/// returns, the unwinder or a second return set.
+pub(super) fn program_argument(
+    context: &crate::mir::Context,
+    function: &crate::mir::MIFunction,
+    block: BlockId,
+    argument: ValueId,
+) -> bool {
     let properties = &context.block(block).properties;
-    is_aggregate(context, argument)
-        && Some(block) != function.entry(context)
+    Some(block) != function.entry(context)
         && Some(block) != function.exit(context)
         && !properties.landing_pad
         && !properties.abnormal_entry
