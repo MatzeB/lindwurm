@@ -745,6 +745,12 @@ def _entry_state(
                     ctx, block, argument, register, next_uses.lookahead(argument)
                 )
             )
+            or (
+                not loop_entry
+                and carried is None
+                and "join-skips-memory" not in ctx.experiments
+                and _memory_cheaper(ctx, block, argument)
+            )
         ):
             _demote_argument(ctx, block, argument)
             # Every predecessor stores into the slot on its way here, so the
@@ -800,6 +806,50 @@ def _join_keeps_slot(ctx: RegAllocContext, block: Block, argument: Value) -> boo
         return False
     need, downstream = _slot_needed_after(ctx, block, argument, leader)
     return unfilled + downstream < need
+
+
+def _memory_cheaper(ctx: RegAllocContext, block: Block, argument: Value) -> bool:
+    """Whether an ordinary join argument costs less in memory than in a
+    register: in a register, every edge that brings it only in its slot
+    reloads it; in memory, every edge that does not bring it there stores
+    it, and every read loads it, as often as the reading block runs. A
+    single edge with a register should not decide for a join whose other
+    edges have the value spilled and whose read is rare (xz's
+    lzma_decode)."""
+    leader = ctx.spill_leader.get(argument, argument)
+    reloads = stores = 0.0
+    # Static counts as well: a value read in several places reloads at each,
+    # which frequencies near zero or tied cannot tell from one edge reload.
+    reloading = storing = 0
+    for edge in block.ins:
+        if edge.source not in ctx.allocated_blocks:
+            return False
+        incoming = _origin(ctx, edge.operands[argument.number].value)
+        if is_arbitrary(incoming) or _is_rematerializable(incoming):
+            continue
+        weight = _edge_weight(ctx, edge)
+        exit_state = ctx.exit_states[edge.source]
+        in_slot = (
+            incoming in exit_state.in_memory
+            and ctx.spill_leader.get(incoming, incoming) is leader
+        )
+        if in_slot:
+            if exit_state.register.get(incoming) is None:
+                reloads += weight
+                reloading += 1
+        else:
+            # A value in neither register nor slot is loaded either way.
+            stores += _store_weight(edge, weight)
+            storing += 1
+    if reloads <= stores or reloading < storing + len(argument.uses):
+        return False
+    reads = 0.0
+    for use in argument.uses:
+        if isinstance(use, OpOperand):
+            reads += _weight(ctx, use.owner.block)
+        elif isinstance(use, BlockEdgeOperand):
+            reads += _edge_weight(ctx, use.owner)
+    return reloads > stores + reads
 
 
 def _store_weight(edge: BlockEdge, weight: float) -> float:

@@ -134,6 +134,10 @@ from .loop_invariants import CarriedValue
 #   of an ordinary join that takes any free register takes the first free
 #   one, also where a later argument of the join arrives in it, rather than
 #   leaving those to them (_awaited_units()).
+# - join-skips-memory: an argument of an ordinary join takes a register
+#   wherever one is free, also where the edges that bring it only in its
+#   slot would each reload it, rather than staying in memory where that
+#   costs less (_memory_cheaper()).
 # - keep-addresses: the address of a symbol, which a target's
 #   `long_recreation` hook names, keeps a register that calls leave rather
 #   than being recreated after each call.
@@ -158,6 +162,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "keep-addresses",
         "entry-takes-clobbered",
         "join-takes-arrivals",
+        "join-skips-memory",
     }
 )
 

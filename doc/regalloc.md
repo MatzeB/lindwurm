@@ -229,8 +229,16 @@ registers elsewhere, could take that value's register by register
 order: the later argument, which brought it on every edge, then needs a
 fresh register and a copy on each of them, and the loop around it a copy
 on its back edge as well. A value held only in memory on every predecessor
-stays in memory until an instruction needs it. An argument fed only
-rematerializable values, such as the constants of a phi that placement
+stays in memory until an instruction needs it. So does one that some edges
+bring in a register, where the edges that bring it only in its slot would
+reload it more often than its reads run plus the stores of the edges that
+do not bring it there (`_memory_cheaper()`): a join of many edges, most
+of which spilled the value, read in a cold block. It must also need no
+more loads and stores in the code than it saves. Where frequencies tie
+or vanish, in cold code, a value read in several places would otherwise
+reload at each read for one reload saved on an edge.
+`join-skips-memory` gives such an argument a register again. An argument
+fed only rematerializable values, such as the constants of a phi that placement
 hoisted out of its loop and the loop entry dropped, has no incoming register
 either, but takes a free one: each edge recreates its constant there as
 cheaply as it would for a store into a slot, which the join would then have

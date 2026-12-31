@@ -1,0 +1,242 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body --check-regalloc
+// Join arguments that some edges bring in a register stay in memory where
+// that costs less (regalloc/entry.py, _memory_cheaper()). In
+// @join_spilled_mostly one argument of a join arrives from its slot on the
+// hotter edge and is read in a rarer block: it stays in memory. In
+// @join_read_twice the frequencies tie, and the argument read twice keeps
+// its register: in memory it would be reloaded at both reads for one reload
+// saved on an edge. With join-skips-memory both keep a register.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @join_spilled_mostly(ptr, ptr, i32, i32, i32, i32, ptr, ptr, i64, i1, i1, i1)
+declare i32 @llvm.umin.i32(i32, i32) #0
+declare ptr @join_read_twice(ptr, i1, i1)
+declare ptr @callee0()
+declare void @callee1(ptr)
+attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+}
+g = import generic
+func @join_spilled_mostly {
+  ^entry(%0:state, %1:llvm<ptr>, %2:llvm<ptr>, %3:llvm<i32>, %4:llvm<i32>, %5:llvm<i32>, %6:llvm<i32>, %7:llvm<ptr>, %8:llvm<ptr>, %9:llvm<i64>, %c0:llvm<i1>, %c1:llvm<i1>, %c2:llvm<i1>):
+    %10:llvm<i32> = g.iconst [0]
+    %11:llvm<ptr> = g.constant [constant="ptr null"]
+    %12:llvm<i64> = g.iconst [4]
+    %13:llvm<ptr> = g.constant [constant="ptr null"]
+    %14:llvm<i8> = g.iconst [0]
+    %15:llvm<i32> = g.iconst [1]
+    %16:llvm<i1> = g.iconst [0]
+    %17:state = g.arbitrary_state
+    g.br [probabilities=(0x7fdf43c6, 0x0020bc3a), profiled=true] %c0
+    > ^bb1 %0
+    > ^bb2 %0
+  ^bb1(%18:state):
+    g.return
+    > ^exit %18, %10
+  ^bb2(%19:state):
+    %20:llvm<ptr>, %21:state = g.load [align=8] %1, %19
+    %22:llvm<i32>, %23:state = g.load [align=4] %20, %19
+    %24:llvm<ptr>, %25:state = g.load [align=8] %11, %19
+    %26:llvm<i64> = g.zext %22
+    %gep.prep.0:llvm<i64> = g.mul %26, %12
+    %27:llvm<ptr> = g.ptr_add %24, %gep.prep.0
+    %28:llvm<i32>, %29:state = g.load [align=4] %27, %19
+    %30:llvm<i32>, %31:state = g.load [align=4] %1, %19
+    %32:state = g.state_join %21:state, %23:state, %25:state, %29:state, %31:state
+    %33:state = g.store [align=4] %5, %13, %32
+    %34:state = g.store [align=4] %10, %7, %33
+    %35:llvm<i32>, %36:state = g.load [align=4] %2, %34
+    g.br
+    > ^bb3 %36
+  ^bb3(%37:state):
+    %38:llvm<ptr> = g.ptr_add %20, %9
+    %39:llvm<i8>, %40:state = g.load [align=1] %38, %37
+    %41:llvm<i1> = g.icmp [pred=$g.eq] %39, %14
+    g.br [probabilities=(0x30000000, 0x50000000)] %41
+    > ^bb4 %40
+    > ^bb5 %40
+  ^bb4(%42:state):
+    g.return
+    > ^exit %42, %10
+  ^bb5(%43:state):
+    %44:llvm<i32>, %45:state = g.load [align=4] %8, %43
+    %46:llvm<i1> = g.icmp [pred=$g.ne] %44, %28
+    %47:llvm<i32> = g.or %15, %44
+    %48:llvm<i1> = g.icmp [pred=$g.ult] %47, %5
+    %49:llvm<i1> = g.select %46, %48, %16
+    g.br [probabilities=(0x40000000, 0x40000000)] %49
+    > ^bb6 %45
+    > ^bb11 %45, %3
+  ^bb6(%50:state):
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %c1
+    > ^.preheader %50
+    > ^bb7 %50
+  ^bb7(%51:state):
+    g.return
+    > ^exit %51, %10
+  ^.preheader(%52:state):
+    g.br
+    > ^bb9 %52
+  ^bb9(%53:state):
+    %54:llvm<i64>, %55:state = g.load [align=1] %20, %53
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %c2
+    > ^bb9 %55
+    > ^bb10 %55
+  ^bb10(%56:state):
+    %57:llvm<i32> = g.trunc %54
+    g.br
+    > ^bb11 %56, %57
+  ^bb11(%58:state, %59:llvm<i32>):
+    %60:llvm<i32>, %61:state = g.load [align=4] %1, %58
+    %62:llvm<i32> = g.or %6, %30
+    %63:llvm<i1> = g.icmp [pred=$g.ult] %62, %35
+    %64:llvm<i1> = g.icmp [pred=$g.ne] %60, %10
+    %65:llvm<i1> = g.and %63, %64
+    g.br [probabilities=(0x40000000, 0x40000000)] %65
+    > ^.preheader1 %61
+    > ^bb12 %61
+  ^bb12(%66:state):
+    g.return
+    > ^exit %66, %10
+  ^.preheader1(%67:state):
+    g.br
+    > ^bb14 %67
+  ^bb14(%68:state):
+    %69:llvm<i64>, %70:state = g.load [align=1] %20, %68
+    %71:llvm<i32> = g.trunc %69
+    %72:llvm<i32>, %73:state = g.builtin_call [callee_name="llvm.umin.i32", function_type=llvm<"i32 (i32, i32)">, tail_kind=$g.tail_call.tail] %71, %4, %17
+    %74:llvm<i1> = g.icmp [pred=$g.ult] %59, %72
+    g.br [probabilities=(0x04000000, 0x7c000000)] %74
+    > ^bb15 %70
+    > ^bb14 %70
+  ^bb15(%75:state):
+    g.return
+    > ^exit %75, %10
+  ^exit(%76:state, %77:llvm<i32>):
+}
+// ```output
+// join_spilled_mostly:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	48(%rsp), %rax
+// 	movq	56(%rsp), %r10
+// 	movq	64(%rsp), %r11
+// 	movl	%r9d, (%rsp)
+// 	movq	72(%rsp), %r9
+// 	movq	%r10, 8(%rsp)
+// 	movq	80(%rsp), %r10
+// 	movl	%r10d, 4(%rsp)
+// 	movq	88(%rsp), %r10
+// 	testb	$1, %r9b
+// 	jne	.LBB0_8
+// 	movq	(%rdi), %r9
+// 	movl	%r10d, 24(%rsp)
+// 	movl	(%r9), %r10d
+// 	movq	%r9, 16(%rsp)
+// 	movq	0, %r9
+// 	movl	(%r9,%r10,4), %r9d
+// 	movl	(%rdi), %r10d
+// 	movl	%r8d, 0
+// 	movl	$0, (%rax)
+// 	movl	(%rsi), %esi
+// 	movq	16(%rsp), %rax
+// 	cmpb	$0, (%rax,%r11)
+// 	je	.LBB0_8
+// 	movq	8(%rsp), %r11
+// 	movl	(%r11), %r11d
+// 	cmpl	%r9d, %r11d
+// 	setne	%r9b
+// 	movl	$1, %eax
+// 	orl	%r11d, %eax
+// 	cmpl	%r8d, %eax
+// 	setb	%al
+// 	andb	%al, %r9b
+// 	jne	.LBB0_9
+// .LBB0_4:
+// 	orl	(%rsp), %r10d
+// 	movl	(%rdi), %edi
+// 	cmpl	%esi, %r10d
+// 	jae	.LBB0_8
+// 	testl	%edi, %edi
+// 	je	.LBB0_8
+// 	movq	16(%rsp), %rax
+// .LBB0_7:
+// 	movl	(%rax), %esi
+// 	cmpl	%ecx, %esi
+// 	cmovael	%ecx, %esi
+// 	cmpl	%esi, %edx
+// 	jae	.LBB0_7
+// .LBB0_8:
+// 	xorl	%eax, %eax
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_9:
+// 	.cfi_def_cfa_offset 48
+// 	testb	$1, 4(%rsp)
+// 	je	.LBB0_8
+// 	movl	24(%rsp), %edx
+// 	movq	16(%rsp), %rax
+// .LBB0_11:
+// 	movl	(%rax), %r8d
+// 	testb	$1, %dl
+// 	jne	.LBB0_11
+// 	movl	%r8d, %edx
+// 	jmp	.LBB0_4
+// 	.cfi_endproc
+// ```
+func @join_read_twice {
+  ^entry(%0:state, %1:llvm<ptr>, %c0:llvm<i1>, %c1:llvm<i1>):
+    %2:llvm<ptr> = g.constant [constant="ptr null"]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %callee0:llvm<ptr> = g.global [@callee0]
+    %4:llvm<i32> = g.iconst [0]
+    %callee1:llvm<ptr> = g.global [@callee1]
+    %5:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %c0
+    > ^bb1 %0
+    > ^bb2 %0, %2
+  ^bb1(%6:state):
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %c1
+    > ^bb3 %6, %3
+    > ^bb2 %6, %1
+  ^bb2(%7:state, %8:llvm<ptr>):
+    %9:llvm<ptr>, %10:state = g.call [function_type=llvm<"ptr ()">] %callee0, %7
+    g.br
+    > ^bb3 %10, %8
+  ^bb3(%11:state, %12:llvm<ptr>):
+    %13:state = g.store [align=8] %4, %12, %11
+    %14:state = g.call [function_type=llvm<"void (ptr)">] %callee1, %12, %13
+    g.return
+    > ^exit %14, %5
+  ^exit(%15:state, %16:llvm<ptr>):
+}
+// ```output
+// join_read_twice:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	xorl	%eax, %eax
+// 	testb	$1, %sil
+// 	jne	.LBB1_4
+// 	xorl	%edi, %edi
+// .LBB1_2:
+// 	movq	%rdi, (%rsp)
+// 	callq	callee0@PLT
+// 	movq	(%rsp), %rax
+// .LBB1_3:
+// 	movl	$0, (%rax)
+// 	movq	%rax, %rdi
+// 	callq	callee1@PLT
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_def_cfa_offset 16
+// 	testb	$1, %dl
+// 	je	.LBB1_2
+// 	jmp	.LBB1_3
+// 	.cfi_endproc
+// ```

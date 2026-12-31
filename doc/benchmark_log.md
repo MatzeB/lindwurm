@@ -49,6 +49,36 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — Join arguments stay in memory where that costs less
+
+Main c93f09ea3 against the change, both targets. Static counts:
+
+| sample | instructions | copies | stack loads | stack stores | shorter / longer |
+|---|---:|---:|---:|---:|---|
+| AArch64 l2 | 484,839 → 484,750 (−89) | −44 | −53 | +5 | 17 / 3 |
+| AArch64 l2v | 779,473 → 779,420 (−53) | −20 | −24 | +10 | 16 / 6 |
+| x86 corpus, 1,100 files | 1,896,668 → 1,896,029 (−639) | −272 | −169 | −38 | 100 / 15 |
+| x86 scan_hz, 1,075 inputs | 140,289 → 140,057 (−232) in the 64 that differ | | | | 43 / 2 |
+
+- Without the static condition the x86 corpus lost 809 instructions, but
+  code_replace grew by 21 and obj2ast_stmt by 17: tied or vanishing
+  frequencies demoted values read in up to 14 places.
+- Largest: CPython's pickle save −91 (x86), decode_one_macroblock −47
+  (AArch64). Worst: type_ready +11 (AArch64, from one demotion whose cost
+  is one reload), analyze_block +9 (x86).
+
+DynamoRIO, x86 haswell+znver4, the default set and xz, bzip2, zstd and
+seven CPython workloads:
+
+| mode | all workloads | largest changes |
+|---|---:|---|
+| PGO+ThinLTO | −51.9M | zstd ref −25.7M, xz normal −18.3M, linpack −6.9M; CPython pickle +2.8M (+0.07%) |
+| plain | +79.8M | xz normal +94.2M (+0.52%), oourafft +10.8M; zstd ref −14.2M, fannkuch −10.2M |
+
+- xz normal, plain: all in lzma_mf_bt4_find, whose stack loads fall by
+  9.3M and stores by 18.0M; the moved blocks put a loop's alignment padding
+  on a hot fall-through path, 127.7M executed nops.
+
 ## 2026-12-31 — Join arguments spare later arrivals, AArch64 only
 
 Static counts on the AArch64 samples, main 484e894df against the change

@@ -28,6 +28,7 @@ REGALLOC_EXPERIMENTS = (
     "entry-unread-to-memory",
     "join-drops-slot",
     "join-hint-any-edge",
+    "join-skips-memory",
     "join-slot-whole-chain",
     "join-takes-arrivals",
     "keep-addresses",
