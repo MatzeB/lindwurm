@@ -1,0 +1,173 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Constant masked loads whose active lanes complete a contiguous byte
+// tiling keep their scalar lanes, which the loaded-bytes combine reads
+// as one load; lanes with gaps between them stay a widened masked load.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <25 x i8> @llvm.masked.load.v25i8.p0(ptr, <25 x i1>, <25 x i8>)
+declare void @words_from_bytes(ptr, ptr) #0
+declare void @strided_halfwords(ptr, ptr) #0
+attributes #0 = { "target-cpu"="znver4" "tune-cpu"="znver4" }
+}
+g = import generic
+func @words_from_bytes {
+  attributes "target-cpu"="znver4" "tune-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %2:llvm<<25 x i8>> = g.poison
+    %m0:llvm<<25 x i8>>, %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %p, %1, %2, %0
+    %4:llvm<i64> = g.iconst [1]
+    %a1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %4
+    %5:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %6:llvm<<25 x i8>> = g.poison
+    %m1:llvm<<25 x i8>>, %7:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a1, %5, %6, %3
+    %8:llvm<i64> = g.iconst [2]
+    %a2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %8
+    %9:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %10:llvm<<25 x i8>> = g.poison
+    %m2:llvm<<25 x i8>>, %11:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a2, %9, %10, %7
+    %12:llvm<i64> = g.iconst [3]
+    %a3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %12
+    %13:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %14:llvm<<25 x i8>> = g.poison
+    %m3:llvm<<25 x i8>>, %15:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a3, %13, %14, %11
+    %16:llvm<i64> = g.iconst [4]
+    %a4:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %16
+    %17:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %18:llvm<<25 x i8>> = g.poison
+    %m4:llvm<<25 x i8>>, %19:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a4, %17, %18, %15
+    %20:llvm<i64> = g.iconst [5]
+    %a5:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %20
+    %21:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %22:llvm<<25 x i8>> = g.poison
+    %m5:llvm<<25 x i8>>, %23:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a5, %21, %22, %19
+    %24:llvm<i64> = g.iconst [6]
+    %a6:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %24
+    %25:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %26:llvm<<25 x i8>> = g.poison
+    %m6:llvm<<25 x i8>>, %27:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a6, %25, %26, %23
+    %28:llvm<i64> = g.iconst [7]
+    %a7:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %28
+    %29:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %30:llvm<<25 x i8>> = g.poison
+    %m7:llvm<<25 x i8>>, %31:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a7, %29, %30, %27
+    %32:llvm<<25 x i8>> = g.poison
+    %33:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b0:llvm<<4 x i8>> = g.shuffle_vector %m0, %32, %33
+    %z0:llvm<<4 x i64>> = g.zext %b0
+    %34:llvm<<25 x i8>> = g.poison
+    %35:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b1:llvm<<4 x i8>> = g.shuffle_vector %m1, %34, %35
+    %z1:llvm<<4 x i64>> = g.zext %b1
+    %36:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 8, i64 8, i64 8>"]
+    %s1:llvm<<4 x i64>> = g.shl [flags=("nuw")] %z1, %36
+    %o1:llvm<<4 x i64>> = g.or [flags=("disjoint")] %z0, %s1
+    %37:llvm<<25 x i8>> = g.poison
+    %38:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b2:llvm<<4 x i8>> = g.shuffle_vector %m2, %37, %38
+    %z2:llvm<<4 x i64>> = g.zext %b2
+    %39:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 16, i64 16, i64 16, i64 16>"]
+    %s2:llvm<<4 x i64>> = g.shl [flags=("nuw")] %z2, %39
+    %o2:llvm<<4 x i64>> = g.or [flags=("disjoint")] %o1, %s2
+    %40:llvm<<25 x i8>> = g.poison
+    %41:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b3:llvm<<4 x i8>> = g.shuffle_vector %m3, %40, %41
+    %z3:llvm<<4 x i64>> = g.zext %b3
+    %42:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 24, i64 24, i64 24, i64 24>"]
+    %s3:llvm<<4 x i64>> = g.shl [flags=("nuw")] %z3, %42
+    %o3:llvm<<4 x i64>> = g.or [flags=("disjoint")] %o2, %s3
+    %43:llvm<<25 x i8>> = g.poison
+    %44:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b4:llvm<<4 x i8>> = g.shuffle_vector %m4, %43, %44
+    %z4:llvm<<4 x i64>> = g.zext %b4
+    %45:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 32, i64 32, i64 32, i64 32>"]
+    %s4:llvm<<4 x i64>> = g.shl [flags=("nuw")] %z4, %45
+    %o4:llvm<<4 x i64>> = g.or [flags=("disjoint")] %o3, %s4
+    %46:llvm<<25 x i8>> = g.poison
+    %47:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b5:llvm<<4 x i8>> = g.shuffle_vector %m5, %46, %47
+    %z5:llvm<<4 x i64>> = g.zext %b5
+    %48:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 40, i64 40, i64 40, i64 40>"]
+    %s5:llvm<<4 x i64>> = g.shl [flags=("nuw")] %z5, %48
+    %o5:llvm<<4 x i64>> = g.or [flags=("disjoint")] %o4, %s5
+    %49:llvm<<25 x i8>> = g.poison
+    %50:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b6:llvm<<4 x i8>> = g.shuffle_vector %m6, %49, %50
+    %z6:llvm<<4 x i64>> = g.zext %b6
+    %51:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 48, i64 48, i64 48, i64 48>"]
+    %s6:llvm<<4 x i64>> = g.shl [flags=("nuw")] %z6, %51
+    %o6:llvm<<4 x i64>> = g.or [flags=("disjoint")] %o5, %s6
+    %52:llvm<<25 x i8>> = g.poison
+    %53:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b7:llvm<<4 x i8>> = g.shuffle_vector %m7, %52, %53
+    %z7:llvm<<4 x i64>> = g.zext %b7
+    %54:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 56, i64 56, i64 56, i64 56>"]
+    %s7:llvm<<4 x i64>> = g.shl [flags=("nuw")] %z7, %54
+    %o7:llvm<<4 x i64>> = g.or [flags=("disjoint")] %o6, %s7
+    %55:state = g.store [align=8] %o7, %out, %31
+    g.return
+    > ^exit %55
+  ^exit(%56:state):
+}
+// ```output
+// words_from_bytes:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @strided_halfwords {
+  attributes "target-cpu"="znver4" "tune-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %2:llvm<<25 x i8>> = g.poison
+    %m0:llvm<<25 x i8>>, %3:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %p, %1, %2, %0
+    %4:llvm<i64> = g.iconst [1]
+    %a1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %4
+    %5:llvm<<25 x i1>> = g.constant [constant="<25 x i1> <i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 false, i1 true>"]
+    %6:llvm<<25 x i8>> = g.poison
+    %m1:llvm<<25 x i8>>, %7:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v25i8.p0", function_type=llvm<"<25 x i8> (ptr, <25 x i1>, <25 x i8>)">] %a1, %5, %6, %3
+    %8:llvm<<25 x i8>> = g.poison
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b0:llvm<<4 x i8>> = g.shuffle_vector %m0, %8, %9
+    %z0:llvm<<4 x i16>> = g.zext %b0
+    %10:llvm<<25 x i8>> = g.poison
+    %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 8, i32 16, i32 24>"]
+    %b1:llvm<<4 x i8>> = g.shuffle_vector %m1, %10, %11
+    %z1:llvm<<4 x i16>> = g.zext %b1
+    %12:llvm<<4 x i16>> = g.constant [constant="<4 x i16> <i16 8, i16 8, i16 8, i16 8>"]
+    %s1:llvm<<4 x i16>> = g.shl [flags=("nuw")] %z1, %12
+    %o1:llvm<<4 x i16>> = g.or [flags=("disjoint")] %z0, %s1
+    %13:state = g.store [align=2] %o1, %out, %7
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+// ```output
+// strided_halfwords:
+// 	.cfi_startproc
+// 	movl	$16843009, %eax
+// 	kmovd	%eax, %k1
+// 	vmovdqu8	(%rdi), %ymm0 {%k1} {z}
+// 	vmovdqu8	1(%rdi), %ymm1 {%k1} {z}
+// 	vmovups	.Lconst.strided_halfwords.v256.1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050418100800(%rip), %ymm2
+// 	vpermb	%ymm0, %ymm2, %ymm0
+// 	vpermb	%ymm1, %ymm2, %ymm2
+// 	vpmovzxbw	%xmm0, %xmm0
+// 	vpmovzxbw	%xmm2, %xmm1
+// 	vpsllw	$8, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.strided_halfwords.v256.1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050418100800:
+// 	.quad	506097523267471360
+// 	.quad	1084818905618843912
+// 	.quad	1663540288323457296
+// 	.quad	2242261671028070680
+// ```

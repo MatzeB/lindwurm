@@ -31,7 +31,10 @@ LLVM's `isLegalMaskedLoad`/`isLegalMaskedStore`/`isLegalMaskedGather`/
 and answers whether vector legalization and selection take the call as it
 is. A load or store of an odd number of lanes is first asked for widened
 to the next power of two (`_widen()`), the added lanes masked off, as
-LLVM's type legalization widens one. A load or store with a mask of all
+LLVM's type legalization widens one; a load with a constant mask tells
+the target the size of a byte tiling its lanes complete with other loads
+(`masked_load_tiling()`), which it may rather read as one plain load
+once the lanes are expanded. A load or store with a mask of all
 ones becomes the plain vector access without asking: it is always as
 cheap; under a mask of all zeros a call goes without asking as well.
 
@@ -76,6 +79,8 @@ from isel.generic_ops import (
     CastProperties,
     LLVMValueType,
 )
+from isel.loaded_bytes import masked_load_tiling
+from isel.memory_disambiguate import DisambiguationPolicy
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import declare_function
 from isel.split_block import BlockNames, split_after
@@ -127,6 +132,10 @@ class MaskedAccess:
     # The lanes of a widened access's constant mask, the added ones off;
     # None for a variable mask or an access not widened.
     mask: tuple[bool, ...] | None = None
+    # For a widened load with a constant mask, the bytes of the largest
+    # complete tiling its active lanes take part in, as the combine of
+    # isel/loaded_bytes.py reads one once they are expanded; 0 for none.
+    byte_tiling: int = 0
 
 
 # True where the target takes the call as it is.
@@ -191,6 +200,18 @@ def masked_address_operand(operation: Operation) -> int | None:
     if kind is MaskedKind.STORE:
         return 1
     return None
+
+
+def constant_masked_load(
+    operation: Operation,
+) -> tuple[Value, tuple[bool, ...]] | None:
+    """The pointer and active lanes of a masked load with a constant mask,
+    None for any other operation."""
+    if masked_kind(operation) is not MaskedKind.LOAD:
+        return None
+    _, pointer, _, mask, _, _ = masked_parts(operation)
+    active = constant_mask(mask)
+    return None if active is None else (pointer, tuple(active))
 
 
 def _mask_index(call: Operation) -> int:
@@ -640,7 +661,16 @@ def _widen(
     wide = VectorType(lanes.typ.element_type, 1 << count.bit_length())
     added = wide.num_elements - count
     bits = None if known is None else (*known, *[False] * added)
-    if not legal(MaskedAccess(kind, wide, lanes.align, True, bits)):
+    tiling = 0
+    if bits is not None and kind is MaskedKind.LOAD:
+        tiling = masked_load_tiling(
+            call,
+            constant_masked_load,
+            function_of(call).data_layout,
+            DisambiguationPolicy(),
+            64,
+        )
+    if not legal(MaskedAccess(kind, wide, lanes.align, True, bits, tiling)):
         return False
     block = call.block
     assert block is not INVALID_BLOCK

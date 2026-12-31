@@ -183,6 +183,11 @@ its lanes would each need a branch. A constant mask takes it only with
 AVX-512, where one `kmov` of an immediate makes the mask register, and
 only where a 128-bit chunk holds two active lanes or more; otherwise each
 masked piece would read one lane, which a scalar load does with less.
+Nor does a constant mask whose active lanes complete, with other loads,
+a contiguous byte tiling of at most 32 bytes (`MaskedAccess.byte_tiling`):
+expanded, those lanes become one plain load in the loaded-bytes combine
+(doc/isel.md), as a word assembled from bytes that the SLP vectorizer
+reads with every eighth byte masked in does.
 Without AVX-512 a constant mask keeps its scalar lanes. A strided read of
 words, `<13 x i16>` under every fourth lane read by a shuffle of four, so
 becomes one YMM `vmovdqu16 {z}` and, as the shuffle of at most 128 bits

@@ -11,10 +11,16 @@ frontier or wait for its outgoing state. Shared computations remain valid.
 The load combine rejects unknown bytes, holes and permutations. The same
 bounded query, stopped at a byte vector, gives byte_columns() the mask
 for a pure permutation with optional zero bytes. It never moves a load.
+
+`masked_load_tiling()` asks, before masked accesses expand, whether the
+active lanes of a masked load with a constant mask would complete such a
+tiling once they are loads, so that the target can keep them scalar for
+this combine rather than widen the access.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from math import gcd
 
@@ -43,6 +49,9 @@ from mir.mistate import input_state, join_states, state_result, type_state
 # means unknown. A nonzero source names a value and its byte offset.
 type Byte = tuple[Value, int] | None
 type Bytes = tuple[Byte, ...]
+# The pointer and active lanes of a masked load with a constant mask, None
+# for any other operation.
+type MaskedLanes = Callable[[Operation], tuple[Value, tuple[bool, ...]] | None]
 
 
 def _shape(value: Value) -> tuple[int, int] | None:
@@ -86,6 +95,8 @@ def _merge(first: Bytes | None, second: Bytes | None) -> Bytes | None:
 class _Trace:
     block: Block = field(repr=False)
     source_type: VectorType | None = None
+    # Also read the active lanes of masked loads with constant masks.
+    masked: MaskedLanes | None = field(default=None, repr=False)
     remaining: int = 512
     depth: int = 0
     cache: dict[tuple[Value, int], Bytes | None] = field(
@@ -124,6 +135,12 @@ class _Trace:
             return None
         if self.source_type is None and unordered_load(operation):
             return tuple((value, lane * size + byte) for byte in range(size))
+        if self.source_type is None and self.masked is not None:
+            known = self.masked(operation)
+            if known is not None:
+                if not known[1][lane]:
+                    return None
+                return tuple((value, lane * size + byte) for byte in range(size))
         if operation.name is ops.I_Or:
             a, b = g.data_inputs(operation)
             return _merge(self.lane(a, lane), self.lane(b, lane))
@@ -213,14 +230,16 @@ def byte_columns(
     return source, chain, mask
 
 
-def _bytes(operation: Operation, max_bytes: int) -> Bytes | None:
+def _bytes(
+    operation: Operation, max_bytes: int, masked: MaskedLanes | None = None
+) -> Bytes | None:
     if not operation.results:
         return None
     result = operation.results[0]
     shape = _shape(result)
     if shape is None:
         return None
-    trace = _Trace(operation.block)
+    trace = _Trace(operation.block, masked=masked)
     typ = g.value_type(result)
     if operation.name is ops.I_Or and isinstance(typ, VectorType):
         if shape[1] < 2 or shape[0] * shape[1] > max_bytes:
@@ -261,19 +280,9 @@ def _combine(
         return False
     loaded = [(g.operation(b[0]), b[1]) for b in sources if b is not None]
     first, offset = loaded[0]
-    start = memory_address(first.operands[0].value, layout, policy)
-    if start is None:
+    if not _contiguous(loaded, block, layout, policy, None):
         return False
-    for number, (load, byte) in enumerate(loaded):
-        address = memory_address(load.operands[0].value, layout, policy)
-        if address is None:
-            return False
-        distance = address_difference(start, address)
-        if distance is None or distance + byte != offset + number:
-            return False
     loads = {load for load, _ in loaded}
-    if any(load.block is not block for load in loads):
-        return False
     last = _last_reader(loaded, loads, layout, policy)
     if last is None:
         return False
@@ -322,6 +331,108 @@ def _combine(
         user.set(joined)
     replace_pure(operation, replacement)
     return True
+
+
+def _address(load: Operation, masked: MaskedLanes | None) -> Value | None:
+    if load.name is ops.I_Load:
+        return load.operands[0].value
+    known = masked(load) if masked is not None else None
+    return None if known is None else known[0]
+
+
+def _contiguous(
+    loaded: list[tuple[Operation, int]],
+    block: Block,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+    masked: MaskedLanes | None,
+) -> bool:
+    """Whether the bytes, in order, are those of consecutive addresses, all
+    read in `block`."""
+    first, offset = loaded[0]
+    pointer = _address(first, masked)
+    start = None if pointer is None else memory_address(pointer, layout, policy)
+    if start is None:
+        return False
+    for number, (load, byte) in enumerate(loaded):
+        pointer = _address(load, masked)
+        if load.block is not block or pointer is None:
+            return False
+        address = memory_address(pointer, layout, policy)
+        if address is None:
+            return False
+        distance = address_difference(start, address)
+        if distance is None or distance + byte != offset + number:
+            return False
+    return True
+
+
+# The operations through which masked_load_tiling() looks for the OR or
+# OR reduction that combines bytes.
+_TILING_STEPS = frozenset(
+    (
+        ops.I_Or,
+        ops.I_ZExt,
+        ops.I_Trunc,
+        ops.I_Shl,
+        ops.I_ShuffleVector,
+        ops.I_InsertElement,
+        ops.I_ExtractElement,
+    )
+)
+
+
+def masked_load_tiling(
+    call: Operation,
+    masked: MaskedLanes,
+    layout: DataLayout,
+    policy: DisambiguationPolicy,
+    max_bytes: int,
+) -> int:
+    """The size of the largest complete tiling, as combine_loaded_bytes()
+    replaces one, that reads the active lanes of `call`, a masked load
+    with a constant mask that `masked` describes, together with ordinary
+    loads and other such masked loads of its block; 0 for none. The
+    combine sees the tiling once the masked loads are expanded into loads
+    of their lanes; only it proves that the bytes are unchanged."""
+    if not layout.little_endian or masked(call) is None:
+        return 0
+    block = call.block
+    pending = [call.results[0]]
+    seen: set[Operation] = set()
+    best = 0
+    while pending and len(seen) < 64:
+        value = pending.pop()
+        for use in value.uses:
+            if not isinstance(use, OpOperand):
+                continue
+            user = use.owner
+            if (
+                not isinstance(user, Operation)
+                or user.block is not block
+                or user in seen
+            ):
+                continue
+            seen.add(user)
+            reduction = user.name is ops.I_BuiltinCall and user.props(
+                BuiltinCallProperties
+            ).callee_name.startswith("llvm.vector.reduce.or.")
+            if user.name not in _TILING_STEPS and not reduction:
+                continue
+            if user.name is ops.I_Or or reduction:
+                sources = _bytes(user, max_bytes, masked)
+                if (
+                    sources
+                    and len(sources) > best
+                    and all(byte is not None for byte in sources)
+                    and any(b is not None and b[0] is call.results[0] for b in sources)
+                ):
+                    loaded = [(g.operation(b[0]), b[1]) for b in sources if b]
+                    if _contiguous(loaded, block, layout, policy, masked):
+                        best = len(sources)
+            if not reduction:
+                pending.append(user.results[0])
+    return best
 
 
 def _state_ancestors(

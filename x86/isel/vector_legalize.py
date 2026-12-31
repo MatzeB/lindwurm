@@ -118,7 +118,7 @@ from x86.isel.integer_multiply import (
 )
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
-from x86.isel.memops import has_narrow_masked_moves
+from x86.isel.memops import COMBINED_LOAD_BYTES, has_narrow_masked_moves
 from x86.isel.scatter_intrinsics import (
     MASK_INDEX,
     require_scatters,
@@ -2813,7 +2813,10 @@ def legalize_x86_vectors(
     require_compress_expand(function, policy)
     require_scatters(function, policy)
     features = policy.features
-    expanded = combine_loaded_bytes(function, 32, policy.disambiguation) or expanded
+    expanded = (
+        combine_loaded_bytes(function, COMBINED_LOAD_BYTES, policy.disambiguation)
+        or expanded
+    )
     product_widths = (16, 32) if X86Feature.FeatureSSE41 in features else (16,)
     if (
         X86Feature.FeatureAVX512 | X86Feature.FeatureDQI | X86Feature.FeatureVLX

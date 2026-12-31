@@ -2241,7 +2241,10 @@ lie outside the object, so the expansion may access only the active lanes.
   value comes out through a shuffle of its first lanes. A shuffle that
   read the odd vector reads the widened one instead (`_read_wide()`) and a
   constant mask is a constant of the new width, so that no vector of the
-  odd width remains to keep the graph from wider pieces.
+  odd width remains to keep the graph from wider pieces. A load with a
+  constant mask also tells the target the size of a byte tiling that its
+  active lanes complete (`masked_load_tiling()` of isel/loaded_bytes.py),
+  so that it can keep the lanes for the combine below.
 - A variable mask branches around each lane's access. The block splits at
   the call: the operations that read the call's results, transitively, and
   the terminator with its edges move to the last join. Each lane tests its
@@ -2488,6 +2491,10 @@ byte of an ordinary load. OR can join a loaded byte with zero or with
 itself; two different byte providers cannot occupy the same position.
 Poison, unknown values, variable indices, partial-byte shifts and unsupported
 operations make the query decline. Unselected poison lanes are never read.
+Before masked accesses expand, `masked_load_tiling()` runs the same query
+with the active lanes of masked loads with constant masks counted as
+loaded bytes, and the address check only: whether expanding such a load
+would let the combine read one tiling. Only the combine proves contents.
 
 Every byte of the final result must name an existing read, in consecutive
 native memory order. A hole, duplicate position, permutation or constant

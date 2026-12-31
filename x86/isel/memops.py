@@ -43,6 +43,8 @@ from x86.policy import X86Policy
 
 # What may take a pointer to memory it reads or writes as a vector.
 _ACCESSES = frozenset((ops.I_Load, ops.I_Store, ops.I_Call, ops.I_BuiltinCall))
+# The widest load the loaded-bytes combine of vector legalization makes.
+COMBINED_LOAD_BYTES = 32
 
 
 def x86_memory_intrinsic_rule(
@@ -252,11 +254,16 @@ def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool
     where some 128-bit chunk holds two active lanes or more: otherwise
     each masked piece reads a single lane, which a scalar load does with
     less. Without AVX-512 a constant mask keeps its scalar accesses, a
-    vector mask constant costing more than they do."""
+    vector mask constant costing more than they do. Nor does a constant
+    mask whose active lanes complete a byte tiling that the loaded-bytes
+    combine of vector legalization reads as one plain load
+    (`access.byte_tiling`, up to `COMBINED_LOAD_BYTES`)."""
     if X86Feature.FeatureAVX not in features:
         return False
     if access.widened and access.mask is not None:
         if (X86Feature.FeatureAVX512 | X86Feature.FeatureVLX) not in features:
+            return False
+        if 0 < access.byte_tiling <= COMBINED_LOAD_BYTES:
             return False
         element = access.typ.element_type
         bits = element.bits if isinstance(element, IntegerType) else 64
