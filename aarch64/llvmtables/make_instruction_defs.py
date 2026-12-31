@@ -154,6 +154,11 @@ OPCODES = (
         )
         for shape in ("2f32", "4f32", "2f64")
     ),
+    *(
+        f"{op}v{shape}_indexed"
+        for op in ("FMUL", "FMLA", "FMLS")
+        for shape in ("2i32", "4i32", "2i64")
+    ),
     "DUPi32",
     "DUPi64",
     "INSvi32lane",
@@ -574,7 +579,12 @@ def write_instruction(
             fields.extend((key, "shift"))
             continue
         cls = register_class(data, data[kind])["!name"]
-        if low_lane and cls == "FPR128":
+        # Only the indexed factor takes its lane from a D register.
+        if (
+            low_lane
+            and cls == "FPR128"
+            and (not name.endswith("_indexed_D") or key == "Rm")
+        ):
             cls = "FPR64"
         # A base register that only takes a zero offset, which is all
         # selection gives it.
@@ -680,7 +690,7 @@ from aarch64.gen import registers as r
         write_instruction(name, data, flags, layouts)
         if (
             name.startswith(("UMOVvi", "INSvi", "XTNv"))
-            or name.endswith("lane")
+            or name.endswith(("lane", "_indexed"))
             or name == "DUPi32"
             or name in _LOW_EXTENDS
         ):

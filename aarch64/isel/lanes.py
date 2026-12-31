@@ -7,19 +7,13 @@ from isel import matchers as g
 from isel.generic_ops import I_ExtractElement, I_InsertElement, I_ShuffleVector, I_Trunc
 from isel.isel import Forward
 from llvm_ir.types import IntegerType, VectorType
-from mir.mioperation import (
-    RegisterClassOperand,
-    RegisterClassResult,
-    operand_constraints,
-)
 from passes.refusal import RefusedInputError
 
-from ..gen import registers as r
-from ..gen.instructions import I_FMOVDr, I_FMOVSr, I_FMOVXDr
+from ..gen.instructions import I_FMOVXDr
 from ..instruction_lists import LANE_FORMS, VECTOR_ALU
 from .context import Context, _instruction
 from .vector_legalize import float_lane, pointer_pair
-from .vectors import native_cast, vector_width
+from .vectors import float_splat, low_lane, native_cast, vector_width
 
 
 def shuffle_mask(value: Value) -> bool:
@@ -56,23 +50,6 @@ def _dup(ctx: Context, size: int, bits: int, source: Value) -> Value:
     return _instruction(ctx, LANE_FORMS["dup", size, bits, 0], source)
 
 
-def _low(ctx: Context, value: Value, size: int, bits: int, *, extract: bool) -> Value:
-    """The low S/D view is a copy only if allocation separates the registers."""
-    cls = r.CLS_FPR64 if size == 64 else r.CLS_FPR128
-    sub = r.AArch64SubReg.ssub if bits == 32 else r.AArch64SubReg.dsub
-    result = _instruction(ctx, I_FMOVSr if bits == 32 else I_FMOVDr, value)
-    if extract:
-        read = RegisterClassOperand(cls)
-        read.subregister_index = sub
-        operand_constraints(g.operation(result))[0] = read
-    else:
-        typ = result.type
-        assert isinstance(typ, RegisterClassResult)
-        typ.register_class = cls
-        typ.subregister_index = sub
-    return result
-
-
 def element(ctx: Context, op: Operation) -> Value | Forward:
     vector = op.operands[0].value
     size, bits = vector_width(vector), _lane_bits(vector)
@@ -84,14 +61,14 @@ def element(ctx: Context, op: Operation) -> Value | Forward:
             if size == bits:
                 return Forward(vector)
             if not index:
-                return _low(ctx, vector, size, bits, extract=True)
+                return low_lane(ctx, vector, size, bits, extract=True)
             return _instruction(
                 ctx, LANE_FORMS["mov", bits, bits, size], vector, idx=index
             )
         scalar = op.operands[1].value
         if size == bits:
             return Forward(scalar)
-        source = _low(ctx, scalar, size, bits, extract=False)
+        source = low_lane(ctx, scalar, size, bits, extract=False)
         if g.is_undef_or_poison(vector) and not index:
             return source
         return _instruction(
@@ -195,6 +172,15 @@ def shuffle(ctx: Context, op: Operation) -> Value | Forward:
     mask = g.vector_mask(result)
     if mask is None:
         raise RefusedInputError("unsupported AArch64 shuffle mask")
+    typ = g.value_type(result)
+    assert isinstance(typ, VectorType)
+    if float_lane(typ) and size != bits:
+        if broadcast := float_splat(ctx, result, bits):
+            source, width, index = broadcast
+            return _instruction(
+                ctx, LANE_FORMS["dup", size, bits, width], source, idx=index
+            )
+        return _permutation(ctx, op, mask, size, bits)
     lane = next((k for k in mask if k is not None), 0)
     if not all(k is None or k == lane for k in mask):
         return _permutation(ctx, op, mask, size, bits)
@@ -208,11 +194,6 @@ def shuffle(ctx: Context, op: Operation) -> Value | Forward:
         and g.int_constant(g.input_value(source, 2)) == index
     ):
         scalar = g.input_value(source, 1)
-        typ = g.value_type(source)
-        assert isinstance(typ, VectorType)
-        if float_lane(typ):
-            low = scalar if bits == 64 else _low(ctx, scalar, 64, bits, extract=False)
-            return _instruction(ctx, LANE_FORMS["dup", size, bits, 64], low, idx=0)
         return _dup(ctx, size, bits, scalar)
     return _instruction(
         ctx, LANE_FORMS["dup", size, bits, vector_width(source)], source, idx=index

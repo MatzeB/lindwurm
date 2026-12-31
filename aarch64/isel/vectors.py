@@ -14,6 +14,7 @@ from isel.generic_ops import (
     I_BuiltinCall,
     I_Constant,
     I_IConst,
+    I_InsertElement,
     I_Load,
     I_LShr,
     I_SExt,
@@ -42,14 +43,15 @@ from mir.mioperation import (
     MIOperationName,
     MIOperationProperties,
     RegisterClassOperand,
+    RegisterClassResult,
     operand_constraints,
 )
 from mir.mistate import type_state
 from passes.refusal import RefusedInputError
 
 from ..gen import registers as r
-from ..gen.instructions import I_MOVID, I_FMOVDi
-from ..instruction_lists import LOW_CASTS, VECTOR_ALU, VECTOR_MOVE
+from ..gen.instructions import I_MOVID, I_FMOVDi, I_FMOVDr, I_FMOVSr
+from ..instruction_lists import LANE_FORMS, LOW_CASTS, VECTOR_ALU, VECTOR_MOVE
 from ..operands import encode_fp_immediate
 from .context import Context, _instruction
 from .vector_legalize import (
@@ -248,6 +250,48 @@ def binary(ctx: Context, op: Operation) -> Value | Forward:
     return _instruction(ctx, VECTOR_ALU[mnemonic, size, bits], lhs, rhs)
 
 
+def low_lane(
+    ctx: Context, value: Value, size: int, bits: int, *, extract: bool
+) -> Value:
+    """The low S/D view is a copy only if allocation separates the registers."""
+    cls = r.CLS_FPR64 if size == 64 else r.CLS_FPR128
+    sub = r.AArch64SubReg.ssub if bits == 32 else r.AArch64SubReg.dsub
+    result = _instruction(ctx, I_FMOVSr if bits == 32 else I_FMOVDr, value)
+    if extract:
+        read = RegisterClassOperand(cls)
+        read.subregister_index = sub
+        operand_constraints(g.operation(result))[0] = read
+    else:
+        typ = result.type
+        assert isinstance(typ, RegisterClassResult)
+        typ.register_class = cls
+        typ.subregister_index = sub
+    return result
+
+
+def float_splat(ctx: Context, value: Value, bits: int) -> tuple[Value, int, int] | None:
+    """Return the register, register width and lane for DUP or an indexed factor."""
+    if not g.matches(value, I_ShuffleVector):
+        return None
+    mask = g.vector_mask(value)
+    if mask is None:
+        return None
+    lane = next((k for k in mask if k is not None), 0)
+    if any(k is not None and k != lane for k in mask):
+        return None
+    width = vector_width(g.input_value(value, 0))
+    side, index = divmod(lane, width // bits)
+    source = g.input_value(value, side)
+    if (
+        g.matches(source, I_InsertElement)
+        and g.int_constant(g.input_value(source, 2)) == index
+    ):
+        scalar = g.input_value(source, 1)
+        low = scalar if bits == 64 else low_lane(ctx, scalar, 64, bits, extract=False)
+        return low, 64, 0
+    return source, width, index
+
+
 def float_arithmetic(ctx: Context, op: Operation) -> Value:
     """FMLA and FMLS read and overwrite the accumulator. The instruction's
     tie lets allocation preserve the addend when another reader needs it."""
@@ -266,6 +310,13 @@ def float_arithmetic(ctx: Context, op: Operation) -> Value:
             c = _instruction(ctx, VECTOR_ALU["fneg", size, bits], c)
         form = "fmls" if props.negate_product else "fmla"
         inputs = [c, a, b]
+    if form in ("fmul", "fmla", "fmls"):
+        left, right = inputs[-2:]
+        for factor, splat in ((left, right), (right, left)):
+            if broadcast := float_splat(ctx, splat, bits):
+                source, width, lane = broadcast
+                name = LANE_FORMS[form, size, bits, width]
+                return _instruction(ctx, name, *inputs[:-2], factor, source, idx=lane)
     return _instruction(ctx, VECTOR_ALU[form, size, bits], *inputs)
 
 

@@ -430,6 +430,15 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         if mnemonic == "dup" and not source_width:
             return f"dup\tv{dst[1:]}.{size // lane}{elem}, {source}"
         idx = cast(_Lane, op.props(name.properties_type)).idx
+        if mnemonic in ("fmul", "fmla", "fmls"):
+            factor = 0 if mnemonic == "fmul" else 1
+            shape = f"{size // lane}{elem}"
+            left = _input(op, factor).asmname
+            right = _input(op, factor + 1).asmname
+            return (
+                f"{mnemonic}\tv{dst[1:]}.{shape}, v{left[1:]}.{shape}, "
+                f"v{right[1:]}.{elem}[{idx}]"
+            )
         if mnemonic == "ins" and source_width:
             idx2 = cast(_LanePair, op.props(name.properties_type)).idx2
             src = _input(op, 1).asmname
