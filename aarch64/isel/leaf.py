@@ -68,7 +68,7 @@ from .boundary import (
     is_float_part,
     returns_in_memory,
 )
-from .floats import R_STORE_FLOAT_BITS, float_immediate
+from .floats import R_FLOAT_UNDEFINED, R_STORE_FLOAT_BITS, float_immediate
 from .lanes import shuffle_mask
 from .masks import mask_compare
 from .matchers import float_class, is_float_value
@@ -113,6 +113,7 @@ CARRIERS = IntegerCarriers(
         *SCALAR_LEGALIZATION_RULES,
         R_FORM_EXTENDING_LOAD,
         R_DECLARE_ATOMIC_EXTENSION,
+        R_FLOAT_UNDEFINED,
         R_STORE_FLOAT_BITS,
         R_POOL_FLOAT_CONSTANTS,
     ),

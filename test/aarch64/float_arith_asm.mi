@@ -1,0 +1,275 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare float @add_s(float, float)
+declare double @sub_d(double, double)
+declare float @mul_s(float, float)
+declare double @div_d(double, double)
+declare float @neg_s(float)
+declare double @nmul_d(double, double)
+declare double @abs_d(double)
+declare float @sqrt_s(float)
+declare double @fma_d(double, double, double)
+declare float @fmuladd_s(float, float, float)
+declare double @fmsub_d(double, double, double)
+declare double @fnmadd_d(double, double, double)
+declare float @fnmsub_s(float, float, float)
+declare double @contract_d(double, double, double)
+declare double @contract_sub_d(double, double, double)
+declare double @negfused_d(double, double, double)
+declare double @llvm.fabs.f64(double)
+declare float @llvm.sqrt.f32(float)
+declare double @llvm.fma.f64(double, double, double)
+declare float @llvm.fma.f32(float, float, float)
+declare float @llvm.fmuladd.f32(float, float, float)
+declare double @llvm.fmuladd.f64(double, double, double)
+}
+g = import generic
+// One instruction per operation, S and D.
+func @add_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %r:llvm<float> = g.fadd %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// add_s:
+// 	.cfi_startproc
+// 	fadd	s0, s0, s1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sub_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %r:llvm<double> = g.fsub %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// sub_d:
+// 	.cfi_startproc
+// 	fsub	d0, d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mul_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %r:llvm<float> = g.fmul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// mul_s:
+// 	.cfi_startproc
+// 	fmul	s0, s0, s1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @div_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %r:llvm<double> = g.fdiv %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// div_d:
+// 	.cfi_startproc
+// 	fdiv	d0, d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @neg_s {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<float> = g.fneg %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// neg_s:
+// 	.cfi_startproc
+// 	fneg	s0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+// FNMUL: the negation of a product only it reads.
+func @nmul_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %p:llvm<double> = g.fmul %a, %b
+    %r:llvm<double> = g.fneg %p
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// nmul_d:
+// 	.cfi_startproc
+// 	fnmul	d0, d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+// llvm.fabs and llvm.sqrt are FABS and FSQRT.
+func @abs_d {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fabs.f64", function_type=llvm<"double (double)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// abs_d:
+// 	.cfi_startproc
+// 	fabs	d0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sqrt_s {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.sqrt.f32", function_type=llvm<"float (float)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// sqrt_s:
+// 	.cfi_startproc
+// 	fsqrt	s0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+// llvm.fma and llvm.fmuladd are FMADD.
+func @fma_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// fma_d:
+// 	.cfi_startproc
+// 	fmadd	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fmuladd_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// fmuladd_s:
+// 	.cfi_startproc
+// 	fmadd	s0, s0, s1, s2
+// 	ret
+// 	.cfi_endproc
+// ```
+// Negated operands become the signs of FMSUB, FNMADD and FNMSUB.
+func @fmsub_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary_state
+    %n:llvm<double> = g.fneg %a
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %n, %b, %c, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// fmsub_d:
+// 	.cfi_startproc
+// 	fmsub	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fnmadd_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary_state
+    %n:llvm<double> = g.fneg %a
+    %m:llvm<double> = g.fneg %c
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %n, %b, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// fnmadd_d:
+// 	.cfi_startproc
+// 	fnmadd	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fnmsub_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %1:state = g.arbitrary_state
+    %m:llvm<float> = g.fneg %c
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %m, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// fnmsub_s:
+// 	.cfi_startproc
+// 	fnmsub	s0, s0, s1, s2
+// 	ret
+// 	.cfi_endproc
+// ```
+// Contractable sums of a product fuse.
+func @contract_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %p:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %p, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// contract_d:
+// 	.cfi_startproc
+// 	fmadd	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @contract_sub_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %p:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fsub [flags=("contract")] %c, %p
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// contract_sub_d:
+// 	.cfi_startproc
+// 	fmsub	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+// -(a * b + c) with nsz is FNMADD.
+func @negfused_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary_state
+    %f:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %1
+    %r:llvm<double> = g.fneg [flags=("nsz")] %f
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// negfused_d:
+// 	.cfi_startproc
+// 	fnmadd	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```

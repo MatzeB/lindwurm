@@ -85,6 +85,7 @@ from .isel import aarch64_select_instructions, check_aarch64_leaf
 from .isel.atomics import ATOMIC_REWRITES
 from .isel.boundary import split_aarch64_boundaries, split_aarch64_call
 from .isel.dynamic_stack import lower_aarch64_allocas
+from .isel.floats import FLOAT_REWRITES
 from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .isel.matchers import native_funnel
 from .isel.memory_calls import lower_aarch64_memory_calls
@@ -325,6 +326,7 @@ def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
 
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,
+    *FLOAT_REWRITES,
     RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),
     RewriteRule(
         partial(_expand, expand=expand_three_way_compare),

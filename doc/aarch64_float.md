@@ -68,6 +68,10 @@ Scalar legalization turns the last kind into a load of a pool entry
 (`float_immediate()`, isel/pool_entries.py). The entry is emitted after
 the function if the final code still reads it, as on x86.
 
+An undefined float or double, `undef` or `poison`, becomes `ARBITRARY`
+during scalar legalization (`R_FLOAT_UNDEFINED`), as an undefined integer
+does through its carrier type, and selection makes it a zero like one.
+
 ## Bit casts
 
 A bitcast between a float or double and an integer of its size is one
@@ -79,8 +83,34 @@ A select of floats or doubles is FCSEL on the flags of its condition,
 made as for an integer select (aarch64/isel/conditions.py). Float
 compares come with the next steps.
 
+## Arithmetic
+
+Each operation is one instruction, as in llc: FADD, FSUB, FMUL, FDIV,
+FNEG, and FABS and FSQRT for `llvm.fabs` and `llvm.sqrt`. The FP
+instructions read FPCR, which the generated definitions leave out as x86
+leaves out MXCSR: nothing selected changes the rounding mode, and strictfp
+is refused.
+
+A negation of a product that only it reads is FNMUL, which negates the
+rounded product just as `fneg` does, without any flag.
+
+Fused multiply-adds come from the shared rules (isel/contraction.py,
+isel/fma_negation.py), applied before type legalization:
+`llvm.fma` and `llvm.fmuladd` become `I_FMA`, negated operands become its
+signs, a negation of its result with `nsz` goes into it, and a sum of a
+product where both carry `contract` fuses. Selection takes the signs:
+FMADD (`c + a * b`), FMSUB (`c - a * b`), FNMADD (`-c - a * b`) and
+FNMSUB (`-c + a * b`). Like llc, every contractable sum fuses, also one
+a loop carries, where a fused operation lengthens the chain: without a
+latency model, the contraction rule gets no latencies.
+
 ## What is left
 
-The order of the remaining steps: arithmetic and FMA with the
-scheduler's latencies, compares, conversions, library calls,
-`va_start` and `va_arg` for floats.
+- The scheduler has no AArch64 latencies yet. The table and the ordering of
+  loop bodies follow as their own steps.
+- Across a call in a loop, the allocator keeps constants that the loop reads
+  in registers the call leaves alone, D8 to D15, and stores carried sums
+  instead, where llc rebuilds the constants with an FMOV each and keeps the
+  sums (`sums_call` in test/aarch64/float_pressure_asm.mi).
+- The order of the remaining steps: compares, conversions, library calls,
+  `va_start` and `va_arg` for floats.

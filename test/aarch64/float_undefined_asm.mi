@@ -1,0 +1,69 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @use(float, double)
+declare void @undefined_join(i32, float, double)
+}
+g = import generic
+// A float and a double phi with a poison input: the join reads an arbitrary
+// register, made as a zero.
+func @undefined_join {
+  ^entry(%0:state, %n:llvm<i32>, %x:llvm<float>, %y:llvm<double>):
+    %1:llvm<i32> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %n, %1
+    %2:llvm<float> = g.poison
+    %3:llvm<double> = g.undef
+    %4:llvm<float> = g.fconst [0x0p+0]
+    %5:llvm<double> = g.fconst [0x0p+0]
+    %6:llvm<i32> = g.iconst [-1]
+    %use:llvm<ptr> = g.global [@use]
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^loop.preheader %0
+    > ^exit %0, %2, %3
+  ^loop.preheader(%7:state):
+    g.br
+    > ^loop %7, %n, %4, %5
+  ^loop(%8:state, %lsr.iv:llvm<i32>, %s:llvm<float>, %d:llvm<double>):
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %6
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %1
+    %s.next:llvm<float> = g.fadd %s, %x
+    %d.next:llvm<double> = g.fmul %d, %y
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^loop.loopexit %8
+    > ^loop %8, %lsr.iv.next, %s.next, %d.next
+  ^loop.loopexit(%9:state):
+    g.br
+    > ^exit %9, %s.next, %d.next
+  ^exit(%10:state, %r:llvm<float>, %q:llvm<double>):
+    %11:state = g.call [function_type=llvm<"void (float, double)">] %use, %r, %q, %10
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// undefined_join:
+// 	.cfi_startproc
+// 	fmov	s2, wzr
+// 	movi	d3, #0x0000000000000000
+// 	fmov	s4, s2
+// 	fmov	s2, s0
+// 	fmov	s0, s4
+// 	fmov	d4, d3
+// 	fmov	d3, d1
+// 	fmov	d1, d4
+// 	cmp	w0, #0
+// 	b.le	.LBB0_3
+// .LBB0_1:
+// 	fadd	s0, s0, s2
+// 	fmul	d1, d1, d3
+// 	sub	w0, w0, #1
+// 	cbnz	w0, .LBB0_1
+// .LBB0_2:
+// 	b	use
+// .LBB0_3:
+// 	fmov	s0, wzr
+// 	movi	d1, #0x0000000000000000
+// 	b	.LBB0_2
+// 	.cfi_endproc
+// ```

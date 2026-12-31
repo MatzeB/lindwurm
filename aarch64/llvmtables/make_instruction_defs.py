@@ -140,6 +140,17 @@ OPCODES = (
     "FCSELSrrr",
     "FCSELDrrr",
     "DUPi64",
+    *(
+        f"{op}{size}rr"
+        for op in ("FADD", "FSUB", "FMUL", "FDIV", "FNMUL")
+        for size in "SD"
+    ),
+    *(f"{op}{size}r" for op in ("FNEG", "FABS", "FSQRT") for size in "SD"),
+    *(
+        f"{op}{size}rrr"
+        for op in ("FMADD", "FMSUB", "FNMADD", "FNMSUB")
+        for size in "SD"
+    ),
     *(f"XTNv{64 // bits}i{bits}" for bits in (8, 16, 32)),
     *(
         f"{op}v{size // bits}i{bits}_shift"
@@ -566,6 +577,10 @@ def write_instruction(
             specs.append(f"OP_{field}={spec}")
             fields.append(field)
     for reg in implicit_registers(record, "Uses"):
+        if reg == "FPCR":
+            # The rounding mode and the other controls, which no selected
+            # code changes: strictfp is refused, as the x86 MXCSR use.
+            continue
         if reg != "NZCV":
             raise ValueError(f"{name}: unsupported implicit use")
         specs.append(f"OP_NZCV=ReadRegister(None,{len(inputs)}, r.R_NZCV)")
@@ -591,7 +606,13 @@ def write_instruction(
             f"RES_{key}=WriteRegister({key!r}, {i}, r.CLS_{cls}, "
             f"tied_to={tied}{clobber})"
         )
-    for i, reg in enumerate(implicit_registers(record, "Defs"), len(outputs)):
+    defs = [
+        reg
+        for reg in implicit_registers(record, "Defs")
+        # The cumulative exception flags, which nothing reads either.
+        if reg != "FPSR"
+    ]
+    for i, reg in enumerate(defs, len(outputs)):
         if reg != "NZCV":
             raise ValueError(f"{name}: unsupported definition {reg}")
         specs.append(f"RES_{reg}=WriteRegister(None, {i}, r.R_{reg})")

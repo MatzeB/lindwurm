@@ -18,6 +18,7 @@ from isel.dynamic_stack import (
 )
 from isel.exceptions import function_exceptions
 from isel.generic_ext_ops import (
+    I_FMA,
     I_AddCarry,
     I_BitTest,
     I_ExtractInteger,
@@ -44,9 +45,14 @@ from isel.generic_ops import (
     I_Constant,
     I_ExtractElement,
     I_ExtractValue,
+    I_FAdd,
     I_FConst,
+    I_FDiv,
     I_Fence,
+    I_FMul,
+    I_FNeg,
     I_Freeze,
+    I_FSub,
     I_Global,
     I_ICmp,
     I_IConst,
@@ -171,7 +177,16 @@ from .calls import (
 from .conditions import _boolean, _branch, _select, _wide_boolean
 from .context import _SHIFT, Context, _inputs, _instruction, _materialize
 from .dynamic_stack import stack_effect
-from .floats import float_bitcast, float_constant, float_zero, is_float_bitcast
+from .floats import (
+    float_binary,
+    float_bitcast,
+    float_constant,
+    float_fused,
+    float_intrinsic,
+    float_negate,
+    float_zero,
+    is_float_bitcast,
+)
 from .inline_asm import constraints, select_asm
 from .lanes import element, shuffle, shuffle_mask
 from .leaf import (
@@ -239,6 +254,12 @@ _RULES: dict[OperationName, Callable[[Context, Operation], Value | Forward]] = {
     I_Select: _select,
     I_IConst: _constant,
     I_FConst: float_constant,
+    I_FAdd: float_binary,
+    I_FSub: float_binary,
+    I_FMul: float_binary,
+    I_FDiv: float_binary,
+    I_FNeg: float_negate,
+    I_FMA: float_fused,
     I_Global: _global,
     I_Constant: _block_address,
     I_BitCast: _bitcast,
@@ -396,6 +417,8 @@ def _check_operation(
         if native_funnel(op) is not None or name.startswith(OVERFLOW_BIT):
             return
         if vector_builtin(op) is not None or reduction(op) is not None:
+            return
+        if float_intrinsic(op) is not None:
             return
         if name in CRC32:
             policy = function.policy
