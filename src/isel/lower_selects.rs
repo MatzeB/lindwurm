@@ -4,7 +4,9 @@
 //! Target policy selects profitable exclusive arm slices. Splitting follows SSA users and
 //! unconditional suffix effects, forwards the state dependencies crossing the split, but not
 //! reads of the arbitrary state, which order nothing, and retains outgoing edges (including loop
-//! backedges) on the merge. Run before ABI materialization and
+//! backedges) on the merge. Where the policy accepts them (`siblings`), the block's other selects
+//! on the same condition go along with a diamond as further arguments of its merge (`siblings()`):
+//! the branch has resolved their condition already. Run before ABI materialization and
 //! scalar operation legalization.
 //!
 //! (Blocks with a jump table are not handled: jump tables are not in the Rust MIR yet.)
@@ -45,6 +47,9 @@ const SINKABLE: [GenericOp; 20] = [
 /// false slice.
 pub type Profitable = dyn Fn(&Context, OperationId, &[OperationId], &[OperationId]) -> bool;
 
+/// Whether a select may go along with the diamond of another one on its condition.
+pub type AcceptSibling = dyn Fn(&Context, OperationId) -> bool;
+
 pub struct SelectLoweringPolicy<'a> {
     pub profitable: &'a Profitable,
     pub max_diamonds: usize,
@@ -56,6 +61,9 @@ pub struct SelectLoweringPolicy<'a> {
     /// Whether a select whose arm is a load only it reads becomes a branch with the load in that
     /// arm.
     pub load_arms: bool,
+    /// Which other selects of the block on the same condition a diamond takes along as arguments
+    /// of its merge (`siblings()`); None for none.
+    pub siblings: Option<&'a AcceptSibling>,
 }
 
 impl<'a> SelectLoweringPolicy<'a> {
@@ -67,6 +75,7 @@ impl<'a> SelectLoweringPolicy<'a> {
             predictable_percent: None,
             max_predictable: 256,
             load_arms: false,
+            siblings: None,
         }
     }
 }
@@ -211,12 +220,17 @@ fn add_readers(
 /// on both paths but need not remain in the diamond prefix, where it can extend its result's
 /// lifetime and split the comparison/branch pair. The lists say nothing about which side such
 /// an effect stood on.
-fn dependent_operations(context: &Context, select: OperationId) -> HashSet<OperationId> {
+fn dependent_operations(
+    context: &Context,
+    select: OperationId,
+    siblings: &[OperationId],
+) -> HashSet<OperationId> {
     use crate::ir::Trait;
     let block = context.operation(select).block.expect("a placed select");
-    let required = read_in_block(context, [select], block);
+    let roots = || std::iter::once(select).chain(siblings.iter().copied());
+    let required = read_in_block(context, roots(), block);
     let mut readers: HashSet<OperationId> = HashSet::default();
-    add_readers(context, &mut readers, [select]);
+    add_readers(context, &mut readers, roots());
     let awaited = read_in_block(context, readers.iter().copied(), block);
     let terminator = context.block(block).terminator();
     let effects: Vec<OperationId> = context
@@ -251,7 +265,9 @@ fn dependent_operations(context: &Context, select: OperationId) -> HashSet<Opera
     selected.extend(terminator);
     selected.extend(effects.iter().copied());
     add_readers(context, &mut selected, effects);
-    selected.remove(&select);
+    for root in roots() {
+        selected.remove(&root);
+    }
     selected
 }
 
@@ -274,6 +290,72 @@ fn in_select_chain(context: &Context, select: OperationId) -> bool {
             .any(|&use_| {
                 matches!(context.operand(use_).owner, OperandOwner::Operation(user) if is_select(user))
             })
+}
+
+/// The other selects of `select`'s block on the same condition that its diamond can take along as
+/// merge arguments.
+///
+/// Their arm values stay in front of the branch, as what the slices compute has no other reader,
+/// and no select may read another, directly or through operations of the block. With `load_arms`, a
+/// select with an arm that is a load only it reads stays for a branch of its own, which moves the
+/// load into its arm: taken along, the load would run in front of the branch on every path.
+fn siblings(
+    context: &Context,
+    select: OperationId,
+    slices: [&[OperationId]; 2],
+    policy: &SelectLoweringPolicy<'_>,
+) -> Vec<OperationId> {
+    let Some(accept) = policy.siblings else {
+        return Vec::new();
+    };
+    let block = context.operation(select).block.expect("a placed select");
+    let condition = operand_value_at(context, select, 0);
+    let found: Vec<OperationId> = context
+        .block(block)
+        .operations()
+        .iter()
+        .copied()
+        .filter(|&operation| {
+            if operation == select
+                || context.opcode(operation) != GenericOp::Select.id()
+                || operand_value_at(context, operation, 0) != condition
+            {
+                return false;
+            }
+            let result = context.operation(operation).results()[0];
+            !context.value(result).uses().is_empty()
+                && !matches!(
+                    matchers::generic(context, operation),
+                    GenericProps::Select(s) if s.unpredictable
+                )
+                && !matches!(
+                    matchers::value_type(context, result),
+                    LlvmType::Vector { .. }
+                )
+                && !in_select_chain(context, operation)
+                && accept(context, operation)
+                && !(policy.load_arms
+                    && [1, 2]
+                        .iter()
+                        .any(|&arm| arm_load(context, operation, arm).is_some()))
+        })
+        .collect();
+    if found.is_empty() {
+        return found;
+    }
+    // No select reads another, nor what the slices compute from it.
+    let roots = std::iter::once(select).chain(found.iter().copied());
+    let read = read_in_block(
+        context,
+        roots.chain(slices.into_iter().flatten().copied()),
+        block,
+    );
+    found
+        .into_iter()
+        .filter(|sibling| {
+            !read.contains(sibling) && !read_in_block(context, [*sibling], block).contains(&select)
+        })
+        .collect()
 }
 
 /// The load that `select`'s `arm` is, if only the select reads it, in the select's block, and it is
@@ -328,7 +410,7 @@ fn load_arms(
     if loads.iter().all(Option::is_none) || in_select_chain(context, select) {
         return None;
     }
-    let moved = dependent_operations(context, select);
+    let moved = dependent_operations(context, select, &[]);
     let loads = loads.map(|load| load.filter(|&load| goes_into_arm(context, load, &moved)));
     loads.iter().any(Option::is_some).then_some((loads, moved))
 }
@@ -340,7 +422,9 @@ fn move_to_end(context: &mut Context, operation: OperationId, block: BlockId) {
 /// Make the diamond of `select`, an arm for each nonempty slice. With two empty ones the arm
 /// `rare` gets an empty block, so that the two edges do not join the same blocks. `moved` goes
 /// behind the merge (`dependent_operations()`). `loads` are loads of the slices (`load_arms()`):
-/// each reads its arm's state and passes on its own.
+/// each reads its arm's state and passes on its own. `siblings` become further arguments of the
+/// merge (`siblings()`).
+#[allow(clippy::too_many_arguments)] // As Python has them.
 fn lower<X>(
     cx: &mut RewriteContext<'_, X>,
     select: OperationId,
@@ -348,6 +432,7 @@ fn lower<X>(
     moved: &HashSet<OperationId>,
     rare: Option<usize>,
     loads: &[OperationId],
+    siblings: &[OperationId],
 ) -> Result<(), String> {
     let block = cx.block_of(select);
     for &load in loads {
@@ -365,6 +450,14 @@ fn lower<X>(
     let select_result = cx.result(select);
     let result_type = cx.context.value(select_result).ty.clone();
     let result = cx.context.add_argument(merge, result_type);
+    let sibling_results: Vec<(ValueId, ValueId)> = siblings
+        .iter()
+        .map(|&sibling| {
+            let old = cx.result(sibling);
+            let ty = cx.context.value(old).ty.clone();
+            (old, cx.context.add_argument(merge, ty))
+        })
+        .collect();
     cx.context
         .move_operations_where(block, merge, |operation| moved.contains(&operation));
     crate::mir::move_successor_probabilities(cx.context, block, merge);
@@ -449,7 +542,13 @@ fn lower<X>(
                 arm_state = state_result(cx.context, load);
             }
         }
-        cx.context.add_successor(arm, merge, &[arm_state, value]);
+        let mut values = vec![arm_state, value];
+        values.extend(
+            siblings
+                .iter()
+                .map(|&sibling| operand_value_at(cx.context, sibling, number)),
+        );
+        cx.context.add_successor(arm, merge, &values);
     }
     if !matchers::matches(cx.context, condition, &[GenericOp::Freeze]) {
         condition = cx.build_value(
@@ -467,13 +566,17 @@ fn lower<X>(
         &[condition],
         Branch::new(),
     );
-    for (&destination, value) in destinations.iter().zip([true_value, false_value]) {
+    for ((number, &destination), value) in (1..).zip(&destinations).zip([true_value, false_value]) {
+        let mut values = vec![state];
         if destination == merge {
-            cx.context
-                .add_successor(block, destination, &[state, value]);
-        } else {
-            cx.context.add_successor(block, destination, &[state]);
+            values.push(value);
+            values.extend(
+                siblings
+                    .iter()
+                    .map(|&sibling| operand_value_at(cx.context, sibling, number)),
+            );
         }
+        cx.context.add_successor(block, destination, &values);
     }
     // What llvm2mir found for a branch on the select's condition.
     let probabilities = matchers::select_probabilities(cx.context, select)
@@ -485,6 +588,11 @@ fn lower<X>(
     cx.context.replace_uses_with(select_result, Some(result));
     cx.context.copy_value_name(select_result, result);
     cx.context.invalidate_operation(select);
+    for (&sibling, (old, new)) in siblings.iter().zip(sibling_results) {
+        cx.context.replace_uses_with(old, Some(new));
+        cx.context.copy_value_name(old, new);
+        cx.context.invalidate_operation(sibling);
+    }
     let mut previous = block;
     for new in arms.into_iter().chain([merge]) {
         cx.context.move_block_after(new, previous);
@@ -539,9 +647,13 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         .flat_map(|b| cx.context.block(b).operations().to_vec())
         .filter(|&op| cx.context.opcode(op) == GenericOp::Select.id())
         .collect();
+    let mut taken: HashSet<OperationId> = HashSet::default();
     for select in candidates {
         if remaining == 0 && predictable_left == 0 {
             break;
+        }
+        if taken.contains(&select) {
+            continue;
         }
         let context = &*cx.context;
         let inputs = matchers::data_inputs(context, select);
@@ -585,26 +697,49 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         } else {
             None
         };
-        if let Some((loads, moved)) = found {
+        if let Some((loads, mut moved)) = found {
             let slices = loads.map(|load| load.into_iter().collect::<Vec<_>>());
+            let slices = [&slices[0][..], &slices[1][..]];
             let loads: Vec<OperationId> = loads.into_iter().flatten().collect();
-            lower(cx, select, [&slices[0], &slices[1]], &moved, None, &loads).expect("a diamond");
+            let mut siblings = siblings(context, select, slices, policy);
+            if !siblings.is_empty() {
+                // What a sibling reads stays in front of the branch, and an effect it waits for
+                // with it: a load that goes into an arm must still be ordered with nothing that
+                // stays.
+                let with_siblings = dependent_operations(context, select, &siblings);
+                if loads
+                    .iter()
+                    .all(|&load| goes_into_arm(context, load, &with_siblings))
+                {
+                    moved = with_siblings;
+                } else {
+                    siblings.clear();
+                }
+            }
+            taken.extend(siblings.iter().copied());
+            lower(cx, select, slices, &moved, None, &loads, &siblings).expect("a diamond");
             predictable_left -= 1;
             changed = true;
         } else if rare.is_some()
             && predictable_left > 0
             && matchers::value_type(context, result) != LlvmType::Integer(1)
         {
-            let moved = dependent_operations(context, select);
-            lower(cx, select, [&true_slice, &false_slice], &moved, rare, &[]).expect("a diamond");
+            let slices = [&true_slice[..], &false_slice[..]];
+            let siblings = siblings(context, select, slices, policy);
+            let moved = dependent_operations(context, select, &siblings);
+            taken.extend(siblings.iter().copied());
+            lower(cx, select, slices, &moved, rare, &[], &siblings).expect("a diamond");
             predictable_left -= 1;
             changed = true;
         } else if remaining > 0
             && (!true_slice.is_empty() || !false_slice.is_empty())
             && (policy.profitable)(context, select, &true_slice, &false_slice)
         {
-            let moved = dependent_operations(context, select);
-            lower(cx, select, [&true_slice, &false_slice], &moved, None, &[]).expect("a diamond");
+            let slices = [&true_slice[..], &false_slice[..]];
+            let siblings = siblings(context, select, slices, policy);
+            let moved = dependent_operations(context, select, &siblings);
+            taken.extend(siblings.iter().copied());
+            lower(cx, select, slices, &moved, None, &[], &siblings).expect("a diamond");
             remaining -= 1;
             changed = true;
         }

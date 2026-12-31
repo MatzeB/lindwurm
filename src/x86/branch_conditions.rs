@@ -124,6 +124,16 @@ fn profitable(
     false
 }
 
+/// FP selects go along with a branch on their condition; an integer conditional move between
+/// general registers is cheap.
+fn fp_sibling(context: &Context, select: OperationId) -> bool {
+    let result = context.operation(select).results()[0];
+    matches!(
+        matchers::value_type(context, result),
+        crate::mir::LlvmType::Float | crate::mir::LlvmType::Double
+    )
+}
+
 /// Keep small expressions and FP-conditioned patterns branchless.
 pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])?;
@@ -143,6 +153,7 @@ pub fn lower_x86_selects(module: &mut Module, function: usize) -> Result<bool, S
     // (LLVM's x86-cmov-converter-force-mem-operand).
     policy.predictable_percent = Some(99);
     policy.load_arms = true;
+    policy.siblings = Some(&fp_sibling);
     Ok(crate::isel::lower_selects::lower_selects(&mut cx, &policy))
 }
 
