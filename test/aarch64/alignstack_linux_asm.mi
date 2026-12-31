@@ -1,0 +1,139 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare float @f1(float, float, float, float, float, float, float, float, float, [2 x float] alignstack(8))
+declare double @f2(double, double, double, double, double, double, double, double, float, [2 x double] alignstack(16))
+declare i64 @f3(i64, i64, i64, i64, i64, i64, i64, i64, i32, [2 x i64] alignstack(16))
+declare double @f4([2 x double] alignstack(8))
+declare float @call1(float, [2 x float])
+declare i64 @call3(i64, [2 x i64])
+}
+g = import generic
+// alignstack of a block on the stack aligns it as llc: at most 16, on Linux at
+// least 8; in registers it changes nothing.
+func @f1 {
+  ^entry(%0:state, %a0:llvm<float>, %a1:llvm<float>, %a2:llvm<float>, %a3:llvm<float>, %a4:llvm<float>, %a5:llvm<float>, %a6:llvm<float>, %a7:llvm<float>, %s:llvm<float>, %c:llvm<[2 x float]>):
+    %x:llvm<float> = g.extract_value [indices=(1)] %c
+    %y:llvm<float> = g.fadd %x, %s
+    g.return
+    > ^exit %0, %y
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// f1:
+// 	.cfi_startproc
+// 	ldr	s0, [sp, #12]
+// 	ldr	s1, [sp]
+// 	fadd	s0, s0, s1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @f2 {
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>, %a2:llvm<double>, %a3:llvm<double>, %a4:llvm<double>, %a5:llvm<double>, %a6:llvm<double>, %a7:llvm<double>, %s:llvm<float>, %c:llvm<[2 x double]>):
+    %x:llvm<double> = g.extract_value [indices=(1)] %c
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// f2:
+// 	.cfi_startproc
+// 	ldr	d0, [sp, #24]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @f3 {
+  ^entry(%0:state, %a0:llvm<i64>, %a1:llvm<i64>, %a2:llvm<i64>, %a3:llvm<i64>, %a4:llvm<i64>, %a5:llvm<i64>, %a6:llvm<i64>, %a7:llvm<i64>, %s:llvm<i32>, %c:llvm<[2 x i64]>):
+    %x:llvm<i64> = g.extract_value [indices=(1)] %c
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// f3:
+// 	.cfi_startproc
+// 	ldr	x0, [sp, #24]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @f4 {
+  ^entry(%0:state, %c:llvm<[2 x double]>):
+    %x:llvm<double> = g.extract_value [indices=(1)] %c
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// f4:
+// 	.cfi_startproc
+// 	fmov	d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @call1 {
+  ^entry(%0:state, %v:llvm<float>, %c:llvm<[2 x float]>):
+    %f1:llvm<ptr> = g.global [@f1]
+    %r:llvm<float>, %1:state = g.call [argument_attributes=((), (), (), (), (), (), (), (), (), (Attribute(name="alignstack", argument=8, is_string=false))), function_type=llvm<"float (float, float, float, float, float, float, float, float, float, [2 x float])">] %f1, %v, %v, %v, %v, %v, %v, %v, %v, %v, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// call1:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	stp	x29, x30, [sp, #16]
+// 	add	x29, sp, #16
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	str	s0, [sp]
+// 	stp	s1, s2, [sp, #8]
+// 	fmov	s7, s0
+// 	fmov	s1, s0
+// 	fmov	s2, s0
+// 	fmov	s3, s0
+// 	fmov	s4, s0
+// 	fmov	s5, s0
+// 	fmov	s6, s0
+// 	bl	f1
+// 	ldp	x29, x30, [sp, #16]
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @call3 {
+  ^entry(%0:state, %v:llvm<i64>, %c:llvm<[2 x i64]>):
+    %f3:llvm<ptr> = g.global [@f3]
+    %1:llvm<i32> = g.iconst [7]
+    %r:llvm<i64>, %2:state = g.call [argument_attributes=((), (), (), (), (), (), (), (), (), (Attribute(name="alignstack", argument=16, is_string=false))), function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64, i32, [2 x i64])">] %f3, %v, %v, %v, %v, %v, %v, %v, %v, %1, %c, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// call3:
+// 	.cfi_startproc
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	movz	w3, #7
+// 	str	w3, [sp]
+// 	stp	x1, x2, [sp, #16]
+// 	mov	x7, x0
+// 	mov	x1, x0
+// 	mov	x2, x0
+// 	mov	x3, x0
+// 	mov	x4, x0
+// 	mov	x5, x0
+// 	mov	x6, x0
+// 	bl	f3
+// 	ldp	x29, x30, [sp, #32]
+// 	add	sp, sp, #48
+// 	ret
+// 	.cfi_endproc
+// ```

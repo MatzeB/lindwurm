@@ -420,6 +420,7 @@ _ARGUMENT_ATTRIBUTES = FACT_PARAMETER_ATTRIBUTES | {
     "align",
     "sret",
     "returned",
+    "alignstack",
 }
 
 
@@ -494,6 +495,10 @@ def _locations(
                     f"@{function.name}: unsupported argument attribute {attr.name}"
                 )
         groups = abi_groups(function.name, typ)
+        stack_align = next(
+            (attr.argument for attr in attrs if attr.name == "alignstack"), None
+        )
+        assert stack_align is None or isinstance(stack_align, int)
         if any(attr.name == "sret" for attr in attrs):
             if (
                 r.R_X8 in regs
@@ -517,7 +522,7 @@ def _locations(
                     vector += count
                     continue
                 vector = len(FLOAT_ARGUMENT_REGISTERS)
-                offset = _stack_group(group, offset, regs, darwin, unnamed)
+                offset = _stack_group(group, offset, regs, darwin, unnamed, stack_align)
                 continue
             if group.kind is GroupKind.PAIR and not darwin:
                 # Linux starts an i128 at an even register.
@@ -530,7 +535,7 @@ def _locations(
                 # A pair or a block goes to the stack whole and leaves no
                 # register to later arguments.
                 ordinary = len(ARGUMENT_REGISTERS)
-            offset = _stack_group(group, offset, regs, darwin, unnamed)
+            offset = _stack_group(group, offset, regs, darwin, unnamed, stack_align)
     return regs
 
 
@@ -540,16 +545,23 @@ def _stack_group(
     regs: list[Register | StackBlock],
     darwin: bool,
     unnamed: bool,
+    stack_align: int | None = None,
 ) -> int:
     """Place `group` on the stack from `offset` and return the end. A pair
     or block is aligned once; its integer parts take a slot each, its float
     parts are packed by their size, as LLVM allocates a block of floats
-    (finishStackBlock), naturally aligned on Darwin."""
+    (finishStackBlock), naturally aligned on Darwin. An `alignstack` of the
+    argument replaces that alignment, at most 16 and on Linux at least 8,
+    as llc's CC_AArch64_Custom_Block; a single value ignores it, as llc."""
     first = group.parts[0]
     if group.kind is not GroupKind.SINGLE:
         align = group.stack_align
         if darwin and is_float_part(first):
             align = float_bits(first) // 8
+        if stack_align is not None:
+            align = min(stack_align, 16)
+            if not darwin:
+                align = max(align, 8)
         offset = (offset + align - 1) & -align
     if group.kind is not GroupKind.SINGLE and is_float_part(first):
         size = float_bits(first) // 8

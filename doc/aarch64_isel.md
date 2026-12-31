@@ -1276,6 +1276,13 @@ arguments at natural alignment. Its unnamed arguments always start on
 the stack, each in an eight-byte slot. A Darwin `va_list` points just
 beyond the named stack arguments rounded up to eight.
 
+A pair or block (an i128, an array, a homogeneous aggregate) that goes to
+the stack is aligned once. Its `alignstack` attribute, which Clang gives
+complex numbers, replaces the alignment of its type there, at most 16 and
+on Linux at least 8, as llc's CC_AArch64_Custom_Block: a `[2 x float]
+alignstack(8)` starts on eight bytes on Darwin too. A single value and an
+argument in registers ignore it, as in llc.
+
 On Linux a variadic definition containing `llvm.va_start` saves the
 remaining general registers through X7 and, with `fp-armv8`, Q0 to Q7.
 The first unnamed register follows the last named register, including
