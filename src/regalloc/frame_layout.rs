@@ -6,6 +6,16 @@ use crate::regalloc::support::bounded_weight;
 use crate::x86::access::block_of;
 use crate::x86::stack_ssa::StackReference;
 
+/// How an operation refers to a stack object.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reference {
+    Access,
+    Start,
+    End,
+    Address,
+    Malformed,
+}
+
 pub(crate) fn align_up(value: i64, alignment: i64) -> i64 {
     (value + alignment - 1) & !(alignment - 1)
 }

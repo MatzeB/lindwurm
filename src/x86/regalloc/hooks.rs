@@ -55,6 +55,46 @@ use crate::regalloc::support::{frame_setup, operand_constraints, set_operand_con
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SlotId(pub usize);
 
+/// The frame walk also sees folded reads and inline assembly. Append the
+/// unwinder's reads last: each keeping trap terminates its block.
+pub(crate) fn slot_references(
+    cx: &Context,
+    function: &MIFunction,
+    slots: &HashMap<crate::bytes::ByteString, SlotId>,
+) -> Result<
+    Vec<(
+        OperationId,
+        SlotId,
+        crate::regalloc::frame_layout::Reference,
+    )>,
+    String,
+> {
+    use crate::regalloc::frame_layout::Reference;
+    let mut references = Vec::new();
+    for reference in crate::x86::stack_ssa::stack_addresses(cx, function)? {
+        references.push((
+            reference.operation,
+            SlotId(reference.slot),
+            crate::x86::frame::reference_kind(cx, &reference),
+        ));
+    }
+    for &block in function.blocks(cx) {
+        if let Some(&op) = cx.block(block).operations().last()
+            && opcode_of(cx, op).is_some_and(|opcode| KEEPING.contains(&opcode))
+            && let Some(PropValue::TrapSlots(folded)) = cx
+                .properties::<OperationProperties>(op)
+                .and_then(|p| p.fields().first())
+        {
+            for (_, name) in folded {
+                if let Some(&slot) = slots.get(name) {
+                    references.push((op, slot, Reference::Access));
+                }
+            }
+        }
+    }
+    Ok(references)
+}
+
 /// The result of folding a reload: the replacement operation and, for each other operand of the
 /// folded one (by its old index), its index in the replacement.
 pub type Folded = (OperationId, HashMap<usize, usize>);

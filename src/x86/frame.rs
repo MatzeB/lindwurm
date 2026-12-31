@@ -12,6 +12,7 @@ use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
 use crate::regalloc::callee_saves::{CalleeSave, SpillSlot, callee_saves, overlaps, saved_value};
+use crate::regalloc::frame_layout::Reference;
 use crate::regalloc::ordered::OrderedMap;
 use crate::regalloc::stack_coloring::{
     Coloring, LifetimeEvent, StackColor, color_lifetime_regions, color_stack_objects,
@@ -382,6 +383,29 @@ fn unsaved_returns(
 
 use crate::regalloc::frame_layout::{Unit, align_up, by_density, take_hole};
 
+pub(crate) fn reference_kind(cx: &Context, reference: &StackReference) -> Reference {
+    let opcode = opcode_of(cx, reference.operation).expect("an x86 instruction");
+    match opcode {
+        LIFETIME_START | LIFETIME_END => {
+            let properties = &reference.properties;
+            let address = properties.address.as_ref().expect("a stack address");
+            if address.offset != 0
+                || properties.base != -1
+                || properties.index != -1
+                || properties.segment.is_some()
+            {
+                Reference::Malformed
+            } else if opcode == LIFETIME_START {
+                Reference::Start
+            } else {
+                Reference::End
+            }
+        }
+        LEA64r | LEA32r | LEA64_32r => Reference::Address,
+        _ => Reference::Access,
+    }
+}
+
 fn lifetime_events(
     cx: &Context,
     function: &MIFunction,
@@ -408,33 +432,20 @@ fn lifetime_events(
         return HashMap::default();
     }
     for reference in references {
-        let properties = &reference.properties;
-        let address = properties.address.as_ref().expect("a stack address");
         let slot = reference.slot;
         if !events.contains_key(&slot) {
             continue;
         }
-        let opcode = opcode_of(cx, reference.operation).expect("an x86 instruction");
-        let mut event = LifetimeEvent::Access;
-        if opcode == LIFETIME_START || opcode == LIFETIME_END {
-            if address.offset != 0
-                || properties.base != -1
-                || properties.index != -1
-                || properties.segment.is_some()
-            {
+        let event = match reference_kind(cx, reference) {
+            Reference::Access => LifetimeEvent::Access,
+            Reference::Start => LifetimeEvent::Start,
+            Reference::End => LifetimeEvent::End,
+            Reference::Address => continue,
+            Reference::Malformed => {
                 events.remove(&slot);
                 continue;
             }
-            event = if opcode == LIFETIME_START {
-                LifetimeEvent::Start
-            } else {
-                LifetimeEvent::End
-            };
-        } else if matches!(opcode, LEA64r | LEA32r | LEA64_32r) {
-            // Computing the address does not access the storage. Selection checked explicit
-            // accesses against the ordered source markers.
-            continue;
-        }
+        };
         events
             .get_mut(&slot)
             .expect("a candidate")

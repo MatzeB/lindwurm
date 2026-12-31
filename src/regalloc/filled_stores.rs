@@ -312,7 +312,7 @@ impl Numbering<'_> {
 }
 
 /// How many register units `value`'s registers have, 0 for none.
-fn units(cx: &Context, value: ValueId) -> usize {
+pub(super) fn register_units_of(cx: &Context, value: ValueId) -> usize {
     match &cx.value(value).ty {
         Type::Register(fixed) => fixed.register.units().iter_units().count(),
         Type::Class(constraint) => constraint
@@ -482,7 +482,7 @@ fn candidates(
             if *widths.entry(slot).or_insert(bits) != bits {
                 mixed.insert(slot);
             }
-            if let Some(size) = value.map(|value| units(cx, value))
+            if let Some(size) = value.map(|value| register_units_of(cx, value))
                 && *sizes.entry(slot).or_insert(size) != size
             {
                 mixed.insert(slot);

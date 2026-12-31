@@ -816,9 +816,19 @@ pub(crate) fn allocate_registers(
             .iter()
             .map(|(_, &slot)| (env.function.stack_objects[slot.0].name.clone(), slot))
             .collect();
-        super::filled_stores::remove_filled_stores(env.cx, env.function, &|cx, operation| {
-            hooks::classify_transfer(cx, operation, &slots)
-        });
+        let classify = |cx: &Context, operation| hooks::classify_transfer(cx, operation, &slots);
+        super::filled_stores::remove_filled_stores(env.cx, env.function, &classify);
+        // Remove repeated stores first: doing so can make the earlier store live.
+        if !slots.is_empty() {
+            let references = hooks::slot_references(env.cx, env.function, &slots)?;
+            super::dead_slot_stores::remove_dead_slot_stores(
+                env.cx,
+                env.function,
+                slots.values().copied(),
+                &classify,
+                references,
+            );
+        }
     }
     fold_allocated_reloads(env);
     // Allocation leaves values nobody reads: a preservation chain a later spill made unnecessary, a

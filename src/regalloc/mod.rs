@@ -5,6 +5,7 @@ pub mod check;
 pub mod class_constraints;
 pub(crate) mod context;
 mod costs;
+mod dead_slot_stores;
 mod deferred_spills;
 pub(crate) mod driver;
 mod entry;
