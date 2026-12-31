@@ -6,12 +6,16 @@
 // instead of moving through general registers. @counted keeps its integer
 // select, as x86 takes FP siblings only; in @chained a select reads the
 // sibling %y, so neither goes along, nor does the unpredictable %v.
+// In @ordered the load of %p goes into the arm of %x, in front of the
+// store of 0 to %p; taking %y along would keep that store in front of the
+// branch, as the store of %y needs it first, so %y stays a select.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare double @relax(ptr, i1)
 declare double @counted(ptr, ptr, i1)
 declare double @chained(ptr, i1)
+declare double @ordered(ptr, double, double)
 }
 g = import generic
 func @relax {
@@ -168,5 +172,42 @@ func @chained {
 //     g.return
 //     > ^exit %11, %r
 //   ^exit(%12:state, %13:llvm<double>):
+// }
+// ```
+func @ordered {
+  ^entry(%0:state, %p:llvm<ptr>, %e:llvm<double>, %f:llvm<double>):
+    %a:llvm<double>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    %3:state = g.store %2, %p, %1
+    %4:llvm<double> = g.fconst [0x0p+0]
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %e, %4
+    %y:llvm<double> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %4, %f
+    %5:state = g.store %y, %p, %3
+    %x:llvm<double> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %a, %4
+    g.return
+    > ^exit %5, %x
+  ^exit(%6:state, %7:llvm<double>):
+}
+// ```output
+// func @ordered {
+//   ^entry(%0:state, %p:llvm<ptr>, %e:llvm<double>, %f:llvm<double>):
+//     %1:llvm<double> = g.fconst [0x0p+0]
+//     %c:llvm<i1> = g.fcmp [pred=$g.une] %e, %1
+//     %2:llvm<i1> = g.freeze %c
+//     %3:llvm<i64> = g.iconst [0]
+//     %y:llvm<double> = g.select [probabilities=(0x50000000, 0x30000000)] %c, %1, %f
+//     g.br [probabilities=(0x50000000, 0x30000000)] %2
+//     > ^select.true %0
+//     > ^select.end %0, %1
+//   ^select.true(%4:state) no_edge_hoist:
+//     %a:llvm<double>, %5:state = g.load %p, %4
+//     g.br
+//     > ^select.end %5, %a
+//   ^select.end(%6:state, %x:llvm<double>):
+//     %7:state = g.store %3, %p, %6
+//     %8:state = g.store %y, %p, %7
+//     g.return
+//     > ^exit %8, %x
+//   ^exit(%9:state, %10:llvm<double>):
 // }
 // ```

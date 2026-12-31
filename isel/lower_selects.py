@@ -574,7 +574,18 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             slices = tuple((load,) if load is not None else () for load in loads)
             siblings = _siblings(select, slices, policy.siblings, policy.load_arms)
             if siblings:
-                moved = _dependent_operations(select, siblings)
+                # What a sibling reads stays in front of the branch, and an
+                # effect it waits for with it: a load that goes into an arm
+                # must still be ordered with nothing that stays.
+                with_siblings = _dependent_operations(select, siblings)
+                if all(
+                    _goes_into_arm(load, with_siblings)
+                    for load in loads
+                    if load is not None
+                ):
+                    moved = with_siblings
+                else:
+                    siblings = ()
             taken.update(siblings)
             _lower(
                 ctx,
