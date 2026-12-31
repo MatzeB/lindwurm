@@ -671,6 +671,34 @@ The generic scalar legalizer can form a shared extending load. Fold a
 single extension at selection too. Keep both views of the result, since
 an indexed address can still consume the low word of the loaded value.
 
+#### Narrow loads
+
+After scalar legalization `narrow_aarch64_loads()` narrows a plain load
+of i32 or i64 whose users together tell apart only the low 8 or 16 bits,
+by `demanded_low_bits()`: a truncation, an AND with a mask within those
+bits, an extension of such a truncation, a compare of the masked value.
+The load itself changes, never a second one beside it. It reads the same
+address with its memory width narrowed and the bits extended. Zero
+extension is used unless every user sign-extends a truncation of
+that width, which is LDRSB or LDRSH. On little-endian targets the
+low bytes come first, so the address and its known alignment stay
+correct. A range or nonnull fact describes the old width and is dropped.
+An AND whose mask keeps every loaded bit now reads its input unchanged
+and goes, and so does an extension of the truncation back to the loaded
+width. This is the result of LLVM's zextload narrowing in the DAG and of
+`optimizeLoadExt` in CodeGenPrepare, which covers users in other blocks.
+
+Volatile, atomic and elementwise loads keep their width. Two more cases
+also keep the word, as LLVM's `shouldReduceLoadWidth` does for AArch64:
+- An address that adds an index scaled by the word's size. LDR scales
+  the index, but LDRB and LDRH would need a separate shift.
+- A constant offset that only the word's immediate reaches: LDR X
+  scales its offset to 32,760 bytes and LDRH only to 8,190, so a
+  narrowed load would need an ADD for the rest.
+- A word whose neighbour at the same base is loaded at the same width,
+  anywhere in the function. Once placed beside each other the two can
+  pair into LDP, and a narrowed one cannot pair.
+
 ### Global addresses
 
 Expand constant GEPs in function bodies into the same generic address

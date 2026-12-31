@@ -1,0 +1,294 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=full --check-regalloc --reparse-after=all
+// A word load whose readers see only its low byte or halfword becomes
+// LDRB, LDRH or LDRSB of the same address, and the AND or extension that
+// kept those bits goes. Volatile and atomic loads, a word also read whole,
+// an index scaled by four, an offset beyond LDRH's reach and a word that
+// pairs with its neighbour keep LDR.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @use(i32)
+declare i32 @switch_byte(ptr)
+declare i32 @half(ptr)
+declare i64 @dword_byte(ptr)
+declare i32 @full(ptr)
+declare i32 @volatile_byte(ptr)
+declare i32 @atomic_byte(ptr)
+declare i32 @small_mask(ptr)
+declare i32 @scaled_index(ptr, i64)
+declare i32 @pair(ptr)
+declare i64 @far_half(ptr)
+}
+g = import generic
+func @switch_byte {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %b:llvm<i8> = g.trunc %w
+    %2:llvm<i8> = g.iconst [43]
+    %3:llvm<i8> = g.iconst [41]
+    %4:llvm<i32> = g.iconst [255]
+    %5:llvm<i32> = g.iconst [0]
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %b, %2, %3
+    > ^other %1
+    > ^masked %1
+    > ^masked %1
+  ^masked(%6:state):
+    %m:llvm<i32> = g.and %w, %4
+    g.return
+    > ^exit %6, %m
+  ^other(%7:state):
+    g.return
+    > ^exit %7, %5
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	switch_byte
+// .p2align	2
+// .type	switch_byte,@function
+// switch_byte:
+// 	.cfi_startproc
+// 	ldrb	w0, [x0]
+// 	cmp	w0, #41
+// 	b.eq	.LBB0_3
+// 	cmp	w0, #43
+// 	b.eq	.LBB0_3
+// 	mov	w0, wzr
+// 	ret
+// .LBB0_3:
+// 	ret
+// .Lfunc_end0:
+// .size	switch_byte, .Lfunc_end0-switch_byte
+// 	.cfi_endproc
+// ```
+func @half {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i32>, %1:state = g.load [align=4, range=(0, 100000)] %p, %0
+    %2:llvm<i32> = g.iconst [65535]
+    %m:llvm<i32> = g.and %w, %2
+    %3:llvm<i32> = g.iconst [7]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %m, %3
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	half
+// .p2align	2
+// .type	half,@function
+// half:
+// 	.cfi_startproc
+// 	ldrh	w0, [x0]
+// 	cmp	w0, #7
+// 	cset	w0, eq
+// 	ret
+// .Lfunc_end1:
+// .size	half, .Lfunc_end1-half
+// 	.cfi_endproc
+// ```
+func @dword_byte {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %t:llvm<i8> = g.trunc %w
+    %s:llvm<i64> = g.sext %t
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	dword_byte
+// .p2align	2
+// .type	dword_byte,@function
+// dword_byte:
+// 	.cfi_startproc
+// 	ldrsb	x0, [x0]
+// 	ret
+// .Lfunc_end2:
+// .size	dword_byte, .Lfunc_end2-dword_byte
+// 	.cfi_endproc
+// ```
+func @full {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %use:llvm<ptr> = g.global [@use]
+    %2:state = g.call [function_type=llvm<"void (i32)">] %use, %w, %1
+    %3:llvm<i32> = g.iconst [255]
+    %m:llvm<i32> = g.and %w, %3
+    g.return
+    > ^exit %2, %m
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	full
+// .p2align	2
+// .type	full,@function
+// full:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	ldr	w19, [x0]
+// 	mov	w0, w19
+// 	bl	use
+// 	and	w0, w19, #0xff
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// .Lfunc_end3:
+// .size	full, .Lfunc_end3-full
+// 	.cfi_endproc
+// ```
+func @volatile_byte {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i32>, %1:state = g.load [align=4, volatile=true] %p, %0
+    %2:llvm<i32> = g.iconst [255]
+    %m:llvm<i32> = g.and %w, %2
+    g.return
+    > ^exit %1, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	volatile_byte
+// .p2align	2
+// .type	volatile_byte,@function
+// volatile_byte:
+// 	.cfi_startproc
+// 	ldr	w0, [x0]
+// 	and	w0, w0, #0xff
+// 	ret
+// .Lfunc_end4:
+// .size	volatile_byte, .Lfunc_end4-volatile_byte
+// 	.cfi_endproc
+// ```
+func @atomic_byte {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i32>, %1:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    %2:llvm<i32> = g.iconst [255]
+    %m:llvm<i32> = g.and %w, %2
+    g.return
+    > ^exit %1, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	atomic_byte
+// .p2align	2
+// .type	atomic_byte,@function
+// atomic_byte:
+// 	.cfi_startproc
+// 	ldr	w0, [x0]
+// 	and	w0, w0, #0xff
+// 	ret
+// .Lfunc_end5:
+// .size	atomic_byte, .Lfunc_end5-atomic_byte
+// 	.cfi_endproc
+// ```
+func @small_mask {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i32>, %1:state = g.load [align=2] %p, %0
+    %2:llvm<i32> = g.iconst [127]
+    %m:llvm<i32> = g.and %w, %2
+    g.return
+    > ^exit %1, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	small_mask
+// .p2align	2
+// .type	small_mask,@function
+// small_mask:
+// 	.cfi_startproc
+// 	ldrb	w0, [x0]
+// 	and	w0, w0, #0x7f
+// 	ret
+// .Lfunc_end6:
+// .size	small_mask, .Lfunc_end6-small_mask
+// 	.cfi_endproc
+// ```
+func @scaled_index {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %p, %i
+    %w:llvm<i32>, %1:state = g.load [align=4] %a, %0
+    %2:llvm<i32> = g.iconst [255]
+    %m:llvm<i32> = g.and %w, %2
+    g.return
+    > ^exit %1, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	scaled_index
+// .p2align	2
+// .type	scaled_index,@function
+// scaled_index:
+// 	.cfi_startproc
+// 	ldr	w0, [x0, x1, lsl #2]
+// 	and	w0, w0, #0xff
+// 	ret
+// .Lfunc_end7:
+// .size	scaled_index, .Lfunc_end7-scaled_index
+// 	.cfi_endproc
+// ```
+func @pair {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %w:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %v:llvm<i32>, %3:state = g.load [align=4] %q, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<i32> = g.iconst [255]
+    %m:llvm<i32> = g.and %w, %5
+    %s:llvm<i32> = g.shl %v, %m
+    g.return
+    > ^exit %4, %s
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	pair
+// .p2align	2
+// .type	pair,@function
+// pair:
+// 	.cfi_startproc
+// 	ldp	w1, w0, [x0]
+// 	lsl	w0, w0, w1
+// 	ret
+// .Lfunc_end8:
+// .size	pair, .Lfunc_end8-pair
+// 	.cfi_endproc
+// ```
+func @far_half {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8504]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %w:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i64> = g.iconst [65535]
+    %m:llvm<i64> = g.and %w, %3
+    g.return
+    > ^exit %2, %m
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	far_half
+// .p2align	2
+// .type	far_half,@function
+// far_half:
+// 	.cfi_startproc
+// 	ldr	x0, [x0, #8504]
+// 	and	x0, x0, #0xffff
+// 	ret
+// .Lfunc_end9:
+// .size	far_half, .Lfunc_end9-far_half
+// 	.cfi_endproc
+// ```

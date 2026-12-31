@@ -139,6 +139,7 @@ from .isel.vectors import FLOAT_INTRINSICS, expand_address_lanes
 from .loop_order import aarch64_order_loop_bodies
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
+from .narrow_loads import narrow_aarch64_loads
 from .pairs import neighbour_key, pair_aarch64_accesses, place_aarch64_updates
 from .placement import aarch64_place_operations, share_aarch64_literals
 from .policy import AArch64Policy, aarch64_protect_stack
@@ -893,6 +894,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda _: (CARRIERS,),
             keywords=lambda _: {"fold_vector_loads": False},
         ),
+        Stage(narrow_aarch64_loads, StageContext.mir),
         Stage(
             raise_load_states,
             StageContext.mir,

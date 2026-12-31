@@ -256,6 +256,13 @@ def test_zero_compares(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_narrow_loads(tmp_path: Path) -> None:
+    """Loads of a word read only for its low byte or halfword, after stores
+    of other widths to overlapping bytes, give llc's values and buffers."""
+    _against_llc(tmp_path, "narrow_loads")
+
+
+@needs_tools
 @pytest.mark.parametrize("ours", ["callee", "caller", "both"])
 def test_va_start(tmp_path: Path, ours: str) -> None:
     """Cross the Linux variadic boundary in both directions. The mixed
