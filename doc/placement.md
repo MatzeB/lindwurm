@@ -382,7 +382,9 @@ nothing changes. The leader's definition dominates the block of every
 argument it replaces, since it dominates all the edges into it. Arguments
 of the exit, which are the function's results, and of landing pads stay,
 as do those not in a register class, those some edge passes an uncommitted
-ARBITRARY value, and those of another class or width than their leader.
+ARBITRARY value, and those of another class or width than their leader. So
+does an argument that receives a result of a terminator, `asm goto`: the value
+exists only on the edges out of its block, where its readers cannot go.
 
 An operation that read a replaced argument may now go further up and meet
 another, so hoisting and CSE run again when something was replaced, which

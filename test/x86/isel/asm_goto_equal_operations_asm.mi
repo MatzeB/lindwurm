@@ -1,0 +1,38 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @goto(i64) nounwind
+}
+g = import generic
+func @goto {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [77]
+    %2:llvm<i64> = g.iconst [1]
+    %v:llvm<i64>, %3:state = g.inline_asm_call_br [asm_string=b"movq $1, $0", constraints=b"=r,r,!i", function_type=llvm<"i64 (i64)">, probabilities=(0x40000000, 0x40000000)] %x, %0
+    > ^n %3
+    > ^o %3
+  ^n(%4:state):
+    %z:llvm<i64> = g.mul %v, %1
+    g.return
+    > ^exit %4, %z
+  ^o(%5:state):
+    %z2:llvm<i64> = g.mul %v, %1
+    %k:llvm<i64> = g.add %z2, %2
+    g.return
+    > ^exit %5, %k
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// goto:
+// 	#APP
+// 	movq %rdi, %rdi
+// 	#NO_APP
+// 	imulq	$77, %rdi, %rax
+// 	retq
+// .LBB0_2:
+// 	imulq	$77, %rdi, %rdi
+// 	leaq	1(%rdi), %rax
+// 	retq
+// ```

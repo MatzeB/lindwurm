@@ -19,7 +19,10 @@ leader's current instance is the one that argument took.
 
 Only arguments in a register class take part, each with a leader in the
 same class and of the same bits. An argument that some edge passes an
-uncommitted ARBITRARY value is left alone: it is undefined on that edge.
+uncommitted ARBITRARY value is left alone: it is undefined on that edge. So
+is one that an edge passes a result of a terminator, as `asm goto` has them:
+that value exists on the edges out of its block only, and a reader moved up to
+its definition would come before it.
 doc/placement.md, "Equal block arguments".
 """
 
@@ -28,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from graph.dfs import postorder
-from ir.ir import Block, Value, successor_blocks
+from ir.ir import TERMINATOR, Block, Value, successor_blocks
 from ir.mutate import remove_block_argument, replace_uses_with
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
@@ -61,9 +64,13 @@ def same_register_kind(first: Value, second: Value) -> bool:
 
 
 def _takes_part(argument: Value, block: Block) -> bool:
-    return isinstance(argument.type, RegisterClassResult) and not any(
-        is_arbitrary(edge.operands[argument.number].value) for edge in block.ins
-    )
+    if not isinstance(argument.type, RegisterClassResult):
+        return False
+    for edge in block.ins:
+        value = edge.operands[argument.number].value
+        if is_arbitrary(value) or value.owner.has_trait(TERMINATOR):
+            return False
+    return True
 
 
 def equal_arguments(
