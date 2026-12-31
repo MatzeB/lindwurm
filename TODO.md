@@ -90,6 +90,12 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
 
 ## Backend coverage and next steps
 
+- Check whether combining AArch64 displacements blocks a pre-indexed
+  access when another use still needs the intermediate pointer. In
+  `subs_STMultiExcept`, using the original base at +20 keeps an ADD of
+  4 that the first store used to absorb. This cost 1,168 bytes across
+  80 functions in the L2 survey at ce0c8656b.
+
 - AArch64 memset with an eight-byte tail after Q stores could store the D
   subregister of the same fill, saving a scalar multiply for variable bytes.
 
