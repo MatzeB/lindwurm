@@ -1648,7 +1648,8 @@ A pair of address-space-zero pointers fits in Q. For vector GEPs the
 shared legalizer computes each address, including the sign extension
 of each index and its stride. Other fixed pointer counts use scalar
 lanes as well, including shuffles that repeat a pair into four pointers.
-Two addresses compare as doublewords (CMEQ, CMHI). A select of address
+Addresses compare as doublewords (CMEQ, CMHI), any number of them in
+pairs. A select of address
 vectors by a mask becomes one of doublewords between two conversions,
 because the shared mask lowering blends integer and floating lanes only.
 
@@ -1658,12 +1659,36 @@ constants: the lanes that hold addresses are inserted into the vector of
 the numbers, and a splat is one address duplicated by DUP
 (`expand_address_lanes()`, with `build_lanes()` of
 isel/vector_constants.py, after the shared expansion of masks and of
-expressions on whole vectors).
+expressions on whole vectors). A vector of addresses that are all
+numbers becomes the conversion of the vector of those numbers, as
+splitting would otherwise leave scalar address constants. The stage runs
+after aggregate constants are taken apart, which can expose a member
+such as `<1 x ptr>`.
 
 Scalable vectors are refused, as there is no SVE selection; the refusal
 names the first scalable value rather than a fixed vector that its
 presence would leave unsplit. A mask constant that no operation reads
 any more after mask lowering is removed rather than refused.
+
+Masks made of scalar booleans (an insert into a mask, then a splat) go
+through the shared mask lowering as compares of lanes do, the boolean
+sign-extended to the lane. A mask read as bits or reduced with fewer
+lanes than a power of two is padded with false lanes, true lanes for a
+test that all are set, before the reduction (`read_bits()`).
+`llvm.experimental.cttz.elts` is the shared expansion to `llvm.cttz` of
+those bits.
+
+A lane read or written at a variable index goes through a stack slot,
+the index clamped to the lanes, as llc leaves it (the shared legalizer's
+STACK action). Masked loads and stores take the shared expansion lane by
+lane: NEON has no masked access.
+
+NEON has no product across lanes: `llvm.vector.reduce.mul` halves the
+vector, multiplying the high half into the low one, down to two lanes and
+then a scalar product. `llvm.vector.partial.reduce.add` adds the pieces
+of the accumulator's width and then the accumulator. Both are shared
+rules (`R_INTEGER_REDUCTIONS`). `llvm.bitreverse` of lanes is RBIT on the
+bytes, followed for wider lanes by REV16, REV32 or REV64.
 
 For constants, try an immediate MOVI or MVNI (including LSL, MSL and byte
 masks), or FMOV for matching bit patterns. LLVM's Neoverse V2 model gives

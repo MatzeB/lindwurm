@@ -17,6 +17,7 @@ from isel.generic_ops import (
     I_ExtractElement,
     I_ICmp,
     I_SExt,
+    I_ShuffleVector,
     I_Trunc,
 )
 from llvm_ir.constant_pool import signed_integer
@@ -101,16 +102,47 @@ def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> V
     )
 
 
+def _kind(user: Operation) -> str | None:
+    """The reduction a bitcast or reduction of a mask stands for."""
+    if user.name is I_BitCast:
+        return _test(user.results[0])
+    return user.props(BuiltinCallProperties).callee_name.split(".")[3]
+
+
+def _padded(user: Operation, lanes: Value, typ: VectorType, lane: IntegerType) -> Value:
+    n = typ.num_elements
+    wide = 1 << n.bit_length()
+    true = _kind(user) == "and"
+    fill = ConstantVector(typ, [ConstantInt(lane, -1 if true else 0)] * n)
+    indices = ConstantVector(
+        VectorType(IntegerType(32), wide),
+        [ConstantInt(IntegerType(32), min(i, n)) for i in range(wide)],
+    )
+    function = function_of(user)
+    return build_value(
+        user.block,
+        I_ShuffleVector,
+        VectorType(lane, wide),
+        [lanes, build_constant(function, fill), build_constant(function, indices)],
+        MIOperationProperties(),
+    )
+
+
 def read_bits(user: Operation, lanes: Value) -> Value:
     typ = g.value_type(lanes)
     assert isinstance(typ, VectorType)
     n = typ.num_elements
     lane = typ.element_type
-    if n not in (2, 4, 8, 16) or not isinstance(lane, IntegerType):
+    if n > 16 or not isinstance(lane, IntegerType):
         raise RefusedInputError(
             f"@{function_of(user).name}: unsupported AArch64 mask of {n} lanes"
         )
     block = user.block
+    if user.name is not I_ExtractElement and n & (n - 1):
+        # Pad to a power of two with lanes that change no result: false,
+        # or true where only whether all lanes are set is observed.
+        lanes, n = _padded(user, lanes, typ, lane), 1 << n.bit_length()
+        typ = VectorType(lane, n)
     # Every bit in a lane agrees. Narrow wide masks to Q. The vector
     # legalizer pads shorter reductions with the operation's identity.
     if n * lane.bits > 128:
@@ -122,11 +154,7 @@ def read_bits(user: Operation, lanes: Value) -> Value:
     if user.name is I_ExtractElement:
         value = _extract(block, lanes, user.operands[1].value, lane)
     else:
-        kind = (
-            _test(user.results[0])
-            if user.name is I_BitCast
-            else user.props(BuiltinCallProperties).callee_name.split(".")[3]
-        )
+        kind = _kind(user)
         if kind in ("and", "or"):
             # Each half of an all-ones doubleword is another true lane.
             if lane.bits == 64:

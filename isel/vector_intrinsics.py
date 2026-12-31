@@ -26,6 +26,12 @@ LLVM expands them before type legalization:
   SelectionDAGBuilder's expansion instead, as LLVM does for every mask:
   the lanes' numbers counted down from the number of lanes, selected under
   the mask, their unsigned maximum taken from the number of lanes.
+- `llvm.vector.reduce.mul` of integer lanes halves like a reassociated
+  `fmul` reduction, and `llvm.vector.partial.reduce.add` adds the pieces
+  of the input that have the accumulator's lane count, in halving order,
+  and then the accumulator, a grouping the intrinsic leaves open. Both are
+  for targets without such an instruction; `R_INTEGER_REDUCTIONS` holds
+  their rules, outside `VECTOR_INTRINSIC_RULES`.
 - `llvm.{u,s}{add,sub,mul}.with.overflow` of vectors become the vector
   arithmetic and a vector compare for the overflow lanes, as LLVM's
   expandUADDSUBO, expandSADDSUBO and expandMULO: an unsigned sum overflows
@@ -227,6 +233,69 @@ def expand_float_reduction(operation: Operation) -> Value:
             BinOpProperties(),
         )
     return result
+
+
+def _fixed_integer_vector(value: Value) -> VectorType | None:
+    typ = g.value_type(value)
+    if (
+        isinstance(typ, VectorType)
+        and not typ.scalable
+        and isinstance(typ.element_type, IntegerType)
+    ):
+        return typ
+    return None
+
+
+def _mul_reduction(_ctx: RewriteContext, operation: Operation) -> bool:
+    (vector,) = g.call_arguments(operation)
+    if _fixed_integer_vector(vector) is None:
+        return False
+    block = operation.block
+    step = partial(_arithmetic_step, block, ops.I_Mul, BinOpProperties())
+    replace_pure(operation, _halving_reduction(block, step, vector))
+    return True
+
+
+def _partial_add_reduction(_ctx: RewriteContext, operation: Operation) -> bool:
+    accumulator, vector = g.call_arguments(operation)
+    typ = _fixed_integer_vector(accumulator)
+    source = _fixed_integer_vector(vector)
+    if (
+        typ is None
+        or source is None
+        or typ.num_elements < 2
+        or source.num_elements % typ.num_elements
+    ):
+        return False
+    block = operation.block
+    count = typ.num_elements
+    pieces = [
+        _lanes(block, vector, first, count)
+        for first in range(0, source.num_elements, count)
+    ]
+    while len(pieces) > 1:
+        half = (len(pieces) + 1) // 2
+        pieces = [
+            _arithmetic_step(
+                block, ops.I_Add, BinOpProperties(), pieces[n], pieces[n + half]
+            )
+            if n + half < len(pieces)
+            else pieces[n]
+            for n in range(half)
+        ]
+    result = _arithmetic_step(
+        block, ops.I_Add, BinOpProperties(), accumulator, pieces[0]
+    )
+    replace_pure(operation, result)
+    return True
+
+
+R_INTEGER_REDUCTIONS = (
+    RewriteRule(_mul_reduction, callee_prefixes=("llvm.vector.reduce.mul.",)),
+    RewriteRule(
+        _partial_add_reduction, callee_prefixes=("llvm.vector.partial.reduce.add.",)
+    ),
+)
 
 
 def _minmax_step(block: Block, stem: str, flags: int, low: Value, high: Value) -> Value:

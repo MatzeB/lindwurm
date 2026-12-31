@@ -842,16 +842,17 @@ def test_wide_compare_keeps_its_mask_reader() -> None:
     assert "\taddv\t" in body
 
 
-def test_odd_mask_not_packed_with_padding() -> None:
-    with pytest.raises(
-        RefusedInputError, match=r"@packed: unsupported AArch64 mask of 3 lanes"
-    ):
-        compile_leaf("""define i3 @packed(ptr %p) {
+def test_odd_mask_padded_with_false_lane() -> None:
+    # The lane that pads three to four is cleared before the bits are
+    # weighted and added, whatever the padding of the load holds.
+    asm = compile_leaf("""define i3 @packed(ptr %p) {
   %a = load <3 x i32>, ptr %p
   %c = icmp slt <3 x i32> %a, zeroinitializer
   %r = bitcast <3 x i1> %c to i3
   ret i3 %r
 }""")
+    assert re.search(r"ins\tv\d+\.s\[3\], v\d+\.s\[0\]", asm), asm
+    assert "addv\ts" in asm, asm
 
 
 def test_half_vector_math_refused() -> None:

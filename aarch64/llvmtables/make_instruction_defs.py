@@ -257,7 +257,7 @@ OPCODES = (
     ),
     *(
         f"{op}v{lanes}i8"
-        for op in ("AND", "ORR", "EOR", "REV16", "REV32", "REV64")
+        for op in ("AND", "ORR", "EOR", "REV16", "REV32", "REV64", "RBIT")
         for lanes in (8, 16)
     ),
     *(

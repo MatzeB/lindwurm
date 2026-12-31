@@ -1,0 +1,103 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Vectors of addresses that are numbers: no scalar address constant left.
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @eight(ptr, ptr)
+declare ptr @scalar()
+declare i64 @scalar_int()
+declare <1 x ptr> @one_lane()
+declare { <1 x ptr>, <1 x ptr> } @one_lane_pair(ptr)
+}
+g = import generic
+func @eight {
+  ^entry(%0:state, %out:llvm<ptr>, %p:llvm<ptr>):
+    %1:llvm<<8 x ptr>> = g.constant [constant="<8 x ptr> <ptr inttoptr (i64 4096 to ptr), ptr poison, ptr poison, ptr poison, ptr poison, ptr poison, ptr poison, ptr poison>"]
+    %2:llvm<i32> = g.iconst [1]
+    %b:llvm<<8 x ptr>> = g.insert_element %1, %p, %2
+    %3:state = g.store %b, %out, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// eight:
+// 	.cfi_startproc
+// 	movz	w2, #4096
+// 	stp	x2, x1, [x0]
+// 	stp	xzr, xzr, [x0, #16]
+// 	stp	xzr, xzr, [x0, #32]
+// 	stp	xzr, xzr, [x0, #48]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @scalar {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr inttoptr (i64 4096 to ptr)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// scalar:
+// 	.cfi_startproc
+// 	movz	w0, #4096
+// 	ret
+// 	.cfi_endproc
+// ```
+func @scalar_int {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr inttoptr (i64 4096 to ptr)"]
+    %p:llvm<i64> = g.ptrtoint %1
+    g.return
+    > ^exit %0, %p
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// scalar_int:
+// 	.cfi_startproc
+// 	movz	w0, #4096
+// 	ret
+// 	.cfi_endproc
+// ```
+func @one_lane {
+  ^entry(%0:state):
+    %1:llvm<<1 x ptr>> = g.constant [constant="<1 x ptr> <ptr inttoptr (i64 4096 to ptr)>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<1 x ptr>>):
+}
+// ```output
+// one_lane:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.one_lane.v64.0000000000001000
+// 	ldr	d0, [x0, :lo12:.Lconst.one_lane.v64.0000000000001000]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.one_lane.v64.0000000000001000:
+// 	.quad	4096
+// ```
+func @one_lane_pair {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<{ <1 x ptr>, <1 x ptr> }> = g.constant [constant="{ <1 x ptr>, <1 x ptr> } { <1 x ptr> <ptr inttoptr (i64 4096 to ptr)>, <1 x ptr> poison }"]
+    %2:llvm<<1 x ptr>> = g.poison
+    %3:llvm<i32> = g.iconst [0]
+    %b:llvm<<1 x ptr>> = g.insert_element %2, %p, %3
+    %t:llvm<{ <1 x ptr>, <1 x ptr> }> = g.insert_value [indices=(1)] %1, %b
+    g.return
+    > ^exit %0, %t
+  ^exit(%4:state, %5:llvm<{ <1 x ptr>, <1 x ptr> }>):
+}
+// ```output
+// one_lane_pair:
+// 	.cfi_startproc
+// 	adrp	x1, .Lconst.one_lane_pair.v64.0000000000001000
+// 	ldr	d0, [x1, :lo12:.Lconst.one_lane_pair.v64.0000000000001000]
+// 	fmov	d1, x0
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.one_lane_pair.v64.0000000000001000:
+// 	.quad	4096
+// ```

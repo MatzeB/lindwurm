@@ -193,7 +193,13 @@ from .matchers import (
 )
 from .pages import direct_page
 from .reductions import horizontal, reduction
-from .vectors import funnel_width, vector_builtin, vector_funnel, vector_width
+from .vectors import (
+    funnel_width,
+    lane_byte_order,
+    vector_builtin,
+    vector_funnel,
+    vector_width,
+)
 
 
 def _global(ctx: Context, source: Operation) -> Value:
@@ -639,7 +645,10 @@ def _builtin(ctx: Context, op: Operation) -> Value | Forward:
         args = g.call_arguments(op)
         if op.props(BuiltinCallProperties).callee_name.startswith("llvm.abs."):
             args = args[:1]
-        return _instruction(ctx, instruction, *args)
+        result = _instruction(ctx, instruction, *args)
+        if reverse := lane_byte_order(op):
+            result = _instruction(ctx, reverse, result)
+        return result
     if crc := CRC32.get(op.props(BuiltinCallProperties).callee_name):
         return _instruction(ctx, crc, *g.call_arguments(op))
     if _overflow_bit(op.results[0]) is not None:

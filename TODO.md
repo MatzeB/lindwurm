@@ -143,6 +143,12 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   The step17 IR has just two direct matches for nonzero unsigned or zero
   signed comparisons with a divisor of magnitude above one, one unexecuted.
 
+- AArch64 vector division by a constant other than a power of two, or by
+  a variable, goes lane by lane through the scalar rules and is about
+  2.1 times as long as llc, which multiplies the high half in vectors
+  for a constant (SMULL/UMULL, UZP2, then the shifts of the magic number
+  plan; MLS for a remainder). Build that from isel/magic_division.py's
+  plans on lanes (doc/aarch64_isel.md, "Fixed vectors").
 - Try AArch64 CCMP across blocks (doc/aarch64_isel.md). Measure cycles on
   hardware to weigh fewer mispredictions against speculative work.
 

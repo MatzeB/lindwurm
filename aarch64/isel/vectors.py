@@ -42,7 +42,7 @@ from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantVector,
 )
-from llvm_ir.types import IntegerType, VectorType
+from llvm_ir.types import IntegerType, PointerType, VectorType
 from mir.arbitrary import ARBITRARY_STATE, arbitrary_state
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -139,7 +139,13 @@ def expand_address_lanes(function: MIFunction) -> bool:
                 continue
             constant = g.payload(op.results[0])
             assert isinstance(constant, Constant)
-            if not is_number_vector(constant, layout):
+            if isinstance(constant, ConstantAggregateZero):
+                continue
+            # Addresses that are numbers become those numbers' vector,
+            # converted, as splitting would leave scalar address constants.
+            if isinstance(typ.element_type, PointerType) or not is_number_vector(
+                constant, layout
+            ):
                 replace_pure(op, build_lanes(block, constant))
                 changed = True
     return changed
@@ -508,9 +514,27 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
         return None
     if kind == "bswap":
         return VECTOR_ALU.get((f"rev{bits}", size, 8))
+    if kind == "bitreverse":
+        # RBIT reverses the bits of each byte; wider lanes reverse their
+        # bytes as well (`lane_byte_order()`).
+        return VECTOR_ALU["rbit", size, 8]
     if kind in ("abs", "smin", "smax", "umin", "umax"):
         return VECTOR_ALU.get((kind, size, bits))
     return None
+
+
+def lane_byte_order(op: Operation) -> MIOperationName | None:
+    """REV of the bytes of each lane after RBIT, for a `bitreverse` of lanes
+    wider than a byte, as llc selects it."""
+    name = op.props(BuiltinCallProperties).callee_name
+    typ = g.value_type(op.results[0])
+    if not name.startswith("llvm.bitreverse.") or not isinstance(typ, VectorType):
+        return None
+    lane = typ.element_type
+    assert isinstance(lane, IntegerType)
+    if lane.bits == 8:
+        return None
+    return VECTOR_ALU[f"rev{lane.bits}", vector_width(op.results[0]), 8]
 
 
 def native_cast(op: Operation) -> bool:

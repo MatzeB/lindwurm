@@ -13,6 +13,7 @@ from isel.generic_ops import (
     I_ExtractElement,
     I_FCmp,
     I_ICmp,
+    I_InsertElement,
     I_IntToPtr,
     I_Or,
     I_PtrToInt,
@@ -34,7 +35,7 @@ from mir.mifunction import MIFunction
 from ..instruction_lists import VECTOR_ALU
 from .context import Context, _instruction
 from .mask_bits import read_bits
-from .vector_legalize import NEON, doubleword_minmax, float_lane, pointer_pair
+from .vector_legalize import NEON, doubleword_minmax, float_lane
 from .vectors import _bits, literal, vector_width
 
 
@@ -47,8 +48,11 @@ class NeonMasks(MaskTarget):
             return None
         if compare.name is I_FCmp:
             return float_lane(typ) or None
-        if pointer_pair(typ):
-            # Two addresses compare as doublewords.
+        if (
+            isinstance(typ.element_type, PointerType)
+            and typ.element_type.address_space_id == 0
+        ):
+            # Addresses compare as doublewords, split into pairs.
             return 64
         # Legalization splits or pads the compare with its mask reader.
         lane = typ.element_type
@@ -136,6 +140,15 @@ def _select_addresses(op: Operation) -> None:
     replace_pure(op, build_value(block, I_IntToPtr, typ, [chosen], CastProperties()))
 
 
+def _is_mask(value: Value) -> bool:
+    typ = g.value_type(value)
+    return (
+        isinstance(typ, VectorType)
+        and not typ.scalable
+        and typ.element_type == IntegerType(1)
+    )
+
+
 def lower_masks(function: MIFunction) -> None:
     found = False
     expand = False
@@ -148,6 +161,9 @@ def lower_masks(function: MIFunction) -> None:
                 found = True
                 if op.name is I_FCmp:
                     _prepare_float_mask(op)
+            elif op.name is I_InsertElement and _is_mask(op.results[0]):
+                # A mask made of scalar booleans has no compare of lanes.
+                found = True
             elif doubleword_minmax(op):
                 expand = True
     if expand:

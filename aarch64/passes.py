@@ -50,6 +50,7 @@ from isel.generic_rewrite import (
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
+from isel.masked_memory import masked_memory_rules
 from isel.math_intrinsics import build_math_call
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION
 from isel.odd_memory import R_SPLIT_ODD_MEMORY
@@ -74,7 +75,11 @@ from isel.runtime_calls import (
 from isel.switch import SwitchLoweringPolicy
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
-from isel.vector_intrinsics import expand_float_reduction
+from isel.vector_intrinsics import (
+    R_FIRST_SET_LANE,
+    R_INTEGER_REDUCTIONS,
+    expand_float_reduction,
+)
 from isel.wide_integers import (
     WideIntegerPolicy,
     expand_i128_bit_intrinsic,
@@ -702,6 +707,12 @@ _INTRINSICS = rewrites_of(
         partial(_expand, expand=_float_reduction),
         callee_prefixes=("llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."),
     ),
+    # The number of the first set lane: llvm.cttz of the mask's bits.
+    R_FIRST_SET_LANE,
+    # No NEON product across lanes or partial sum: halves and pieces.
+    *R_INTEGER_REDUCTIONS,
+    # Without SVE every masked access goes lane by lane.
+    *masked_memory_rules(),
     RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),
     RewriteRule(_i128_conversion, operations=I128_CONVERSIONS),
     RewriteRule(_vector_math, operations=(ops.I_FRem,)),
@@ -833,10 +844,11 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda: PHASE_STAGES,
             lambda state: state.options.strip_definitions,
         ),
-        Stage(expand_address_lanes, StageContext.mir),
         Stage(duplicate_returns_for_tail_calls, StageContext.mir),
         Stage(split_aarch64_boundaries, StageContext.mir),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
+        # After aggregate constants are taken apart, before address lowering.
+        Stage(expand_address_lanes, StageContext.mir),
         Stage(lower_aarch64_addresses, StageContext.mir),
         Stage(lower_aarch64_remainders, StageContext.mir),
         Stage(lower_aarch64_intrinsics, StageContext.mir),

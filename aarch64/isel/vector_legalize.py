@@ -315,6 +315,15 @@ def divide_by_power_of_two(op: Operation) -> bool:
     return True
 
 
+def variable_lane(op: Operation) -> bool:
+    """A lane read or written at a variable index, which goes through a
+    stack slot, as llc's lowering leaves it."""
+    return (
+        op.name in (I_ExtractElement, I_InsertElement)
+        and g.int_constant(op.operands[-1].value) is None
+    )
+
+
 def must_unroll(op: Operation) -> bool:
     """Operations that need scalar lanes even at a legal register width:
     NEON has no integer division and no product of doublewords."""
@@ -513,6 +522,8 @@ class NeonPolicy(VectorLegalizationPolicy):
             ):
                 return OperationAction.LEGAL
             return OperationAction.UNROLL
+        if variable_lane(operation):
+            return OperationAction.STACK
         if doubleword_minmax(operation):
             return OperationAction.EXPAND
         if must_unroll(operation):

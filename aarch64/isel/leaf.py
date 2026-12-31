@@ -100,6 +100,7 @@ from .vector_legalize import (
     must_unroll,
     short_bits,
     stage_cast,
+    variable_lane,
 )
 from .vectors import (
     funnel_width,
@@ -200,6 +201,9 @@ def prepare_vectors(
     for block in function:
         for op in list(block):
             if divide_by_power_of_two(op):
+                continue
+            if variable_lane(op):
+                split = True
                 continue
             for result in op.results:
                 if not isinstance(result.type, LLVMValueType):
