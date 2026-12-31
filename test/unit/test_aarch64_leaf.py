@@ -12,7 +12,16 @@ from unittest.mock import patch
 import pytest
 
 from aarch64.driver import AARCH64_DRIVER
+from aarch64.isel.boundary import vector_breakdown
 from aarch64.passes import AArch64Options
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+)
 from llvm_parse.parser import parse
 from mir.targets import resolve_target
 from passes.driver import CGContext, cg_function
@@ -68,7 +77,7 @@ def test_return_copy() -> None:
     assert "\tmov\tw0, w1\n\tret\n" in text
 
 
-@pytest.mark.parametrize("typ", ["bfloat", "fp128", "i96", "<3 x float>"])
+@pytest.mark.parametrize("typ", ["bfloat", "fp128", "i96", "<4 x half>"])
 def test_unsupported_type(typ: str) -> None:
     with pytest.raises(RefusedInputError, match=f"@f: .*{typ}"):
         compile_leaf(f"define {typ} @f({typ} %x) {{\n  ret {typ} %x\n}}")
@@ -201,7 +210,7 @@ def test_half_needs_fp16() -> None:
     ("body", "message"),
     [
         ("define void @f({ bfloat, bfloat } %x) { ret void }", "ABI type bfloat"),
-        ("define void @f([2 x <3 x float>] %x) { ret void }", r"<3 x float>"),
+        ("define void @f([2 x <4 x half>] %x) { ret void }", r"<4 x half>"),
         (
             "define void @f(ptr %p) {\n  store bfloat 0xR3F80, ptr %p\n  ret void\n}",
             "bfloat",
@@ -854,3 +863,41 @@ def test_half_vector_math_refused() -> None:
   ret void
 }
 declare <4 x half> @llvm.floor.v4f16(<4 x half>)""")
+
+
+_I8, _I16, _I32, _I64 = (IntegerType(bits) for bits in (8, 16, 32, 64))
+_PTR = PointerType(0)
+
+
+@pytest.mark.parametrize(
+    ("vector", "expected"),
+    [
+        (VectorType(typ_float, 4), None),
+        (VectorType(typ_double, 1), None),
+        (VectorType(IntegerType(1), 4), ("PROMOTE", VectorType(_I16, 4), 1)),
+        (VectorType(_I8, 4), ("PROMOTE", VectorType(_I16, 4), 1)),
+        (VectorType(_I16, 2), ("PROMOTE", VectorType(_I32, 2), 1)),
+        (VectorType(_I8, 2), ("PROMOTE", VectorType(_I32, 2), 1)),
+        (VectorType(_I32, 1), ("WIDEN", VectorType(_I32, 2), 1)),
+        (VectorType(typ_float, 3), ("WIDEN", VectorType(typ_float, 4), 1)),
+        (VectorType(_I8, 6), ("WIDEN", VectorType(_I8, 8), 1)),
+        (VectorType(typ_float, 8), ("SPLIT", VectorType(typ_float, 4), 2)),
+        (VectorType(_I8, 32), ("SPLIT", VectorType(_I8, 16), 2)),
+        (VectorType(_I8, 3), ("SCALARS", _I8, 3)),
+        (VectorType(typ_double, 3), ("SCALARS", typ_double, 3)),
+        (VectorType(_I64, 3), ("SCALARS", VectorType(_I64, 1), 3)),
+        (VectorType(_PTR, 1), ("SCALARS", VectorType(_I64, 1), 1)),
+        (VectorType(_PTR, 6), ("SCALARS", VectorType(_I64, 1), 6)),
+    ],
+)
+def test_vector_breakdown(
+    vector: VectorType, expected: tuple[str, Type, int] | None
+) -> None:
+    """How a vector that fills no register is passed, as llc's type
+    legalization breaks it down."""
+    breakdown = vector_breakdown(vector)
+    if breakdown is None:
+        assert expected is None
+        return
+    kind, part, count = breakdown
+    assert (kind.name, part, count) == expected

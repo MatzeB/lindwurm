@@ -38,6 +38,20 @@ llc. Only the low halves of V8 to V15 survive a call, so a Q vector kept
 over one is spilled: the call clobbers the register unit of the high
 half.
 
+A vector that fills no register is broken down as LLVM's type
+legalization would (`vector_breakdown()` in `aarch64/isel/boundary.py`),
+each part then passed as above. A power-of-two count of integer lanes is
+promoted to the narrowest lane width that fills D or Q (`<4 x i8>` as
+`<4 x i16>`, `<2 x i16>` and `<2 x i8>` as `<2 x i32>`): the sender
+extends with zeros, the receiver truncates. A count that widens to D or Q
+(`<3 x float>`, `<6 x i8>`, `<1 x i32>`) takes that register, the extra
+lanes undefined. A wider vector is halved until it fits, each half a part
+of its own, so `<8 x float>` takes two Q registers, or Q7 and a stack slot.
+The rest go lane by lane: `<3 x i8>` in three general registers,
+`<3 x double>` in three D registers, `<3 x i64>` as three one-lane D
+vectors; address lanes pass as their integers, so `<1 x ptr>` takes a D
+register and `<6 x ptr>` six. In an array, a broken-down vector's parts form one block.
+
 Results use V0 to V7 in the same order, counted apart from X0 to X7; a
 result needs memory through X8 only when either bank runs out
 (`returns_in_memory()`). A call's results and a block argument fed by a
@@ -233,9 +247,10 @@ in float, as llc promotes it there, is added.
   test/aarch64/float_copysign_asm.mi).
 - llc calls `sincos` once for a `sin` and a `cos` of the same value.
 - Without FP16, `half` is refused; llc computes it in float there.
-- Vectors that fill no register (`<4 x i8>`, `<2 x i16>`, `<3 x float>`,
-  `<8 x float>`) and vectors of half lanes are refused at a boundary;
-  llc promotes or widens their lanes, or splits them into Q registers.
+- Vectors of `i1`, `half` or other odd-width lanes are refused: selection
+  has no loads, stores or truncations of them.
+- A one-lane or widened vector at a boundary goes through a lane copy
+  (DUP, UMOV) where llc reads the register as it is.
 - Variadic vector and aggregate arguments are refused on both systems,
   and `va_arg` of a vector.
 

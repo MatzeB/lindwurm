@@ -1,0 +1,188 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @promoted(<4 x i8>, <2 x i16>, ptr) #0
+declare <4 x i8> @promoted_result(<4 x i8>, <2 x i16>)
+declare <2 x i16> @pass_promoted(ptr) #0
+declare <3 x float> @widened(<3 x float>, <1 x i32>, ptr) #0
+declare void @split_late(<4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <8 x float>, ptr) #0
+declare void @split_callee(<4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <8 x float>, <3 x i8>)
+declare <8 x float> @pass_split(<8 x float>, <3 x i8>) #0
+declare <3 x i8> @lanes(<3 x i8>, <3 x double>, ptr) #0
+declare <3 x float> @widened_block([2 x <3 x float>]) #0
+attributes #0 = { "target-cpu"="neoverse-v2" }
+}
+g = import generic
+// Vectors that fill no register, broken down as LLVM's type legalization
+// does: <4 x i8> and <2 x i16> promoted to wider lanes, <3 x float> and
+// <1 x i32> widened, <8 x float> split into Q registers (Q7 and the stack
+// here), <3 x i8> in general registers, <3 x double> in D registers, and
+// an array of <3 x float> as one block.
+func @promoted {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %a:llvm<<4 x i8>>, %b:llvm<<2 x i16>>, %p:llvm<ptr>):
+    %1:state = g.store %a, %p, %0
+    %2:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store %b, %q, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// promoted:
+// 	.cfi_startproc
+// 	xtn	v0.8b, v0.8h
+// 	xtn	v1.4h, v1.4s
+// 	stp	s0, s1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @pass_promoted {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<4 x i8>>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b:llvm<<2 x i16>>, %3:state = g.load %q, %0
+    %4:state = g.state_join %1:state, %3:state
+    %promoted_result:llvm<ptr> = g.global [@promoted_result]
+    %r:llvm<<4 x i8>>, %5:state = g.call [function_type=llvm<"<4 x i8> (<4 x i8>, <2 x i16>)">] %promoted_result, %a, %b, %4
+    %6:state = g.store %r, %p, %5
+    g.return
+    > ^exit %6, %b
+  ^exit(%7:state, %8:llvm<<2 x i16>>):
+}
+// ```output
+// pass_promoted:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	str	d8, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset b8, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	ldp	s1, s0, [x0]
+// 	ushll	v8.4s, v0.4h, #0
+// 	ushll	v0.8h, v1.8b, #0
+// 	fmov	d1, d8
+// 	str	x0, [sp, #32]
+// 	bl	promoted_result
+// 	xtn	v0.8b, v0.8h
+// 	ldr	x0, [sp, #32]
+// 	str	s0, [x0]
+// 	fmov	d0, d8
+// 	ldr	d8, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// ```
+func @widened {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %a:llvm<<3 x float>>, %b:llvm<<1 x i32>>, %p:llvm<ptr>):
+    %1:state = g.store %b, %p, %0
+    %s:llvm<<3 x float>> = g.fadd %a, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<3 x float>>):
+}
+// ```output
+// widened:
+// 	.cfi_startproc
+// 	dup	v1.2s, v1.s[0]
+// 	umov	w1, v1.s[0]
+// 	str	w1, [x0]
+// 	fadd	v0.4s, v0.4s, v0.4s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @split_late {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %q0:llvm<<4 x float>>, %q1:llvm<<4 x float>>, %q2:llvm<<4 x float>>, %q3:llvm<<4 x float>>, %q4:llvm<<4 x float>>, %q5:llvm<<4 x float>>, %q6:llvm<<4 x float>>, %a:llvm<<8 x float>>, %p:llvm<ptr>):
+    %1:state = g.store %a, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// split_late:
+// 	.cfi_startproc
+// 	str	q7, [x0]
+// 	ldr	q0, [sp]
+// 	str	q0, [x0, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @pass_split {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<3 x i8>>):
+    %split_callee:llvm<ptr> = g.global [@split_callee]
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %2:state = g.call [function_type=llvm<"void (<4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <4 x float>, <8 x float>, <3 x i8>)">] %split_callee, %1, %1, %1, %1, %1, %1, %1, %a, %b, %0
+    g.return
+    > ^exit %2, %a
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// pass_split:
+// 	.cfi_startproc
+// 	sub	sp, sp, #64
+// 	stp	x29, x30, [sp, #48]
+// 	add	x29, sp, #48
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	stp	q1, q0, [sp]
+// 	mov	v2.16b, v0.16b
+// 	movi	v0.16b, #0
+// 	str	q1, [sp, #32]
+// 	mov	v1.16b, v0.16b
+// 	mov	v7.16b, v2.16b
+// 	mov	v2.16b, v0.16b
+// 	mov	v3.16b, v0.16b
+// 	mov	v4.16b, v0.16b
+// 	mov	v5.16b, v0.16b
+// 	mov	v6.16b, v0.16b
+// 	bl	split_callee
+// 	ldp	q0, q1, [sp, #16]
+// 	ldp	x29, x30, [sp, #48]
+// 	add	sp, sp, #64
+// 	ret
+// 	.cfi_endproc
+// ```
+func @lanes {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %a:llvm<<3 x i8>>, %b:llvm<<3 x double>>, %p:llvm<ptr>):
+    %1:state = g.store %b, %p, %0
+    g.return
+    > ^exit %1, %a
+  ^exit(%2:state, %3:llvm<<3 x i8>>):
+}
+// ```output
+// lanes:
+// 	.cfi_startproc
+// 	ins	v0.d[1], v1.d[0]
+// 	str	q0, [x3]
+// 	str	d2, [x3, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @widened_block {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %a:llvm<[2 x <3 x float>]>):
+    %x:llvm<<3 x float>> = g.extract_value [indices=(0)] %a
+    %y:llvm<<3 x float>> = g.extract_value [indices=(1)] %a
+    %s:llvm<<3 x float>> = g.fadd %x, %y
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<<3 x float>>):
+}
+// ```output
+// widened_block:
+// 	.cfi_startproc
+// 	fadd	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// ```

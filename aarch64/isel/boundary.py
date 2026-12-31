@@ -46,6 +46,7 @@ from isel.aggregates import leaves
 from isel.exceptions import R_LOWER_RESUME, R_LOWER_TYPE_ID
 from isel.generic_build import (
     build,
+    build_constant,
     build_iconst,
     build_poison,
     build_value,
@@ -66,11 +67,15 @@ from isel.generic_ops import (
     I_ExtractValue,
     I_InsertElement,
     I_InsertValue,
+    I_IntToPtr,
     I_Invoke,
     I_Load,
     I_LShr,
+    I_PtrToInt,
+    I_ShuffleVector,
     I_Store,
     I_Trunc,
+    I_ZExt,
     IndicesProperties,
     LLVMValueType,
     LoadProperties,
@@ -79,6 +84,7 @@ from isel.generic_ops import (
 from isel.generic_print import type_text
 from isel.returns_twice import returns_twice
 from isel.rewrite import RewriteContext, apply_rewrites, rewrites_of
+from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
     ArrayType,
@@ -140,7 +146,8 @@ def float_bits(typ: Type) -> int:
 
 def vector_part_bits(typ: Type) -> int:
     """64 or 128 for a vector passed in a D or Q register: integer lanes of
-    8 to 64 bits, float, double or address lanes, filling one; else 0."""
+    8 to 64 bits, float, double or two or more address lanes, filling one;
+    else 0."""
     if not isinstance(typ, VectorType) or typ.scalable:
         return 0
     lane = typ.element_type
@@ -148,7 +155,11 @@ def vector_part_bits(typ: Type) -> int:
         bits = lane.bits
     elif (lane is typ_float or lane is typ_double) and not _singleton(typ):
         bits = float_bits(lane)
-    elif isinstance(lane, PointerType) and lane.address_space_id == 0:
+    elif (
+        isinstance(lane, PointerType)
+        and lane.address_space_id == 0
+        and typ.num_elements > 1
+    ):
         bits = 64
     else:
         return 0
@@ -178,6 +189,91 @@ def register_part_bits(typ: Type) -> int:
     return vector_part_bits(typ) or float_bits(typ)
 
 
+class Breakdown(Enum):
+    """How a vector that fills no register is passed (`vector_breakdown()`)."""
+
+    PROMOTE = auto()  # one register with wider integer lanes
+    WIDEN = auto()  # one register with more lanes, the extra ones undefined
+    SPLIT = auto()  # several registers of consecutive lanes
+    SCALARS = auto()  # one value for each lane
+
+
+def _legal_lane(lane: Type) -> bool:
+    return (
+        (isinstance(lane, IntegerType) and lane.bits in (8, 16, 32, 64))
+        or lane is typ_float
+        or lane is typ_double
+        or (isinstance(lane, PointerType) and lane.address_space_id == 0)
+    )
+
+
+def vector_breakdown(typ: Type) -> tuple[Breakdown, Type, int] | None:
+    """How LLVM passes a fixed vector that fills no D or Q register
+    (getVectorTypeBreakdown), as the kind, the type of each part and their
+    number; None for one that does or that is refused:
+
+        <4 x i8>, <2 x i16>, <4 x i1>   PROMOTE: the lanes widened to fill D
+                                        or Q, as <4 x i16>, <2 x i32>
+        <1 x i32>, <3 x float>, <6 x i8>
+                                        WIDEN: to D or Q, as <2 x i32>,
+                                        <4 x float>, <8 x i8>
+        <8 x float>, <32 x i8>          SPLIT: halved until legal, each half
+                                        a part of its own
+        <3 x i8>, <3 x double>, <6 x ptr>
+                                        SCALARS: a count that is no power of
+                                        two and widens to no register, or one
+                                        float, lane by lane (`_lane_part()`)
+    """
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or vector_part_bits(typ)
+        or _singleton(typ)
+    ):
+        return None
+    lane, count = typ.element_type, typ.num_elements
+    integer = isinstance(lane, IntegerType)
+    if not (_legal_lane(lane) or (integer and 1 <= lane.bits <= 64)):
+        return None
+    # One lane of 8 to 32 bits widens to a D register (AArch64's
+    # getPreferredVectorAction); one address goes as a one-lane D vector of
+    # i64.
+    if count == 1:
+        if isinstance(lane, PointerType) and lane.address_space_id == 0:
+            return (Breakdown.SCALARS, _lane_part(lane), 1)
+        if integer and lane.bits in (8, 16, 32):
+            return (Breakdown.WIDEN, VectorType(lane, 64 // lane.bits), 1)
+        return None
+    pow2 = count & (count - 1) == 0
+    if pow2 and integer:
+        # Promote the lanes to the narrowest width that fills a register.
+        for bits in (8, 16, 32, 64):
+            if bits >= lane.bits and count * bits in (64, 128):
+                return (Breakdown.PROMOTE, VectorType(IntegerType(bits), count), 1)
+    if not pow2:
+        wide = VectorType(lane, 1 << count.bit_length())
+        if vector_part_bits(wide):
+            return (Breakdown.WIDEN, wide, 1)
+        return (Breakdown.SCALARS, _lane_part(lane), count)
+    # Halve until legal, as far as single lanes.
+    pieces, part_count = count, 1
+    while pieces > 1 and not vector_part_bits(VectorType(lane, pieces)):
+        pieces //= 2
+        part_count *= 2
+    if pieces > 1:
+        return (Breakdown.SPLIT, VectorType(lane, pieces), part_count)
+    return (Breakdown.SCALARS, _lane_part(lane), count)
+
+
+def _lane_part(lane: Type) -> Type:
+    """The part of one lane: a float or double itself, a 64-bit integer or
+    an address as the one-lane D vector of i64 LLVM keeps it in, a narrower
+    integer itself, in a general register."""
+    if lane == _I64 or isinstance(lane, PointerType):
+        return VectorType(_I64, 1)
+    return lane
+
+
 def _leaves(typ: Type) -> list[Type]:
     if isinstance(typ, StructType):
         return [leaf for member in typ.element_types for leaf in _leaves(member)]
@@ -192,6 +288,10 @@ def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
     if _singleton(typ):
         assert isinstance(typ, VectorType)
         return [AbiGroup(GroupKind.SINGLE, (typ.element_type,))]
+    if (breakdown := vector_breakdown(typ)) is not None:
+        # Each part on its own: a split one may end in V7 and on the stack.
+        _, part, count = breakdown
+        return [group for _ in range(count) for group in abi_groups(name, part)]
     if _scalar(typ):
         return [AbiGroup(GroupKind.SINGLE, (typ,))]
     if typ == _I128:
@@ -214,6 +314,10 @@ def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
             if _singleton(first):
                 assert isinstance(first, VectorType)
                 return [AbiGroup(GroupKind.BLOCK, (first.element_type,) * len(members))]
+            if vector_breakdown(first) is not None:
+                parts = abi_parts(name, first) * len(members)
+                if all(is_register_part(part) for part in parts):
+                    return [AbiGroup(GroupKind.BLOCK, tuple(parts))]
             if isinstance(first, PointerType) or (
                 isinstance(first, IntegerType) and 32 < first.bits <= 64
             ):
@@ -244,7 +348,130 @@ def returns_in_memory(name: str, result: Type) -> bool:
 
 
 def _splits(typ: Type) -> bool:
-    return isinstance(typ, (StructType, ArrayType)) or typ == _I128 or _singleton(typ)
+    return (
+        isinstance(typ, (StructType, ArrayType))
+        or typ == _I128
+        or _singleton(typ)
+        or vector_breakdown(typ) is not None
+    )
+
+
+def _shuffle(
+    block: Block, first: Value, second: Value, lanes: list[int | None], typ: Type
+) -> Value:
+    """A shuffle of `first` and `second` into `typ`, None for an undefined
+    lane."""
+    i32 = IntegerType(32)
+    mask = ConstantVector(
+        VectorType(i32, len(lanes)),
+        [
+            PoisonValue(i32) if lane is None else ConstantInt(i32, lane)
+            for lane in lanes
+        ],
+    )
+    function = function_of(block)
+    return build_value(
+        block,
+        I_ShuffleVector,
+        typ,
+        (first, second, build_constant(function, mask)),
+        MIOperationProperties(),
+    )
+
+
+def _vector_parts(block: Block, value: Value) -> list[Value]:
+    """The parts of a vector of `vector_breakdown()`."""
+    typ = g.value_type(value)
+    breakdown = vector_breakdown(typ)
+    assert isinstance(typ, VectorType) and breakdown is not None
+    kind, part, count = breakdown
+    poison = build_poison(function_of(block), typ)
+    if kind is Breakdown.PROMOTE:
+        return [build_value(block, I_ZExt, part, (value,), CastProperties())]
+    if kind is Breakdown.WIDEN:
+        assert isinstance(part, VectorType)
+        lanes: list[int | None] = list(range(typ.num_elements))
+        lanes += [None] * (part.num_elements - typ.num_elements)
+        return [_shuffle(block, value, poison, lanes, part)]
+    if kind is Breakdown.SPLIT:
+        assert isinstance(part, VectorType)
+        size = part.num_elements
+        return [
+            _shuffle(block, value, poison, list(range(k * size, (k + 1) * size)), part)
+            for k in range(count)
+        ]
+    function = function_of(block)
+    if isinstance(part, VectorType):
+        if isinstance(typ.element_type, PointerType):
+            typ = VectorType(_I64, count)
+            value = build_value(block, I_PtrToInt, typ, (value,), CastProperties())
+            poison = build_poison(function, typ)
+        return [_shuffle(block, value, poison, [k], part) for k in range(count)]
+    return [
+        build_value(
+            block,
+            I_ExtractElement,
+            part,
+            (value, build_iconst(function, _I64, k)),
+            MIOperationProperties(),
+        )
+        for k in range(count)
+    ]
+
+
+def _vector_whole(block: Block, typ: Type, parts: list[Value]) -> Value:
+    """The vector of `vector_breakdown()` with `parts`, which this consumes
+    from the front."""
+    breakdown = vector_breakdown(typ)
+    assert isinstance(typ, VectorType) and breakdown is not None
+    kind, part, count = breakdown
+    taken = [parts.pop(0) for _ in range(count)]
+    function = function_of(block)
+    if kind is Breakdown.PROMOTE:
+        return build_value(block, I_Trunc, typ, (taken[0],), CastProperties())
+    if kind is Breakdown.WIDEN:
+        poison = build_poison(function, part)
+        return _shuffle(block, taken[0], poison, list(range(typ.num_elements)), typ)
+    if kind is Breakdown.SPLIT:
+        while len(taken) > 1:
+            pairs = []
+            for first, second in zip(taken[::2], taken[1::2], strict=True):
+                pair_type = g.value_type(first)
+                assert isinstance(pair_type, VectorType)
+                lanes = 2 * pair_type.num_elements
+                pairs.append(
+                    _shuffle(
+                        block,
+                        first,
+                        second,
+                        list(range(lanes)),
+                        VectorType(typ.element_type, lanes),
+                    )
+                )
+            taken = pairs
+        return taken[0]
+    pointers = isinstance(typ.element_type, PointerType)
+    carrier = VectorType(_I64, count) if pointers else typ
+    whole = build_poison(function, carrier)
+    for k, value in enumerate(taken):
+        if isinstance(part, VectorType):
+            value = build_value(
+                block,
+                I_ExtractElement,
+                carrier.element_type,
+                (value, build_iconst(function, _I64, 0)),
+                MIOperationProperties(),
+            )
+        whole = build_value(
+            block,
+            I_InsertElement,
+            carrier,
+            (whole, value, build_iconst(function, _I64, k)),
+            MIOperationProperties(),
+        )
+    if pointers:
+        return build_value(block, I_IntToPtr, typ, (whole,), CastProperties())
+    return whole
 
 
 def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
@@ -256,6 +483,8 @@ def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
         high_wide = build_value(block, I_LShr, _I128, (value, shift), BinOpProperties())
         high = build_value(block, I_Trunc, _I64, (high_wide,), CastProperties())
         return [low, high]
+    if vector_breakdown(typ) is not None:
+        return _vector_parts(block, value)
     if _singleton(typ):
         assert isinstance(typ, VectorType)
         index = build_iconst(function_of(block), _I64, 0)
@@ -293,6 +522,8 @@ def _put_together(
         return build_value(
             block, I_JoinIntegers, _I128, (low, high), MIOperationProperties()
         )
+    if vector_breakdown(typ) is not None:
+        return _vector_whole(block, typ, parts)
     if _singleton(typ):
         index = build_iconst(function_of(block), _I64, 0)
         return build_value(

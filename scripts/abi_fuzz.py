@@ -546,11 +546,15 @@ def aarch64_float_type(rng: random.Random) -> Type:
 
 
 def aarch64_vector_type(rng: random.Random) -> Type:
-    """A D or Q vector of integer, float or double lanes, a homogeneous
-    aggregate of one to four of them, a struct of five, which is none, or a
-    struct mixing one with a float or an integer."""
+    """A D or Q vector of integer, float or double lanes or one that fills
+    no register (narrower, wider, an odd number of lanes or of pointers), a
+    homogeneous aggregate of one to four of them, a struct of five, which is
+    none, or a struct mixing one with a float or an integer."""
     element = rng.choice(COMMON_ELEMENTS)
     single = vector(rng.choice((64, 128, 128)) // element.bits, element)
+    if rng.random() < 0.3:
+        element = rng.choice((*COMMON_ELEMENTS, POINTER))
+        single = vector(rng.choice((1, 2, 3, 4, 5, 6, 8, 16, 32)), element)
     kind = rng.random()
     if kind < 0.4:
         return single
