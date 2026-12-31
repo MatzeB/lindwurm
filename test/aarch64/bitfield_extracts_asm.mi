@@ -10,6 +10,8 @@ declare i64 @signed_byte(i64)
 declare i32 @signed_from_ashr(i32)
 declare i64 @word_to_double(i32)
 declare i64 @shared(i64, ptr)
+declare i64 @signed_high_field(i64)
+declare i64 @signed_low_field(i64)
 }
 g = import generic
 func @byte {
@@ -131,6 +133,43 @@ func @shared {
 // 	ubfm	x0, x0, #8, #63
 // 	str	x0, [x1]
 // 	and	x0, x0, #0xff
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_high_field {
+  ^entry(%0:state, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [23]
+    %v1:llvm<i64> = g.lshr %b, %1
+    %v2:llvm<i16> = g.trunc %v1
+    %v3:llvm<i32> = g.sext %v2
+    %v4:llvm<i64> = g.zext %v3
+    g.return
+    > ^exit %0, %v4
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// signed_high_field:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #23, #63
+// 	sbfm	w0, w0, #0, #15
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_low_field {
+  ^entry(%0:state, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [11]
+    %v1:llvm<i64> = g.lshr %b, %1
+    %v2:llvm<i8> = g.trunc %v1
+    %v3:llvm<i32> = g.sext %v2
+    %v4:llvm<i64> = g.zext %v3
+    g.return
+    > ^exit %0, %v4
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// signed_low_field:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #11, #18
 // 	ret
 // 	.cfi_endproc
 // ```

@@ -395,7 +395,9 @@ def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) ->
         return source
     if (field := _shifted_field(source, bits, width, signed)) is not None:
         value, start = field
-        x = _width(value) == 64
+        # SBFX fills its whole register with the sign: into X only for an X
+        # extension, since a W result is taken to have bits 32 to 63 clear.
+        x = (width if signed else _width(value)) == 64
         if signed:
             name = I_SBFMXri if x else I_SBFMWri
         else:
@@ -415,8 +417,10 @@ def _shifted_field(
     """A truncation of a shift right by a constant, read by nothing else:
     its extension is one UBFX or SBFX of the field, as llc's. The field
     must lie inside the shifted value. UBFX in either size clears what lies
-    above the field; SBFX fills only its own register, so a W field does
-    not give an X sign extension."""
+    above the field. SBFX takes the size of the extension: an X one fills
+    bits 32 to 63, which a W result must leave clear, so a sign extension
+    to W takes an X value's field only below bit 32 and a W field gives no
+    sign extension to X."""
     if source.owner.name is not I_Trunc or len(source.uses) != 1:
         return None
     (shifted,) = g.data_inputs(g.operation(source))
@@ -426,7 +430,7 @@ def _shifted_field(
     start = g.int_constant(amount)
     if start is None or start < 0 or start + bits > _bits(value):
         return None
-    if signed and _width(value) < width:
+    if signed and _width(value) != width and (width == 64 or start + bits > 32):
         return None
     return value, start
 

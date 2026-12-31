@@ -552,8 +552,10 @@ between several readers.
 An extension of a single-use truncation of a single-use right shift by a
 constant is UBFX or SBFX of the shifted value, as llc's, when the field
 lies inside it (`_shifted_field()`): UBFX in either size clears what
-lies above, SBFX fills only its own register, so a W field does not give
-an X sign extension.
+lies above. SBFX takes the size of the extension, because an X SBFX
+fills bits 32 to 63, which the free zero extension of a W result takes
+as clear: a sign extension to W takes an X value's field only below bit
+32, and a W field gives no sign extension to X.
 A single-use AND with a low mask followed by a left shift is UBFIZ, as
 llc's, the field cut at the register width (`_low_field()`).
 
