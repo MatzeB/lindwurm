@@ -12,19 +12,18 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8921, 8922 and 8923 each match on all 100 files
-(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8924
-with `--extra-args="--relocation-model=static"`.
+With default debug verification, seeds 9001, 9002 and 9003 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 9004
+with `--extra-args="--relocation-model=static"`. One file in seed 9002
+(`f34a7e3f`) matched on a separate debug run beyond the script's 300-second limit.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Compared with `d3c9233cb`, assembly changed in 449 Haswell files tuned for znver4,
-442 default and 443 static. Every changed file passed `--check-regalloc`
-with identical assembly. All 1,638 changed functions across modes matched Python.
-See the [benchmark log](doc/benchmark_log.md) for the Python comparisons.
+Assembly, diagnostics and exit status match `3a833f75c` on every file in all three modes.
+See the [benchmark log](doc/benchmark_log.md) for the dead spill store comparisons with Python.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
