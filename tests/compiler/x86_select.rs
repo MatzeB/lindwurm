@@ -486,3 +486,93 @@ fn odd_width_reversals() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Neither an unchanged tied input nor the accumulator on a successful
+/// cmpxchg has necessarily been written as a 32-bit register. Exercise the
+/// baseline BSF/BSR tied fallback on zero with the same dirty input.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn narrow_results_with_dirty_upper_bits() {
+    use std::process::Command;
+    let source = r#"target triple = "x86_64-unknown-linux-gnu"
+declare i32 @llvm.cttz.i32(i32, i1 immarg)
+declare i32 @llvm.ctlz.i32(i32, i1 immarg)
+define i64 @barrier(i32 %x) {
+  %v = call i32 asm "", "=r,0"(i32 %x)
+  %z = zext i32 %v to i64
+  ret i64 %z
+}
+define i64 @exchange(ptr %p, i64 %x) {
+  %v = call i32 asm "movq $1, ${0:q}", "={eax},r"(i64 %x)
+  %pair = cmpxchg ptr %p, i32 %v, i32 42 seq_cst seq_cst
+  %old = extractvalue {i32, i1} %pair, 0
+  %z = zext i32 %old to i64
+  ret i64 %z
+}
+define i64 @leading(i32 %x) {
+  %v = call i32 @llvm.ctlz.i32(i32 %x, i1 false)
+  %z = zext i32 %v to i64
+  ret i64 %z
+}
+define i64 @trailing(i32 %x) {
+  %v = call i32 @llvm.cttz.i32(i32 %x, i1 false)
+  %z = zext i32 %v to i64
+  ret i64 %z
+}
+"#;
+    let mut assembly = driver::compile_llvm(source, &Options::default())
+        .unwrap()
+        .to_text();
+    assembly.push_str(
+        r#"
+.text
+.globl main
+main:
+    subq $8, %rsp
+    movabsq $0x1234567800000007, %rdi
+    call barrier
+    cmpq $7, %rax
+    jne .Lbad
+    movl $7, (%rsp)
+    movq %rsp, %rdi
+    movabsq $0x1234567800000007, %rsi
+    call exchange
+    cmpq $7, %rax
+    jne .Lbad
+    cmpl $42, (%rsp)
+    jne .Lbad
+    movabsq $0x1234567800000000, %rdi
+    call leading
+    cmpq $32, %rax
+    jne .Lbad
+    movabsq $0x1234567800000000, %rdi
+    call trailing
+    cmpq $32, %rax
+    jne .Lbad
+    xorl %eax, %eax
+    jmp .Lend_test
+.Lbad:
+    movl $1, %eax
+.Lend_test:
+    addq $8, %rsp
+    ret
+"#,
+    );
+    let dir = std::env::temp_dir().join(format!("dirty-results-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("test.s");
+    let exe = dir.join("test");
+    std::fs::write(&file, &assembly).unwrap();
+    assert!(
+        Command::new("cc")
+            .arg(file)
+            .arg("-o")
+            .arg(&exe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let status = Command::new(exe).status().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(status.success(), "{assembly}");
+}

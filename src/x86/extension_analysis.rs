@@ -394,12 +394,23 @@ fn constant(value: i128, width: u32) -> Extension {
     Extension::new(128 - inverted.leading_zeros() + 1, Sign, width)
 }
 
-fn writes_32(cx: &Context, result: ValueId) -> bool {
-    match &cx.value(result).ty {
+/// A 32-bit constraint alone does not imply a write. Inline asm can leave
+/// a tied input untouched or write the whole register. A successful
+/// cmpxchg leaves the accumulator untouched.
+pub(super) fn writes_32(cx: &Context, result: ValueId) -> bool {
+    let ValueProducer::Operation(operation) = cx.value(result).owner else {
+        return false;
+    };
+    let narrow = match &cx.value(result).ty {
         Type::Class(class) => class.subregister == Some(sub_32bit),
         Type::Register(fixed) => fixed.subregister == Some(sub_32bit),
         _ => false,
-    }
+    };
+    narrow
+        && !matches!(
+            opcode_of(cx, operation),
+            Some(INLINEASM | INLINEASM_BR | CMPXCHG32rm | CMPXCHG32rr | LCMPXCHG32)
+        )
 }
 
 /// The fewest bits a value is zero-extended from within `width`, if any.

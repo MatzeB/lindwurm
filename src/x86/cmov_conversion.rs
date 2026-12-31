@@ -15,11 +15,11 @@ use crate::mir::state::{is_arbitrary, join_states};
 use crate::mir::{BlockProperties, Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::extension_analysis::{opcode_of, property};
+use crate::x86::extension_analysis::{opcode_of, property, writes_32};
 use crate::x86::gen_tables::folds::{instruction_latency as table_latency, is_latency_scalar_move};
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
-use crate::x86::registers::{R_EFLAGS, sub_32bit};
+use crate::x86::registers::R_EFLAGS;
 
 const MISPREDICTION_PENALTY: i32 = 14;
 const LOAD_LATENCY: i32 = 5;
@@ -174,8 +174,7 @@ fn reads_upper_bits(cx: &Context, value: ValueId) -> bool {
 
 /// Whether `value` was written as a 32-bit register, clearing the rest.
 fn zero_extended(cx: &Context, value: ValueId) -> bool {
-    owner_of(cx, value).is_some()
-        && matches!(&cx.value(value).ty, Type::Class(c) if c.subregister == Some(sub_32bit))
+    matches!(&cx.value(value).ty, Type::Class(_)) && writes_32(cx, value)
 }
 
 fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Positions) -> bool {
