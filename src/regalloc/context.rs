@@ -176,6 +176,10 @@ pub(crate) struct RegAllocContext {
     /// them (`make_call_room`). Off on x86, where it traded a constant for more copies at the
     /// back edge as often as not.
     pub(super) call_room_recipes: bool,
+    /// Recreate every short recipe an edge moves rather than copy it (`reconcile_edge`): where a
+    /// constant costs no more than a copy, as on AArch64. On x86 only a recipe on a move cycle is
+    /// recreated.
+    pub(super) edge_recipes: bool,
 
     pub(super) allocated_blocks: HashSet<BlockId>,
     /// One slot per pre-regalloc value, for the whole function.
@@ -283,6 +287,7 @@ impl RegAllocContext {
             loop_clobbers: Vec::new(),
             loop_call_demand: Vec::new(),
             call_room_recipes: false,
+            edge_recipes: false,
             calling_loops: Vec::new(),
             allocated_blocks: HashSet::default(),
             spill_infos: OrderedMap::new(),

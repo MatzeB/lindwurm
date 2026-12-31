@@ -672,6 +672,8 @@ fn reconcile_edge(
 
     // A recipe on a cycle of register moves would go through a scratch register. Recreated after
     // the moves instead, it breaks the cycle for the same one instruction a copy costs.
+    // With `edge_recipes` every short recipe is recreated where the edge needs it, so that the
+    // definition the copy read need not stay live up to the edge.
     let recipes: Vec<_> = r
         .moves
         .iter()
@@ -681,7 +683,7 @@ fn reconcile_edge(
         .map(|(&register, _)| register)
         .collect();
     for register in recipes {
-        if r.on_cycle(register) {
+        if r.env.ctx.edge_recipes || r.on_cycle(register) {
             let transfer = r.moves.remove(&register).expect("a pending move");
             r.loads.push((transfer, register));
         }
