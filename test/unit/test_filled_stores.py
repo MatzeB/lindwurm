@@ -331,6 +331,25 @@ def test_a_narrow_copy_is_not_the_whole_value() -> None:
     assert stores == ["x", "c"]
 
 
+def test_a_narrow_copy_of_a_narrow_argument_is_not_the_argument() -> None:
+    # %x arrives with anything in its upper half; its 32-bit copy has
+    # zeros there, and the 8-byte reload reads them: both stores stay.
+    count, stores = _removed(
+        """\
+  ^entry(%0:state, %x:x.rdi<sub_32bit>):
+    %3:state = g.frame_setup %0:state
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %c:x.gr64[x.rcx] = x.MOV32rr %x:x.gr64<sub_32bit>
+    %5:state = x.MOV64mr [stack] %3:state, %c:x.gr64
+    %6:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %0:state
+    > ^exit %0, %r
+"""
+    )
+    assert count == 0
+    assert stores == ["x", "c"]
+
+
 def test_a_narrow_slot_holds_the_low_half_of_what_was_stored() -> None:
     # A 4-byte slot: the restored half and a 32-bit copy of the value both
     # hold what the slot holds.

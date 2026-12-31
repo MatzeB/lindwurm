@@ -11,8 +11,14 @@ from io import StringIO
 from aarch64.driver import AARCH64_DRIVER, AArch64Options
 from aarch64.gen import instructions as i
 from aarch64.regalloc import VALUE_FLOW, aarch64_allocate_registers
-from aarch64.stack import STACK_LOAD, StackProperties
-from ir.ir import Operation
+from aarch64.stack import (
+    STACK_LOAD,
+    StackProperties,
+    make_spill_slot,
+    reload,
+    spill,
+)
+from ir.ir import Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -188,3 +194,31 @@ def test_inserted_narrow_copy_stands_for_the_original() -> None:
     replace_uses_with(original.results[0], result)
     invalidate_operation(original)
     assert check_value_flow(function, snapshot, VALUE_FLOW) == []
+
+
+def test_argument_slot_is_not_its_zero_extending_copy() -> None:
+    """An incoming `i32` may carry anything in its upper half, its copy
+    `%z` has zeros there: a reload of the argument's slot where the add
+    reads `%z` whole is reported, as it would be after a store of `%z`
+    removed for repeating a store of the argument."""
+    function, snapshot = _allocated(ZEXT)
+    (copy,) = (
+        op
+        for op in _operations(function)
+        if op.name is i.I_ORRWrs and op in snapshot.operation_names
+    )
+    argument = copy.operands[1].value
+    reader = next(
+        use.owner
+        for use in copy.results[0].uses
+        if isinstance(use, OpOperand) and use.owner.name is i.I_ADDXrs
+    )
+    slot = make_spill_slot(argument)
+    spill(reader, argument, slot)
+    loaded = reload(reader, slot)
+    for operand in reader.operands:
+        if operand.value is copy.results[0]:
+            operand.set(loaded)
+    errors = check_value_flow(function, snapshot, VALUE_FLOW)
+    assert errors
+    assert "expected %18" in errors[0]
