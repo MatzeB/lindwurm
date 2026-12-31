@@ -978,7 +978,15 @@ preserved register when one is free. `expand_aarch64_moves` writes
 `constants.materialize`'s sequence after allocation, every instruction
 into the final register and next to each other, so MOVZ and MOVK stay
 adjacent for fusion, and branch distances count the real instructions.
-A constant of one instruction stays that instruction.
+A constant of one instruction stays that instruction, unless it reads
+the zero register: the zero (`ORR` of XZR with itself) and a logical
+immediate (`ORR` of XZR with the immediate) are the pseudo too, as the
+allocator rebuilds only operations without register operands. They count
+as long recreations only where they expand to more than one instruction.
+Expansion writes the zero as `ORRWrs`/`ORRXrs` of the zero register, as
+LLVM does; neither touches NZCV. A store, compare, CSEL or MADD that takes
+the zero register itself keeps taking it: those fold the constant during
+selection and never see the pseudo.
 
 Enable the preference for keeping expensive values across calls
 (doc/regalloc.md). A complete address qualifies. Copying it from a

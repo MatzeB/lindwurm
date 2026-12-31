@@ -159,42 +159,41 @@ func @unpack11 {
 // ```output
 // unpack11:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-128]!
-// 	.cfi_def_cfa_offset 128
-// 	.cfi_offset w29, -128
-// 	.cfi_offset w30, -120
+// 	stp	x29, x30, [sp, #-112]!
+// 	.cfi_def_cfa_offset 112
+// 	.cfi_offset w29, -112
+// 	.cfi_offset w30, -104
 // 	stp	x19, x20, [sp, #16]
-// 	.cfi_offset w19, -112
-// 	.cfi_offset w20, -104
+// 	.cfi_offset w19, -96
+// 	.cfi_offset w20, -88
 // 	stp	x21, x22, [sp, #32]
-// 	.cfi_offset w21, -96
-// 	.cfi_offset w22, -88
+// 	.cfi_offset w21, -80
+// 	.cfi_offset w22, -72
 // 	stp	x23, x24, [sp, #48]
-// 	.cfi_offset w23, -80
-// 	.cfi_offset w24, -72
+// 	.cfi_offset w23, -64
+// 	.cfi_offset w24, -56
 // 	stp	x25, x26, [sp, #64]
-// 	.cfi_offset w25, -64
-// 	.cfi_offset w26, -56
+// 	.cfi_offset w25, -48
+// 	.cfi_offset w26, -40
 // 	stp	x27, x28, [sp, #80]
-// 	.cfi_offset w27, -48
-// 	.cfi_offset w28, -40
+// 	.cfi_offset w27, -32
+// 	.cfi_offset w28, -24
 // 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 128
-// 	mov	x1, xzr
-// 	str	x1, [sp, #112]
-// 	ldrh	w2, [x0]
-// 	rev16	w19, w2
+// 	.cfi_def_cfa w29, 112
+// 	ldrh	w1, [x0]
+// 	rev16	w19, w1
 // 	cbz	w19, .LBB0_16
+// 	mov	x2, xzr
 // 	movz	w3, #16
-// 	mov	w23, wzr
-// 	mov	x26, x1
+// 	mov	w4, wzr
+// 	mov	x27, x2
+// 	mov	w26, w4
 // 	mov	x28, x0
-// 	mov	x27, x1
 // 	b	.LBB0_9
 // .LBB0_2:
 // 	sub	w4, w2, #5
 // 	lsl	w3, w3, w4
-// 	sub	w2, w25, w2
+// 	sub	w2, w24, w2
 // 	ldrb	w0, [x0, #2]
 // 	lsr	w0, w0, w2
 // 	orr	w3, w3, w0
@@ -205,8 +204,8 @@ func @unpack11 {
 // 	movz	w0, #16
 // 	bl	malloc
 // 	str	w22, [x0]
-// 	str	x27, [x0, #8]
-// 	mov	x27, x0
+// 	str	x25, [x0, #8]
+// 	mov	x25, x0
 // 	sub	w21, w21, #1
 // 	cbz	w21, .LBB0_6
 // .LBB0_4:
@@ -219,7 +218,7 @@ func @unpack11 {
 // 	ldrb	w3, [x0, #1]
 // 	cmp	w2, #6
 // 	b.hs	.LBB0_2
-// 	sub	w2, w24, w2
+// 	sub	w2, w23, w2
 // 	lsr	w3, w3, w2
 // 	and	w1, w1, #0x7fe
 // 	orr	w22, w1, w3
@@ -230,16 +229,16 @@ func @unpack11 {
 // 	movz	w0, #16
 // 	bl	malloc
 // 	ldr	x1, [sp, #96]
-// 	stp	x1, x26, [x0]
-// 	add	w23, w23, #1
-// 	cmp	w23, w19
+// 	stp	x1, x27, [x0]
+// 	add	w26, w26, #1
+// 	cmp	w26, w19
 // 	b.eq	.LBB0_15
-// 	ldp	x1, x27, [sp, #104]
+// 	ldr	x1, [sp, #104]
 // 	add	w1, w1, w1, lsl #2
 // 	add	w1, w1, #3
 // 	and	w1, w1, #0x7
 // 	add	w3, w20, w1
-// 	mov	x26, x0
+// 	mov	x27, x0
 // .LBB0_9:
 // 	sbfm	w0, w3, #3, #31
 // 	ldrb	w1, [x28, w0, sxtw]
@@ -256,7 +255,8 @@ func @unpack11 {
 // 	movz	w0, #16
 // 	b	.LBB0_13
 // .LBB0_11:
-// 	stp	x27, x21, [sp, #96]
+// 	mov	x0, xzr
+// 	stp	x0, x21, [sp, #96]
 // 	b	.LBB0_7
 // .LBB0_12:
 // 	movz	w0, #8
@@ -267,8 +267,9 @@ func @unpack11 {
 // 	lsr	w21, w5, w0
 // 	cbz	w21, .LBB0_11
 // 	str	x21, [sp, #104]
-// 	movz	w25, #13
-// 	movz	w24, #5
+// 	movz	w24, #13
+// 	movz	w23, #5
+// 	mov	x25, xzr
 // 	b	.LBB0_4
 // .LBB0_15:
 // 	ldp	x27, x28, [sp, #80]
@@ -286,26 +287,26 @@ func @unpack11 {
 // 	.cfi_restore w26
 // 	.cfi_restore w27
 // 	.cfi_restore w28
-// 	ldp	x29, x30, [sp], #128
+// 	ldp	x29, x30, [sp], #112
 // 	.cfi_def_cfa wsp, 0
 // 	.cfi_restore w29
 // 	.cfi_restore w30
 // 	ret
 // .LBB0_16:
-// 	.cfi_def_cfa w29, 128
-// 	.cfi_offset w28, -40
-// 	.cfi_offset w27, -48
-// 	.cfi_offset w26, -56
-// 	.cfi_offset w25, -64
-// 	.cfi_offset w24, -72
-// 	.cfi_offset w23, -80
-// 	.cfi_offset w22, -88
-// 	.cfi_offset w21, -96
-// 	.cfi_offset w20, -104
-// 	.cfi_offset w19, -112
-// 	.cfi_offset w30, -120
-// 	.cfi_offset w29, -128
-// 	mov	x0, x1
+// 	.cfi_def_cfa w29, 112
+// 	.cfi_offset w28, -24
+// 	.cfi_offset w27, -32
+// 	.cfi_offset w26, -40
+// 	.cfi_offset w25, -48
+// 	.cfi_offset w24, -56
+// 	.cfi_offset w23, -64
+// 	.cfi_offset w22, -72
+// 	.cfi_offset w21, -80
+// 	.cfi_offset w20, -88
+// 	.cfi_offset w19, -96
+// 	.cfi_offset w30, -104
+// 	.cfi_offset w29, -112
+// 	mov	x0, xzr
 // 	b	.LBB0_15
 // 	.cfi_endproc
 // ```

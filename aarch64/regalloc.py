@@ -52,7 +52,7 @@ from .instruction_lists import (
     STACK_LOADS,
     STACK_STORES,
 )
-from .moves import MOVaddr, MOVi32imm, MOVi64imm
+from .moves import MOVaddr, MOVimm, move_immediate_length
 from .policy import RESERVED, AArch64Policy
 from .stack import (
     STACK_LOAD,
@@ -218,7 +218,10 @@ def _rematerialize(before: Operation, value: Value) -> Value:
 def _long_recreation(value: Value) -> bool:
     """A page and offset, TLS GOT lookup or multi-instruction constant: kept
     in a register across calls where one is free rather than rebuilt."""
-    return value.owner.name in (MOVaddr, MOVi32imm, MOVi64imm, TLS_IE)
+    owner = value.owner
+    if isinstance(owner, Operation) and owner.name in MOVimm:
+        return move_immediate_length(owner) > 1
+    return owner.name in (MOVaddr, TLS_IE)
 
 
 def _needs_scratch(function: MIFunction, live: LivenessInfo, fp: bool = False) -> bool:

@@ -225,7 +225,6 @@ func @switch_in_loop {
 // 	str	x1, [sp, #96]
 // 	cmp	w0, #9
 // 	b.hi	.LBB0_17
-// 	mov	w2, wzr
 // 	cmp	w1, #0
 // 	b.le	.LBB0_18
 // 	mov	w19, w0
@@ -238,8 +237,9 @@ func @switch_in_loop {
 // 	str	x20, [sp, #112]
 // 	add	w20, w1, w1, lsl #1
 // 	ubfm	w24, w20, #31, #30
-// 	mov	w28, w2
-// 	mov	w27, w2
+// 	mov	w10, wzr
+// 	mov	w28, w10
+// 	mov	w27, w10
 // 	ldp	x26, x25, [sp, #104]
 // 	b	.LBB0_14
 // .LBB0_3:
@@ -403,7 +403,7 @@ func @switch_in_loop {
 // 	movn	w0, #0
 // 	b	.LBB0_16
 // .LBB0_18:
-// 	mov	w0, w2
+// 	mov	w0, wzr
 // 	b	.LBB0_16
 // 	.cfi_endproc
 // .section	.rodata

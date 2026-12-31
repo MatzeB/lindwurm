@@ -200,34 +200,35 @@ func @swap_update {
 // swap_update:
 // 	.cfi_startproc
 // 	stp	x29, x30, [sp, #-48]!
-// 	stp	x19, x26, [sp, #16]
+// 	stp	x25, x26, [sp, #16]
 // 	stp	x27, x28, [sp, #32]
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 48
 // 	.cfi_offset w28, -8
 // 	.cfi_offset w27, -16
 // 	.cfi_offset w26, -24
-// 	.cfi_offset w19, -32
+// 	.cfi_offset w25, -32
 // 	.cfi_offset w30, -40
 // 	.cfi_offset w29, -48
-// 	mov	x19, xzr
+// 	mov	x3, xzr
 // 	mov	x28, x0
 // 	mov	x27, x1
-// 	mov	x26, x2
+// 	mov	x26, x3
+// 	mov	x25, x2
 // .LBB3_1:
 // 	mov	x0, x28
 // 	mov	x1, x27
 // 	bl	pair
-// 	add	x0, x19, #1
+// 	add	x0, x26, #1
 // 	add	x28, x28, x27
-// 	eor	x19, x27, x19
+// 	eor	x26, x27, x26
 // 	mov	x27, x28
-// 	mov	x28, x19
-// 	mov	x19, x0
-// 	cmp	x26, x0
+// 	mov	x28, x26
+// 	mov	x26, x0
+// 	cmp	x25, x0
 // 	b.ne	.LBB3_1
 // 	ldp	x27, x28, [sp, #32]
-// 	ldp	x19, x26, [sp, #16]
+// 	ldp	x25, x26, [sp, #16]
 // 	ldp	x29, x30, [sp], #48
 // 	ret
 // 	.cfi_endproc

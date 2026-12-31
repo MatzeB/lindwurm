@@ -82,24 +82,23 @@ func @loop_of_loads {
 // ```output
 // loop_of_loads:
 // 	.cfi_startproc
-// 	mov	w1, wzr
-// 	ldrb	w2, [x0]
-// 	cbz	w2, .LBB1_4
-// 	add	x0, x0, #1
+// 	ldrb	w1, [x0], #1
+// 	mov	w2, wzr
 // 	mov	x3, x0
-// 	mov	w0, w1
-// 	mov	x1, x3
-// .LBB1_2:
+// 	mov	w0, w2
+// 	mov	x2, x3
+// 	cbz	w1, .LBB1_3
+// .LBB1_1:
 // 	ubfm	w3, w0, #27, #26
 // 	sub	w3, w3, w0
-// 	eor	w3, w3, w2
-// 	madd	w0, w3, w2, wzr
-// 	ldrb	w2, [x1], #1
-// 	cbnz	w2, .LBB1_2
-// .LBB1_3:
+// 	eor	w3, w3, w1
+// 	madd	w0, w3, w1, wzr
+// 	ldrb	w1, [x2], #1
+// 	cbnz	w1, .LBB1_1
+// .LBB1_2:
 // 	ret
-// .LBB1_4:
-// 	mov	w0, w1
+// .LBB1_3:
+// 	mov	w0, wzr
 // 	ret
 // 	.cfi_endproc
 // ```

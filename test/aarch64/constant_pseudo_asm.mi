@@ -8,6 +8,7 @@ declare void @f32(i32)
 declare void @at_calls()
 declare void @twice(i64)
 declare i64 @single()
+declare void @rebuilt()
 }
 g = import generic
 func @at_calls {
@@ -85,27 +86,57 @@ func @twice {
 // ```output
 // twice:
 // 	.cfi_startproc
-// 	stp	x29, x30, [sp, #-32]!
-// 	str	x19, [sp, #16]
+// 	stp	x29, x30, [sp, #-16]!
 // 	add	x29, sp, #0
-// 	.cfi_def_cfa w29, 32
-// 	.cfi_offset w19, -16
-// 	.cfi_offset w30, -24
-// 	.cfi_offset w29, -32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
 // 	movz	x0, #57072
 // 	movk	x0, #39612, lsl #16
 // 	movk	x0, #22136, lsl #32
 // 	movk	x0, #4660, lsl #48
-// 	mov	w19, wzr
 // 	bl	f64
-// 	mov	w0, w19
+// 	mov	w0, wzr
 // 	bl	fill
 // 	movz	x0, #57072
 // 	movk	x0, #39612, lsl #16
 // 	movk	x0, #22136, lsl #32
 // 	movk	x0, #4660, lsl #48
-// 	ldr	x19, [sp, #16]
-// 	ldp	x29, x30, [sp], #32
+// 	ldp	x29, x30, [sp], #16
+// 	b	f64
+// 	.cfi_endproc
+// ```
+// A logical immediate and the zero, each read across a call, are rebuilt
+// after it rather than kept in a preserved register.
+func @rebuilt {
+  ^entry(%0:state):
+    %f64:llvm<ptr> = g.global [@f64]
+    %1:llvm<i64> = g.iconst [-71777214294589696]
+    %2:state = g.call [function_type=llvm<"void (i64)">] %f64, %1, %0
+    %3:llvm<i64> = g.iconst [0]
+    %4:state = g.call [function_type=llvm<"void (i64)">] %f64, %3, %2
+    %5:state = g.call [function_type=llvm<"void (i64)">] %f64, %1, %4
+    %6:state = g.call [function_type=llvm<"void (i64)">] %f64, %3, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// rebuilt:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	orr	x0, xzr, #0xff00ff00ff00ff00
+// 	bl	f64
+// 	mov	x0, xzr
+// 	bl	f64
+// 	orr	x0, xzr, #0xff00ff00ff00ff00
+// 	bl	f64
+// 	mov	x0, xzr
+// 	ldp	x29, x30, [sp], #16
 // 	b	f64
 // 	.cfi_endproc
 // ```

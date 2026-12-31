@@ -79,7 +79,6 @@ from ..gen.instructions import (
     I_LSLVXr,
     I_LSRVWr,
     I_LSRVXr,
-    I_ORRWrs,
     I_ORRXrs,
     I_SBFMWri,
     I_SBFMXri,
@@ -346,14 +345,16 @@ def _move_width(number: int, width: int) -> int:
 
 
 def _materialize(ctx: Context, number: int, width: int) -> Value:
-    if not number:
-        return _instruction(
-            ctx, I_ORRWrs if width == 32 else I_ORRXrs, None, None, shift=0
-        )
-    move_width = _move_width(number, width)
+    move_width = _move_width(number, width) if number else max(width, 32)
     moves = materialize(number, move_width)
-    if len(moves) > 1:
-        # One pseudo, written out after allocation (moves.py).
+    if (
+        not number
+        or len(moves) > 1
+        or isinstance(moves[0].opcode.OP_imm, LogicalImmediateOperand)
+    ):
+        # One pseudo, written out after allocation (moves.py): the zero and
+        # a logical immediate read the zero register, which would keep the
+        # allocator from rebuilding them.
         pseudo = MOVi32imm if move_width == 32 else MOVi64imm
         return _instruction(ctx, pseudo, imm=number & ((1 << move_width) - 1))
     prev = None

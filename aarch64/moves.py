@@ -2,7 +2,9 @@
 
 `MOVaddr` is a symbol's address (ADRP and ADD), `MOVi32imm` and
 `MOVi64imm` an integer that takes two to four instructions (constants.py,
-`materialize()`), as LLVM's pseudos of the same names. Without inputs the
+`materialize()`), as LLVM's pseudos of the same names, or one that reads
+the zero register: the zero itself, an ORR of it, and a logical immediate,
+which as instructions the allocator could not rebuild. Without inputs the
 scheduler places one at its reader, and the allocator rebuilds it instead
 of spilling it. `expand_aarch64_moves()` writes the instructions after
 allocation, next to each other and all into the final register, so that
@@ -29,7 +31,7 @@ from mir.mioperation import (
 )
 from mir.registers import RegisterClass, assigned_register
 
-from .constants import materialize
+from .constants import Move, materialize
 from .gen import instructions as i
 from .gen import registers as r
 from .operands import ImmediateOperand, LogicalImmediateOperand, PageOperand
@@ -113,12 +115,18 @@ def _expand_immediate(
     zero = next(
         arg for arg in function.entry().arguments if assigned_register(arg) is r.R_XZR
     )
-    moves = materialize(op.props(MoveImmediateProperties).imm, width)
+    imm = op.props(MoveImmediateProperties).imm
+    # The zero is an ORR of the zero register, as LLVM writes it.
+    moves = (
+        (Move(i.I_ORRWrs if width == 32 else i.I_ORRXrs, 0),)
+        if not imm
+        else materialize(imm, width)
+    )
     out: list[Operation] = []
     previous: Value | None = None
     for k, move in enumerate(moves):
         name = move.opcode
-        if name in (i.I_ORRXrs, i.I_EORXrs, i.I_EONXrs):
+        if name in (i.I_ORRWrs, i.I_ORRXrs, i.I_EORXrs, i.I_EONXrs):
             props = name.properties_type(shift=move.shift)
         elif isinstance(name.OP_imm, LogicalImmediateOperand):
             props = name.properties_type(imm=move.imm)
