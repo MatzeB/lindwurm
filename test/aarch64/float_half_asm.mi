@@ -46,6 +46,8 @@ declare i64 @llvm.lround.i64.f16(half)
 declare i8 @llvm.fptosi.sat.i8.f16(half)
 declare half @llvm.maxnum.f16(half, half)
 declare half @llvm.sqrt.f16(half)
+declare i1 @isnan(half)
+declare half @select_positive(half, half)
 }
 g = import generic
 // half lives in H registers, as in llc with FP16 (Neoverse V2): FCVT to and
@@ -636,5 +638,38 @@ func @hfromi128 {
 // hfromi128:
 // 	.cfi_startproc
 // 	b	__floattihf
+// 	.cfi_endproc
+// ```
+func @isnan {
+  ^entry(%0:state, %a:llvm<half>):
+    %1:llvm<half> = g.fconst [0x0p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// isnan:
+// 	.cfi_startproc
+// 	fcmp	h0, #0.0
+// 	cset	w0, vs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @select_positive {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>):
+    %1:llvm<half> = g.fconst [0x0p+0]
+    %c:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %1
+    %r:llvm<half> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// select_positive:
+// 	.cfi_startproc
+// 	fcmp	h0, #0.0
+// 	fcsel	h0, h0, h1, gt
+// 	ret
 // 	.cfi_endproc
 // ```
