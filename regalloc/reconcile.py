@@ -473,13 +473,22 @@ def reconcile_edge(
         """A register to take one value of a cycle out of the way: one that
         no pending register move writes either. Final loads run after the
         permutation, so their destinations can be borrowed until then."""
-        target_type = transfer.target.type
-        if not isinstance(target_type, RegisterClassResult):
+        # A fixed target, such as a returned value, can wait in any register
+        # a copy of its source may use, where parking it would store it:
+        # a value already in its slot, or one recreated, costs one restore
+        # after the moves, a register two copies.
+        if not isinstance(transfer.target.type, RegisterClassResult) and (
+            _is_rematerializable(transfer.source)
+            or (
+                transfer.source in source.in_memory
+                and ctx.spill_infos[transfer.source] not in written_slots
+            )
+        ):
             return None
         busy = blocked_registers() | arrived_units
         for register in moves:
             busy |= register.register_units
-        for register in target_type.register_class:
+        for register in scratch_class(transfer):
             if not _clobbered(ctx.unallocatable_units | busy, register):
                 return register
         return None
@@ -658,8 +667,14 @@ def reconcile_edge(
             # Prefer ordinary copies through a free register. A target swap
             # can decode to several dependent micro-operations (x86 XCHG),
             # whereas register copies may be eliminated by register renaming.
+            # A fixed target, such as a returned value, keeps the swap where
+            # the target has one: a free register for it costs three copies.
             target_register = next(iter(moves))
             transfer = moves[target_register]
+            if not isinstance(transfer.target.type, RegisterClassResult) and swap_into(
+                target_register
+            ):
+                continue
             scratch = cycle_register(transfer)
             if scratch is not None:
                 copy = _emit_move(

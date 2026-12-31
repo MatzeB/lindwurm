@@ -42,11 +42,9 @@ func @swap {
 }
 // ```output
 // _swap:
-// 	sub	sp, sp, #16
-// 	str	x1, [sp]
+// 	mov	x2, x1
 // 	mov	x1, x0
-// 	ldr	x0, [sp]
-// 	add	sp, sp, #16
+// 	mov	x0, x2
 // 	ret
 // ```
 func @second {

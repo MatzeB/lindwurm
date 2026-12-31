@@ -1,0 +1,161 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc
+// Register cycles among the values an edge, a call or a return passes in
+// fixed registers. A return's cycle takes a free caller-saved register as
+// the temporary, as calls and ordinary edges already did, rather than going
+// through a stack slot (regalloc/reconcile.py, cycle_register()).
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @take(i64, i64)
+declare { i64, i64 } @return_swapped(i64, i64)
+declare { i64, i64 } @return_loaded_swapped(ptr)
+declare { double, double } @return_swapped_double(double, double)
+declare { <4 x float>, <4 x float> } @return_swapped_vector(<4 x float>, <4 x float>)
+declare i64 @call_swapped(i64, i64)
+declare i64 @edge_swapped(i64, i64, i64)
+}
+g = import generic
+func @return_swapped {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<{ i64, i64 }> = g.poison
+    %first:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %1, %b
+    %pair:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %first, %a
+    g.return
+    > ^exit %0, %pair
+  ^exit(%2:state, %3:llvm<{ i64, i64 }>):
+}
+// ```output
+// return_swapped:
+// 	.cfi_startproc
+// 	mov	x2, x1
+// 	mov	x1, x0
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @return_loaded_swapped {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %low:llvm<i64>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %high:llvm<i64>, %3:state = g.load %q, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<{ i64, i64 }> = g.poison
+    %first:llvm<{ i64, i64 }> = g.insert_value [indices=(0)] %5, %low
+    %6:llvm<i64> = g.iconst [1]
+    %bit:llvm<i64> = g.and %high, %6
+    %pair:llvm<{ i64, i64 }> = g.insert_value [indices=(1)] %first, %bit
+    g.return
+    > ^exit %4, %pair
+  ^exit(%7:state, %8:llvm<{ i64, i64 }>):
+}
+// ```output
+// return_loaded_swapped:
+// 	.cfi_startproc
+// 	ldp	x1, x0, [x0]
+// 	and	x0, x0, #0x1
+// 	mov	x2, x1
+// 	mov	x1, x0
+// 	mov	x0, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @return_swapped_double {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:llvm<{ double, double }> = g.poison
+    %first:llvm<{ double, double }> = g.insert_value [indices=(0)] %1, %b
+    %pair:llvm<{ double, double }> = g.insert_value [indices=(1)] %first, %a
+    g.return
+    > ^exit %0, %pair
+  ^exit(%2:state, %3:llvm<{ double, double }>):
+}
+// ```output
+// return_swapped_double:
+// 	.cfi_startproc
+// 	fmov	d2, d1
+// 	fmov	d1, d0
+// 	fmov	d0, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @return_swapped_vector {
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:llvm<{ <4 x float>, <4 x float> }> = g.poison
+    %first:llvm<{ <4 x float>, <4 x float> }> = g.insert_value [indices=(0)] %1, %b
+    %pair:llvm<{ <4 x float>, <4 x float> }> = g.insert_value [indices=(1)] %first, %a
+    g.return
+    > ^exit %0, %pair
+  ^exit(%2:state, %3:llvm<{ <4 x float>, <4 x float> }>):
+}
+// ```output
+// return_swapped_vector:
+// 	.cfi_startproc
+// 	mov	v2.16b, v1.16b
+// 	mov	v1.16b, v0.16b
+// 	mov	v0.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @call_swapped {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %take:llvm<ptr> = g.global [@take]
+    %1:state = g.call [function_type=llvm<"void (i64, i64)">] %take, %b, %a, %0
+    %sum:llvm<i64> = g.add %a, %b
+    g.return
+    > ^exit %1, %sum
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// call_swapped:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	add	x2, x0, x1
+// 	mov	x3, x1
+// 	mov	x1, x0
+// 	mov	x0, x3
+// 	str	x2, [sp, #16]
+// 	bl	take
+// 	ldr	x0, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @edge_swapped {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %a, %b, %1
+  ^loop(%3:state, %x:llvm<i64>, %y:llvm<i64>, %i:llvm<i64>):
+    %next:llvm<i64> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %3, %y, %x, %next
+    > ^exit %3
+  ^exit(%4:state):
+    %difference:llvm<i64> = g.sub %x, %y
+    g.return
+    > ^abi_exit %4, %difference
+  ^abi_exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// edge_swapped:
+// 	.cfi_startproc
+// 	mov	x3, xzr
+// 	b	.LBB5_2
+// .LBB5_1:
+// 	mov	x4, x1
+// 	mov	x1, x0
+// 	mov	x0, x4
+// .LBB5_2:
+// 	add	x3, x3, #1
+// 	cmp	x3, x2
+// 	b.lo	.LBB5_1
+// 	sub	x0, x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```

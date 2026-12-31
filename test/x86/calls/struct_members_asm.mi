@@ -44,8 +44,6 @@ func @three_vectors {
 // ```output
 // three_vectors:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
 // 	xorps	%xmm1, %xmm1
 // 	addsd	%xmm0, %xmm1
 // 	shufpd	$0, %xmm1, %xmm1
@@ -54,11 +52,9 @@ func @three_vectors {
 // 	addsd	.Lconst.three_vectors.f64.3ff0000000000000(%rip), %xmm0
 // 	shufpd	$0, %xmm0, %xmm0
 // 	shufpd	$0, %xmm2, %xmm2
-// 	movups	%xmm1, (%rsp)
+// 	movaps	%xmm1, %xmm3
 // 	movaps	%xmm0, %xmm1
-// 	movups	(%rsp), %xmm0
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	movaps	%xmm3, %xmm0
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
@@ -104,8 +100,6 @@ func @four_vectors {
 // ```output
 // four_vectors:
 // 	.cfi_startproc
-// 	subq	$24, %rsp
-// 	.cfi_def_cfa_offset 32
 // 	xorps	%xmm1, %xmm1
 // 	addsd	%xmm0, %xmm1
 // 	shufpd	$0, %xmm1, %xmm1
@@ -117,12 +111,10 @@ func @four_vectors {
 // 	addsd	.Lconst.four_vectors.f64.4000000000000000(%rip), %xmm0
 // 	shufpd	$0, %xmm0, %xmm0
 // 	shufpd	$0, %xmm3, %xmm3
-// 	movups	%xmm1, (%rsp)
+// 	movaps	%xmm1, %xmm4
 // 	movaps	%xmm2, %xmm1
 // 	movaps	%xmm0, %xmm2
-// 	movups	(%rsp), %xmm0
-// 	addq	$24, %rsp
-// 	.cfi_def_cfa_offset 8
+// 	movaps	%xmm4, %xmm0
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

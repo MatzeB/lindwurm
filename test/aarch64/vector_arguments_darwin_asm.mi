@@ -192,12 +192,9 @@ func @pair_result {
 // ```output
 // _pair_result:
 // 	.cfi_startproc
-// 	sub	sp, sp, #16
-// 	.cfi_def_cfa_offset 16
-// 	str	q1, [sp]
+// 	mov	v2.16b, v1.16b
 // 	mov	v1.16b, v0.16b
-// 	ldr	q0, [sp]
-// 	add	sp, sp, #16
+// 	mov	v0.16b, v2.16b
 // 	ret
 // 	.cfi_endproc
 // ```
