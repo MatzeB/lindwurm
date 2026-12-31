@@ -187,13 +187,12 @@ func @s4i1 {
 // .type	s4i1,@function
 // s4i1:
 // 	.cfi_startproc
-// 	movi	v1.16b, #0
 // 	shl	v0.4s, v0.4s, #31
-// 	cmgt	v1.4s, v1.4s, v0.4s
+// 	cmlt	v0.4s, v0.4s, #0
 // 	adrp	x1, .Lconst.s4i1.v128.00000008000000040000000200000001
-// 	ldr	q0, [x1, :lo12:.Lconst.s4i1.v128.00000008000000040000000200000001]
-// 	and	v1.16b, v1.16b, v0.16b
-// 	addv	s0, v1.4s
+// 	ldr	q1, [x1, :lo12:.Lconst.s4i1.v128.00000008000000040000000200000001]
+// 	and	v0.16b, v0.16b, v1.16b
+// 	addv	s0, v0.4s
 // 	umov	w1, v0.s[0]
 // 	and	w1, w1, #0xf
 // 	strb	w1, [x0]
@@ -285,13 +284,12 @@ func @b4i1 {
 // .type	b4i1,@function
 // b4i1:
 // 	.cfi_startproc
-// 	movi	v1.16b, #0
 // 	shl	v0.4s, v0.4s, #31
-// 	cmgt	v1.4s, v1.4s, v0.4s
+// 	cmlt	v0.4s, v0.4s, #0
 // 	adrp	x0, .Lconst.b4i1.v128.00000008000000040000000200000001
-// 	ldr	q0, [x0, :lo12:.Lconst.b4i1.v128.00000008000000040000000200000001]
-// 	and	v1.16b, v1.16b, v0.16b
-// 	addv	s0, v1.4s
+// 	ldr	q1, [x0, :lo12:.Lconst.b4i1.v128.00000008000000040000000200000001]
+// 	and	v0.16b, v0.16b, v1.16b
+// 	addv	s0, v0.4s
 // 	umov	w0, v0.s[0]
 // 	and	w0, w0, #0xf
 // 	ret
@@ -321,9 +319,8 @@ func @sel4i1 {
 // .type	sel4i1,@function
 // sel4i1:
 // 	.cfi_startproc
-// 	movi	v3.16b, #0
 // 	shl	v0.4s, v0.4s, #31
-// 	cmgt	v0.4s, v3.4s, v0.4s
+// 	cmlt	v0.4s, v0.4s, #0
 // 	bsl	v0.16b, v1.16b, v2.16b
 // 	ret
 // .Lfunc_end9:

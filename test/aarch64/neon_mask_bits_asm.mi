@@ -25,9 +25,8 @@ func @all {
 // all:
 // 	.cfi_startproc
 // 	ldr	q0, [x0]
-// 	movi	v1.16b, #0
-// 	cmgt	v1.4s, v1.4s, v0.4s
-// 	uminv	s0, v1.4s
+// 	cmlt	v0.4s, v0.4s, #0
+// 	uminv	s0, v0.4s
 // 	umov	w0, v0.s[0]
 // 	and	w0, w0, #0x1
 // 	ret
@@ -49,9 +48,7 @@ func @none {
 // none:
 // 	.cfi_startproc
 // 	ldr	q0, [x0]
-// 	movi	v1.16b, #0
-// 	cmeq	v0.16b, v0.16b, v1.16b
-// 	not	v0.16b, v0.16b
+// 	cmtst	v0.16b, v0.16b, v0.16b
 // 	umaxv	b0, v0.16b
 // 	umov	w0, v0.b[0]
 // 	sbfm	w0, w0, #0, #7
@@ -75,8 +72,7 @@ func @lane {
 // lane:
 // 	.cfi_startproc
 // 	ldr	d0, [x0]
-// 	movi	v1.8b, #0
-// 	cmeq	v0.8b, v0.8b, v1.8b
+// 	cmeq	v0.8b, v0.8b, #0
 // 	umov	w0, v0.b[5]
 // 	and	w0, w0, #0x1
 // 	ret
@@ -96,13 +92,12 @@ func @packed {
 // packed:
 // 	.cfi_startproc
 // 	ldr	d0, [x0]
-// 	movi	v1.8b, #0
-// 	cmgt	v1.8b, v1.8b, v0.8b
+// 	cmlt	v0.8b, v0.8b, #0
 // 	adrp	x0, .Lconst.packed.v64.8040201008040201
-// 	ldr	d0, [x0, :lo12:.Lconst.packed.v64.8040201008040201]
-// 	and	v1.8b, v1.8b, v0.8b
-// 	addv	b1, v1.8b
-// 	umov	w0, v1.b[0]
+// 	ldr	d1, [x0, :lo12:.Lconst.packed.v64.8040201008040201]
+// 	and	v0.8b, v0.8b, v1.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
 // 	ret
 // 	.cfi_endproc
 // .section	.rodata

@@ -1594,6 +1594,40 @@ VECTOR_ALU = {
     ("sshr", 128, 32): I_SSHRv4i32_shift,
     ("sshr", 128, 64): I_SSHRv2i64_shift,
 }
+
+# Compares with zero ("cmeq0" for CMEQ #0, "fcmgt0" for FCMGT #0.0) and
+# CMTST, a lane's test for any common bit.
+_LANE_SHAPES = {
+    (64, 8): "8i8",
+    (64, 16): "4i16",
+    (64, 32): "2i32",
+    (64, 64): "1i64",
+    (128, 8): "16i8",
+    (128, 16): "8i16",
+    (128, 32): "4i32",
+    (128, 64): "2i64",
+}
+VECTOR_ALU.update(
+    {
+        (f"{name}0", size, bits): getattr(instructions, f"I_{name.upper()}v{shape}rz")
+        for name in ("cmeq", "cmge", "cmgt", "cmle", "cmlt")
+        for (size, bits), shape in _LANE_SHAPES.items()
+    }
+)
+VECTOR_ALU.update(
+    {
+        (f"{name}0", size, bits): getattr(instructions, f"I_{name.upper()}v{shape}rz")
+        for name in ("fcmeq", "fcmge", "fcmgt", "fcmle", "fcmlt")
+        for (size, bits), shape in _LANE_SHAPES.items()
+        if bits in (32, 64)
+    }
+)
+VECTOR_ALU.update(
+    {
+        ("cmtst", size, bits): getattr(instructions, f"I_CMTSTv{shape}")
+        for (size, bits), shape in _LANE_SHAPES.items()
+    }
+)
 # Casts with both input and live result in D. The assembly still names
 # the whole Q destination for extensions and Q source for narrowing.
 LOW_CASTS = {

@@ -1,0 +1,2420 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+// Vector compares with a zero vector on either side take the #0 forms of
+// CMEQ, CMGE, CMGT, CMLE and CMLT, CMTST of the value with itself for a
+// nonzero lane, and the #0.0 forms of FCMEQ, FCMGE, FCMGT, FCMLE and
+// FCMLT, for -0.0 lanes too; null pointers count, also split.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i32> @ieq0(<4 x i32>)
+declare <4 x i32> @ieq0l(<4 x i32>)
+declare <8 x i8> @ieq1(<8 x i8>)
+declare <8 x i8> @ieq1l(<8 x i8>)
+declare <2 x i64> @ieq2(<2 x i64>)
+declare <2 x i64> @ieq2l(<2 x i64>)
+declare <1 x i64> @ieq3(<1 x i64>)
+declare <1 x i64> @ieq3l(<1 x i64>)
+declare <8 x i16> @ieq4(<8 x i16>)
+declare <8 x i16> @ieq4l(<8 x i16>)
+declare <4 x i32> @ine0(<4 x i32>)
+declare <4 x i32> @ine0l(<4 x i32>)
+declare <8 x i8> @ine1(<8 x i8>)
+declare <8 x i8> @ine1l(<8 x i8>)
+declare <2 x i64> @ine2(<2 x i64>)
+declare <2 x i64> @ine2l(<2 x i64>)
+declare <1 x i64> @ine3(<1 x i64>)
+declare <1 x i64> @ine3l(<1 x i64>)
+declare <8 x i16> @ine4(<8 x i16>)
+declare <8 x i16> @ine4l(<8 x i16>)
+declare <4 x i32> @iugt0(<4 x i32>)
+declare <4 x i32> @iugt0l(<4 x i32>)
+declare <8 x i8> @iugt1(<8 x i8>)
+declare <8 x i8> @iugt1l(<8 x i8>)
+declare <4 x i32> @iuge0(<4 x i32>)
+declare <4 x i32> @iuge0l(<4 x i32>)
+declare <8 x i8> @iuge1(<8 x i8>)
+declare <8 x i8> @iuge1l(<8 x i8>)
+declare <4 x i32> @iult0(<4 x i32>)
+declare <4 x i32> @iult0l(<4 x i32>)
+declare <8 x i8> @iult1(<8 x i8>)
+declare <8 x i8> @iult1l(<8 x i8>)
+declare <4 x i32> @iule0(<4 x i32>)
+declare <4 x i32> @iule0l(<4 x i32>)
+declare <8 x i8> @iule1(<8 x i8>)
+declare <8 x i8> @iule1l(<8 x i8>)
+declare <4 x i32> @isgt0(<4 x i32>)
+declare <4 x i32> @isgt0l(<4 x i32>)
+declare <8 x i8> @isgt1(<8 x i8>)
+declare <8 x i8> @isgt1l(<8 x i8>)
+declare <4 x i32> @isge0(<4 x i32>)
+declare <4 x i32> @isge0l(<4 x i32>)
+declare <8 x i8> @isge1(<8 x i8>)
+declare <8 x i8> @isge1l(<8 x i8>)
+declare <4 x i32> @islt0(<4 x i32>)
+declare <4 x i32> @islt0l(<4 x i32>)
+declare <8 x i8> @islt1(<8 x i8>)
+declare <8 x i8> @islt1l(<8 x i8>)
+declare <2 x i64> @islt2(<2 x i64>)
+declare <2 x i64> @islt2l(<2 x i64>)
+declare <1 x i64> @islt3(<1 x i64>)
+declare <1 x i64> @islt3l(<1 x i64>)
+declare <8 x i16> @islt4(<8 x i16>)
+declare <8 x i16> @islt4l(<8 x i16>)
+declare <4 x i32> @isle0(<4 x i32>)
+declare <4 x i32> @isle0l(<4 x i32>)
+declare <8 x i8> @isle1(<8 x i8>)
+declare <8 x i8> @isle1l(<8 x i8>)
+declare <4 x i32> @foeq0(<4 x float>)
+declare <4 x i32> @foeq0l(<4 x float>)
+declare <2 x i64> @foeq1(<2 x double>)
+declare <4 x i32> @fogt0(<4 x float>)
+declare <4 x i32> @fogt0l(<4 x float>)
+declare <2 x i64> @fogt1(<2 x double>)
+declare <4 x i32> @foge0(<4 x float>)
+declare <4 x i32> @foge0l(<4 x float>)
+declare <2 x i64> @foge1(<2 x double>)
+declare <4 x i32> @folt0(<4 x float>)
+declare <4 x i32> @folt0l(<4 x float>)
+declare <2 x i64> @folt1(<2 x double>)
+declare <4 x i32> @fole0(<4 x float>)
+declare <4 x i32> @fole0l(<4 x float>)
+declare <2 x i64> @fole1(<2 x double>)
+declare <4 x i32> @fone0(<4 x float>)
+declare <4 x i32> @fone0l(<4 x float>)
+declare <2 x i64> @fone1(<2 x double>)
+declare <4 x i32> @ford0(<4 x float>)
+declare <4 x i32> @ford0l(<4 x float>)
+declare <2 x i64> @ford1(<2 x double>)
+declare <4 x i32> @fueq0(<4 x float>)
+declare <4 x i32> @fueq0l(<4 x float>)
+declare <2 x i64> @fueq1(<2 x double>)
+declare <4 x i32> @fugt0(<4 x float>)
+declare <4 x i32> @fugt0l(<4 x float>)
+declare <2 x i64> @fugt1(<2 x double>)
+declare <4 x i32> @fuge0(<4 x float>)
+declare <4 x i32> @fuge0l(<4 x float>)
+declare <2 x i64> @fuge1(<2 x double>)
+declare <4 x i32> @fult0(<4 x float>)
+declare <4 x i32> @fult0l(<4 x float>)
+declare <2 x i64> @fult1(<2 x double>)
+declare <4 x i32> @fule0(<4 x float>)
+declare <4 x i32> @fule0l(<4 x float>)
+declare <2 x i64> @fule1(<2 x double>)
+declare <4 x i32> @fune0(<4 x float>)
+declare <4 x i32> @fune0l(<4 x float>)
+declare <2 x i64> @fune1(<2 x double>)
+declare <4 x i32> @funo0(<4 x float>)
+declare <4 x i32> @funo0l(<4 x float>)
+declare <2 x i64> @funo1(<2 x double>)
+declare <2 x i32> @fnegzero(<2 x float>)
+declare <2 x i64> @pnull(<2 x ptr>)
+declare i4 @pnull4(ptr)
+}
+g = import generic
+func @ieq0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	ieq0
+// .p2align	2
+// .type	ieq0,@function
+// ieq0:
+// 	.cfi_startproc
+// 	cmeq	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end0:
+// .size	ieq0, .Lfunc_end0-ieq0
+// 	.cfi_endproc
+// ```
+func @ieq0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	ieq0l
+// .p2align	2
+// .type	ieq0l,@function
+// ieq0l:
+// 	.cfi_startproc
+// 	cmeq	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end1:
+// .size	ieq0l, .Lfunc_end1-ieq0l
+// 	.cfi_endproc
+// ```
+func @ieq1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	ieq1
+// .p2align	2
+// .type	ieq1,@function
+// ieq1:
+// 	.cfi_startproc
+// 	cmeq	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end2:
+// .size	ieq1, .Lfunc_end2-ieq1
+// 	.cfi_endproc
+// ```
+func @ieq1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	ieq1l
+// .p2align	2
+// .type	ieq1l,@function
+// ieq1l:
+// 	.cfi_startproc
+// 	cmeq	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end3:
+// .size	ieq1l, .Lfunc_end3-ieq1l
+// 	.cfi_endproc
+// ```
+func @ieq2 {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.eq] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	ieq2
+// .p2align	2
+// .type	ieq2,@function
+// ieq2:
+// 	.cfi_startproc
+// 	cmeq	v0.2d, v0.2d, #0
+// 	ret
+// .Lfunc_end4:
+// .size	ieq2, .Lfunc_end4-ieq2
+// 	.cfi_endproc
+// ```
+func @ieq2l {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.eq] %1, %x
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	ieq2l
+// .p2align	2
+// .type	ieq2l,@function
+// ieq2l:
+// 	.cfi_startproc
+// 	cmeq	v0.2d, v0.2d, #0
+// 	ret
+// .Lfunc_end5:
+// .size	ieq2l, .Lfunc_end5-ieq2l
+// 	.cfi_endproc
+// ```
+func @ieq3 {
+  ^entry(%0:state, %x:llvm<<1 x i64>>):
+    %1:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %c:llvm<<1 x i1>> = g.icmp [pred=$g.eq] %x, %1
+    %s:llvm<<1 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<1 x i64>>):
+}
+// ```output
+// .text
+// .globl	ieq3
+// .p2align	2
+// .type	ieq3,@function
+// ieq3:
+// 	.cfi_startproc
+// 	cmeq	d0, d0, #0
+// 	ret
+// .Lfunc_end6:
+// .size	ieq3, .Lfunc_end6-ieq3
+// 	.cfi_endproc
+// ```
+func @ieq3l {
+  ^entry(%0:state, %x:llvm<<1 x i64>>):
+    %1:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %c:llvm<<1 x i1>> = g.icmp [pred=$g.eq] %1, %x
+    %s:llvm<<1 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<1 x i64>>):
+}
+// ```output
+// .text
+// .globl	ieq3l
+// .p2align	2
+// .type	ieq3l,@function
+// ieq3l:
+// 	.cfi_startproc
+// 	cmeq	d0, d0, #0
+// 	ret
+// .Lfunc_end7:
+// .size	ieq3l, .Lfunc_end7-ieq3l
+// 	.cfi_endproc
+// ```
+func @ieq4 {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %x, %1
+    %s:llvm<<8 x i16>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// .text
+// .globl	ieq4
+// .p2align	2
+// .type	ieq4,@function
+// ieq4:
+// 	.cfi_startproc
+// 	cmeq	v0.8h, v0.8h, #0
+// 	ret
+// .Lfunc_end8:
+// .size	ieq4, .Lfunc_end8-ieq4
+// 	.cfi_endproc
+// ```
+func @ieq4l {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %1, %x
+    %s:llvm<<8 x i16>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// .text
+// .globl	ieq4l
+// .p2align	2
+// .type	ieq4l,@function
+// ieq4l:
+// 	.cfi_startproc
+// 	cmeq	v0.8h, v0.8h, #0
+// 	ret
+// .Lfunc_end9:
+// .size	ieq4l, .Lfunc_end9-ieq4l
+// 	.cfi_endproc
+// ```
+func @ine0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	ine0
+// .p2align	2
+// .type	ine0,@function
+// ine0:
+// 	.cfi_startproc
+// 	cmtst	v0.4s, v0.4s, v0.4s
+// 	ret
+// .Lfunc_end10:
+// .size	ine0, .Lfunc_end10-ine0
+// 	.cfi_endproc
+// ```
+func @ine0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	ine0l
+// .p2align	2
+// .type	ine0l,@function
+// ine0l:
+// 	.cfi_startproc
+// 	cmtst	v0.4s, v0.4s, v0.4s
+// 	ret
+// .Lfunc_end11:
+// .size	ine0l, .Lfunc_end11-ine0l
+// 	.cfi_endproc
+// ```
+func @ine1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	ine1
+// .p2align	2
+// .type	ine1,@function
+// ine1:
+// 	.cfi_startproc
+// 	cmtst	v0.8b, v0.8b, v0.8b
+// 	ret
+// .Lfunc_end12:
+// .size	ine1, .Lfunc_end12-ine1
+// 	.cfi_endproc
+// ```
+func @ine1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	ine1l
+// .p2align	2
+// .type	ine1l,@function
+// ine1l:
+// 	.cfi_startproc
+// 	cmtst	v0.8b, v0.8b, v0.8b
+// 	ret
+// .Lfunc_end13:
+// .size	ine1l, .Lfunc_end13-ine1l
+// 	.cfi_endproc
+// ```
+func @ine2 {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.ne] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	ine2
+// .p2align	2
+// .type	ine2,@function
+// ine2:
+// 	.cfi_startproc
+// 	cmtst	v0.2d, v0.2d, v0.2d
+// 	ret
+// .Lfunc_end14:
+// .size	ine2, .Lfunc_end14-ine2
+// 	.cfi_endproc
+// ```
+func @ine2l {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.ne] %1, %x
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	ine2l
+// .p2align	2
+// .type	ine2l,@function
+// ine2l:
+// 	.cfi_startproc
+// 	cmtst	v0.2d, v0.2d, v0.2d
+// 	ret
+// .Lfunc_end15:
+// .size	ine2l, .Lfunc_end15-ine2l
+// 	.cfi_endproc
+// ```
+func @ine3 {
+  ^entry(%0:state, %x:llvm<<1 x i64>>):
+    %1:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %c:llvm<<1 x i1>> = g.icmp [pred=$g.ne] %x, %1
+    %s:llvm<<1 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<1 x i64>>):
+}
+// ```output
+// .text
+// .globl	ine3
+// .p2align	2
+// .type	ine3,@function
+// ine3:
+// 	.cfi_startproc
+// 	cmtst	d0, d0, d0
+// 	ret
+// .Lfunc_end16:
+// .size	ine3, .Lfunc_end16-ine3
+// 	.cfi_endproc
+// ```
+func @ine3l {
+  ^entry(%0:state, %x:llvm<<1 x i64>>):
+    %1:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %c:llvm<<1 x i1>> = g.icmp [pred=$g.ne] %1, %x
+    %s:llvm<<1 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<1 x i64>>):
+}
+// ```output
+// .text
+// .globl	ine3l
+// .p2align	2
+// .type	ine3l,@function
+// ine3l:
+// 	.cfi_startproc
+// 	cmtst	d0, d0, d0
+// 	ret
+// .Lfunc_end17:
+// .size	ine3l, .Lfunc_end17-ine3l
+// 	.cfi_endproc
+// ```
+func @ine4 {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %x, %1
+    %s:llvm<<8 x i16>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// .text
+// .globl	ine4
+// .p2align	2
+// .type	ine4,@function
+// ine4:
+// 	.cfi_startproc
+// 	cmtst	v0.8h, v0.8h, v0.8h
+// 	ret
+// .Lfunc_end18:
+// .size	ine4, .Lfunc_end18-ine4
+// 	.cfi_endproc
+// ```
+func @ine4l {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %1, %x
+    %s:llvm<<8 x i16>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// .text
+// .globl	ine4l
+// .p2align	2
+// .type	ine4l,@function
+// ine4l:
+// 	.cfi_startproc
+// 	cmtst	v0.8h, v0.8h, v0.8h
+// 	ret
+// .Lfunc_end19:
+// .size	ine4l, .Lfunc_end19-ine4l
+// 	.cfi_endproc
+// ```
+func @iugt0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ugt] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iugt0
+// .p2align	2
+// .type	iugt0,@function
+// iugt0:
+// 	.cfi_startproc
+// 	cmtst	v0.4s, v0.4s, v0.4s
+// 	ret
+// .Lfunc_end20:
+// .size	iugt0, .Lfunc_end20-iugt0
+// 	.cfi_endproc
+// ```
+func @iugt0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iugt0l
+// .p2align	2
+// .type	iugt0l,@function
+// iugt0l:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	ret
+// .Lfunc_end21:
+// .size	iugt0l, .Lfunc_end21-iugt0l
+// 	.cfi_endproc
+// ```
+func @iugt1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iugt1
+// .p2align	2
+// .type	iugt1,@function
+// iugt1:
+// 	.cfi_startproc
+// 	cmtst	v0.8b, v0.8b, v0.8b
+// 	ret
+// .Lfunc_end22:
+// .size	iugt1, .Lfunc_end22-iugt1
+// 	.cfi_endproc
+// ```
+func @iugt1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iugt1l
+// .p2align	2
+// .type	iugt1l,@function
+// iugt1l:
+// 	.cfi_startproc
+// 	movi	v0.8b, #0
+// 	ret
+// .Lfunc_end23:
+// .size	iugt1l, .Lfunc_end23-iugt1l
+// 	.cfi_endproc
+// ```
+func @iuge0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iuge0
+// .p2align	2
+// .type	iuge0,@function
+// iuge0:
+// 	.cfi_startproc
+// 	movi	v0.16b, #255
+// 	ret
+// .Lfunc_end24:
+// .size	iuge0, .Lfunc_end24-iuge0
+// 	.cfi_endproc
+// ```
+func @iuge0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.uge] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iuge0l
+// .p2align	2
+// .type	iuge0l,@function
+// iuge0l:
+// 	.cfi_startproc
+// 	cmeq	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end25:
+// .size	iuge0l, .Lfunc_end25-iuge0l
+// 	.cfi_endproc
+// ```
+func @iuge1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> <i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iuge1
+// .p2align	2
+// .type	iuge1,@function
+// iuge1:
+// 	.cfi_startproc
+// 	movi	v0.8b, #255
+// 	ret
+// .Lfunc_end26:
+// .size	iuge1, .Lfunc_end26-iuge1
+// 	.cfi_endproc
+// ```
+func @iuge1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.uge] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iuge1l
+// .p2align	2
+// .type	iuge1l,@function
+// iuge1l:
+// 	.cfi_startproc
+// 	cmeq	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end27:
+// .size	iuge1l, .Lfunc_end27-iuge1l
+// 	.cfi_endproc
+// ```
+func @iult0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iult0
+// .p2align	2
+// .type	iult0,@function
+// iult0:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	ret
+// .Lfunc_end28:
+// .size	iult0, .Lfunc_end28-iult0
+// 	.cfi_endproc
+// ```
+func @iult0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iult0l
+// .p2align	2
+// .type	iult0l,@function
+// iult0l:
+// 	.cfi_startproc
+// 	cmtst	v0.4s, v0.4s, v0.4s
+// 	ret
+// .Lfunc_end29:
+// .size	iult0l, .Lfunc_end29-iult0l
+// 	.cfi_endproc
+// ```
+func @iult1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iult1
+// .p2align	2
+// .type	iult1,@function
+// iult1:
+// 	.cfi_startproc
+// 	movi	v0.8b, #0
+// 	ret
+// .Lfunc_end30:
+// .size	iult1, .Lfunc_end30-iult1
+// 	.cfi_endproc
+// ```
+func @iult1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iult1l
+// .p2align	2
+// .type	iult1l,@function
+// iult1l:
+// 	.cfi_startproc
+// 	cmtst	v0.8b, v0.8b, v0.8b
+// 	ret
+// .Lfunc_end31:
+// .size	iult1l, .Lfunc_end31-iult1l
+// 	.cfi_endproc
+// ```
+func @iule0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ule] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iule0
+// .p2align	2
+// .type	iule0,@function
+// iule0:
+// 	.cfi_startproc
+// 	cmeq	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end32:
+// .size	iule0, .Lfunc_end32-iule0
+// 	.cfi_endproc
+// ```
+func @iule0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	iule0l
+// .p2align	2
+// .type	iule0l,@function
+// iule0l:
+// 	.cfi_startproc
+// 	movi	v0.16b, #255
+// 	ret
+// .Lfunc_end33:
+// .size	iule0l, .Lfunc_end33-iule0l
+// 	.cfi_endproc
+// ```
+func @iule1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ule] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iule1
+// .p2align	2
+// .type	iule1,@function
+// iule1:
+// 	.cfi_startproc
+// 	cmeq	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end34:
+// .size	iule1, .Lfunc_end34-iule1
+// 	.cfi_endproc
+// ```
+func @iule1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> <i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1, i8 -1>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	iule1l
+// .p2align	2
+// .type	iule1l,@function
+// iule1l:
+// 	.cfi_startproc
+// 	movi	v0.8b, #255
+// 	ret
+// .Lfunc_end35:
+// .size	iule1l, .Lfunc_end35-iule1l
+// 	.cfi_endproc
+// ```
+func @isgt0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	isgt0
+// .p2align	2
+// .type	isgt0,@function
+// isgt0:
+// 	.cfi_startproc
+// 	cmgt	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end36:
+// .size	isgt0, .Lfunc_end36-isgt0
+// 	.cfi_endproc
+// ```
+func @isgt0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	isgt0l
+// .p2align	2
+// .type	isgt0l,@function
+// isgt0l:
+// 	.cfi_startproc
+// 	cmlt	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end37:
+// .size	isgt0l, .Lfunc_end37-isgt0l
+// 	.cfi_endproc
+// ```
+func @isgt1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	isgt1
+// .p2align	2
+// .type	isgt1,@function
+// isgt1:
+// 	.cfi_startproc
+// 	cmgt	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end38:
+// .size	isgt1, .Lfunc_end38-isgt1
+// 	.cfi_endproc
+// ```
+func @isgt1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	isgt1l
+// .p2align	2
+// .type	isgt1l,@function
+// isgt1l:
+// 	.cfi_startproc
+// 	cmlt	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end39:
+// .size	isgt1l, .Lfunc_end39-isgt1l
+// 	.cfi_endproc
+// ```
+func @isge0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sge] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	isge0
+// .p2align	2
+// .type	isge0,@function
+// isge0:
+// 	.cfi_startproc
+// 	cmge	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end40:
+// .size	isge0, .Lfunc_end40-isge0
+// 	.cfi_endproc
+// ```
+func @isge0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sge] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	isge0l
+// .p2align	2
+// .type	isge0l,@function
+// isge0l:
+// 	.cfi_startproc
+// 	cmle	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end41:
+// .size	isge0l, .Lfunc_end41-isge0l
+// 	.cfi_endproc
+// ```
+func @isge1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sge] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	isge1
+// .p2align	2
+// .type	isge1,@function
+// isge1:
+// 	.cfi_startproc
+// 	cmge	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end42:
+// .size	isge1, .Lfunc_end42-isge1
+// 	.cfi_endproc
+// ```
+func @isge1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sge] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	isge1l
+// .p2align	2
+// .type	isge1l,@function
+// isge1l:
+// 	.cfi_startproc
+// 	cmle	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end43:
+// .size	isge1l, .Lfunc_end43-isge1l
+// 	.cfi_endproc
+// ```
+func @islt0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	islt0
+// .p2align	2
+// .type	islt0,@function
+// islt0:
+// 	.cfi_startproc
+// 	cmlt	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end44:
+// .size	islt0, .Lfunc_end44-islt0
+// 	.cfi_endproc
+// ```
+func @islt0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	islt0l
+// .p2align	2
+// .type	islt0l,@function
+// islt0l:
+// 	.cfi_startproc
+// 	cmgt	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end45:
+// .size	islt0l, .Lfunc_end45-islt0l
+// 	.cfi_endproc
+// ```
+func @islt1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	islt1
+// .p2align	2
+// .type	islt1,@function
+// islt1:
+// 	.cfi_startproc
+// 	cmlt	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end46:
+// .size	islt1, .Lfunc_end46-islt1
+// 	.cfi_endproc
+// ```
+func @islt1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	islt1l
+// .p2align	2
+// .type	islt1l,@function
+// islt1l:
+// 	.cfi_startproc
+// 	cmgt	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end47:
+// .size	islt1l, .Lfunc_end47-islt1l
+// 	.cfi_endproc
+// ```
+func @islt2 {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.slt] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	islt2
+// .p2align	2
+// .type	islt2,@function
+// islt2:
+// 	.cfi_startproc
+// 	cmlt	v0.2d, v0.2d, #0
+// 	ret
+// .Lfunc_end48:
+// .size	islt2, .Lfunc_end48-islt2
+// 	.cfi_endproc
+// ```
+func @islt2l {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.slt] %1, %x
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	islt2l
+// .p2align	2
+// .type	islt2l,@function
+// islt2l:
+// 	.cfi_startproc
+// 	cmgt	v0.2d, v0.2d, #0
+// 	ret
+// .Lfunc_end49:
+// .size	islt2l, .Lfunc_end49-islt2l
+// 	.cfi_endproc
+// ```
+func @islt3 {
+  ^entry(%0:state, %x:llvm<<1 x i64>>):
+    %1:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %c:llvm<<1 x i1>> = g.icmp [pred=$g.slt] %x, %1
+    %s:llvm<<1 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<1 x i64>>):
+}
+// ```output
+// .text
+// .globl	islt3
+// .p2align	2
+// .type	islt3,@function
+// islt3:
+// 	.cfi_startproc
+// 	cmlt	d0, d0, #0
+// 	ret
+// .Lfunc_end50:
+// .size	islt3, .Lfunc_end50-islt3
+// 	.cfi_endproc
+// ```
+func @islt3l {
+  ^entry(%0:state, %x:llvm<<1 x i64>>):
+    %1:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %c:llvm<<1 x i1>> = g.icmp [pred=$g.slt] %1, %x
+    %s:llvm<<1 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<1 x i64>>):
+}
+// ```output
+// .text
+// .globl	islt3l
+// .p2align	2
+// .type	islt3l,@function
+// islt3l:
+// 	.cfi_startproc
+// 	cmgt	d0, d0, #0
+// 	ret
+// .Lfunc_end51:
+// .size	islt3l, .Lfunc_end51-islt3l
+// 	.cfi_endproc
+// ```
+func @islt4 {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %x, %1
+    %s:llvm<<8 x i16>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// .text
+// .globl	islt4
+// .p2align	2
+// .type	islt4,@function
+// islt4:
+// 	.cfi_startproc
+// 	cmlt	v0.8h, v0.8h, #0
+// 	ret
+// .Lfunc_end52:
+// .size	islt4, .Lfunc_end52-islt4
+// 	.cfi_endproc
+// ```
+func @islt4l {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %1, %x
+    %s:llvm<<8 x i16>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// .text
+// .globl	islt4l
+// .p2align	2
+// .type	islt4l,@function
+// islt4l:
+// 	.cfi_startproc
+// 	cmgt	v0.8h, v0.8h, #0
+// 	ret
+// .Lfunc_end53:
+// .size	islt4l, .Lfunc_end53-islt4l
+// 	.cfi_endproc
+// ```
+func @isle0 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sle] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	isle0
+// .p2align	2
+// .type	isle0,@function
+// isle0:
+// 	.cfi_startproc
+// 	cmle	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end54:
+// .size	isle0, .Lfunc_end54-isle0
+// 	.cfi_endproc
+// ```
+func @isle0l {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.sle] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	isle0l
+// .p2align	2
+// .type	isle0l,@function
+// isle0l:
+// 	.cfi_startproc
+// 	cmge	v0.4s, v0.4s, #0
+// 	ret
+// .Lfunc_end55:
+// .size	isle0l, .Lfunc_end55-isle0l
+// 	.cfi_endproc
+// ```
+func @isle1 {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sle] %x, %1
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	isle1
+// .p2align	2
+// .type	isle1,@function
+// isle1:
+// 	.cfi_startproc
+// 	cmle	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end56:
+// .size	isle1, .Lfunc_end56-isle1
+// 	.cfi_endproc
+// ```
+func @isle1l {
+  ^entry(%0:state, %x:llvm<<8 x i8>>):
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sle] %1, %x
+    %s:llvm<<8 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<8 x i8>>):
+}
+// ```output
+// .text
+// .globl	isle1l
+// .p2align	2
+// .type	isle1l,@function
+// isle1l:
+// 	.cfi_startproc
+// 	cmge	v0.8b, v0.8b, #0
+// 	ret
+// .Lfunc_end57:
+// .size	isle1l, .Lfunc_end57-isle1l
+// 	.cfi_endproc
+// ```
+func @foeq0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.oeq] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	foeq0
+// .p2align	2
+// .type	foeq0,@function
+// foeq0:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end58:
+// .size	foeq0, .Lfunc_end58-foeq0
+// 	.cfi_endproc
+// ```
+func @foeq0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.oeq] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	foeq0l
+// .p2align	2
+// .type	foeq0l,@function
+// foeq0l:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end59:
+// .size	foeq0l, .Lfunc_end59-foeq0l
+// 	.cfi_endproc
+// ```
+func @foeq1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.oeq] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	foeq1
+// .p2align	2
+// .type	foeq1,@function
+// foeq1:
+// 	.cfi_startproc
+// 	fcmeq	v0.2d, v0.2d, #0.0
+// 	ret
+// .Lfunc_end60:
+// .size	foeq1, .Lfunc_end60-foeq1
+// 	.cfi_endproc
+// ```
+func @fogt0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fogt0
+// .p2align	2
+// .type	fogt0,@function
+// fogt0:
+// 	.cfi_startproc
+// 	fcmgt	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end61:
+// .size	fogt0, .Lfunc_end61-fogt0
+// 	.cfi_endproc
+// ```
+func @fogt0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fogt0l
+// .p2align	2
+// .type	fogt0l,@function
+// fogt0l:
+// 	.cfi_startproc
+// 	fcmlt	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end62:
+// .size	fogt0l, .Lfunc_end62-fogt0l
+// 	.cfi_endproc
+// ```
+func @fogt1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fogt1
+// .p2align	2
+// .type	fogt1,@function
+// fogt1:
+// 	.cfi_startproc
+// 	fcmgt	v0.2d, v0.2d, #0.0
+// 	ret
+// .Lfunc_end63:
+// .size	fogt1, .Lfunc_end63-fogt1
+// 	.cfi_endproc
+// ```
+func @foge0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.oge] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	foge0
+// .p2align	2
+// .type	foge0,@function
+// foge0:
+// 	.cfi_startproc
+// 	fcmge	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end64:
+// .size	foge0, .Lfunc_end64-foge0
+// 	.cfi_endproc
+// ```
+func @foge0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.oge] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	foge0l
+// .p2align	2
+// .type	foge0l,@function
+// foge0l:
+// 	.cfi_startproc
+// 	fcmle	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end65:
+// .size	foge0l, .Lfunc_end65-foge0l
+// 	.cfi_endproc
+// ```
+func @foge1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.oge] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	foge1
+// .p2align	2
+// .type	foge1,@function
+// foge1:
+// 	.cfi_startproc
+// 	fcmge	v0.2d, v0.2d, #0.0
+// 	ret
+// .Lfunc_end66:
+// .size	foge1, .Lfunc_end66-foge1
+// 	.cfi_endproc
+// ```
+func @folt0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	folt0
+// .p2align	2
+// .type	folt0,@function
+// folt0:
+// 	.cfi_startproc
+// 	fcmlt	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end67:
+// .size	folt0, .Lfunc_end67-folt0
+// 	.cfi_endproc
+// ```
+func @folt0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	folt0l
+// .p2align	2
+// .type	folt0l,@function
+// folt0l:
+// 	.cfi_startproc
+// 	fcmgt	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end68:
+// .size	folt0l, .Lfunc_end68-folt0l
+// 	.cfi_endproc
+// ```
+func @folt1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	folt1
+// .p2align	2
+// .type	folt1,@function
+// folt1:
+// 	.cfi_startproc
+// 	fcmlt	v0.2d, v0.2d, #0.0
+// 	ret
+// .Lfunc_end69:
+// .size	folt1, .Lfunc_end69-folt1
+// 	.cfi_endproc
+// ```
+func @fole0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ole] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fole0
+// .p2align	2
+// .type	fole0,@function
+// fole0:
+// 	.cfi_startproc
+// 	fcmle	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end70:
+// .size	fole0, .Lfunc_end70-fole0
+// 	.cfi_endproc
+// ```
+func @fole0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ole] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fole0l
+// .p2align	2
+// .type	fole0l,@function
+// fole0l:
+// 	.cfi_startproc
+// 	fcmge	v0.4s, v0.4s, #0.0
+// 	ret
+// .Lfunc_end71:
+// .size	fole0l, .Lfunc_end71-fole0l
+// 	.cfi_endproc
+// ```
+func @fole1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ole] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fole1
+// .p2align	2
+// .type	fole1,@function
+// fole1:
+// 	.cfi_startproc
+// 	fcmle	v0.2d, v0.2d, #0.0
+// 	ret
+// .Lfunc_end72:
+// .size	fole1, .Lfunc_end72-fole1
+// 	.cfi_endproc
+// ```
+func @fone0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.one] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fone0
+// .p2align	2
+// .type	fone0,@function
+// fone0:
+// 	.cfi_startproc
+// 	fcmgt	v1.4s, v0.4s, #0.0
+// 	fcmlt	v0.4s, v0.4s, #0.0
+// 	orr	v0.16b, v1.16b, v0.16b
+// 	ret
+// .Lfunc_end73:
+// .size	fone0, .Lfunc_end73-fone0
+// 	.cfi_endproc
+// ```
+func @fone0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.one] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fone0l
+// .p2align	2
+// .type	fone0l,@function
+// fone0l:
+// 	.cfi_startproc
+// 	fcmlt	v1.4s, v0.4s, #0.0
+// 	fcmgt	v0.4s, v0.4s, #0.0
+// 	orr	v0.16b, v1.16b, v0.16b
+// 	ret
+// .Lfunc_end74:
+// .size	fone0l, .Lfunc_end74-fone0l
+// 	.cfi_endproc
+// ```
+func @fone1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.one] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fone1
+// .p2align	2
+// .type	fone1,@function
+// fone1:
+// 	.cfi_startproc
+// 	fcmgt	v1.2d, v0.2d, #0.0
+// 	fcmlt	v0.2d, v0.2d, #0.0
+// 	orr	v0.16b, v1.16b, v0.16b
+// 	ret
+// .Lfunc_end75:
+// .size	fone1, .Lfunc_end75-fone1
+// 	.cfi_endproc
+// ```
+func @ford0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ord] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	ford0
+// .p2align	2
+// .type	ford0,@function
+// ford0:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, v0.4s
+// 	ret
+// .Lfunc_end76:
+// .size	ford0, .Lfunc_end76-ford0
+// 	.cfi_endproc
+// ```
+func @ford0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ord] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	ford0l
+// .p2align	2
+// .type	ford0l,@function
+// ford0l:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, v0.4s
+// 	ret
+// .Lfunc_end77:
+// .size	ford0l, .Lfunc_end77-ford0l
+// 	.cfi_endproc
+// ```
+func @ford1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ord] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	ford1
+// .p2align	2
+// .type	ford1,@function
+// ford1:
+// 	.cfi_startproc
+// 	fcmeq	v0.2d, v0.2d, v0.2d
+// 	ret
+// .Lfunc_end78:
+// .size	ford1, .Lfunc_end78-ford1
+// 	.cfi_endproc
+// ```
+func @fueq0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ueq] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fueq0
+// .p2align	2
+// .type	fueq0,@function
+// fueq0:
+// 	.cfi_startproc
+// 	fcmgt	v1.4s, v0.4s, #0.0
+// 	fcmlt	v0.4s, v0.4s, #0.0
+// 	orr	v1.16b, v1.16b, v0.16b
+// 	not	v0.16b, v1.16b
+// 	ret
+// .Lfunc_end79:
+// .size	fueq0, .Lfunc_end79-fueq0
+// 	.cfi_endproc
+// ```
+func @fueq0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ueq] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fueq0l
+// .p2align	2
+// .type	fueq0l,@function
+// fueq0l:
+// 	.cfi_startproc
+// 	fcmlt	v1.4s, v0.4s, #0.0
+// 	fcmgt	v0.4s, v0.4s, #0.0
+// 	orr	v1.16b, v1.16b, v0.16b
+// 	not	v0.16b, v1.16b
+// 	ret
+// .Lfunc_end80:
+// .size	fueq0l, .Lfunc_end80-fueq0l
+// 	.cfi_endproc
+// ```
+func @fueq1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ueq] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fueq1
+// .p2align	2
+// .type	fueq1,@function
+// fueq1:
+// 	.cfi_startproc
+// 	fcmgt	v1.2d, v0.2d, #0.0
+// 	fcmlt	v0.2d, v0.2d, #0.0
+// 	orr	v1.16b, v1.16b, v0.16b
+// 	not	v0.16b, v1.16b
+// 	ret
+// .Lfunc_end81:
+// .size	fueq1, .Lfunc_end81-fueq1
+// 	.cfi_endproc
+// ```
+func @fugt0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ugt] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fugt0
+// .p2align	2
+// .type	fugt0,@function
+// fugt0:
+// 	.cfi_startproc
+// 	fcmle	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end82:
+// .size	fugt0, .Lfunc_end82-fugt0
+// 	.cfi_endproc
+// ```
+func @fugt0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ugt] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fugt0l
+// .p2align	2
+// .type	fugt0l,@function
+// fugt0l:
+// 	.cfi_startproc
+// 	fcmge	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end83:
+// .size	fugt0l, .Lfunc_end83-fugt0l
+// 	.cfi_endproc
+// ```
+func @fugt1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ugt] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fugt1
+// .p2align	2
+// .type	fugt1,@function
+// fugt1:
+// 	.cfi_startproc
+// 	fcmle	v0.2d, v0.2d, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end84:
+// .size	fugt1, .Lfunc_end84-fugt1
+// 	.cfi_endproc
+// ```
+func @fuge0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uge] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fuge0
+// .p2align	2
+// .type	fuge0,@function
+// fuge0:
+// 	.cfi_startproc
+// 	fcmlt	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end85:
+// .size	fuge0, .Lfunc_end85-fuge0
+// 	.cfi_endproc
+// ```
+func @fuge0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uge] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fuge0l
+// .p2align	2
+// .type	fuge0l,@function
+// fuge0l:
+// 	.cfi_startproc
+// 	fcmgt	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end86:
+// .size	fuge0l, .Lfunc_end86-fuge0l
+// 	.cfi_endproc
+// ```
+func @fuge1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uge] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fuge1
+// .p2align	2
+// .type	fuge1,@function
+// fuge1:
+// 	.cfi_startproc
+// 	fcmlt	v0.2d, v0.2d, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end87:
+// .size	fuge1, .Lfunc_end87-fuge1
+// 	.cfi_endproc
+// ```
+func @fult0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ult] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fult0
+// .p2align	2
+// .type	fult0,@function
+// fult0:
+// 	.cfi_startproc
+// 	fcmge	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end88:
+// .size	fult0, .Lfunc_end88-fult0
+// 	.cfi_endproc
+// ```
+func @fult0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ult] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fult0l
+// .p2align	2
+// .type	fult0l,@function
+// fult0l:
+// 	.cfi_startproc
+// 	fcmle	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end89:
+// .size	fult0l, .Lfunc_end89-fult0l
+// 	.cfi_endproc
+// ```
+func @fult1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ult] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fult1
+// .p2align	2
+// .type	fult1,@function
+// fult1:
+// 	.cfi_startproc
+// 	fcmge	v0.2d, v0.2d, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end90:
+// .size	fult1, .Lfunc_end90-fult1
+// 	.cfi_endproc
+// ```
+func @fule0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ule] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fule0
+// .p2align	2
+// .type	fule0,@function
+// fule0:
+// 	.cfi_startproc
+// 	fcmgt	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end91:
+// .size	fule0, .Lfunc_end91-fule0
+// 	.cfi_endproc
+// ```
+func @fule0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ule] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fule0l
+// .p2align	2
+// .type	fule0l,@function
+// fule0l:
+// 	.cfi_startproc
+// 	fcmlt	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end92:
+// .size	fule0l, .Lfunc_end92-fule0l
+// 	.cfi_endproc
+// ```
+func @fule1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ule] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fule1
+// .p2align	2
+// .type	fule1,@function
+// fule1:
+// 	.cfi_startproc
+// 	fcmgt	v0.2d, v0.2d, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end93:
+// .size	fule1, .Lfunc_end93-fule1
+// 	.cfi_endproc
+// ```
+func @fune0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.une] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fune0
+// .p2align	2
+// .type	fune0,@function
+// fune0:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end94:
+// .size	fune0, .Lfunc_end94-fune0
+// 	.cfi_endproc
+// ```
+func @fune0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.une] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	fune0l
+// .p2align	2
+// .type	fune0l,@function
+// fune0l:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end95:
+// .size	fune0l, .Lfunc_end95-fune0l
+// 	.cfi_endproc
+// ```
+func @fune1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.une] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	fune1
+// .p2align	2
+// .type	fune1,@function
+// fune1:
+// 	.cfi_startproc
+// 	fcmeq	v0.2d, v0.2d, #0.0
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end96:
+// .size	fune1, .Lfunc_end96-fune1
+// 	.cfi_endproc
+// ```
+func @funo0 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uno] %x, %1
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	funo0
+// .p2align	2
+// .type	funo0,@function
+// funo0:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, v0.4s
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end97:
+// .size	funo0, .Lfunc_end97-funo0
+// 	.cfi_endproc
+// ```
+func @funo0l {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uno] %1, %x
+    %s:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	funo0l
+// .p2align	2
+// .type	funo0l,@function
+// funo0l:
+// 	.cfi_startproc
+// 	fcmeq	v0.4s, v0.4s, v0.4s
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end98:
+// .size	funo0l, .Lfunc_end98-funo0l
+// 	.cfi_endproc
+// ```
+func @funo1 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uno] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	funo1
+// .p2align	2
+// .type	funo1,@function
+// funo1:
+// 	.cfi_startproc
+// 	fcmeq	v0.2d, v0.2d, v0.2d
+// 	not	v0.16b, v0.16b
+// 	ret
+// .Lfunc_end99:
+// .size	funo1, .Lfunc_end99-funo1
+// 	.cfi_endproc
+// ```
+func @fnegzero {
+  ^entry(%0:state, %x:llvm<<2 x float>>):
+    %1:llvm<<2 x float>> = g.constant [constant="<2 x float> <float -0.000000e+00, float 0.000000e+00>"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ole] %x, %1
+    %s:llvm<<2 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i32>>):
+}
+// ```output
+// .text
+// .globl	fnegzero
+// .p2align	2
+// .type	fnegzero,@function
+// fnegzero:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.fnegzero.v64.0000000080000000
+// 	ldr	d1, [x0, :lo12:.Lconst.fnegzero.v64.0000000080000000]
+// 	fcmge	v0.2s, v1.2s, v0.2s
+// 	ret
+// .Lfunc_end100:
+// .size	fnegzero, .Lfunc_end100-fnegzero
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	3
+// .type	.Lconst.fnegzero.v64.0000000080000000,@object
+// .Lconst.fnegzero.v64.0000000080000000:
+// 	.quad	2147483648
+// .size	.Lconst.fnegzero.v64.0000000080000000, 8
+// ```
+func @pnull {
+  ^entry(%0:state, %x:llvm<<2 x ptr>>):
+    %1:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.eq] %x, %1
+    %s:llvm<<2 x i64>> = g.sext %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	pnull
+// .p2align	2
+// .type	pnull,@function
+// pnull:
+// 	.cfi_startproc
+// 	cmeq	v0.2d, v0.2d, #0
+// 	ret
+// .Lfunc_end101:
+// .size	pnull, .Lfunc_end101-pnull
+// 	.cfi_endproc
+// ```
+func @pnull4 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<4 x ptr>>, %1:state = g.load %p, %0
+    %2:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> <ptr null, ptr null, ptr null, ptr null>"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %x, %2
+    %r:llvm<i4> = g.bitcast %c
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<i4>):
+}
+// ```output
+// .text
+// .globl	pnull4
+// .p2align	2
+// .type	pnull4,@function
+// pnull4:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	cmtst	v0.2d, v0.2d, v0.2d
+// 	cmtst	v1.2d, v1.2d, v1.2d
+// 	uzp1	v0.4s, v0.4s, v1.4s
+// 	adrp	x0, .Lconst.pnull4.v128.00000008000000040000000200000001
+// 	ldr	q1, [x0, :lo12:.Lconst.pnull4.v128.00000008000000040000000200000001]
+// 	and	v0.16b, v0.16b, v1.16b
+// 	addv	s0, v0.4s
+// 	umov	w0, v0.s[0]
+// 	ret
+// .Lfunc_end102:
+// .size	pnull4, .Lfunc_end102-pnull4
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	4
+// .type	.Lconst.pnull4.v128.00000008000000040000000200000001,@object
+// .Lconst.pnull4.v128.00000008000000040000000200000001:
+// 	.quad	8589934593
+// 	.quad	34359738372
+// .size	.Lconst.pnull4.v128.00000008000000040000000200000001, 16
+// ```

@@ -1881,6 +1881,13 @@ when an arm dies and the mask has more readers. The tied destination
 keeps the destructive use visible to allocation. Neoverse V2 models both
 the compare and the blend as two-cycle operations.
 
+A compare with a vector of zeros or null pointers, on either side, also
+one the legalizer split into an inttoptr of zeros, takes the forms with
+an immediate zero (`cmeq v0.4s, v1.4s, #0`; FCMEQ, FCMGE, FCMGT, FCMLE
+and FCMLT with `#0.0`, for lanes of -0.0 too, which compare as +0.0),
+and a nonzero test, unsigned or not, is CMTST of the value with itself,
+as llc's. The zero then needs no register.
+
 A truncation of integer lanes to i1 is a compare of the low bit, shifted
 to the sign, with zero (`_truncate_to_mask()`), as llc's SHL and CMLT,
 so that mask lowering takes it like any compare. A store of a mask

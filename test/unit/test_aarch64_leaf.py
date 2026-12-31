@@ -843,7 +843,7 @@ def test_wide_compare_keeps_its_mask_reader() -> None:
   %r = bitcast <8 x i1> %c to i8
   ret i8 %r
 }""")
-    assert body.count("\tcmeq\t") == 4
+    assert body.count("\tcmtst\t") == 4
     assert body.count("\tuzp1\t") == 3
     assert "\taddv\t" in body
 

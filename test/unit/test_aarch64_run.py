@@ -249,6 +249,13 @@ def test_odd_truncations(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_zero_compares(tmp_path: Path) -> None:
+    """Integer and float compares of vectors with zero on either side, with
+    -0.0 for zero, give llc's masks."""
+    _against_llc(tmp_path, "zero_compares")
+
+
+@needs_tools
 @pytest.mark.parametrize("ours", ["callee", "caller", "both"])
 def test_va_start(tmp_path: Path, ours: str) -> None:
     """Cross the Linux variadic boundary in both directions. The mixed

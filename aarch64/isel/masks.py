@@ -45,7 +45,9 @@ from isel.vector_masks import MaskTarget, lower_vector_masks
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
+    ConstantFP,
     ConstantInt,
+    ConstantPointerNull,
     ConstantVector,
 )
 from llvm_ir.float_format import FloatClass, FloatValue
@@ -54,6 +56,7 @@ from llvm_ir.types import IntegerType, PointerType, VectorType
 from mir.mifunction import MIFunction
 
 from ..instruction_lists import VECTOR_ALU
+from .boundary import float_bits
 from .context import Context, _instruction
 from .mask_bits import read_bits
 from .vector_legalize import NEON, doubleword_minmax, float_lane
@@ -358,12 +361,71 @@ def compare(ctx: Context, op: Operation) -> Value:
     pred = test.props(CompareProperties).pred
     if test.name is I_FCmp:
         return _float_mask(ctx, lhs, rhs, pred, size, width)
+    if _zero_vector(lhs):
+        lhs, rhs, pred = rhs, lhs, swapped(pred)
+    if _zero_vector(rhs):
+        # The forms with #0, and CMTST of the value with itself for a
+        # nonzero lane, as llc's.
+        if name := _ZERO_COMPARE.get(pred):
+            return _instruction(ctx, VECTOR_ALU[f"{name}0", size, width], lhs)
+        if pred in (Predicate.NE, Predicate.UGT):
+            return _instruction(ctx, VECTOR_ALU["cmtst", size, width], lhs, lhs)
     if pred not in _COMPARE:
         lhs, rhs, pred = rhs, lhs, swapped(pred)
     result = _instruction(ctx, VECTOR_ALU[_COMPARE[pred], size, width], lhs, rhs)
     if pred is Predicate.NE:
         return _instruction(ctx, VECTOR_ALU["not", size, 8], result)
     return result
+
+
+_ZERO_COMPARE = {
+    Predicate.EQ: "cmeq",
+    Predicate.ULE: "cmeq",
+    Predicate.SGT: "cmgt",
+    Predicate.SGE: "cmge",
+    Predicate.SLT: "cmlt",
+    Predicate.SLE: "cmle",
+}
+# The predicate with the operands swapped, for a zero on the left.
+_MIRRORED = {"fcmeq": "fcmeq", "fcmge": "fcmle", "fcmgt": "fcmlt"}
+
+
+def _zero_vector(value: Value) -> bool:
+    """Whether `value` is a constant vector of zeros; for float lanes either
+    zero, which compares as the other does; null for pointer lanes, also
+    split as the inttoptr of zeros."""
+    if g.matches(value, I_IntToPtr):
+        value = g.operation(value).operands[0].value
+    if not g.matches(value, I_Constant):
+        return False
+    payload = g.payload(value)
+    if isinstance(payload, ConstantAggregateZero):
+        return True
+    if not isinstance(payload, ConstantVector):
+        return False
+    for lane in payload.operands:
+        if isinstance(lane, ConstantPointerNull):
+            continue
+        if isinstance(lane, ConstantInt):
+            if lane.value:
+                return False
+        elif isinstance(lane, ConstantFP):
+            if lane.bits & ~(1 << (float_bits(lane.type) - 1)):
+                return False
+        else:
+            return False
+    return True
+
+
+def _float_compare(
+    ctx: Context, name: str, lhs: Value, rhs: Value, size: int, bits: int
+) -> Value:
+    """FCMEQ, FCMGE or FCMGT, with #0.0 where an operand is zero."""
+    if _zero_vector(rhs):
+        return _instruction(ctx, VECTOR_ALU[f"{name}0", size, bits], lhs)
+    if _zero_vector(lhs):
+        return _instruction(ctx, VECTOR_ALU[f"{_MIRRORED[name]}0", size, bits], rhs)
+    return _instruction(ctx, VECTOR_ALU[name, size, bits], lhs, rhs)
 
 
 _UNORDERED = {
@@ -389,8 +451,8 @@ def _float_mask(
         # Ordered means a >= b or b > a. For ordered inequality
         # exclude equality from the first comparison as well.
         first = "fcmge" if ordered is Predicate.ORD else "fcmgt"
-        a = _instruction(ctx, VECTOR_ALU[first, size, bits], lhs, rhs)
-        b = _instruction(ctx, VECTOR_ALU["fcmgt", size, bits], rhs, lhs)
+        a = _float_compare(ctx, first, lhs, rhs, size, bits)
+        b = _float_compare(ctx, "fcmgt", rhs, lhs, size, bits)
         result = _instruction(ctx, VECTOR_ALU["orr", size, 8], a, b)
     else:
         if ordered in (Predicate.OLT, Predicate.OLE):
@@ -401,7 +463,7 @@ def _float_mask(
             name = "fcmge"
         else:
             name = "fcmgt"
-        result = _instruction(ctx, VECTOR_ALU[name, size, bits], lhs, rhs)
+        result = _float_compare(ctx, name, lhs, rhs, size, bits)
     if ordered is not pred:
         return _instruction(ctx, VECTOR_ALU["not", size, 8], result)
     return result

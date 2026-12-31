@@ -250,9 +250,21 @@ OPCODES = (
     *(f"{op}v{n}i8" for op in ("NOT", "BSL", "BIF", "BIT") for n in (8, 16)),
     *(
         f"{op}v{size // bits}i{bits}"
-        for op in ("CMEQ", "CMGE", "CMGT", "CMHS", "CMHI")
+        for op in ("CMEQ", "CMGE", "CMGT", "CMHS", "CMHI", "CMTST")
         for size in (64, 128)
         for bits in (8, 16, 32, 64)
+    ),
+    # Compares with zero.
+    *(
+        f"{op}v{size // bits}i{bits}rz"
+        for op in ("CMEQ", "CMGE", "CMGT", "CMLE", "CMLT")
+        for size in (64, 128)
+        for bits in (8, 16, 32, 64)
+    ),
+    *(
+        f"{op}v{shape}rz"
+        for op in ("FCMEQ", "FCMGE", "FCMGT", "FCMLE", "FCMLT")
+        for shape in ("1i64", "2i32", "4i32", "2i64")
     ),
     "EXTv8i8",
     "EXTv16i8",
