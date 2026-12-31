@@ -172,6 +172,10 @@ pub(crate) struct RegAllocContext {
     pub(super) calling_loops: Vec<bool>,
     /// In pressure bank order per loop. Empty without a call in a loop.
     pub(super) loop_call_demand: Vec<Vec<CallDemand>>,
+    /// Let a recipe the loop reads give up a register that survives calls for a value crossing
+    /// them (`make_call_room`). Off on x86, where it traded a constant for more copies at the
+    /// back edge as often as not.
+    pub(super) call_room_recipes: bool,
 
     pub(super) allocated_blocks: HashSet<BlockId>,
     /// One slot per pre-regalloc value, for the whole function.
@@ -278,6 +282,7 @@ impl RegAllocContext {
             loop_read_positions: HashMap::default(),
             loop_clobbers: Vec::new(),
             loop_call_demand: Vec::new(),
+            call_room_recipes: false,
             calling_loops: Vec::new(),
             allocated_blocks: HashSet::default(),
             spill_infos: OrderedMap::new(),

@@ -2138,6 +2138,7 @@ fn exchange_dormant_live_in(
 
 /// Free a register held by an unread live-in if storing and reloading
 /// the values crossing the loop's calls would cost more. Ties stay.
+/// With `call_room_recipes`, a recipe the loop reads can go as well.
 fn make_call_room(env: &mut Env, block: BlockId, state: &mut AllocState, next_uses: &FlowCursor) {
     let id = env.ctx.flow.as_ref().unwrap().loops.node_to_loop[&block];
     if env.ctx.loop_call_demand[id.0].is_empty() {
@@ -2179,17 +2180,22 @@ fn make_call_room(env: &mut Env, block: BlockId, state: &mut AllocState, next_us
                 continue;
             };
             let recipe = is_rematerializable(env.cx, value);
-            if owner_block(env.cx, value) == Some(block)
+            let cost = if owner_block(env.cx, value) == Some(block)
                 || ctx.loop_members[&id].contains(&value_block(env.cx, value))
-                || loop_reads(ctx, id, value)
-                || next_uses.lookahead(value).use_weight > header_weight
             {
+                None
+            } else if !loop_reads(ctx, id, value) {
+                (next_uses.lookahead(value).use_weight <= header_weight)
+                    .then(|| dormant_eviction_cost(env.cx, ctx, block, state, next_uses, value))
+            } else {
+                (ctx.call_room_recipes && recipe).then(|| recipe_rebuild_cost(ctx, id, value))
+            };
+            let Some(cost) = cost else {
                 // A recipe kept for a read takes a register but is not
                 // included in the crossing counts.
                 supply += usize::from(!recipe);
                 continue;
-            }
-            let cost = dormant_eviction_cost(env.cx, ctx, block, state, next_uses, value);
+            };
             unread.push((!recipe, cost, ctx.value_order[&value], value, register));
         }
         if unread.is_empty() {
@@ -2230,6 +2236,17 @@ fn make_call_room(env: &mut Env, block: BlockId, state: &mut AllocState, next_us
             }
         }
     }
+}
+
+/// What rebuilding a recipe at its reads in the loop costs: once in each block that reads it.
+fn recipe_rebuild_cost(ctx: &RegAllocContext, id: LoopId, value: ValueId) -> f64 {
+    let region = &ctx.loop_members[&id];
+    crate::graph::block_frequency::py_sum(
+        region
+            .occurrences(&ctx.loop_read_positions[&value])
+            .iter()
+            .map(|&index| weight(ctx, region.block_at(index))),
+    )
 }
 
 /// Remove a resident at block entry and return the register it vacated.
