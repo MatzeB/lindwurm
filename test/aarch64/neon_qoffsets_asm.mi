@@ -1,0 +1,36 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @across(ptr, ptr, i1)
+}
+g = import generic
+func @across {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %active:llvm<i1>):
+    %1:llvm<i64> = g.iconst [96]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:llvm<i64> = g.iconst [160]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %active
+    > ^copy %0
+    > ^exit %0
+  ^copy(%3:state):
+    %value:llvm<<4 x i64>>, %4:state = g.load %a, %3
+    %5:state = g.store %value, %b, %4
+    g.br
+    > ^exit %5
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6
+  ^abi_exit(%7:state):
+}
+// ```output
+// across:
+// 	.cfi_startproc
+// 	tbz	w2, #0, .LBB0_2
+// 	ldp	q0, q1, [x0, #96]
+// 	stp	q0, q1, [x1, #160]
+// .LBB0_2:
+// 	ret
+// 	.cfi_endproc
+// ```

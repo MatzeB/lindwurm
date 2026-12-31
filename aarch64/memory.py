@@ -53,7 +53,11 @@ def address(
         base, index = g.data_inputs(g.operation(pointer))
         offset = g.int_constant(index)
         if offset is not None:
-            if value_block(pointer) is block and value_block(base) is block:
+            # A split Q transfer can pair only if both halves still
+            # name the same base, even for a pointer from a preheader.
+            if value_block(pointer) is block and (
+                size == 16 or value_block(base) is block
+            ):
                 combined = _combined(base, offset, forms, size)
                 if combined is not None:
                     return combined

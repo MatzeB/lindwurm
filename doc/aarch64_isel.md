@@ -584,7 +584,9 @@ Use the generic GEP rewrite to expose byte offsets. A displacement is
 unsigned in units of the access size when it fits twelve bits, otherwise
 signed in bytes when it fits nine. Larger constants need a separate add.
 For a split access try adding its piece offset to the original constant
-within the same block. Keep the nearer displacement if the sum is out
+within the same block. For Q transfers also look through a pointer from
+an earlier block so split pieces keep a common base for LDP and STP.
+Keep the nearer displacement if the sum is out
 of reach, the intermediate feeds its base back on a loop edge, or an
 unaligned displacement would prevent pairing on a base with more than
 two users.
