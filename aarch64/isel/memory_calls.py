@@ -51,7 +51,8 @@ def _memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
 def immediate_store(number: int, bits: int) -> bool:
     """Whether a chunk of a copy from constant data is cheaper as an
     immediate than loaded, as LLVM's shouldConvertConstantLoadToIntImm():
-    zero, a logical immediate or a MOVZ or MOVN with at most one MOVK."""
+    zero, a logical immediate, or a value whose significant bits, or those
+    of its complement, number up to 48 (MOVZ or MOVN and up to two MOVK)."""
     mask = (1 << bits) - 1
     if not number or encode_logical(number & mask, max(bits, 32)) is not None:
         return True

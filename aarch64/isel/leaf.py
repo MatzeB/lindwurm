@@ -5,16 +5,18 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ir.ir import Operation, OperationName, OpOperand, Value
-from ir.mutate import invalidate_operation
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic
 from isel.extensions import ExtensionKind
+from isel.generic_build import build_values
 from isel.generic_ops import (
     NONTERMINATING_CALLS,
     BuiltinCallProperties,
     I_AtomicCmpXchg,
+    I_BitCast,
     I_BuiltinCall,
     I_Constant,
     I_FCmp,
@@ -27,9 +29,13 @@ from isel.generic_ops import (
     I_PoisonValue,
     I_Select,
     I_SExt,
+    I_Store,
     I_UndefValue,
     LegalizedScalarType,
     LLVMValueType,
+    LoadProperties,
+    MemoryAccessProperties,
+    StoreProperties,
 )
 from isel.generic_print import type_text
 from isel.generic_rewrite import GenericRewriteContext
@@ -41,7 +47,7 @@ from isel.legalize import (
 from isel.pool_entries import R_POOL_FLOAT_CONSTANTS
 from isel.rewrite import Rewrites, apply_rewrites
 from isel.vector_legalize import legalize_vectors
-from isel.wide_integers import MAX_WIDE_BITS
+from isel.wide_integers import MAX_WIDE_BITS, lower_wide_integer_bitcasts
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, CXX_FAST_TLS, FAST, C
 from llvm_ir.data_layout import DataLayout
@@ -186,6 +192,72 @@ def _width(
     )
 
 
+def _wide_vector_cast(op: Operation) -> tuple[Value, LLVMType] | None:
+    """The source and destination type of a bitcast between an i128 and a
+    vector of 128 bits that is not a mask."""
+    if op.name is not I_BitCast:
+        return None
+    source = op.operands[0].value
+    typ = g.value_type(op.results[0])
+    pair = (g.value_type(source), typ)
+    if IntegerType(128) not in pair:
+        return None
+    other = pair[0] if pair[1] == IntegerType(128) else pair[1]
+    if (
+        not isinstance(other, VectorType)
+        or other.scalable
+        or (
+            isinstance(other.element_type, IntegerType) and other.element_type.bits == 1
+        )
+    ):
+        return None
+    return source, typ
+
+
+def _simple(op: Operation) -> bool:
+    access = op.props(MemoryAccessProperties)
+    return not access.volatile and access.ordering is None
+
+
+def _fold_wide_casts(function: MIFunction) -> None:
+    """A bitcast between an i128 and a Q vector at a plain load or store
+    accesses the other type directly, as LLVM's DAG combiner folds
+    `(bitcast (load x))` and `(store (bitcast x))`: one LDR or STR Q, or
+    LDP, rather than the halves moved between register files."""
+    for op in [op for block in function for op in block]:
+        cast = _wide_vector_cast(op)
+        if cast is None:
+            continue
+        source, typ = cast
+        if g.matches(source, I_Load) and len(source.uses) == 1:
+            load = g.operation(source)
+            props = load.props(LoadProperties)
+            if not _simple(load) or props.extension or props.memory_bits:
+                continue
+            pointer, state = load.operands[0].value, load.operands[1].value
+            value, out = build_values(
+                load.block, I_Load, (typ, type_state), (pointer, state), props
+            )
+            replace_uses_with(op.results[0], value)
+            replace_uses_with(load.results[1], out)
+            invalidate_operation(op)
+            invalidate_operation(load)
+            continue
+        if isinstance(typ, VectorType):
+            continue
+        for use in list(op.results[0].uses):
+            if (
+                isinstance(use, OpOperand)
+                and use.owner.name is I_Store
+                and use.number == 0
+                and _simple(use.owner)
+                and not use.owner.props(StoreProperties).memory_bits
+            ):
+                use.set(source)
+        if not op.results[0].uses:
+            invalidate_operation(op)
+
+
 def prepare_vectors(
     function: MIFunction, after_split: Rewrites[GenericRewriteContext]
 ) -> None:
@@ -199,7 +271,10 @@ def prepare_vectors(
     assert isinstance(policy, AArch64Policy)
     if not policy.neon or fast_tls(function):
         return
-    split = False
+    # An i128 to or from a vector goes through <2 x i64>, as llc's FMOV and
+    # MOV v.d[1], or UMOV and FMOV; wider ones need the pieces split.
+    _fold_wide_casts(function)
+    split = lower_wide_integer_bitcasts(function)
     for block in function:
         for op in list(block):
             # What a division of a wide vector builds needs splitting.

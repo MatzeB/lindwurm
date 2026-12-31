@@ -66,8 +66,8 @@ use XZR. A wider fill uses MOVI for a constant or DUP for a variable byte.
 MOVI takes no register input, so allocation can rebuild it after a call.
 A copy from constant data keeps its Q load from the original object
 unless the whole chunk is zero. An integer chunk is an immediate when it is
-zero, a logical immediate or a MOVZ or MOVN with at most one MOVK, and a
-load otherwise (`immediate_store()`, as llc; size optimization changes
+zero, a logical immediate, or up to 48 significant bits (MOVZ or MOVN and
+up to two MOVK), and a load otherwise (`immediate_store()`, as llc; size optimization changes
 nothing). Late simplification leaves vector loads
 alone to avoid materializing another copy of the data. Volatile operations, strict alignment
 and sizes outside the budget take the library path.
@@ -1747,6 +1747,13 @@ A pair of address-space-zero pointers uses the same Q layout as two
 64-bit integers. Each conversion between those two representations
 forwards the register. Different integer widths need a separate lane
 conversion. Keep symbolic addresses out of numeric literal pools.
+
+A bitcast between an i128 and a Q vector goes through `<2 x i64>`, the
+shared `lower_wide_integer_bitcasts()`: two lane moves each way, as llc.
+At a plain load with one reader, or a plain store, the other type is
+accessed directly (`_fold_wide_casts()`, as LLVM's DAG combiner folds
+`(bitcast (load))` and `(store (bitcast))`): LDR or STR Q for the vector,
+LDP for the integer.
 
 NEON integer ADD, SUB, AND, ORR and EOR work at both register sizes.
 MUL takes 8-, 16- or 32-bit lanes; a product added in or subtracted with

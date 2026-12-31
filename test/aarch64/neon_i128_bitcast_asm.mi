@@ -1,0 +1,130 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Bitcasts between i128 and Q vectors.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i32> @to_vector(i128)
+declare i128 @to_integer(<2 x i64>)
+declare <16 x i8> @load_as_integer(ptr)
+declare void @store_as_integer(<8 x i16>, ptr)
+declare <2 x double> @float_vector(i128)
+declare i128 @add_through(<4 x float>, i128)
+declare <4 x i32> @load_vector_as_integer(ptr)
+}
+g = import generic
+func @to_vector {
+  ^entry(%0:state, %x:llvm<i128>):
+    %v:llvm<<4 x i32>> = g.bitcast %x
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// to_vector:
+// 	.cfi_startproc
+// 	dup	v0.2d, x0
+// 	ins	v0.d[1], x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @to_integer {
+  ^entry(%0:state, %v:llvm<<2 x i64>>):
+    %x:llvm<i128> = g.bitcast %v
+    g.return
+    > ^exit %0, %x
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// to_integer:
+// 	.cfi_startproc
+// 	umov	x0, v0.d[0]
+// 	umov	x1, v0.d[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_as_integer {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i128>, %1:state = g.load [align=16] %p, %0
+    %v:llvm<<16 x i8>> = g.bitcast %x
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<<16 x i8>>):
+}
+// ```output
+// load_as_integer:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_as_integer {
+  ^entry(%0:state, %v:llvm<<8 x i16>>, %p:llvm<ptr>):
+    %x:llvm<i128> = g.bitcast %v
+    %1:state = g.store [align=16] %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_as_integer:
+// 	.cfi_startproc
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @float_vector {
+  ^entry(%0:state, %x:llvm<i128>):
+    %v:llvm<<2 x double>> = g.bitcast %x
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<<2 x double>>):
+}
+// ```output
+// float_vector:
+// 	.cfi_startproc
+// 	dup	v0.2d, x0
+// 	ins	v0.d[1], x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_through {
+  ^entry(%0:state, %v:llvm<<4 x float>>, %y:llvm<i128>):
+    %x:llvm<i128> = g.bitcast %v
+    %s:llvm<i128> = g.add %x, %y
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// add_through:
+// 	.cfi_startproc
+// 	umov	x2, v0.d[0]
+// 	adds	x0, x2, x0
+// 	umov	x2, v0.d[1]
+// 	adcs	x1, x2, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_vector_as_integer {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x i32>>, %1:state = g.load [align=16] %p, %0
+    %x:llvm<i128> = g.bitcast %v
+    %2:llvm<i128> = g.iconst [8]
+    %y:llvm<i128> = g.shl %x, %2
+    %w:llvm<<4 x i32>> = g.bitcast %y
+    g.return
+    > ^exit %1, %w
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// load_vector_as_integer:
+// 	.cfi_startproc
+// 	ldp	x1, x0, [x0]
+// 	ubfm	x0, x0, #56, #55
+// 	orr	x0, x0, x1, lsr #56
+// 	ubfm	x1, x1, #56, #55
+// 	dup	v0.2d, x1
+// 	ins	v0.d[1], x0
+// 	ret
+// 	.cfi_endproc
+// ```
