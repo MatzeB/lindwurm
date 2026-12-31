@@ -1556,8 +1556,9 @@ new opcode that does not, so it cannot take a default unnoticed:
   FMUL, FCVTL and FCVTN of two lanes and the conversions between
   integer and float lanes, 4 for those of four lanes and for MUL, FMLA
   and FMLS; FDIV and
-  FSQRT 10, of two doubles 15 and 16; across-lane reductions 3 of four
-  lanes, 5 of eight, 6 of sixteen; DUP from a general register 3, INS
+  FSQRT 10, of two doubles 15 and 16; FRINT 3 of two lanes, 4 of four;
+  across-lane integer reductions 3 of four lanes, 5 of eight, 6 of
+  sixteen, FMAXV, FMINV and their NM forms 4; DUP from a general register 3, INS
   from one 5.
 - Pseudos by their expansion: a MOVi32imm or MOVi64imm one cycle per
   instruction, MOVaddr and a local-exec TLS address 2, an initial-exec

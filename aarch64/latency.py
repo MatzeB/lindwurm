@@ -89,6 +89,9 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
     (r"FCVT[LN]v2i32", 3),
     (r"(FCVTZ[SU]|[SU]CVTF)v(2f32|2f64|1i64)", 3),
     (r"(FCVTZ[SU]|[SU]CVTF)v4f32", 4),
+    (r"FRINT[AIMNPXZ]v2f(32|64)", 3),
+    (r"FRINT[AIMNPXZ]v4f32", 4),
+    (r"F(MAX|MIN)(NM)?Vv4i32v", 4),
     (r"MULv.*", 4),
     (r"[SU]?(ADD|MIN|MAX)Vv(4i16|4i32)v", 3),
     (r"[SU]?(ADD|MIN|MAX)Vv(8i8|8i16)v", 5),
@@ -101,7 +104,8 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
         r"|FABS|FADD|FCMEQ|FCMGE|FCMGT|FMOV|FNEG|FSUB|INS|MOVI|MVNI|NEG|NOT"
         r"|ORR|REV16|REV32|REV64|SHL|SMAX|SMAXP|SMIN|SMINP|SRI|SSHL|SSHLL"
         r"|SSHR|SUB|TBL|TRN1|TRN2|UMAX|UMAXP|UMIN|UMINP|UMOV|UQSUB|USHL"
-        r"|USHLL|USHR|UZP1|UZP2|XTN|ZIP1|ZIP2)(v|i\d).*",
+        r"|USHLL|USHR|UZP1|UZP2|XTN|ZIP1|ZIP2|SQADD|SQSUB|UQADD"
+        r"|FMAX|FMIN|FMAXNM|FMINNM|FMAXP|FMINP|FMAXNMP|FMINNMP)(v|i\d).*",
         2,
     ),
     (r"MOVID|FCM(EQ|GE|GT)64", 2),
