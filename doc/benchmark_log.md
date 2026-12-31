@@ -5,6 +5,18 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Call room with partly kept registers
+
+Compared the port of Python 3f196a556, bc054f7c8, badbb3154 and
+2d047df16 with 4717e13b4. The work, default and static sweeps matched on
+all 14,476 files each, including diagnostics and exit status. The nine
+dist compilations used 272,237,133,374 user instructions against
+272,379,845,474 before (−0.05%).
+
+`call_room_recipes` is off on x86. With the switch on in both compilers
+as a trial, 63 of 646 corpus files changed. Retargeted to Haswell tuned for znver4,
+all 63 matched Python with the allocation checker enabled.
+
 ## Upper halves of 32-bit results on x86
 
 Compared 1c541bd3a with 613f979fa. The work, default and static sweeps
