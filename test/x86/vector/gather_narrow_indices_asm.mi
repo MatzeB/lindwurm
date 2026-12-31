@@ -76,27 +76,29 @@ func @gather_sparse_difference {
 // ```output
 // gather_sparse_difference:
 // 	.cfi_startproc
-// 	movzwl	(%rdi), %eax
-// 	vmovd	%eax, %xmm0
-// 	vpinsrw	$1, 8(%rdi), %xmm0, %xmm0
-// 	movzwl	16(%rdi), %eax
-// 	vpinsrw	$2, 24(%rdi), %xmm0, %xmm0
-// 	vpinsrw	$3, %eax, %xmm0, %xmm0
+// 	movl	$4369, %eax
+// 	kmovw	%eax, %k1
+// 	vmovdqu16	(%rdi), %ymm0 {%k1} {z}
+// 	vmovdqu16	(%rsi), %ymm1 {%k1} {z}
+// 	vmovups	.Lconst.gather_sparse_difference.v256.000f000e000d000c000b000a0009000800070006000500040008000c00040000(%rip), %ymm2
+// 	vpermw	%ymm0, %ymm2, %ymm0
+// 	vpermw	%ymm1, %ymm2, %ymm2
 // 	vpmovzxwd	%xmm0, %xmm0
-// 	movzwl	(%rsi), %eax
-// 	vmovd	%eax, %xmm1
-// 	vpinsrw	$1, 8(%rsi), %xmm1, %xmm1
-// 	movzwl	16(%rsi), %eax
-// 	vpinsrw	$2, 24(%rsi), %xmm1, %xmm1
-// 	vpinsrw	$3, %eax, %xmm1, %xmm1
-// 	vpmovzxwd	%xmm1, %xmm1
+// 	vpmovzxwd	%xmm2, %xmm1
 // 	vpsubd	%xmm1, %xmm0, %xmm0
 // 	vxorps	%xmm1, %xmm1, %xmm1
 // 	vpcmpeqd	%xmm2, %xmm2, %xmm2
 // 	vpgatherdd	%xmm2, (%rdx,%xmm0,4), %xmm1
 // 	vmovups	%xmm1, (%rcx)
+// 	vzeroupper
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.gather_sparse_difference.v256.000f000e000d000c000b000a0009000800070006000500040008000c00040000:
+// 	.quad	2251851353554944
+// 	.quad	1970350607106052
+// 	.quad	3096267694080008
+// 	.quad	4222184781053964
 // ```
 func @gather_wide_difference {
   attributes "target-cpu"="znver4" "target-features"="+fast-gather"

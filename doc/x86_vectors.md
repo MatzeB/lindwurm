@@ -175,6 +175,23 @@ low half of the XMM, and its unused mask bits are cleared before the
 instruction so it cannot access memory beyond the vector's lanes.
 Targets without the required features continue to expand these shapes.
 
+An access of an odd number of lanes is legal widened to the next power of
+two with the added lanes masked off (doc/isel.md, "Masked memory
+intrinsics"). A variable mask takes that wherever the widened access is
+legal, AVX2's `vpmaskmovd` of four lanes for a `<3 x i32>` included, as
+its lanes would each need a branch. A constant mask takes it only with
+AVX-512, where one `kmov` of an immediate makes the mask register, and
+only where a 128-bit chunk holds two active lanes or more; otherwise each
+masked piece would read one lane, which a scalar load does with less.
+Without AVX-512 a constant mask keeps its scalar lanes. A strided read of
+words, `<13 x i16>` under every fourth lane read by a shuffle of four, so
+becomes one YMM `vmovdqu16 {z}` and, as the shuffle of at most 128 bits
+from 256 keeps its graph in YMM pieces, one `vpermw` whose low half is
+the result (`narrowing_permute()` in x86/isel/vector.py): with AVX-512VL
+`vpermw`/`vpermt2w` with BW, `vpermb` with VBMI and `vpermt2d`/`vpermt2q`
+cross the halves in one instruction, where taking the halves apart costs
+two more.
+
 Lanes at a variable index go through a stack
 slot (doc/vector_legalization.md, step 4). Vector ABI splitting,
 volatile/atomic or packed-bit memory, inactive gathers and other vector

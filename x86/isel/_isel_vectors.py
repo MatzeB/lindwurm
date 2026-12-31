@@ -84,6 +84,7 @@ from x86.isel.vector import (
     ZMM_JOIN,
     element_bits,
     lane_index,
+    narrowing_permute,
     vector_bits,
     zero_lane_insert,
     zmm_lane_splat,
@@ -1423,6 +1424,27 @@ def _ymm_shuffle(
     ):
         # vextracti128: the upper half, or a copy of the lower one.
         return _extract_half(ctx, block, a, start != 0)
+    if (
+        source_bits == 256
+        and result_bits <= 128
+        and narrowing_permute(
+            g.value_type(instruction.results[0]), typ, ctx.policy.features
+        )
+    ):
+        # A permute of the YMM registers whose low half is the result,
+        # which x86_combine reads in place (`vextracti128 $0`).
+        padded = tuple(
+            None
+            if lane is None or g.is_undef_or_poison((a, b)[lane // lanes])
+            else lane
+            for lane in (*mask, *[None] * (lanes - len(mask)))
+        )
+        plan = plan_shuffle(padded, element_bits(typ), ctx.policy.features)
+        if plan is not None:
+            wide = _emit_shuffle(ctx, block, instruction, plan, (a, b))
+            if isinstance(wide, Forward):
+                wide = wide.source_value
+            return _extract_half(ctx, block, wide, False)
     if (
         source_bits == 256
         and result_bits in (32, 64)

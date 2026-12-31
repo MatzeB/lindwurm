@@ -484,3 +484,23 @@ def require_vector_features(function: Function | MIFunction, policy: X86Policy) 
         raise ValueError(
             f"@{function.name}: X86 vector selection requires SSE2 (and SSE)"
         )
+
+
+def narrowing_permute(result: Type, source: Type, features: X86Feature) -> bool:
+    """A shuffle of at most 128 bits from one or two vectors of 256 bits,
+    with AVX-512VL's permute of its lanes across YMM registers (`vpermw`
+    and `vpermt2w` with BW, `vpermb` with VBMI, `vpermt2d` and `vpermt2q`),
+    whose low XMM half is the result: one instruction, where taking the
+    halves apart costs two more."""
+    if not (
+        isinstance(result, VectorType)
+        and isinstance(source, VectorType)
+        and source.element_type != typ_i1
+        and (X86Feature.FeatureAVX512 | X86Feature.FeatureVLX) in features
+    ):
+        return False
+    bits = element_bits(source)
+    if bits * source.num_elements != 256 or bits * result.num_elements > 128:
+        return False
+    needed = {8: X86Feature.FeatureVBMI, 16: X86Feature.FeatureBWI}.get(bits)
+    return bits in (8, 16, 32, 64) and (needed is None or needed in features)

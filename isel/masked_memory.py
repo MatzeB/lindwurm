@@ -29,9 +29,11 @@ A target keeps the calls it has instructions for through its legality hook,
 LLVM's `isLegalMaskedLoad`/`isLegalMaskedStore`/`isLegalMaskedGather`/
 `isLegalMaskedScatter`: it receives a `MaskedAccess` describing the call
 and answers whether vector legalization and selection take the call as it
-is. A load or store with a mask of all ones becomes the plain vector access
-without asking: it is always as cheap; under a mask of all zeros a call
-goes without asking as well.
+is. A load or store of an odd number of lanes is first asked for widened
+to the next power of two (`_widen()`), the added lanes masked off, as
+LLVM's type legalization widens one. A load or store with a mask of all
+ones becomes the plain vector access without asking: it is always as
+cheap; under a mask of all zeros a call goes without asking as well.
 
 A call the target keeps reads its mask as integer lanes of the data's
 width once `lower_vector_masks()` has run, as LLVM's x86 lowering passes
@@ -47,7 +49,7 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from functools import partial
 from math import gcd
@@ -79,6 +81,7 @@ from llvm_ir.constants import (
     ConstantInt,
     ConstantPointerNull,
     ConstantVector,
+    PoisonValue,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
@@ -113,6 +116,12 @@ class MaskedAccess:
     kind: MaskedKind
     typ: VectorType
     align: int
+    # Asked for a load or store of an odd number of lanes, widened to the
+    # next power of two with the added lanes masked off (`_widen()`).
+    widened: bool = False
+    # The lanes of a widened access's constant mask, the added ones off;
+    # None for a variable mask or an access not widened.
+    mask: tuple[bool, ...] | None = None
 
 
 # True where the target takes the call as it is.
@@ -558,6 +567,8 @@ def rewrite_masked_memory(
         assert lanes.stored is not None
         form_scatter(call, layout, lanes.pointer, lanes.align, mask, lanes.stored)
         return True
+    if not plain and _widen(call, lanes, legal, kind, mask):
+        return True
     if (
         kind is not MaskedKind.SCATTER
         and not plain
@@ -582,6 +593,151 @@ def rewrite_masked_memory(
     else:
         _expand_variable(call, lanes, ctx.names)
     return True
+
+
+def _lanes_of(block: Block, value: Value, other: Value, indices: list[int]) -> Value:
+    """`value`'s lanes, or those of `other` from `len(value)` on, as
+    `indices` choose them."""
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    i32 = IntegerType(32)
+    shuffle = ConstantVector(
+        VectorType(i32, len(indices)), [ConstantInt(i32, i) for i in indices]
+    )
+    return build_value(
+        block,
+        ops.I_ShuffleVector,
+        VectorType(typ.element_type, len(indices)),
+        (value, other, build_constant(function_of(block), shuffle)),
+        MIOperationProperties(),
+    )
+
+
+def _widen(
+    call: Operation,
+    lanes: _Lanes,
+    legal: MaskedMemoryLegality,
+    kind: MaskedKind,
+    known: list[bool] | None,
+) -> bool:
+    """Make a load or store of an odd number of lanes one of the next power
+    of two, the added lanes masked off, where the target takes that, as
+    LLVM's type legalization widens a masked load or store
+    (`WidenVecRes_MLOAD`): the access stays that of the mask, and a load's
+    lanes come out through a shuffle that later ones may fold."""
+    count = lanes.typ.num_elements
+    if (
+        kind not in (MaskedKind.LOAD, MaskedKind.STORE)
+        or lanes.typ.scalable
+        or count & (count - 1) == 0
+    ):
+        return False
+    wide = VectorType(lanes.typ.element_type, 1 << count.bit_length())
+    added = wide.num_elements - count
+    bits = None if known is None else (*known, *[False] * added)
+    if not legal(MaskedAccess(kind, wide, lanes.align, True, bits)):
+        return False
+    block = call.block
+    assert block is not INVALID_BLOCK
+    function = function_of(block)
+    # Lane `count` is the first of the second operand: false for the mask.
+    indices = [*range(count), *[count] * added]
+    mask_type = g.value_type(lanes.mask)
+    assert isinstance(mask_type, VectorType)
+    if bits is not None:
+        # A constant of its own, no vector of the odd width (`_read_wide()`).
+        mask = build_constant(
+            function,
+            ConstantVector(
+                VectorType(typ_i1, wide.num_elements),
+                [ConstantInt(typ_i1, int(b)) for b in bits],
+            ),
+        )
+    else:
+        zero = build_constant(function, ConstantAggregateZero(mask_type))
+        mask = _lanes_of(block, lanes.mask, zero, indices)
+    data = lanes.stored if kind is MaskedKind.STORE else lanes.passthru
+    assert data is not None
+    if g.matches(data, ops.I_PoisonValue, ops.I_UndefValue):
+        # No vector of the odd width in between (`_read_wide()`).
+        data = build_poison(function, wide)
+    else:
+        data = _lanes_of(block, data, build_poison(function, lanes.typ), indices)
+    name, function_type = masked_signature(call, wide, g.value_type(mask))
+    arguments = list(g.call_arguments(call))
+    arguments[_mask_index(call)] = mask
+    arguments[0 if kind is MaskedKind.STORE else -1] = data
+    properties = replace(call.props(BuiltinCallProperties), function_type=function_type)
+    target = declare_function(function, name, function_type)
+    state = state_operand(call).value
+    if kind is MaskedKind.STORE:
+        (outgoing,) = build_values(
+            block,
+            ops.I_BuiltinCall,
+            (type_state,),
+            (*arguments, state),
+            callee_properties(target, properties),
+        )
+        _finish(call, outgoing, None)
+        return True
+    value, outgoing = build_values(
+        block,
+        ops.I_BuiltinCall,
+        (LLVMValueType(wide), type_state),
+        (*arguments, state),
+        callee_properties(target, properties),
+    )
+    poison = build_poison(function, wide)
+    result = call.results[0]
+    for use in list(result.uses):
+        _read_wide(use, value, count)
+    narrow = (
+        _lanes_of(block, value, poison, list(range(count))) if result.uses else None
+    )
+    _finish(call, outgoing, narrow)
+    return True
+
+
+def _read_wide(use: object, wide: Value, count: int) -> None:
+    """Make a shuffle that reads the `count` lanes of a widened load from
+    its first operand, the second undefined, read them from `wide`: no
+    vector of the odd width remains between them, which would keep the
+    graph from wider pieces."""
+    if not isinstance(use, OpOperand) or use.number != 0:
+        return
+    shuffle = use.owner
+    if shuffle.name is not ops.I_ShuffleVector or not g.matches(
+        shuffle.operands[1].value, ops.I_PoisonValue, ops.I_UndefValue
+    ):
+        return
+    mask = g.vector_mask(shuffle.results[0])
+    if mask is None:
+        return
+    block = shuffle.block
+    assert block is not INVALID_BLOCK
+    function = function_of(block)
+    i32 = IntegerType(32)
+    lanes = [
+        PoisonValue(i32) if i is None or i >= count else ConstantInt(i32, i)
+        for i in mask
+    ]
+    typ = g.value_type(wide)
+    assert isinstance(typ, VectorType)
+    value = build_value(
+        block,
+        ops.I_ShuffleVector,
+        g.value_type(shuffle.results[0]),
+        (
+            wide,
+            build_poison(function, typ),
+            build_constant(
+                function, ConstantVector(VectorType(i32, len(lanes)), lanes)
+            ),
+        ),
+        MIOperationProperties(),
+    )
+    replace_uses_with(shuffle.results[0], value)
+    invalidate_operation(shuffle)
 
 
 def masked_memory_rules(

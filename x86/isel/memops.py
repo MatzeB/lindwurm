@@ -242,9 +242,31 @@ def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool
     two of such registers into them, as LLVM's type legalization does (the
     loop vectorizer writes 512-bit ones for AVX-512 CPUs), and a 256-bit
     vector into two halves where its graph keeps to XMM registers. AVX-512BW
-    and VL also keep byte and word accesses."""
+    and VL also keep byte and word accesses.
+
+    An odd number of lanes is asked for again widened to the next power of
+    two, the added lanes masked off, as LLVM widens them. A variable mask
+    takes that wherever the widened access is legal, as each of its lanes
+    would need a branch. A constant mask takes it only with AVX-512, which
+    masks with a k register made by one `kmov` of an immediate, and only
+    where some 128-bit chunk holds two active lanes or more: otherwise
+    each masked piece reads a single lane, which a scalar load does with
+    less. Without AVX-512 a constant mask keeps its scalar accesses, a
+    vector mask constant costing more than they do."""
     if X86Feature.FeatureAVX not in features:
         return False
+    if access.widened and access.mask is not None:
+        if (X86Feature.FeatureAVX512 | X86Feature.FeatureVLX) not in features:
+            return False
+        element = access.typ.element_type
+        bits = element.bits if isinstance(element, IntegerType) else 64
+        bits = 32 if element is typ_float else bits
+        chunk = max(1, 128 // bits)
+        mask = access.mask
+        if all(
+            sum(mask[start : start + chunk]) < 2 for start in range(0, len(mask), chunk)
+        ):
+            return False
     element = access.typ.element_type
     if isinstance(element, IntegerType) and element.bits in (8, 16):
         size = element.bits * access.typ.num_elements

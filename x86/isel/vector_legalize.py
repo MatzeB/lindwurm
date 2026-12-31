@@ -138,6 +138,7 @@ from x86.isel.vector import (
     TRUNCATING_STORES,
     element_bits,
     lane_only,
+    narrowing_permute,
     require_vector_features,
     vector_bits,
     vector_register_bits,
@@ -814,6 +815,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             _broadcast(operation)
             or _shuffle_plans(operation, features) is not None
             or _column_lanes(operation, 256) is not None
+            or _narrowing_permute(operation, features)
         )
     # Lane inserts and extracts: at a constant index in the 128-bit half that
     # holds the lane, which vextracti128 takes out (and vinserti128 puts
@@ -821,6 +823,14 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     # stack slot, which takes the pieces whatever their width
     # (OperationAction.STACK).
     return name in (ops.I_InsertElement, ops.I_ExtractElement)
+
+
+def _narrowing_permute(operation: Operation, features: X86Feature) -> bool:
+    return narrowing_permute(
+        g.value_type(operation.results[0]),
+        g.value_type(operation.operands[0].value),
+        features,
+    )
 
 
 def _avx_operation(operation: Operation, features: X86Feature) -> bool:

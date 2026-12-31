@@ -436,8 +436,10 @@ the former makes (doc/passes.md, "Order before selection").
 - `rewrite_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
   scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin
-  does, except for the calls the target keeps through its legality hook.
-  Poison pass-through lanes need no insertion. When a constant-mask
+  does, except for the calls the target keeps through its legality hook,
+  also those of an odd number of lanes it keeps widened to the next power
+  of two, the added lanes masked off (doc/isel.md, "Masked memory
+  intrinsics"). Poison pass-through lanes need no insertion. When a constant-mask
   load's sole consumer is a lane permutation, the expansion builds that
   permutation directly while preserving the scalar loads' order.
   A kept call reads its mask as integer lanes after the mask pass, splits

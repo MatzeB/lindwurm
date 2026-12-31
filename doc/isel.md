@@ -2215,6 +2215,16 @@ lie outside the object, so the expansion may access only the active lanes.
 - Another constant mask becomes one scalar access per active lane, in the
   call's block. Stanford/Queens stores rows of ones this way; the lanes of
   a constant vector are constants rather than extracted lanes.
+- A load or store of an odd number of lanes that the target takes
+  widened to the next power of two (`MaskedAccess.widened`, with the
+  constant mask it would have) becomes that call, as LLVM's type
+  legalization widens one (`WidenVecRes_MLOAD`): the added lanes are off
+  in the mask, so the memory it may touch stays that of the call, a
+  stored value or pass-through takes undefined lanes there, and a loaded
+  value comes out through a shuffle of its first lanes. A shuffle that
+  read the odd vector reads the widened one instead (`_read_wide()`) and a
+  constant mask is a constant of the new width, so that no vector of the
+  odd width remains to keep the graph from wider pieces.
 - A variable mask branches around each lane's access. The block splits at
   the call: the operations that read the call's results, transitively, and
   the terminator with its edges move to the last join. Each lane tests its
