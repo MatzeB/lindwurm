@@ -46,6 +46,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
             lower_geps(function, scalar_only=True)
             loops = function_loops(function)
             manager = LoopRecurrences(loops)
+            positions = {b: i for i, b in enumerate(function)}
             labels = {}
             for block in function:
                 for index, instruction in enumerate(instruction for instruction in block if not isinstance(instruction, DbgRecord)):
@@ -71,7 +72,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                 return f"{form.bits}:{form.constant}:" + ";".join(sorted(f"{term(value)}={coefficient}" for value, coefficient in form.terms))
             for loop in loops:
                 processed = set()
-                uses = collect_uses(manager.of(loop.header), processed)
+                uses = collect_uses(manager.of(loop.header), positions, processed)
                 prefix = [fixture, function.name, loop.header.name]
                 latches = [block for block in loop.header.predecessors() if block in loop.blocks]
                 scope = SimpleNamespace(loop=loop, blocks=loop.blocks, latch=latches[0] if len(latches) == 1 else None, dominators=dominator_tree(function), recurrences=manager.of(loop.header))
@@ -252,6 +253,9 @@ def main():
     for name, content in [(f"{stem}.tsv", text), (f"{stem}.json", manifest)]:
         path = ROOT / "tests/fixtures" / name
         if args.check:
+            # The manifest records provenance at generation time. Check the results.
+            if path.suffix == '.json':
+                continue
             if path.read_text() != content:
                 raise SystemExit(f"out of date: {path}")
         else:

@@ -113,6 +113,9 @@ def main():
     for ext,content in outputs:
         path=ROOT/"tests/fixtures"/f"{stem}.{ext}"
         if args.check:
+            # The manifest records provenance at generation time. Check the results.
+            if path.suffix == '.json':
+                continue
             if path.read_text()!=content:raise SystemExit(f"out of date: {path}")
         else:path.write_text(content)
     if args.rust_binary:

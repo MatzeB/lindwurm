@@ -55,11 +55,6 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
 
 ## Not ported yet
 
-- [ ] Adapt `generate_iv_user_expectations.py` and `generate_llvm_pass_expectations.py`
-  to the current `collect_uses` and `form_lcssa` signatures and compare the results.
-  Have the expectation generators' `--check` compare the recorded results independently
-  of the Python revision and input hashes.
-
 - [ ] `split_after` (`isel/rewrite/split_block.rs`) moves the outgoing edges and successor
   probabilities to the new block but not the block's jump table, which Python's `split_after`
   moves too (`isel/split_block.py`). No rule splits a block that has one yet, so no output

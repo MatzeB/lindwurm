@@ -99,6 +99,9 @@ def main():
     for name, content in [("python_recurrence_ranges.tsv", text), ("python_recurrence_ranges.json", manifest)]:
         path = ROOT / "tests/fixtures" / name
         if args.check:
+            # The manifest records provenance at generation time. Check the results.
+            if path.suffix == '.json':
+                continue
             if path.read_text() != content:
                 raise SystemExit(f"out of date: {path}")
         else:

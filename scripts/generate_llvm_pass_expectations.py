@@ -81,7 +81,8 @@ def main() -> int:
                         occupied.add(candidate)
                         return candidate
                     tree = compute_dominator_tree(function.basic_blocks[0], lambda b: b.predecessors(), lambda b: b.successors())
-                    assert form_lcssa(loop, tree, fresh) is not None
+                    ordered = [b for b in function if b in loop.blocks]
+                    assert form_lcssa(loop, tree, fresh, ordered) is not None
             for function in module.functions:
                 for argument in function.arguments:
                     argument.name = None
@@ -114,6 +115,9 @@ def main() -> int:
     for name, text in outputs.items():
         path = destination / name
         if args.check:
+            # The manifest records provenance at generation time. Check the results.
+            if path.suffix == '.json':
+                continue
             if not path.exists() or path.read_text() != text:
                 changed.append(name)
         else:
