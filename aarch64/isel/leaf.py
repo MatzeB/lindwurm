@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ir.ir import Operation, OperationName, OpOperand, Value
+from ir.mutate import invalidate_operation
 from isel import matchers as g
 from isel.call_signature import call_argument_attributes
 from isel.calling_convention import CallingConvention, StackBlock
@@ -195,6 +196,12 @@ def prepare_vectors(function: MIFunction) -> None:
             legalize_vectors(function, NEON)
         except ValueError as e:
             raise RefusedInputError(f"@{function.name}: {e}") from e
+        # Splitting can create a shuffle mask and fold the shuffle
+        # immediately. The shared pass cleans up the original constants
+        # only. A dead mask need not fit in a NEON register.
+        for op in list(function.entry()):
+            if op.name is I_Constant and not op.results[0].uses:
+                invalidate_operation(op)
 
 
 def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
