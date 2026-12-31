@@ -5,6 +5,26 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Repeated copies
+
+Compared the port of Python 9ea12b2cb with c8010141c. Late combining drops a
+copy whose register still holds the copied value.
+
+| Mode | Files changed | Functions | Shorter | Longer | Instructions saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Haswell, tuned for znver4 | 1,135 | 2,807 | 2,779 | 17 | 4,958 |
+| default | 1,143 | 2,818 | 2,789 | 18 | 4,965 |
+| static | 1,159 | 2,836 | 2,811 | 10 | 5,029 |
+| znver4 | 1,140 | 2,813 | 2,784 | 18 | 4,962 |
+
+The Haswell files hold 583 distinct functions. All 8,033 comparisons with
+Python in the Haswell, default and znver4 modes are equal, and the
+allocation checker accepted every changed file. 300 generated programs with
+i128 and funnel shifts by variable counts across branches all changed and
+printed the results of llc 23.1.5. The nine dist compilations used
+272,601,063,553 user instructions against 272,311,782,684 before (+0.11%):
+every copy now looks back for an earlier one.
+
 ## Cycle recipes in front of an edge's loads
 
 Compared the port of Python 02999f628 (0c8f1da6e) with ec7abd5c5. Only the

@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 9901, 9902 and 9903 each match on all 100 files
-(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 9904
+With default debug verification, seeds 10001, 10002 and 10003 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 10004
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -149,6 +149,8 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
   later for narrow arguments with dirty upper bits and indirect tail calls.
 - `25bf573b9` records the split arguments of variadic calls (`variadic_types`), `b0cce148f` hoists edge moves again
   after frame lowering. The table generator leaves the field out until AArch64 calls are ported.
+- `ef07f1abe` adds the policy hook `memory_piece()` to `isel/vector_legalize.py`, with which NEON loads and stores the
+  rest of a widened piece as integers of 8, 4 or 2 bytes. x86 answers None. Port it with the target.
 - `d925121b8` passes a dialect to the MIR parser, printer, symbol lookup, verifier and register diagnostics. Rust spells x86 directly in `mir_parse`, `mir_print`, `isel` and `x86`.
 - `56ade9816` adds the AArch64 operation alias to `ir/print.py`. Extend Rust's operation name formatting for the new dialect.
 - `08f9df72d` puts generic MIR phases on pipeline stages. Rust uses `src/isel/phases.rs` and stage names in `src/driver.rs`.
