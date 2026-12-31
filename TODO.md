@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 9801, 9802 and 9803 each match on all 100 files
-(295 distinct files from the local corpus of 14,476), as do all 50 files of seed 9804
+With default debug verification, seeds 9901, 9902 and 9903 each match on all 100 files
+(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 9904
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,8 +21,8 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-The allocation checker accepted every file that the last pin changed, and every changed function in the default and znver4
-modes matched Python. See the [benchmark log](doc/benchmark_log.md) for the counts.
+The allocation checker accepted every file that the last pin changed, and every changed function in the Haswell, default
+and znver4 modes matched Python. See the [benchmark log](doc/benchmark_log.md) for the counts.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 

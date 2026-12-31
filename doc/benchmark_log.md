@@ -5,6 +5,25 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Cycle recipes in front of an edge's loads
+
+Compared the port of Python 02999f628 (0c8f1da6e) with ec7abd5c5. Only the
+order of the instructions on an edge changes, so that more edges share
+their tails. No function gets longer.
+
+| Mode | Files changed | Functions | Shorter | Instructions saved |
+| --- | ---: | ---: | ---: | ---: |
+| Haswell, tuned for znver4 | 319 | 416 | 20 | 126 |
+| default | 308 | 406 | 20 | 126 |
+| static | 303 | 406 | 25 | 141 |
+| znver4 | 309 | 406 | 20 | 126 |
+
+The largest is `override_options`, 920 to 896 instructions. All 1,219
+comparisons of the changed functions with Python in the Haswell, default
+and znver4 modes are equal, and the allocation checker accepted every
+changed file. The nine dist compilations used 272,263,783,257 user
+instructions against 272,263,453,496 before (+0.0001%).
+
 ## Byte tilings of masked loads
 
 Compared the port of Python bbbdf8034 with bf520a7d1. The widened masked
