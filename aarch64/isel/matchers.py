@@ -31,6 +31,8 @@ from isel.generic_ops import (
     I_Shl,
     I_Trunc,
     I_ZExt,
+    IndicesProperties,
+    InlineAsmCallProperties,
     LegalizedScalarType,
     LLVMValueType,
 )
@@ -189,11 +191,19 @@ def _extended(value: Value) -> tuple[Value, int] | None:
 
 def _writes_w(source: Value) -> bool:
     """Whether the i32 definition writes W and thus clears the high half.
-    Inline assembly may write X or, tied to an input, nothing."""
+    Inline assembly may write X or, tied to an input, nothing; a flag
+    output is the CSET selection puts after it, which writes W."""
     owner = source.owner
+    output = 0
     if owner.name is I_ExtractValue:
         # A result of several, forwarded as it is.
+        (output,) = g.operation(source).props(IndicesProperties).indices
         owner = g.operation(source).operands[0].value.owner
+    if isinstance(owner, Operation) and owner.name in (
+        I_InlineAsmCall,
+        I_InlineAsmCallBr,
+    ):
+        return _is_flag_output(owner, output)
     return isinstance(owner, Operation) and owner.name not in (
         I_Trunc,
         I_PtrToInt,
@@ -203,6 +213,18 @@ def _writes_w(source: Value) -> bool:
         I_InlineAsmCall,
         I_InlineAsmCallBr,
     )
+
+
+def _is_flag_output(asm: Operation, output: int) -> bool:
+    """Whether result `output` of inline assembly is a flag output
+    (`={@cceq}`)."""
+    constraints = asm.props(InlineAsmCallProperties).constraints.decode()
+    outputs = [
+        entry
+        for entry in constraints.split(",")
+        if entry.startswith("=") and not entry.startswith("=*")
+    ]
+    return output < len(outputs) and outputs[output].lstrip("=&").startswith("{@cc")
 
 
 def _shift_count(count: Value, width: int) -> Value:

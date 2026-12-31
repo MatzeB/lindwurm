@@ -14,6 +14,7 @@ declare i64 @offsets(i64)
 declare i64 @frame(i64) uwtable
 declare i32 @two_flags(i64, i64)
 declare void @scratch(i64)
+declare i64 @flag_and_register(i64, i64)
 }
 g = import generic
 func @readwrite {
@@ -209,7 +210,6 @@ func @flag {
 // 	cmp x0, x1
 // 	//NO_APP
 // 	cset	w0, eq
-// 	mov	w0, w0
 // 	ret
 // .Lfunc_end6:
 // .size	flag, .Lfunc_end6-flag
@@ -363,5 +363,34 @@ func @scratch {
 // 	ret
 // .Lfunc_end10:
 // .size	scratch, .Lfunc_end10-scratch
+// 	.cfi_endproc
+// ```
+func @flag_and_register {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<{ i32, i32 }>, %1:state = g.inline_asm_call [asm_string=b"subs $1, $2, $3", constraints=b"={@cceq},=r,r,r", function_type=llvm<"{ i32, i32 } (i64, i64)">] %a, %b, %0
+    %eq:llvm<i32> = g.extract_value [indices=(0)] %r
+    %d:llvm<i32> = g.extract_value [indices=(1)] %r
+    %e:llvm<i64> = g.zext %eq
+    %f:llvm<i64> = g.zext %d
+    %s:llvm<i64> = g.add %e, %f
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	flag_and_register
+// .p2align	2
+// .type	flag_and_register,@function
+// flag_and_register:
+// 	.cfi_startproc
+// 	//APP
+// 	subs x0, x0, x1
+// 	//NO_APP
+// 	cset	w1, eq
+// 	add	x0, x1, w0, uxtw
+// 	ret
+// .Lfunc_end11:
+// .size	flag_and_register, .Lfunc_end11-flag_and_register
 // 	.cfi_endproc
 // ```
