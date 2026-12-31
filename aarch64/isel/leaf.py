@@ -83,10 +83,12 @@ from .masks import mask_compare
 from .matchers import float_class, is_float_value
 from .vector_legalize import (
     FLOAT_VECTOR_OPS,
+    FP_CONVERSIONS,
     NEON,
     VECTOR_BINARY,
     VECTOR_TRANSFERS,
     float_lane,
+    lane_conversion,
     short_bits,
     stage_cast,
 )
@@ -191,6 +193,8 @@ def prepare_vectors(function: MIFunction) -> None:
                 if not isinstance(typ, VectorType):
                     continue
                 if vector_width(result) or shuffle_mask(result):
+                    if op.name in FP_CONVERSIONS and not lane_conversion(op):
+                        split = True
                     continue
                 if not typ.scalable and float_lane(typ):
                     split = split_float = True
@@ -263,7 +267,8 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                 or (op.name is I_Constant and shuffle_mask(op.results[0]))
                 or (
                     (
-                        op.name in VECTOR_TRANSFERS
+                        lane_conversion(op)
+                        or op.name in VECTOR_TRANSFERS
                         or op.name in VECTOR_BINARY
                         or op.name in FLOAT_VECTOR_OPS
                         or vector_builtin(op) is not None

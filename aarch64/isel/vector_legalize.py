@@ -24,6 +24,10 @@ from isel.generic_ops import (
     I_FDiv,
     I_FMul,
     I_FNeg,
+    I_FPExt,
+    I_FPToSI,
+    I_FPToUI,
+    I_FPTrunc,
     I_Freeze,
     I_FSub,
     I_ICmp,
@@ -38,9 +42,11 @@ from isel.generic_ops import (
     I_SExt,
     I_Shl,
     I_ShuffleVector,
+    I_SIToFP,
     I_Store,
     I_Sub,
     I_Trunc,
+    I_UIToFP,
     I_Xor,
     I_ZExt,
     LLVMValueType,
@@ -73,6 +79,47 @@ FLOAT_VECTOR_OPS: dict[OperationName, str] = {
     I_FNeg: "fneg",
     I_FMA: "fmla",
 }
+FP_CONVERSIONS: dict[OperationName, str] = {
+    I_FPExt: "fcvtl",
+    I_FPTrunc: "fcvtn",
+    I_FPToSI: "fcvtzs",
+    I_FPToUI: "fcvtzu",
+    I_SIToFP: "scvtf",
+    I_UIToFP: "ucvtf",
+}
+
+
+def lane_conversion(op: Operation) -> bool:
+    """NEON converts S or D lanes. Keep i64 to float on the scalar
+    path since an intermediate double could round twice."""
+    if op.name not in FP_CONVERSIONS:
+        return False
+    src, dst = g.value_type(op.operands[0].value), g.value_type(op.results[0])
+    if not isinstance(src, VectorType) or not isinstance(dst, VectorType):
+        return False
+    if src.num_elements == 1:
+        return {src.element_type, dst.element_type} == {typ_double, IntegerType(64)}
+    if op.name in (I_FPExt, I_FPTrunc):
+        return bool(float_lane(src) and float_lane(dst))
+    to_float = op.name in (I_SIToFP, I_UIToFP)
+    number, integer = (dst, src) if to_float else (src, dst)
+    lane = integer.element_type
+    # An odd i64 result would leave one float in a sub-D piece.
+    if (
+        not to_float
+        and lane == IntegerType(64)
+        and float_lane(number) == 32
+        and src.num_elements % 2
+    ):
+        return False
+    return (
+        isinstance(lane, IntegerType)
+        and lane.bits in (32, 64)
+        and float_lane(number) in (32, 64)
+        and not (to_float and lane.bits > float_lane(number))
+    )
+
+
 VECTOR_TRANSFERS = frozenset(
     (
         I_BitCast,
@@ -292,6 +339,8 @@ class NeonPolicy(VectorLegalizationPolicy):
             ):
                 return OperationAction.LEGAL
             return OperationAction.UNROLL
+        if lane_conversion(operation):
+            return OperationAction.LEGAL
         if operation.name in FLOAT_VECTOR_OPS or operation.name in (
             I_ICmp,
             I_BuiltinCall,

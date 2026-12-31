@@ -255,3 +255,13 @@ floating reduction expands before splitting. Start with the explicit
 initial value and accumulate in lane order, including across register
 boundaries. Only a reduction that allows reassociation can use the
 shared halving tree.
+
+## Vector conversions
+
+SCVTF, UCVTF, FCVTZS and FCVTZU convert equal-width S or D lanes.
+For matching integer widths the saturating intrinsics use the same
+instructions, including their zero result for NaNs. FCVTL widens two
+floats and FCVTN narrows two doubles. Extend a 32-bit integer before
+converting it to double. For a non-saturating double to i32 conversion,
+narrow the i64 result with XTN. Every defined result fits. Keep i64 to
+float scalar so that a double intermediate cannot round twice.

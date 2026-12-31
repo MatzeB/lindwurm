@@ -465,6 +465,9 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             _destination(op),
             *(_input(op, k).asmname for k in range(len(op.operands))),
         ]
+        if mnemonic in ("fcvtl", "fcvtn"):
+            dst, src = ("2d", "2s") if mnemonic == "fcvtl" else ("2s", "2d")
+            return f"{mnemonic}\tv{regs[0][1:]}.{dst}, v{regs[1][1:]}.{src}"
         if mnemonic in ("xtn", "sshll", "ushll"):
             narrow = f"{size // bits}{suffix}"
             wide = f"{64 // bits}{ {8: 'h', 16: 's', 32: 'd'}[bits] }"

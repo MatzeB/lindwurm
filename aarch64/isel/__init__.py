@@ -232,7 +232,14 @@ from .memory import (
 from .overflow import OVERFLOW_BIT
 from .reductions import reduction
 from .tail_calls import find_tail_calls
-from .vector_legalize import FLOAT_VECTOR_OPS, VECTOR_BINARY, short_bits
+from .vector_fp import convert
+from .vector_legalize import (
+    FLOAT_VECTOR_OPS,
+    FP_CONVERSIONS,
+    VECTOR_BINARY,
+    lane_conversion,
+    short_bits,
+)
 from .vectors import (
     binary,
     cast_lanes,
@@ -547,9 +554,11 @@ def _check_operation(
         return
     if op.name is I_Constant and (before_legalization or _is_block_address(op)):
         return
-    if op.name in _CONVERSIONS and not _selectable_conversion(op):
-        # Wider integers, half and vectors: library calls and vector
-        # selection to come.
+    if (
+        op.name in FP_CONVERSIONS
+        and not lane_conversion(op)
+        and not _selectable_conversion(op)
+    ):
         types = " to ".join(
             type_text(g.value_type(v)) for v in (op.operands[0].value, op.results[0])
         )
@@ -560,9 +569,6 @@ def _check_operation(
         raise RefusedInputError(
             f"@{function.name}: unsupported AArch64 operation {op.name.name}"
         )
-
-
-_CONVERSIONS = (I_FPExt, I_FPTrunc, I_SIToFP, I_UIToFP, I_FPToSI, I_FPToUI)
 
 
 def _selectable_conversion(op: Operation) -> bool:
@@ -936,6 +942,8 @@ def aarch64_select_instructions(
             elif op.name in VECTOR_BINARY and vector_width(value):
                 fused = blend(ctx, op)
                 selected_value = fused or binary(ctx, op)
+            elif op.name in FP_CONVERSIONS and vector_width(value):
+                selected_value = convert(ctx, op)
             elif native_cast(op):
                 selected_value = cast_lanes(ctx, op)
             elif op.name is I_SExt and vector_width(value):
