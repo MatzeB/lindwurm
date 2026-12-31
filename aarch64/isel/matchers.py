@@ -137,9 +137,18 @@ def native_funnel(op: Operation) -> tuple[Value, Value, int | Value] | None:
 
 
 def _shifted(value: Value) -> tuple[Value, int] | None:
+    """A shifted register operand of ADD, SUB or a logical operation.
+
+    A shift with other readers is folded only where it costs nothing: a
+    left shift by up to four places of a value that is no extension, as
+    llc's isWorthFoldingALU() with ALULSLFast. Larger shifts take a cycle
+    more in the operand on Neoverse V2, so they stay one instruction."""
     name = value.owner.name
     if len(value.uses) != 1:
-        return None
+        shifted = left_shift(value)
+        if shifted is None or shifted[1] > 4 or _extension_of(shifted[0]):
+            return None
+        return shifted
     if shifted := left_shift(value):
         return shifted
     if name not in _SHIFT_CODE or g.integer_bits(value) != _width(value):
@@ -149,6 +158,21 @@ def _shifted(value: Value) -> tuple[Value, int] | None:
     if n is None or not 0 <= n < _width(value):
         return None
     return source, _SHIFT_CODE[name] + n
+
+
+def _extension_of(value: Value) -> bool:
+    """Whether llc's getExtendTypeForNode() sees an extension: a zext, sext
+    or AND with 0xff, 0xffff or 0xffffffff, which an extended register
+    operand takes instead."""
+    if g.matches(value, I_ZExt, I_SExt):
+        return True
+    if not g.matches(value, I_And):
+        return False
+    a, b = g.data_inputs(g.operation(value))
+    mask = g.int_constant(b)
+    if mask is None:
+        mask = g.int_constant(a)
+    return mask in (0xFF, 0xFFFF, 0xFFFFFFFF)
 
 
 def _extension(bits: int, signed: bool) -> int:

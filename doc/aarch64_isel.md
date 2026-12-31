@@ -506,6 +506,15 @@ where it folds. On Neoverse V2, shifts through four have the latency
 of an unshifted ADD or SUB. Larger shifts cost an extra cycle but still
 save the separate shift, as in LLVM's selection.
 
+A shift with one reader folds into it as a shifted register operand. A
+shift with several readers folds into each ADD, SUB or logical operation
+only when that is free, as llc's `isWorthFoldingALU()` with ALULSLFast:
+a left shift by up to four places of a value that is no zero or sign
+extension (which the extended register forms take). A reader that cannot
+take it keeps the shift alive, the others still fold. Larger shifts stay
+one LSL for all readers. A scaled register index takes its shift
+regardless of other readers.
+
 A product wider than a register takes the high half of a 64-bit product
 from UMULH, or from SMULH when both factors are sign extended, and adds
 the cross products with MADD, as llc does.

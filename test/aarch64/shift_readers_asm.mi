@@ -1,0 +1,143 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Left shifts with several readers.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @shl2(i64, i64, i64)
+declare i32 @shl4_three(i32, i32, i32, i32)
+declare i64 @shl7(i64, i64, i64)
+declare i64 @xor7(i64, i64, i64)
+declare i64 @extended(i32, i64, i64)
+declare i64 @mixed(i64, i64, i64)
+}
+g = import generic
+func @shl2 {
+  ^entry(%0:state, %i:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [2]
+    %s:llvm<i64> = g.shl %i, %1
+    %a:llvm<i64> = g.add %x, %s
+    %b:llvm<i64> = g.sub %y, %s
+    %r:llvm<i64> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// shl2:
+// 	.cfi_startproc
+// 	add	x1, x1, x0, lsl #2
+// 	sub	x2, x2, x0, lsl #2
+// 	madd	x0, x1, x2, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shl4_three {
+  ^entry(%0:state, %i:llvm<i32>, %x:llvm<i32>, %y:llvm<i32>, %z:llvm<i32>):
+    %1:llvm<i32> = g.iconst [4]
+    %s:llvm<i32> = g.shl %i, %1
+    %a:llvm<i32> = g.add %x, %s
+    %b:llvm<i32> = g.xor %y, %s
+    %m:llvm<i32> = g.mul %a, %b
+    %c:llvm<i32> = g.and %z, %s
+    %r:llvm<i32> = g.mul %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// shl4_three:
+// 	.cfi_startproc
+// 	add	w1, w1, w0, lsl #4
+// 	eor	w2, w2, w0, lsl #4
+// 	madd	w1, w1, w2, wzr
+// 	and	w3, w3, w0, lsl #4
+// 	madd	w0, w1, w3, wzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shl7 {
+  ^entry(%0:state, %i:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %s:llvm<i64> = g.shl %i, %1
+    %a:llvm<i64> = g.add %x, %s
+    %b:llvm<i64> = g.sub %y, %s
+    %r:llvm<i64> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// shl7:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #57, #56
+// 	add	x1, x1, x0
+// 	sub	x2, x2, x0
+// 	madd	x0, x1, x2, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @xor7 {
+  ^entry(%0:state, %i:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %s:llvm<i64> = g.shl %i, %1
+    %a:llvm<i64> = g.xor %x, %s
+    %b:llvm<i64> = g.or %y, %s
+    %r:llvm<i64> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// xor7:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #57, #56
+// 	eor	x1, x1, x0
+// 	orr	x2, x2, x0
+// 	madd	x0, x1, x2, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @extended {
+  ^entry(%0:state, %i:llvm<i32>, %x:llvm<i64>, %y:llvm<i64>):
+    %e:llvm<i64> = g.zext %i
+    %1:llvm<i64> = g.iconst [2]
+    %s:llvm<i64> = g.shl %e, %1
+    %a:llvm<i64> = g.add %x, %s
+    %b:llvm<i64> = g.sub %y, %s
+    %r:llvm<i64> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// extended:
+// 	.cfi_startproc
+// 	mov	w0, w0
+// 	ubfm	x0, x0, #62, #61
+// 	add	x1, x1, x0
+// 	sub	x2, x2, x0
+// 	madd	x0, x1, x2, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed {
+  ^entry(%0:state, %i:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %s:llvm<i64> = g.shl %i, %1
+    %a:llvm<i64> = g.add %x, %s
+    %b:llvm<i64> = g.mul %y, %s
+    %r:llvm<i64> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mixed:
+// 	.cfi_startproc
+// 	ubfm	x3, x0, #61, #60
+// 	madd	x2, x2, x3, xzr
+// 	add	x1, x1, x0, lsl #3
+// 	madd	x0, x1, x2, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
