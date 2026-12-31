@@ -409,3 +409,26 @@ def test_fp_registers(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, [output, INPUTS / "fp_registers_check.ll"], program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_call_room_vectors(tmp_path: Path) -> None:
+    """Vectors crossing a call in a loop go to memory, since the calls keep
+    only the low halves of V8 to V15; the doubles beside them may stay
+    there (checked with --check-regalloc)."""
+    ours = tmp_path / "call_room_vectors.s"
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "cg_test.py"),
+            "--check-regalloc",
+            str(INPUTS / "call_room_vectors.ll"),
+            "-o",
+            str(ours),
+        ],
+        check=True,
+    )
+    program = tmp_path / "call_room_vectors"
+    aarch64_run.link(TOOLS, [ours, INPUTS / "call_room_vectors_check.ll"], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

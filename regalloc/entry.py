@@ -1951,26 +1951,35 @@ def _make_call_room(
     members = ctx.loop_members[loop]
     header_weight = _weight(ctx, block)
     avoid_units = ctx.loop_clobbers[loop] | ctx.unallocatable_units
-    occupants = {register: value for value, register in state.register.items()}
     for bank in ctx.pressure_banks:
         calls = demand.get(bank.name)
         if calls is None or not (
             calls.runs or any(internal for _, internal in calls.calls)
         ):
             continue
+        # A bank register of which the calls leave a part, such as the low
+        # half that AArch64 keeps of V8 to V15, holds a value that fits in
+        # that part across them: its occupant is the value whose own
+        # register overlaps it and survives whole.
         surviving = [
             register
             for register in bank.registers
-            if not _clobbered(avoid_units, register)
+            if register.register_units & ~avoid_units
         ]
+        occupants: dict[Register, Value] = {}
+        for value, assigned in state.register.items():
+            if _clobbered(avoid_units, assigned):
+                continue
+            for register in surviving:
+                if assigned.register_units & register.register_units:
+                    occupants[register] = value
         unread: list[tuple[bool, float, int, Value, Register]] = []
         for register in surviving:
             value = occupants.get(register)
+            if value is None or value.owner is block or value_block(value) in members:
+                continue
             if (
-                value is None
-                or value.owner is block
-                or value_block(value) in members
-                or _loop_reads(ctx, loop, value)
+                _loop_reads(ctx, loop, value)
                 or next_uses.lookahead(value).use_weight > header_weight
             ):
                 continue

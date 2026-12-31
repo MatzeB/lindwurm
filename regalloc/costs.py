@@ -29,12 +29,17 @@ from ir.ir import (
 from mir.mioperation import (
     IS_CALL,
     ControlFlowShape,
+    FixedRegisterResult,
     MIOperationName,
     RegisterClassOperand,
+    RegisterClassResult,
     operand_constraints,
 )
 from mir.registers import (
+    Register,
+    RegisterClass,
     RegisterUnits,
+    SubRegIndex,
 )
 
 from .context import (
@@ -183,7 +188,7 @@ def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> No
             index
             for index, bank in enumerate(ctx.pressure_banks)
             if any(
-                not register.register_units & avoid_units for register in bank.registers
+                register.register_units & ~avoid_units for register in bank.registers
             )
         )
         if kept:
@@ -192,6 +197,9 @@ def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> No
         return
     roles: dict[Value, dict[Loop[Block], int]] = {}
     banks: dict[Value, tuple[int, ...]] = {}
+    held: dict[
+        tuple[RegisterClass | Register, SubRegIndex | None, Loop[Block]], bool
+    ] = {}
     for block in ctx.loop_members[loops.root]:
         loop = loops.node2loop.get(block)
         if block not in calling_blocks or loop is None or not loop.depth:
@@ -203,7 +211,7 @@ def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> No
             loop = loop.parent
         if not chain:
             continue
-        walk = _DemandWalk(ctx, chain, surviving, roles, banks)
+        walk = _DemandWalk(ctx, chain, surviving, roles, banks, held)
         for value in ctx.liveness[block].live_out:
             walk.add(value)
         for edge in block.outs:
@@ -218,6 +226,27 @@ def _prepare_call_demand(ctx: RegAllocContext, calling_blocks: set[Block]) -> No
             for operand in operation.operands:
                 walk.add(operand.value)
         walk.finish()
+
+
+def _held_across(
+    registers: tuple[Register, ...],
+    index: SubRegIndex | None,
+    avoid_units: RegisterUnits,
+) -> bool:
+    """Whether one of the `registers` a value may take (in their
+    subregister `index`) survives `avoid_units` whole, or none survives in
+    part either. Where the calls keep only a part of each, such as the low
+    half of AArch64's Q8 to Q15 for a vector, the value crosses them in
+    memory whatever the loop entry turns out: it is no demand."""
+    partial = False
+    for register in registers:
+        # A value in a subregister needs only that part.
+        if index is not None:
+            register = register.sub_registers.get(index, register)
+        if not register.register_units & avoid_units:
+            return True
+        partial = partial or bool(register.register_units & ~avoid_units)
+    return not partial
 
 
 # A value's role in a loop, for _DemandWalk.
@@ -240,6 +269,10 @@ class _DemandWalk:
     # the indices of its pressure banks.
     roles: dict[Value, dict[Loop[Block], int]]
     banks: dict[Value, tuple[int, ...]]
+    # Per register class or fixed register, subregister and loop, whether
+    # a register the loop's calls leave can hold its values
+    # (`_held_across()`).
+    held: dict[tuple[RegisterClass | Register, SubRegIndex | None, Loop[Block]], bool]
     demands: list[CallDemand] = field(init=False)
     counts: list[int] = field(init=False)
     # Per loop of `chain`, each surviving bank's slot in `demands`.
@@ -266,6 +299,25 @@ class _DemandWalk:
                 )
             self.slots.append(slots)
         self.counts = [0] * len(self.demands)
+
+    def _held(self, value: Value, loop: Loop[Block]) -> bool:
+        constraint = value.type
+        match constraint:
+            case RegisterClassResult(register_class=cls):
+                which: RegisterClass | Register = cls
+                registers: tuple[Register, ...] = cls.members
+            case FixedRegisterResult(register=register):
+                which = register
+                registers = (register,)
+            case _:
+                return True
+        index = constraint.subregister_index
+        key = (which, index, loop)
+        held = self.held.get(key)
+        if held is None:
+            avoid_units = self.ctx.loop_clobbers[loop] | self.ctx.unallocatable_units
+            held = self.held[key] = _held_across(registers, index, avoid_units)
+        return held
 
     def _role(self, value: Value, loop: Loop[Block]) -> int:
         roles = self.roles.setdefault(value, {})
@@ -302,6 +354,8 @@ class _DemandWalk:
         if not banks:
             return
         for depth, loop in enumerate(self.chain):
+            if not self._held(value, loop):
+                continue
             role = self._role(value, loop)
             slots = self.slots[depth]
             for bank in banks:

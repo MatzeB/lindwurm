@@ -1794,7 +1794,8 @@ values cross one of its calls than registers survive the loop's calls
 (`_make_call_room()`). `_prepare_call_demand()` records once, in one
 backward walk over the calling blocks in loops that hold no indirect branch,
 which values cross each call and how often it runs, for each pressure bank
-in which a register survives the loop's clobbers; for each enclosing loop,
+in which a register survives the loop's clobbers, in whole or in part (the
+low halves of AArch64's V8 to V15, which hold a value in D8 to D15); for each enclosing loop,
 those it defines count as a number, the live-ins it reads and its header's
 arguments by value, since only the entry knows which of them arrive in
 memory, each with the range of calls it crosses in its block. A value is

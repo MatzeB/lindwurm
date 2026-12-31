@@ -1568,9 +1568,12 @@ the entry weighs it against the surviving registers and turns out only
 as many unread live-ins as calls are short, each only if it pays for
 itself at those calls' frequency (`_make_call_room()`).
 
-AArch64 counts Q registers for the FP bank, so `_make_call_room()`
-conservatively reserves no room there. Measure S and D demand separately
-when floating-point selection is available.
+AArch64's FP bank lists Q registers, of which calls keep only the low
+halves of V8 to V15: a register counts as surviving where a part of it
+does, and holds across the calls a value whose own register fits in that
+part, a double in D8 but no vector in Q8. A vector crossing a call is
+therefore demand the surviving registers cannot meet; S and D demand are
+not told apart from Q demand yet.
 
 **Static weights.** In richards' `schedule`, a call on the tracing path,
 which never runs, gets half the loop's frequency from the static
