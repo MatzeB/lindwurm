@@ -46,6 +46,12 @@ pub fn optional_input_state(context: &Context, op: OperationId) -> Option<ValueI
     optional_state_operand(context, op).and_then(|o| context.operand(o).value)
 }
 
+/// Whether the operation reads a state. A call may read two, of memory and of the stack.
+pub fn reads_state(context: &Context, op: OperationId) -> bool {
+    let operands = context.operation(op).operands();
+    operands.iter().any(|&operand| is_state(context, operand))
+}
+
 /// The state result of an effectful operation.
 pub fn state_result(context: &Context, op: OperationId) -> ValueId {
     optional_state_result(context, op).expect("an operation with a state result")

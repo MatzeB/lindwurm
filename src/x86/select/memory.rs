@@ -781,7 +781,7 @@ impl Selector<'_> {
                         return false;
                     };
                     if self.cx.has_trait(reader, &Trait::Terminator)
-                        || crate::mir::state::optional_input_state(self.cx, reader).is_some()
+                        || crate::mir::state::reads_state(self.cx, reader)
                     {
                         return false;
                     }
