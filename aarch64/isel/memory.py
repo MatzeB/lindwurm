@@ -326,7 +326,7 @@ def _prefetch(ctx: Context, op: Operation, state: Value) -> Value:
     data = g.int_constant(cache)
     assert write is not None and level is not None and data is not None
     hint = (write << 4) | ((1 - data) << 3) | (2 * (3 - level) if level else 1)
-    name, inputs, fields = memory.address(pointer, PREFETCH, 8)
+    name, inputs, fields = memory.address(pointer, PREFETCH, 8, op.block)
     selected = new_mi_operation(
         name, ctx.block, name.properties_type(Rt=hint, **fields)
     )
@@ -510,7 +510,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
             offset=ref, align=alignment, volatile=access.volatile
         )
     else:
-        name, inputs, fields = memory.address(pointer, forms, bits // 8)
+        name, inputs, fields = memory.address(pointer, forms, bits // 8, op.block)
         props = name.properties_type(
             **fields, align=alignment, volatile=access.volatile
         )

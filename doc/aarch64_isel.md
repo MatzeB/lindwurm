@@ -583,6 +583,11 @@ displacement at the indexed address and add it to the original base.
 Use the generic GEP rewrite to expose byte offsets. A displacement is
 unsigned in units of the access size when it fits twelve bits, otherwise
 signed in bytes when it fits nine. Larger constants need a separate add.
+For a split access try adding its piece offset to the original constant
+within the same block. Keep the nearer displacement if the sum is out
+of reach, the intermediate feeds its base back on a loop edge, or an
+unaligned displacement would prevent pairing on a base with more than
+two users.
 A register index can be an X register or a sign or zero extended W
 register. Absorb multiplication by the access size into the scale bit.
 Base register 31 means SP, while an index or stored register 31 means zero.
