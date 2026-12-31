@@ -184,3 +184,18 @@ A broadcast on either factor of FMUL, FMLA or FMLS can instead select
 one lane of a D or Q register. Only that factor uses the source width.
 The accumulator, other factor and result keep the operation's width.
 A scalar broadcast uses lane zero of the register holding the scalar.
+
+## Wider vectors
+
+The fixed-vector legalizer splits a wide product, sum or fused operation
+on the same boundaries as its inputs. FP operations use Q pieces and a
+D tail for two floats. Pad incomplete pieces with undefined lanes in the
+register only. A fused operation keeps its product and addend signs and
+fast-math flags on each piece.
+
+After a split the contraction rules run again. An extra reader may use
+only one lane of a product, so the other pieces can now fuse. An ordered
+floating reduction expands before splitting. Start with the explicit
+initial value and accumulate in lane order, including across register
+boundaries. Only a reduction that allows reassociation can use the
+shared halving tree.

@@ -1,0 +1,110 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @llvm.vector.reduce.fadd.v4f64(double, <4 x double>)
+declare <8 x float> @llvm.fma.v8f32(<8 x float>, <8 x float>, <8 x float>)
+declare double @ordered(double, ptr)
+declare void @fused(ptr, ptr, ptr)
+declare float @partial(ptr, ptr, ptr)
+declare void @tail(ptr, ptr)
+}
+g = import generic
+func @ordered {
+  ^entry(%0:state, %initial:llvm<double>, %p:llvm<ptr>):
+    %v:llvm<<4 x double>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %s:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.fadd.v4f64", function_type=llvm<"double (double, <4 x double>)">] %initial, %v, %2
+    g.return
+    > ^exit %1, %s
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// ordered:
+// 	.cfi_startproc
+// 	ldp	d1, d2, [x0]
+// 	fadd	d0, d0, d1
+// 	fadd	d0, d0, d2
+// 	ldp	d1, d2, [x0, #16]
+// 	fadd	d0, d0, d1
+// 	fadd	d0, d0, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fused {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load %p, %0
+    %y:llvm<<8 x float>>, %2:state = g.load %q, %0
+    %z:llvm<<8 x float>>, %3:state = g.load %r, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:state = g.arbitrary_state
+    %neg:llvm<<8 x float>> = g.fneg %x
+    %sum:llvm<<8 x float>>, %6:state = g.builtin_call [callee_name="llvm.fma.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %neg, %y, %z, %5
+    %7:state = g.store %sum, %r, %4
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// fused:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x1]
+// 	ldp	q4, q5, [x2]
+// 	fmls	v4.4s, v0.4s, v2.4s
+// 	fmls	v5.4s, v1.4s, v3.4s
+// 	stp	q4, q5, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @partial {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<8 x float>>, %1:state = g.load %p, %0
+    %y:llvm<<8 x float>>, %2:state = g.load %q, %0
+    %z:llvm<<8 x float>>, %3:state = g.load %r, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %product:llvm<<8 x float>> = g.fmul [flags=("contract")] %x, %y
+    %sum:llvm<<8 x float>> = g.fadd [flags=("contract")] %product, %z
+    %5:state = g.store %sum, %r, %4
+    %6:llvm<i32> = g.iconst [5]
+    %extra:llvm<float> = g.extract_element %product, %6
+    g.return
+    > ^exit %5, %extra
+  ^exit(%7:state, %8:llvm<float>):
+}
+// ```output
+// partial:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x1]
+// 	ldp	q4, q5, [x2]
+// 	fmla	v4.4s, v0.4s, v2.4s
+// 	fmul	v1.4s, v1.4s, v3.4s
+// 	fadd	v5.4s, v1.4s, v5.4s
+// 	stp	q4, q5, [x2]
+// 	mov	s0, v1.s[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tail {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<3 x double>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x double>> = g.fneg %a
+    %2:state = g.store [align=1] %b, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// tail:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	fneg	v0.2d, v0.2d
+// 	ldr	d1, [x0, #16]
+// 	str	q0, [x1]
+// 	fmov	d0, d1
+// 	fneg	v0.2d, v0.2d
+// 	str	d0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// ```

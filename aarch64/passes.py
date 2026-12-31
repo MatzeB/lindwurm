@@ -46,6 +46,7 @@ from isel.runtime_calls import I128_DIVISION, lower_i128_division
 from isel.switch import SwitchLoweringPolicy
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
+from isel.vector_intrinsics import expand_float_reduction
 from isel.wide_integers import (
     WideIntegerPolicy,
     expand_i128_bit_intrinsic,
@@ -56,7 +57,7 @@ from isel.wide_integers import (
 )
 from llvm_ir.constants import Constant, GetElementPtrConstantExpr, PtrAddConstantExpr
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType
+from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float
 from llvm_transform.memset_pattern import expand_memset_pattern
 from mir.critical_edges import split_critical_edges, split_edges
 from mir.dead_code import remove_dead_code
@@ -316,6 +317,18 @@ def _expand(
     return True
 
 
+def _float_reduction(op: Operation) -> Value | None:
+    args = g.call_arguments(op)
+    typ = g.value_type(args[1]) if len(args) == 2 else None
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or typ.element_type not in (typ_float, typ_double)
+    ):
+        return None
+    return expand_float_reduction(op)
+
+
 def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
     """`__divti3` and its siblings, as llc calls them; the call is made
     after the boundaries were split, and splits its own."""
@@ -328,6 +341,10 @@ def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,
     *FLOAT_REWRITES,
+    RewriteRule(
+        partial(_expand, expand=_float_reduction),
+        callee_prefixes=("llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."),
+    ),
     RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),
     RewriteRule(
         partial(_expand, expand=expand_three_way_compare),

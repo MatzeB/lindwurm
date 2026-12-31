@@ -1,6 +1,6 @@
 """NEON choices for the shared fixed-vector legalizer.
 
-Integer pieces use one D or Q register. Padding belongs only to the
+Pieces use one D or Q register. Padding belongs only to the
 register representation. The memory and ABI boundaries keep their own
 widths. The caller checks the NEON feature and excludes scalable types
 before asking the shared pass to split a graph.
@@ -230,6 +230,11 @@ class NeonPolicy(VectorLegalizationPolicy):
             or (not typ.scalable and typ.element_type == IntegerType(1))
         ):
             return TypeAction.LEGAL
+        if not typ.scalable and (bits := float_lane(typ)):
+            width = typ.num_elements * bits
+            if width in (64, 128):
+                return TypeAction.LEGAL
+            return TypeAction.SPLIT if width % 128 == 0 else TypeAction.WIDEN
         lane = typ.element_type
         if (
             typ.scalable
@@ -247,12 +252,22 @@ class NeonPolicy(VectorLegalizationPolicy):
         if self.type_action(typ, layout) is TypeAction.LEGAL:
             return (typ,)
         lane = typ.element_type
-        assert isinstance(lane, IntegerType) and lane.bits in (8, 16, 32, 64)
-        lanes = 128 // lane.bits
+        bits = float_lane(typ)
+        if not bits:
+            assert isinstance(lane, IntegerType) and lane.bits in (8, 16, 32, 64)
+            bits = lane.bits
+        lanes = 128 // bits
         whole, rest = divmod(typ.num_elements, lanes)
         parts = (VectorType(lane, lanes),) * whole
         if rest:
-            parts += (VectorType(lane, lanes // 2 if rest <= lanes // 2 else lanes),)
+            parts += (
+                VectorType(
+                    lane,
+                    lanes // 2
+                    if lane is not typ_double and rest <= lanes // 2
+                    else lanes,
+                ),
+            )
         return parts
 
     def operation_action(
@@ -277,7 +292,10 @@ class NeonPolicy(VectorLegalizationPolicy):
             ):
                 return OperationAction.LEGAL
             return OperationAction.UNROLL
-        if operation.name in (I_ICmp, I_BuiltinCall):
+        if operation.name in FLOAT_VECTOR_OPS or operation.name in (
+            I_ICmp,
+            I_BuiltinCall,
+        ):
             return OperationAction.LEGAL
         if operation.name in VECTOR_TRANSFERS or operation.name in VECTOR_BINARY:
             return OperationAction.LEGAL

@@ -27,12 +27,14 @@ from isel.generic_ops import (
     LLVMValueType,
 )
 from isel.generic_print import type_text
+from isel.generic_rewrite import GenericRewriteContext
 from isel.legalize import (
     R_FORM_EXTENDING_LOAD,
     SCALAR_LEGALIZATION_RULES,
     ScalarLegalizationPolicy,
 )
 from isel.pool_entries import R_POOL_FLOAT_CONSTANTS
+from isel.rewrite import apply_rewrites, rewrites_of
 from isel.vector_legalize import legalize_vectors
 from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.attributes import Attribute
@@ -69,7 +71,12 @@ from .boundary import (
     is_float_part,
     returns_in_memory,
 )
-from .floats import R_FLOAT_UNDEFINED, R_STORE_FLOAT_BITS, float_immediate
+from .floats import (
+    FLOAT_REWRITES,
+    R_FLOAT_UNDEFINED,
+    R_STORE_FLOAT_BITS,
+    float_immediate,
+)
 from .lanes import shuffle_mask
 from .masks import mask_compare
 from .matchers import float_class, is_float_value
@@ -78,6 +85,7 @@ from .vector_legalize import (
     NEON,
     VECTOR_BINARY,
     VECTOR_TRANSFERS,
+    float_lane,
     short_bits,
     stage_cast,
 )
@@ -152,8 +160,11 @@ def _width(
     )
 
 
+_AFTER_SPLIT = rewrites_of(*FLOAT_REWRITES)
+
+
 def prepare_vectors(function: MIFunction) -> None:
-    """Keep store-only literals packed, then split or pad integer vectors.
+    """Keep store-only literals packed, then split or pad vectors.
 
     Only native compares with sign-extension readers can remain after
     mask lowering. Leave other masks for the normal unsupported-type check
@@ -164,6 +175,7 @@ def prepare_vectors(function: MIFunction) -> None:
     if not policy.neon or fast_tls(function):
         return
     split = False
+    split_float = False
     for block in function:
         for op in block:
             for result in op.results:
@@ -173,6 +185,9 @@ def prepare_vectors(function: MIFunction) -> None:
                 if not isinstance(typ, VectorType):
                     continue
                 if vector_width(result) or shuffle_mask(result):
+                    continue
+                if not typ.scalable and float_lane(typ):
+                    split = split_float = True
                     continue
                 if (
                     typ.scalable
@@ -197,6 +212,14 @@ def prepare_vectors(function: MIFunction) -> None:
             legalize_vectors(function, NEON)
         except ValueError as e:
             raise RefusedInputError(f"@{function.name}: {e}") from e
+        if split_float:
+            # A second reader of a wide product may need only one piece.
+            # Retry contraction on the pieces whose only reader is a sum.
+            apply_rewrites(
+                _AFTER_SPLIT,
+                GenericRewriteContext(function, function.data_layout),
+                fixpoint=True,
+            )
         # Splitting can create a shuffle mask and fold the shuffle
         # immediately. The shared pass cleans up the original constants
         # only. A dead mask need not fit in a NEON register.
