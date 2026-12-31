@@ -843,3 +843,14 @@ def test_odd_mask_not_packed_with_padding() -> None:
   %r = bitcast <3 x i1> %c to i3
   ret i3 %r
 }""")
+
+
+def test_half_vector_math_refused() -> None:
+    with pytest.raises(RefusedInputError, match=r"unsupported AArch64 .*<4 x half>"):
+        compile_leaf("""define void @rounded(ptr %p) {
+  %x = load <4 x half>, ptr %p
+  %v = call <4 x half> @llvm.floor.v4f16(<4 x half> %x)
+  store <4 x half> %v, ptr %p
+  ret void
+}
+declare <4 x half> @llvm.floor.v4f16(<4 x half>)""")

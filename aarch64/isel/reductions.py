@@ -1,4 +1,4 @@
-"""NEON horizontal integer operations with a scalar GPR result."""
+"""NEON horizontal operations with a scalar result."""
 
 from __future__ import annotations
 
@@ -9,7 +9,15 @@ from llvm_ir.types import IntegerType, VectorType
 
 from ..instruction_lists import LANE_FORMS, REDUCTIONS, VECTOR_ALU
 from .context import Context, _instruction
+from .vector_legalize import float_lane
 from .vectors import vector_width
+
+_FLOAT_REDUCTIONS = {
+    "fmin": "fminnm",
+    "fmax": "fmaxnm",
+    "fminimum": "fmin",
+    "fmaximum": "fmax",
+}
 
 
 def reduction(op: Operation) -> tuple[str, int, int] | None:
@@ -21,6 +29,15 @@ def reduction(op: Operation) -> tuple[str, int, int] | None:
         return None
     typ = g.value_type(args[0])
     assert isinstance(typ, VectorType)
+    if bits := float_lane(typ):
+        kind = name.split(".")[3]
+        if (
+            kind in _FLOAT_REDUCTIONS
+            and name == f"llvm.vector.reduce.{kind}.v{typ.num_elements}f{bits}"
+            and typ.num_elements in (2, 4)
+        ):
+            return _FLOAT_REDUCTIONS[kind], size, bits
+        return None
     if not isinstance(typ.element_type, IntegerType):
         return None
     bits = typ.element_type.bits
@@ -33,6 +50,8 @@ def reduction(op: Operation) -> tuple[str, int, int] | None:
 
 
 def horizontal(ctx: Context, source: Value, kind: str, size: int, bits: int) -> Value:
+    if kind.startswith("f"):
+        return _instruction(ctx, REDUCTIONS[kind, size, bits], source)
     if kind in ("or", "and", "xor"):
         # Fold the high half into the low half, down to a single lane.
         # The unused high lanes of the EXT may wrap around.

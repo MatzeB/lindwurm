@@ -79,6 +79,7 @@ from .floats import (
     R_FLOAT_UNDEFINED,
     R_STORE_FLOAT_BITS,
     float_immediate,
+    is_copysign,
 )
 from .lanes import shuffle_mask
 from .masks import mask_compare
@@ -298,6 +299,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                         or op.name in VECTOR_BINARY
                         or op.name in FLOAT_VECTOR_OPS
                         or vector_builtin(op) is not None
+                        or (op.name is I_BuiltinCall and is_copysign(op))
                         or funnel_width(op)
                         or (
                             op.name is I_SExt

@@ -298,3 +298,17 @@ other input is a constant with no NaNs. Reverse the true and false
 arms of an unordered comparison before lowering it if every use is
 a select condition. Other readers, including a bitcast of the mask,
 still need the original polarity.
+
+## Vector math
+
+Float and double lanes use the scalar choice of rounding mode for FRINT
+and the same distinction between FMINNM/FMAXNM and FMIN/FMAX for NaNs.
+For copysign, BIT or BIF selects the sign bit of each lane. Reductions of
+two lanes use the pairwise instruction and four floats use the horizontal
+one. Other widths combine the actual lanes with scalar min/max before
+padding can add a spurious extremum. Half vectors remain unsupported.
+
+Before vector legalization, the intrinsics stage expands vector math
+that requires a library call. Each lane goes through the same scalar
+intrinsic or frem rewrite as a scalar input, including argument splitting.
+The exponent of powi is shared, while ldexp takes one exponent per lane.

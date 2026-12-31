@@ -453,6 +453,9 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         suffix = {8: "b", 16: "h", 32: "s", 64: "d"}[bits]
         dst = _destination(op)[1:]
         src = f"v{_input(op, 0).asmname[1:]}.{size // bits}{suffix}"
+        if kind.startswith("f"):
+            form = "p" if size == 2 * bits else "v"
+            return f"{kind}{form}\t{suffix}{dst}, {src}"
         if size == 64 and bits == 32:
             other = _input(op, 1).asmname[1:]
             return f"{kind}p\tv{dst}.2s, {src}, v{other}.2s"

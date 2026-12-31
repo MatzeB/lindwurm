@@ -127,6 +127,11 @@ OPCODES = (
     *_HORIZONTAL,
     *(f"{op}Pv2i32" for op in ("ADD", "SMIN", "SMAX", "UMIN", "UMAX")),
     "ADDPv2i64p",
+    *(
+        f"{op}{form}"
+        for op in ("FMINNM", "FMAXNM", "FMIN", "FMAX")
+        for form in ("Pv2i32p", "Pv2i64p", "Vv4i32v")
+    ),
     "ADDPv16i8",
     "FMOVHr",
     "FMOVSr",
@@ -161,6 +166,17 @@ OPCODES = (
             "FNEG",
             "FABS",
             "FSQRT",
+            "FRINTM",
+            "FRINTP",
+            "FRINTZ",
+            "FRINTA",
+            "FRINTX",
+            "FRINTI",
+            "FRINTN",
+            "FMINNM",
+            "FMAXNM",
+            "FMIN",
+            "FMAX",
             "FMLA",
             "FMLS",
         )

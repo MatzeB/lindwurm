@@ -408,6 +408,34 @@ def vector_funnel(ctx: Context, op: Operation, bits: int) -> Value | Forward:
     return _instruction(ctx, VECTOR_ALU["orr", size, 8], upper, lower)
 
 
+# The stem and form of the instruction per intrinsic, and its operand count.
+FLOAT_INTRINSICS: dict[str, tuple[str, str, int]] = {
+    "fabs": ("FABS", "r", 1),
+    "sqrt": ("FSQRT", "r", 1),
+    **{
+        stem: (f"FRINT{mode}", "r", 1)
+        for stem, mode in (
+            ("floor", "M"),
+            ("ceil", "P"),
+            ("trunc", "Z"),
+            ("round", "A"),
+            ("rint", "X"),
+            ("nearbyint", "I"),
+            ("roundeven", "N"),
+        )
+    },
+    **{
+        stem: (op, "rr", 2)
+        for stem, op in (
+            ("minnum", "FMINNM"),
+            ("maxnum", "FMAXNM"),
+            ("minimum", "FMIN"),
+            ("maximum", "FMAX"),
+        )
+    },
+}
+
+
 def vector_builtin(op: Operation) -> MIOperationName | None:
     """A single instruction on native lanes."""
     if op.name is not I_BuiltinCall or not op.results:
@@ -420,9 +448,15 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
     assert isinstance(typ, VectorType)
     name = op.props(BuiltinCallProperties).callee_name
     if lane := float_lane(typ):
-        for intrinsic, mnemonic in (("fabs", "fabs"), ("sqrt", "fsqrt")):
-            if name == f"llvm.{intrinsic}.v{typ.num_elements}f{lane}":
-                return VECTOR_ALU.get((mnemonic, size, lane))
+        parts = name.split(".")
+        if (
+            len(parts) == 3
+            and parts[0] == "llvm"
+            and parts[2] == f"v{typ.num_elements}f{lane}"
+            and (form := FLOAT_INTRINSICS.get(parts[1]))
+            and len(g.call_arguments(op)) == form[2]
+        ):
+            return VECTOR_ALU.get((form[0].lower(), size, lane))
         return None
     if not isinstance(typ.element_type, IntegerType):
         return None

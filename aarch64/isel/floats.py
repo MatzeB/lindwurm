@@ -64,7 +64,7 @@ from isel.generic_ops import (
 from isel.generic_rewrite import GenericRewriteContext
 from isel.legalize import ScalarLegalizationContext
 from isel.rewrite import RewriteRule
-from llvm_ir.types import IntegerType, Type, typ_double, typ_float, typ_half
+from llvm_ir.types import IntegerType, Type, VectorType, typ_double, typ_float, typ_half
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mioperation import (
     MIOperationName,
@@ -105,7 +105,8 @@ from ..gen.instructions import (
 from ..operands import encode_fp_immediate
 from .context import Context, _compare_imm, _extend, _flags, _instruction, _materialize
 from .matchers import _bits, _width, data_bits, float_letter, is_float_value
-from .vectors import low_lane
+from .vector_legalize import float_lane
+from .vectors import FLOAT_INTRINSICS, low_lane, vector_width
 
 
 def float_immediate(typ: Type, bits: int) -> bool:
@@ -250,32 +251,6 @@ _FUSED: dict[tuple[bool, bool], str] = {
 }
 
 
-# The stem and form of the instruction per intrinsic, and its operand count.
-_INTRINSICS: dict[str, tuple[str, str, int]] = {
-    "fabs": ("FABS", "r", 1),
-    "sqrt": ("FSQRT", "r", 1),
-    **{
-        stem: (f"FRINT{mode}", "r", 1)
-        for stem, mode in (
-            ("floor", "M"),
-            ("ceil", "P"),
-            ("trunc", "Z"),
-            ("round", "A"),
-            ("rint", "X"),
-            ("nearbyint", "I"),
-            ("roundeven", "N"),
-        )
-    },
-    **{
-        stem: (op, "rr", 2)
-        for stem, op in (
-            ("minnum", "FMINNM"),
-            ("maxnum", "FMAXNM"),
-            ("minimum", "FMIN"),
-            ("maximum", "FMAX"),
-        )
-    },
-}
 _FLOAT_SUFFIXES = {"f16": typ_half, "f32": typ_float, "f64": typ_double}
 
 
@@ -317,29 +292,41 @@ def float_intrinsic(op: Operation) -> MIOperationName | None:
     if (
         len(parts) != 3
         or parts[0] != "llvm"
-        or parts[1] not in _INTRINSICS
+        or parts[1] not in FLOAT_INTRINSICS
         or parts[2] not in _FLOAT_SUFFIXES
         or props.bundles
-        or len(args) != _INTRINSICS[parts[1]][2]
+        or len(args) != FLOAT_INTRINSICS[parts[1]][2]
         or not all(map(is_float_value, args))
         or props.function_type.return_type is not _FLOAT_SUFFIXES[parts[2]]
     ):
         return None
-    stem, form, _ = _INTRINSICS[parts[1]]
+    stem, form, _ = FLOAT_INTRINSICS[parts[1]]
     return _named(stem, args[0], form)
 
 
 def is_copysign(op: Operation) -> bool:
-    """`llvm.copysign` of half, float or double."""
+    """Scalar and native vector forms of llvm.copysign."""
     name = op.props(BuiltinCallProperties).callee_name
     parts = name.split(".")
     args = g.call_arguments(op)
+    if (
+        parts[:2] != ["llvm", "copysign"]
+        or len(args) != 2
+        or g.call_properties(op).bundles
+    ):
+        return False
+    typ = g.value_type(args[0])
+    if isinstance(typ, VectorType):
+        return bool(
+            vector_width(op.results[0])
+            and (bits := float_lane(typ))
+            and name == f"llvm.copysign.v{typ.num_elements}f{bits}"
+            and g.value_type(args[1]) == typ
+            and g.call_properties(op).function_type.return_type == typ
+        )
     return (
         len(parts) == 3
-        and parts[:2] == ["llvm", "copysign"]
         and parts[2] in _FLOAT_SUFFIXES
-        and not g.call_properties(op).bundles
-        and len(args) == 2
         and all(g.value_type(arg) is _FLOAT_SUFFIXES[parts[2]] for arg in args)
     )
 
@@ -347,6 +334,8 @@ def is_copysign(op: Operation) -> bool:
 def _quad(ctx: Context, value: Value, bits: int) -> Value:
     """`value` in the low lane of a Q register: a copy only if allocation
     separates them; a half through its S view."""
+    if bits == 128:
+        return value
     if bits == 16:
         value = _instruction(ctx, I_FMOVHr, value)
         typ = value.type
@@ -364,7 +353,9 @@ def float_copysign(ctx: Context, op: Operation) -> Value:
     MOVI negated as doubles for double, in Q registers; or BIT, the
     reverse, into the register of the sign."""
     magnitude, sign = g.call_arguments(op)
-    bits = data_bits(magnitude)
+    typ = g.value_type(magnitude)
+    bits = float_lane(typ) if isinstance(typ, VectorType) else data_bits(magnitude)
+    size = vector_width(magnitude) or bits
     if bits == 64:
         ones = _instruction(ctx, I_MOVIv2d_ns, imm8=255)
         mask = _instruction(ctx, I_FNEGv2f64, ones)
@@ -378,14 +369,16 @@ def float_copysign(ctx: Context, op: Operation) -> Value:
         len(magnitude.uses) > 1 or g.float_constant_bits(magnitude) is not None
     ):
         whole = _instruction(
-            ctx, I_BITv16i8, _quad(ctx, sign, bits), _quad(ctx, magnitude, bits), mask
+            ctx, I_BITv16i8, _quad(ctx, sign, size), _quad(ctx, magnitude, size), mask
         )
     else:
         whole = _instruction(
-            ctx, I_BIFv16i8, _quad(ctx, magnitude, bits), _quad(ctx, sign, bits), mask
+            ctx, I_BIFv16i8, _quad(ctx, magnitude, size), _quad(ctx, sign, size), mask
         )
-    if bits != 16:
-        return low_lane(ctx, whole, 128, bits, extract=True)
+    if size == 128:
+        return whole
+    if size != 16:
+        return low_lane(ctx, whole, 128, size, extract=True)
     single = low_lane(ctx, whole, 128, 32, extract=True)
     result = _instruction(ctx, I_FMOVHr, single)
     read = RegisterClassOperand(r.CLS_FPR32)

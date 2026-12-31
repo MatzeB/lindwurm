@@ -18,6 +18,7 @@ from isel.calls import callee_name
 from isel.cse import cse_constants
 from isel.divisibility import R_DIVISIBILITY_TEST
 from isel.expand import (
+    FLOAT_MINMAX_OPERATIONS,
     build_constant_operation,
     expand_constant_expression,
     expand_funnel_shift,
@@ -27,7 +28,13 @@ from isel.expand import (
     expand_shift_saturating,
     expand_three_way_compare,
 )
-from isel.generic_build import build_constant, build_iconst, build_value, function_of
+from isel.generic_build import (
+    build_constant,
+    build_iconst,
+    build_poison,
+    build_value,
+    function_of,
+)
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BinOpProperties, CastProperties
 from isel.generic_rewrite import (
@@ -40,6 +47,7 @@ from isel.generic_rewrite import (
 from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
+from isel.math_intrinsics import build_math_call
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION
 from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.phases import GenericPhase
@@ -110,6 +118,8 @@ from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .isel.matchers import native_funnel
 from .isel.memory_calls import lower_aarch64_memory_calls
 from .isel.overflow import OVERFLOW_REWRITES
+from .isel.reductions import reduction
+from .isel.vectors import FLOAT_INTRINSICS
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .pairs import neighbour_key, pair_aarch64_accesses, place_aarch64_updates
@@ -335,6 +345,97 @@ def _expand(
     return True
 
 
+def _math_lane(op: Operation, arg: Value, index: Value) -> Value:
+    typ = g.value_type(arg)
+    if not isinstance(typ, VectorType):
+        return arg  # The exponent of powi is shared by all lanes.
+    return build_value(
+        op.block,
+        ops.I_ExtractElement,
+        typ.element_type,
+        (arg, index),
+        MIOperationProperties(),
+    )
+
+
+def _vector_math(ctx: GenericRewriteContext, op: Operation) -> bool:
+    """Expose scalar library operations while the ordinary call rewrites
+    can still split their boundaries. Native operations stay packed."""
+    typ = g.value_type(op.results[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or typ.element_type not in (typ_float, typ_double)
+    ):
+        return False
+    element = typ.element_type
+    if op.name is ops.I_FRem:
+        args = tuple(g.data_inputs(op))
+        name = None
+    else:
+        if g.call_properties(op).bundles:
+            return False
+        args = tuple(g.call_arguments(op))
+        stem = op.props(ops.BuiltinCallProperties).callee_name.split(".")[1]
+        suffix = "f32" if element is typ_float else "f64"
+        name = f"llvm.{stem}.{suffix}"
+        if stem in ("powi", "ldexp"):
+            # Only the i32 exponent has a scalar runtime rule.
+            exponent = g.value_type(args[1])
+            if isinstance(exponent, VectorType):
+                exponent = exponent.element_type
+            if exponent != IntegerType(32):
+                return False
+            name += ".i32"
+    result = build_poison(ctx.function, typ)
+    for number in range(typ.num_elements):
+        index = build_iconst(ctx.function, IntegerType(64), number)
+        inputs = tuple(_math_lane(op, arg, index) for arg in args)
+        lane = (
+            build_math_call(op.block, name, element, inputs)
+            if name
+            else build_value(
+                op.block,
+                ops.I_FRem,
+                element,
+                inputs,
+                dataclasses.replace(op.props(BinOpProperties)),
+            )
+        )
+        result = build_value(
+            op.block,
+            ops.I_InsertElement,
+            typ,
+            (result, lane, index),
+            MIOperationProperties(),
+        )
+    replace_pure(op, result)
+    return True
+
+
+def _extremum(op: Operation) -> Value | None:
+    """Reduce real lanes only, even for an odd number of elements."""
+    if reduction(op) is not None:
+        return None
+    (vector,) = g.call_arguments(op)
+    typ = g.value_type(vector)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or typ.element_type not in (typ_float, typ_double)
+    ):
+        return None
+    fn = function_of(op)
+    kind = op.props(ops.BuiltinCallProperties).callee_name.split(".")[3]
+    suffix = "f32" if typ.element_type is typ_float else "f64"
+    name = f"llvm.{FLOAT_MINMAX_OPERATIONS[kind]}.{suffix}"
+    result = _math_lane(op, vector, build_iconst(fn, IntegerType(64), 0))
+    for number in range(1, typ.num_elements):
+        lane = _math_lane(op, vector, build_iconst(fn, IntegerType(64), number))
+        result = build_math_call(op.block, name, typ.element_type, (result, lane))
+    return result
+
+
 def _float_reduction(op: Operation) -> Value | None:
     args = g.call_arguments(op)
     typ = g.value_type(args[1]) if len(args) == 2 else None
@@ -362,6 +463,9 @@ def _libm_call(_ctx: GenericRewriteContext, op: Operation) -> bool:
     float_intrinsic() selects the others (`fma` and the roundings)."""
     if g.value_type(op.results[0]) is typ_half:
         return _half_call(_ctx, op)
+    if isinstance(g.value_type(op.results[0]), VectorType):
+        stem = op.props(ops.BuiltinCallProperties).callee_name.split(".")[1]
+        return stem not in FLOAT_INTRINSICS and _vector_math(_ctx, op)
     found = libm_intrinsic(op)
     if found is None or float_intrinsic(op) is not None or found[0] == "fma":
         return False
@@ -485,6 +589,18 @@ _INTRINSICS = rewrites_of(
     ),
     RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),
     RewriteRule(_i128_conversion, operations=I128_CONVERSIONS),
+    RewriteRule(_vector_math, operations=(ops.I_FRem,)),
+    RewriteRule(
+        _vector_math,
+        callee_prefixes=tuple(f"llvm.{name}.v" for name in ("ldexp", "powi")),
+    ),
+    RewriteRule(
+        partial(_expand, expand=_extremum),
+        callee_prefixes=tuple(
+            f"llvm.vector.reduce.{kind}."
+            for kind in ("fmin", "fmax", "fminimum", "fmaximum")
+        ),
+    ),
     RewriteRule(_frem, operations=(ops.I_FRem,)),
     RewriteRule(
         _libm_call,
