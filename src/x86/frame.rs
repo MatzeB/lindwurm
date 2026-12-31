@@ -383,11 +383,14 @@ fn unsaved_returns(
 
 use crate::regalloc::frame_layout::{Unit, align_up, by_density, take_hole};
 
-pub(crate) fn reference_kind(cx: &Context, reference: &StackReference) -> Reference {
-    let opcode = opcode_of(cx, reference.operation).expect("an x86 instruction");
+pub(crate) fn reference_kind(
+    cx: &Context,
+    operation: OperationId,
+    properties: &crate::x86::operands::AddressProps,
+) -> Reference {
+    let opcode = opcode_of(cx, operation).expect("an x86 instruction");
     match opcode {
         LIFETIME_START | LIFETIME_END => {
-            let properties = &reference.properties;
             let address = properties.address.as_ref().expect("a stack address");
             if address.offset != 0
                 || properties.base != -1
@@ -436,7 +439,7 @@ fn lifetime_events(
         if !events.contains_key(&slot) {
             continue;
         }
-        let event = match reference_kind(cx, reference) {
+        let event = match reference_kind(cx, reference.operation, &reference.properties) {
             Reference::Access => LifetimeEvent::Access,
             Reference::Start => LifetimeEvent::Start,
             Reference::End => LifetimeEvent::End,

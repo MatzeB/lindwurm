@@ -312,7 +312,7 @@ impl Numbering<'_> {
 }
 
 /// How many register units `value`'s registers have, 0 for none.
-pub(super) fn register_units_of(cx: &Context, value: ValueId) -> usize {
+fn register_units_of(cx: &Context, value: ValueId) -> usize {
     match &cx.value(value).ty {
         Type::Register(fixed) => fixed.register.units().iter_units().count(),
         Type::Class(constraint) => constraint
@@ -437,6 +437,15 @@ impl Numbering<'_> {
 
 type Events = HashMap<BlockId, Vec<(OperationId, Transfer)>>;
 
+/// Classification already computed for the filled-store walk. The
+/// dead-store walk consumes it after redundant stores have gone.
+pub(crate) struct SlotTransfer {
+    pub slot: SlotId,
+    pub bits: Option<u32>,
+    pub units: usize,
+    pub writes: bool,
+}
+
 /// The transfers of each block, and the slots a store may be removed from: those stored to more
 /// than once, by transfers of one width, of values in registers of one size. A slot holding a
 /// 128-bit value and a 256-bit one is left alone: a copy of the first need not copy all that a
@@ -445,6 +454,7 @@ fn candidates(
     cx: &Context,
     function: &MIFunction,
     classify: &dyn Fn(&Context, OperationId) -> Option<Transfer>,
+    observe: &mut impl FnMut(&Context, OperationId, Option<SlotTransfer>),
 ) -> (Events, HashSet<SlotId>) {
     let mut events: Events = HashMap::default();
     let mut stores: HashMap<SlotId, usize> = HashMap::default();
@@ -454,6 +464,7 @@ fn candidates(
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
             let Some(transfer) = classify(cx, operation) else {
+                observe(cx, operation, None);
                 continue;
             };
             // An immediate is in no register.
@@ -482,7 +493,18 @@ fn candidates(
             if *widths.entry(slot).or_insert(bits) != bits {
                 mixed.insert(slot);
             }
-            if let Some(size) = value.map(|value| register_units_of(cx, value))
+            let units = value.map(|value| register_units_of(cx, value));
+            observe(
+                cx,
+                operation,
+                Some(SlotTransfer {
+                    slot,
+                    bits,
+                    units: units.unwrap_or(0),
+                    writes: !matches!(transfer, Transfer::SlotLoad { .. }),
+                }),
+            );
+            if let Some(size) = units
                 && *sizes.entry(slot).or_insert(size) != size
             {
                 mixed.insert(slot);
@@ -681,12 +703,13 @@ fn slot_sources(
 /// `classify` recognizes the allocator's transfers and takes only stores into and loads from its
 /// own slots for slot transfers. Call it once the function's stores and edge transfers are
 /// complete.
-pub fn remove_filled_stores(
+pub(crate) fn remove_filled_stores(
     cx: &mut Context,
     function: &MIFunction,
     classify: &dyn Fn(&Context, OperationId) -> Option<Transfer>,
+    observe: &mut impl FnMut(&Context, OperationId, Option<SlotTransfer>),
 ) -> usize {
-    let (mut events, candidates) = candidates(cx, function, classify);
+    let (mut events, candidates) = candidates(cx, function, classify, observe);
     if candidates.is_empty() {
         return 0;
     }
@@ -872,7 +895,7 @@ func @f scheduled registers_assigned {{
             .map(|(index, slot)| (slot.name.clone(), SlotId(index)))
             .collect();
         let classify = |cx: &Context, operation| classify_transfer(cx, operation, &slots);
-        let count = remove_filled_stores(cx, function, &classify);
+        let count = remove_filled_stores(cx, function, &classify, &mut |_, _, _| {});
         let mut stores = Vec::new();
         for &block in function.blocks(cx) {
             for &operation in cx.block(block).operations() {

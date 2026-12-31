@@ -72,11 +72,46 @@ fn addresses_of(
     operation: OperationId,
 ) -> Result<Vec<StackReference>, String> {
     let mut result = Vec::new();
-    let Some(opcode) = opcode_of(cx, operation) else {
-        return Ok(result);
-    };
+    let mut missing = None;
+    visit_stack_addresses(cx, operation, |name, field, asm_index, address| {
+        if let Some(&slot) = slots.get(name.as_bytes()) {
+            result.push(StackReference {
+                operation,
+                field,
+                asm_index,
+                properties: address.clone(),
+                slot,
+            });
+        } else if missing.is_none() {
+            missing = Some(format!(
+                "{} refers to the unknown slot {}",
+                opcode_of(cx, operation).unwrap().name(),
+                name.escaped()
+            ));
+        }
+    });
+    missing.map_or(Ok(result), Err)
+}
+
+/// Borrow the operands in description order. The allocator needs just
+/// their names and reference kinds, frame layout also keeps the addresses.
+pub(crate) fn visit_stack_addresses(
+    cx: &Context,
+    operation: OperationId,
+    mut visit: impl FnMut(&crate::bytes::ByteString, &'static str, usize, &AddressProps),
+) {
     let Some(properties) = cx.properties::<OperationProperties>(operation) else {
-        return Ok(result);
+        return;
+    };
+    if !properties
+        .fields()
+        .iter()
+        .any(|v| matches!(v, PropValue::Mem(_) | PropValue::Asm(_)))
+    {
+        return;
+    }
+    let Some(opcode) = opcode_of(cx, operation) else {
+        return;
     };
     if matches!(
         opcode,
@@ -103,23 +138,10 @@ fn addresses_of(
                 {
                     continue;
                 }
-                let Some(&slot) = slots.get(name.as_bytes()) else {
-                    return Err(format!(
-                        "{} refers to the unknown slot {}",
-                        opcode.name(),
-                        name.escaped()
-                    ));
-                };
-                result.push(StackReference {
-                    operation,
-                    field: "asm",
-                    asm_index: i,
-                    properties: (**address).clone(),
-                    slot,
-                });
+                visit(name, "asm", i, address);
             }
         }
-        return Ok(result);
+        return;
     }
     let layout = opcode.info().properties();
     for spec in opcode.info().operands() {
@@ -141,22 +163,8 @@ fn addresses_of(
         let AddressTarget::FrameSlot(slot) = &constant.target else {
             continue;
         };
-        let Some(&slot) = slots.get(slot.as_bytes()) else {
-            return Err(format!(
-                "{} refers to the unknown slot {}",
-                opcode.name(),
-                slot.escaped()
-            ));
-        };
-        result.push(StackReference {
-            operation,
-            asm_index: usize::MAX,
-            field: name,
-            properties: address.clone(),
-            slot,
-        });
+        visit(slot, name, usize::MAX, address);
     }
-    Ok(result)
 }
 
 /// Do not allocate storage for objects referenced only by markers.

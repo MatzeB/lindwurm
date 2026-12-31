@@ -1,17 +1,19 @@
 //! Backward liveness of private spill slots, after edge transfers and before reload folding.
 //! Every unclassified access reads, including trap metadata. All CFG edges participate.
 
-use super::filled_stores::{Transfer, register_units_of};
+use super::filled_stores::SlotTransfer;
 use super::frame_layout::Reference;
 use crate::graph::dfs::postorder;
 use crate::ir::{BlockId, IdMap, OperationId};
 use crate::mir::{Context, MIFunction, Type};
-use crate::x86::access::{block_of, operand_value, value_of_operand};
+use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::regalloc::hooks::SlotId;
 
 #[derive(Default)]
 struct Slot {
-    eligible: bool,
+    excluded: bool,
+    pending: Option<BlockId>,
+    needs_flow: bool,
     shape: Option<(Option<u32>, usize)>,
     bit: Option<usize>,
 }
@@ -34,81 +36,81 @@ impl Event {
     }
 }
 
-/// Return the number of stores removed. Only a classified full store to
-/// the referenced slot kills its previous contents.
+pub(super) enum Access {
+    Transfer(SlotTransfer),
+    Other(SlotId, Reference),
+}
+
+/// Keep the original order, but consult shapes only for operations that
+/// survived filled-store removal. Constants agree with any register size.
 pub(super) fn remove_dead_slot_stores(
     cx: &mut Context,
     function: &MIFunction,
-    slots: impl Iterator<Item = SlotId>,
-    classify: &impl Fn(&Context, OperationId) -> Option<Transfer>,
-    references: Vec<(OperationId, SlotId, Reference)>,
+    references: Vec<(OperationId, Access)>,
 ) -> usize {
     let mut info: Vec<_> = (0..function.stack_objects.len())
         .map(|_| Slot::default())
         .collect();
-    for slot in slots {
-        info[slot.0].eligible = true;
-    }
     let mut accesses = Vec::new();
-    for (op, id, kind) in references {
-        let slot = &mut info[id.0];
-        if !slot.eligible {
-            continue;
-        }
-        if kind != Reference::Access {
-            slot.eligible = false;
-            continue;
-        }
-        let (writes, bits, units) = match classify(cx, op) {
-            Some(Transfer::SlotConstant { slot, bits, .. }) if slot == id => (true, bits, 0),
-            Some(Transfer::SlotStore {
-                slot,
+    for (op, access) in references {
+        let (id, writes) = match access {
+            Access::Transfer(SlotTransfer {
+                slot: id,
                 bits,
-                operand,
-            }) if slot == id => (
-                true,
-                bits,
-                register_units_of(cx, operand_value(cx, op, operand)),
-            ),
-            Some(Transfer::SlotLoad { slot, bits, result }) if slot == id => (
-                false,
-                bits,
-                register_units_of(cx, cx.operation(op).results()[result]),
-            ),
-            _ => {
-                accesses.push((op, id, false));
+                units,
+                writes,
+            }) => {
+                if writes && !cx.operation_exists(op) {
+                    continue;
+                }
+                let slot = &mut info[id.0];
+                let (width, known) = *slot.shape.get_or_insert((bits, units));
+                if width != bits || (known != 0 && units != 0 && known != units) {
+                    slot.excluded = true;
+                }
+                (id, writes)
+            }
+            Access::Other(id, Reference::Access) => (id, false),
+            Access::Other(id, _) => {
+                info[id.0].excluded = true;
                 continue;
             }
         };
-        accesses.push((op, id, writes));
-        // Keep the first shape. Constants have no register and match any size.
-        let (width, known) = *slot.shape.get_or_insert((bits, units));
-        if width != bits || (known != 0 && units != 0 && known != units) {
-            slot.eligible = false;
+        let slot = &mut info[id.0];
+        let block = block_of(cx, op);
+        // A read in the same block before the next store proves the
+        // pending store live. Never discharge a store across a block edge.
+        if let Some(previous) = slot.pending {
+            slot.needs_flow |= writes || previous != block;
         }
+        slot.pending = writes.then_some(block);
+        accesses.push((op, block, id, writes));
+    }
+    if !info
+        .iter()
+        .any(|s| !s.excluded && (s.needs_flow || s.pending.is_some()))
+    {
+        return 0;
     }
     let mut events: IdMap<BlockId, Vec<Event>> = IdMap::default();
     let mut count = 0;
-    let mut stores = false;
-    for (operation, id, writes) in accesses {
+
+    for (operation, block, id, writes) in accesses {
         let slot = &mut info[id.0];
-        if !slot.eligible {
+        if slot.excluded || (!slot.needs_flow && slot.pending.is_none()) {
             continue;
         }
         let bit = *slot.bit.get_or_insert_with(|| {
             count += 1usize;
             count - 1
         });
-        events.get_or_default(block_of(cx, operation)).push(Event {
+        events.get_or_default(block).push(Event {
             operation,
             bit,
             writes,
         });
-        stores |= writes;
     }
-    if !stores {
-        return 0;
-    }
+
     let order = postorder([function.entry(cx).expect("entry")], |b| {
         cx.successors_iter(b)
     });
@@ -119,7 +121,7 @@ pub(super) fn remove_dead_slot_stores(
         .map(|(i, &b)| (b, i * words))
         .collect();
     let mut live_in = vec![0u64; words * order.len()];
-    let mut live = vec![0u64; words];
+    let mut live: smallvec::SmallVec<[u64; 1]> = smallvec::smallvec![0u64; words];
     let live_out = |cx: &Context, b, live: &mut [u64], live_in: &[u64]| {
         live.fill(0);
         for succ in cx.successors_iter(b) {
