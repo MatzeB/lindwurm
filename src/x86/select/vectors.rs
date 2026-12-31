@@ -3620,45 +3620,13 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
-    /// Intern `size` bits in the constant pool, aligned to their size; the symbol.
-    pub(super) fn vector_pool_entry_public(
+    pub(super) fn vector_pool_entry(
         &mut self,
-        low: u128,
-        high: u128,
+        words: &[u128],
         size: u32,
     ) -> crate::bytes::ByteString {
-        self.vector_pool_entry(&[low, high], size)
-    }
-
-    /// Intern `size` bits (128, 256 or 512) in the MIR pool, aligned to their size: 16 bytes for
-    /// SSE loads, 32 and 64 for whole cache lines of YMM and ZMM ones.
-    fn vector_pool_entry(&mut self, words: &[u128], size: u32) -> crate::bytes::ByteString {
-        let words = &words[..size as usize / 128];
-        let hex: String = words.iter().rev().map(|w| format!("{w:032x}")).collect();
-        let data = self.data;
-        let name = crate::x86::legalize::pool_entry_name(
-            &self.source.name,
-            &format!("v{size}.{hex}"),
-            |name| data.is_some_and(|d| d.named_global(name).is_some()),
-        );
-        // The pool is LLVM IR, which spells the name as the printer does.
-        let spelled = crate::mir_print::format_name(&name);
-        let prefix = format!("@{spelled} =");
-        let known = self.pool_entries.iter().any(|l| l.starts_with(&prefix))
-            || self
-                .source
-                .constant_pool
-                .as_deref()
-                .is_some_and(|p| p.lines().any(|l| l.trim_start().starts_with(&prefix)));
-        if !known {
-            let words: Vec<u64> = words
-                .iter()
-                .flat_map(|half| [*half as u64, (*half >> 64) as u64])
-                .collect();
-            self.pool_entries
-                .push(crate::x86::legalize::vector_pool_line(&spelled, &words));
-        }
-        name
+        crate::isel::pool_entries::PoolEntries::Pending(self.source, &mut self.pool_entries)
+            .vector_pool_entry(self.data, words, size)
     }
 
     /// Opaque vector constants: zero and undefined lanes, and written-out integer lanes.

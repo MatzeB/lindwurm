@@ -3,13 +3,13 @@
 use crate::bytes::ByteString;
 use crate::hash::HashMap;
 use crate::ir::OperationId;
+use crate::isel::pool_entries::PoolEntries;
 use crate::llvm_ir;
 use crate::mir::{Context, MIFunction, OperationProperties};
 use crate::regalloc::support::{assigned_register, retarget_opcode};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
 use crate::x86::instructions::*;
-use crate::x86::legalize::{float_pool_line, pool_entry_name, vector_pool_line};
 use crate::x86::operands::{AddressTarget, PropValue, Relocation};
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::Register;
@@ -137,39 +137,6 @@ fn wide_broadcast(
         .then_some(evex)
 }
 
-/// Intern `bits` in the pool of `function`, as a `float`, a `double` or two i64; the symbol.
-fn pool_entry(
-    function: &mut MIFunction,
-    data: Option<&llvm_ir::Module>,
-    width: u32,
-    bits: u128,
-) -> ByteString {
-    let kind = if width == 128 { 'v' } else { 'f' };
-    let name = pool_entry_name(
-        &function.name,
-        &format!("{kind}{width}.{bits:0w$x}", w = (width / 4) as usize),
-        |name| data.is_some_and(|data| data.named_global(name).is_some()),
-    );
-    // The pool is LLVM IR, which spells the name as the printer does.
-    let spelled = crate::mir_print::format_name(&name);
-    let prefix = format!("@{spelled} =");
-    let pool = function.constant_pool.get_or_insert_with(String::new);
-    if !pool
-        .lines()
-        .any(|line| line.trim_start().starts_with(&prefix))
-    {
-        if !pool.is_empty() {
-            pool.push('\n');
-        }
-        pool.push_str(&if width == 128 {
-            vector_pool_line(&spelled, &[bits as u64, (bits >> 64) as u64])
-        } else {
-            float_pool_line(&spelled, width, bits)
-        });
-    }
-    name
-}
-
 fn broadcast(
     cx: &mut Context,
     function: &mut MIFunction,
@@ -242,7 +209,12 @@ fn broadcast(
             opcode
         }
     };
-    let name = pool_entry(function, data, period, bits);
+    let pool = PoolEntries::Direct(function);
+    let name = if period == 128 {
+        pool.vector_pool_entry(data, &[bits], period)
+    } else {
+        pool.float_pool_entry(data, period, bits)
+    };
     source.address.as_mut().expect("the pool's address").target = AddressTarget::Symbol(name);
     retarget_opcode(cx, operation, opcode);
     let position = opcode

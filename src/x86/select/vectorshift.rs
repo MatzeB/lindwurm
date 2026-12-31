@@ -648,7 +648,7 @@ impl Selector<'_> {
             let size = if self.ymm { 256 } else { 128 };
             let unit = u64::from_le_bytes([1, 2, 4, 8, 16, 32, 64, 128]);
             let low = u128::from(unit) | u128::from(unit) << 64;
-            let name = self.vector_pool_entry_public(low, low, size);
+            let name = self.vector_pool_entry(&[low, low], size);
             let mut opcode = GF2P8AFFINEQBrmi;
             if self.ymm
                 || self

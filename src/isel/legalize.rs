@@ -38,6 +38,10 @@ pub trait ScalarLegalizationPolicy: Sync {
         true
     }
 
+    /// Whether the target can select the float constant directly.
+    fn float_immediate(&self, _ty: &LlvmType, _bits: u128) -> bool {
+        false
+    }
     /// Whether the extending load of `memory_bits` to `bits` by `kind` is formed.
     fn extending_load_form(&self, _kind: ExtensionKind, _memory_bits: u32, _bits: u32) -> bool {
         false

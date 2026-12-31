@@ -703,33 +703,6 @@ fn exact_narrowing(bits: u128, width: u32, fraction: u32) -> Option<u128> {
 }
 
 impl Selector<'_> {
-    /// `float_pool_entry` of the legalization: the exact `width` bits in the MIR pool.
-    fn float_pool_entry(&mut self, width: u32, bits: u128) -> crate::bytes::ByteString {
-        let data = self.data;
-        let name = crate::x86::legalize::pool_entry_name(
-            &self.source.name,
-            &format!("f{width}.{bits:0w$x}", w = (width / 4) as usize),
-            |name| data.is_some_and(|d| d.named_global(name).is_some()),
-        );
-        // The pool is LLVM IR, which spells the name as the printer does.
-        let spelled = crate::mir_print::format_name(&name);
-        let prefix = format!("@{spelled} =");
-        let known = self
-            .pool_entries
-            .iter()
-            .any(|l| l.trim_start().starts_with(&prefix))
-            || self
-                .source
-                .constant_pool
-                .as_deref()
-                .is_some_and(|p| p.lines().any(|l| l.trim_start().starts_with(&prefix)));
-        if !known {
-            self.pool_entries
-                .push(crate::x86::legalize::float_pool_line(&spelled, width, bits));
-        }
-        name
-    }
-
     /// How a reader loads the constant `bits` (Python `_constant_input`).
     fn constant_input(&mut self, bits: u128) -> DirectInput {
         use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
@@ -757,13 +730,19 @@ impl Selector<'_> {
         if (0 < exponent && exponent < 0x7FFF && bits & (1 << 63) != 0) || bits == 1 << 79 {
             for (width, fraction, narrower) in [(32, 23, 's'), (64, 52, 'l')] {
                 if let Some(narrow) = exact_narrowing(bits, width, fraction) {
-                    entry = Some(self.float_pool_entry(width, narrow));
+                    entry = Some(
+                        crate::isel::pool_entries::PoolEntries::Pending(
+                            self.source,
+                            &mut self.pool_entries,
+                        )
+                        .float_pool_entry(self.data, width, narrow),
+                    );
                     suffix = narrower;
                     break;
                 }
             }
         }
-        let entry = entry.unwrap_or_else(|| self.vector_pool_entry_public(bits, 0, 128));
+        let entry = entry.unwrap_or_else(|| self.vector_pool_entry(&[bits], 128));
         DirectInput {
             state,
             suffix,

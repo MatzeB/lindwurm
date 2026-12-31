@@ -51,6 +51,7 @@ pub mod partial_libcalls;
 pub mod permuted_reductions;
 pub mod phases;
 pub mod pointer_classes;
+pub mod pool_entries;
 pub mod pseudo_probes;
 pub mod quad;
 pub mod recurrences;
