@@ -5,6 +5,57 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Dead spill stores before reload folding
+
+From d3c9233cb to 809ad8112, all 14,476 files ran in each mode.
+Every changed file passed `--check-regalloc` with identical assembly.
+All 1,638 changed function instances matched Python with the same
+function filters. The 12 work-mode refusals stayed unchanged.
+
+| Mode | Files changed | Functions | Stores removed in MIR¹ | Instructions | Register copies | Stack reads | Stack writes | Function bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Haswell tuned for znver4 | 449 | 557 | 1,040 | −1,039 | +50 | 0 | −882 | −4,900 |
+| Default | 442 | 542 | 1,009 | −1,021 | +47 | 0 | −858 | −4,765 |
+| Static | 443 | 539 | 1,023 | −1,051 | +33 | 0 | −876 | −5,213 |
+
+¹ Removal counts cover changed files. The remaining columns give final
+assembly deltas, including later folding and layout. Reads and writes
+count explicit stack references via RSP and the frame pointer. Function
+sizes come from assembled symbol ranges.
+
+On all changed files the shared walk in 809ad8112 produced the output
+of 356305aac, cutting the nine-file dist instruction increase from
+0.263% to 0.072% relative to the same baseline. It reuses transfer
+classification, borrows symbolic addresses, ignores erased stores and
+omits slots whose stores all have a following read in the same block
+before any overwrite. The largest individual increase was 0.096%.
+
+A deleted store can leave a short edge block whose copies are moved
+before a branch. In `recog_16`, deleting two stores adds four copies.
+In plain `df_analyse_1`, seven stores disappear but the measured input
+never reaches them. Copies that formerly ran only on those edges now
+execute 15,320 additional times. These are dynamic counts for
+train.integrate with `-fssa-ccp`, which calls the function 13 times.
+
+| Build | Instructions | Copies | Stack reads | Stack writes |
+|---|---:|---:|---:|---:|
+| Before 827fcc289 | 238,085,764 | 2,548,608 | 430,514 | 109,213 |
+| 326332869 | 237,916,580 | 2,291,775 | 485,708 | 210,518 |
+| 809ad8112 | 237,931,900 | 2,307,095 | 485,708 | 210,518 |
+
+The profiled version (e5bfec43) executes 104,176 writes in all three
+builds. On train.integrate without the extra flag, `sched_analyze_insn`
+(8c64ac89) executes 57,663, 57,663 and 31,068 stack writes respectively.
+
+Generated C++ with calls, exceptions, returns-twice, asm goto and
+noreturn paths matched llc 23 before and after on 240,000 runs.
+The pass removed 707 stores. Counters at 307 individually identified
+old sites confirmed that each executed. Inspecting six callee-saved
+registers in 6,199 frames found no unwind errors. Omitting reads
+by keeping traps made the allocation checker reject the trap test.
+The debug example with a removed store matched Python. Neither
+compiler emitted a location for a local spill slot.
+
 ## Optional AArch64 tables and shared float helpers
 
 From 341f55c31 to 6d3b570e6, the default build kept assembly,

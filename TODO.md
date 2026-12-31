@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,059 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
+All 1,061 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,157 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 8901, 8902 and 8903 each match on all 100 files
-(300 distinct files from the local corpus of 14,476), as do all 50 files of seed 8904
+With default debug verification, seeds 8921, 8922 and 8923 each match on all 100 files
+(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 8924
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,7 +21,9 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Compared with `341f55c31`, assembly, diagnostics and exit status are unchanged in all three modes.
+Compared with `d3c9233cb`, assembly changed in 449 Haswell files tuned for znver4,
+442 default and 443 static. Every changed file passed `--check-regalloc`
+with identical assembly. All 1,638 changed functions across modes matched Python.
 See the [benchmark log](doc/benchmark_log.md) for the Python comparisons.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
