@@ -94,7 +94,7 @@ from isel.isel import (
 from isel.phases import GenericPhase
 from isel.returns_twice import arrival_call
 from isel.wide_integers import MAX_WIDE_BITS
-from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
+from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_double, typ_void
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state, new_arbitrary
 from mir.definition_order import definition_order
 from mir.infinite_loops import LOOP_INFINITE
@@ -237,6 +237,8 @@ def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
     if is_float_bitcast(op):
         return float_bitcast(ctx, op)
     src = op.operands[0].value
+    if is_float_value(src) or is_float_value(op.results[0]):
+        return Forward(src)
     if not vector_width(src):
         return _instruction(ctx, I_FMOVXDr, src)
     if not vector_width(op.results[0]):
@@ -345,7 +347,8 @@ def _check_operation(
     if op.name is I_BitCast and not is_float_bitcast(op):
         src, dst = op.operands[0].value, op.results[0]
         if not (vector_width(src) or vector_width(dst)) or not all(
-            vector_width(v) or g.value_type(v) == IntegerType(64) for v in (src, dst)
+            vector_width(v) or g.value_type(v) in (IntegerType(64), typ_double)
+            for v in (src, dst)
         ):
             raise RefusedInputError(f"@{function.name}: unsupported AArch64 bitcast")
     if op.name is I_Constant and shuffle_mask(op.results[0]):

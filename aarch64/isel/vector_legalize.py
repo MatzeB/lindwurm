@@ -45,7 +45,7 @@ from isel.vector_legalize import (
     VectorLegalizationPolicy,
 )
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import IntegerType, PointerType, VectorType
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
 from mir.mioperation import MIOperationName
 
 VECTOR_BINARY: dict[OperationName, str] = {
@@ -84,6 +84,14 @@ def native_integer_vector(typ: VectorType) -> bool:
         and lane.bits in (8, 16, 32, 64)
         and lane.bits * typ.num_elements in (64, 128)
     )
+
+
+def float_lane(typ: VectorType) -> int:
+    if typ.element_type is typ_float:
+        return 32
+    if typ.element_type is typ_double:
+        return 64
+    return 0
 
 
 def pointer_pair(typ: VectorType) -> bool:

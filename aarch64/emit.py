@@ -214,6 +214,10 @@ class _Lane(Protocol):
     idx: int
 
 
+class _LanePair(_Lane, Protocol):
+    idx2: int
+
+
 class _VectorImmediate(Protocol):
     imm8: int
 
@@ -426,6 +430,10 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         if mnemonic == "dup" and not source_width:
             return f"dup\tv{dst[1:]}.{size // lane}{elem}, {source}"
         idx = cast(_Lane, op.props(name.properties_type)).idx
+        if mnemonic == "ins" and source_width:
+            idx2 = cast(_LanePair, op.props(name.properties_type)).idx2
+            src = _input(op, 1).asmname
+            return f"ins\tv{dst[1:]}.{elem}[{idx}], v{src[1:]}.{elem}[{idx2}]"
         if mnemonic == "ins":
             return f"ins\tv{dst[1:]}.{elem}[{idx}], {_input(op, 1).asmname}"
         if mnemonic == "dup":

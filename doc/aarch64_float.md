@@ -4,7 +4,7 @@ Scalar `float` and `double` live in the S and D views of the V registers,
 as FPR32 and FPR64 values. Selection keeps them in those classes; no GPR
 container or subregister index is involved, unlike W values in X
 registers ("Registers and operands" in doc/aarch64_isel.md has the bank).
-Half, bfloat, fp128 and vectors, also inside aggregates, are refused with
+Half, bfloat, fp128 and vector signatures are refused with
 the type in the message, and so is every float operation in a function
 whose policy has no FP registers (`fp-armv8` missing or
 `noimplicitfloat`, `AArch64Policy.fp_registers`). The selection helpers
@@ -114,3 +114,18 @@ latency model, the contraction rule gets no latencies.
   sums (`sums_call` in test/aarch64/float_pressure_asm.mi).
 - The order of the remaining steps: compares, conversions, library calls,
   `va_start` and `va_arg` for floats.
+
+## NEON float transfers
+
+Two floats use D, four floats or two doubles use Q. A one-lane double
+uses D. Loads, stores, block arguments, constants and shuffles use the
+same bit patterns and register classes as integer vectors. Bitcasts to
+and from a scalar double in D need no transfer.
+
+Lane zero is the S or D view of the same V register. Model extraction
+and insertion into an undefined vector as FMOV with a subregister read
+or result. When allocation puts both in the same register, branch planning
+and emission count no instruction. Otherwise a scalar FMOV suffices
+because the remaining lanes of a widened result are undefined. An insert
+that preserves other lanes uses INS with the destination tied to its old
+value. A broadcast reads the lane directly with DUP.

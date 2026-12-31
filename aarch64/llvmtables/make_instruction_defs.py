@@ -139,7 +139,10 @@ OPCODES = (
     "MOVID",
     "FCSELSrrr",
     "FCSELDrrr",
+    "DUPi32",
     "DUPi64",
+    "INSvi32lane",
+    "INSvi64lane",
     *(
         f"{op}{size}rr"
         for op in ("FADD", "FSUB", "FMUL", "FDIV", "FNMUL")
@@ -663,6 +666,7 @@ from aarch64.gen import registers as r
         if (
             name.startswith(("UMOVvi", "INSvi", "XTNv"))
             or name.endswith("lane")
+            or name == "DUPi32"
             or name in _LOW_EXTENDS
         ):
             write_instruction(name, data, flags, layouts, low_lane=True)

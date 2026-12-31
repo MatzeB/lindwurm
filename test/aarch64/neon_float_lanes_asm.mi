@@ -1,0 +1,186 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare float @lo(ptr)
+declare void @in(ptr, float)
+declare void @upd(ptr, float)
+declare double @hi(ptr)
+declare void @insert(ptr, double)
+declare void @duplicate(ptr, float)
+declare double @asbits(ptr)
+declare void @literals(ptr, ptr)
+declare float @cross(ptr, ptr)
+}
+g = import generic
+func @lo {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x float>>, %1:state = g.load %p, %0
+    %2:llvm<i32> = g.iconst [0]
+    %a:llvm<float> = g.extract_element %v, %2
+    g.return
+    > ^exit %1, %a
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// lo:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @in {
+  ^entry(%0:state, %p:llvm<ptr>, %s:llvm<float>):
+    %1:llvm<<4 x float>> = g.poison
+    %2:llvm<i32> = g.iconst [0]
+    %v:llvm<<4 x float>> = g.insert_element %1, %s, %2
+    %3:state = g.store %v, %p, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// in:
+// 	.cfi_startproc
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @upd {
+  ^entry(%0:state, %p:llvm<ptr>, %s:llvm<float>):
+    %x:llvm<<2 x float>>, %1:state = g.load %p, %0
+    %2:llvm<i32> = g.iconst [1]
+    %v:llvm<<2 x float>> = g.insert_element %x, %s, %2
+    %3:state = g.store %v, %p, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// upd:
+// 	.cfi_startproc
+// 	ldr	d1, [x0]
+// 	ins	v1.s[1], v0.s[0]
+// 	str	d1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @hi {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x double>>, %1:state = g.load %p, %0
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<double> = g.extract_element %v, %2
+    g.return
+    > ^exit %1, %a
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// hi:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	mov	d0, v0.d[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @insert {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>):
+    %v:llvm<<2 x double>>, %1:state = g.load %p, %0
+    %2:llvm<i32> = g.iconst [0]
+    %a:llvm<<2 x double>> = g.insert_element %v, %x, %2
+    %3:state = g.store %a, %p, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// insert:
+// 	.cfi_startproc
+// 	ldr	q1, [x0]
+// 	ins	v1.d[0], v0.d[0]
+// 	str	q1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @duplicate {
+  ^entry(%0:state, %p:llvm<ptr>, %s:llvm<float>):
+    %1:llvm<<4 x float>> = g.poison
+    %2:llvm<i32> = g.iconst [1]
+    %x:llvm<<4 x float>> = g.insert_element %1, %s, %2
+    %3:llvm<<4 x float>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 1, i32 1, i32 1>"]
+    %y:llvm<<4 x float>> = g.shuffle_vector %x, %3, %4
+    %5:state = g.store %y, %p, %0
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// duplicate:
+// 	.cfi_startproc
+// 	dup	v0.4s, v0.s[0]
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @asbits {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load %p, %0
+    %v:llvm<double> = g.bitcast %x
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// asbits:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @literals {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> <float -0.000000e+00, float 1.000000e+00, float 2.000000e+00, float 0x7FF8000000000000>"]
+    %2:state = g.store [align=1] %1, %p, %0
+    %3:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 1.000000e+00, double 1.000000e+00>"]
+    %4:state = g.store %3, %q, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// literals:
+// 	.cfi_startproc
+// 	adrp	x2, .Lconst.literals.v128.7fc00000400000003f80000080000000
+// 	ldr	q0, [x2, :lo12:.Lconst.literals.v128.7fc00000400000003f80000080000000]
+// 	str	q0, [x0]
+// 	fmov	v0.2d, #1.00000000
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.literals.v128.7fc00000400000003f80000080000000:
+// 	.quad	4575657223555907584
+// 	.quad	9205357639419035648
+// ```
+func @cross {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load %p, %0
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 0, i32 1>"]
+    %z:llvm<<4 x float>> = g.shuffle_vector %x, %2, %3
+    %4:state = g.store %z, %q, %1
+    %5:llvm<i32> = g.iconst [0]
+    %a:llvm<float> = g.extract_element %x, %5
+    g.return
+    > ^exit %4, %a
+  ^exit(%6:state, %7:llvm<float>):
+}
+// ```output
+// cross:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ext	v1.16b, v0.16b, v0.16b, #8
+// 	str	q1, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -14,7 +14,10 @@ from mir.arbitrary import ARBITRARY_STATE
 from mir.emitted_blocks import emitted_blocks
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import MIFunction
+from mir.mioperation import operand_constraints
+from mir.registers import assigned_register
 from mir.traits import NO_CODE
+from mir.verify_quick import encoded_register
 from passes.refusal import RefusedInputError
 
 from .calls import BL_INVOKE, BLR_INVOKE, TAIL_JUMPS
@@ -32,6 +35,14 @@ from .stack import SAVE_VARARG_Q, VARARG_Q_PAIRS
 
 
 def emits_instruction(op: Operation) -> bool:
+    if op.name in (i.I_FMOVSr, i.I_FMOVDr):
+        # A low-lane transfer can use the existing S or D view. In the
+        # widening direction the other lanes are undefined.
+        src = encoded_register(
+            operand_constraints(op)[0], assigned_register(op.operands[0].value)
+        )
+        dst = encoded_register(op.results[0].type, assigned_register(op.results[0]))
+        return src is None or src is not dst
     return (
         op.name not in (ARBITRARY_STATE, LOOP_INFINITE, i.I_B, i.I_Bcc)
         and op.name not in REGISTER_CONDITIONS

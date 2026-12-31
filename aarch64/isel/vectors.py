@@ -53,6 +53,7 @@ from ..operands import encode_fp_immediate
 from .context import Context, _instruction
 from .vector_legalize import (
     VECTOR_BINARY,
+    float_lane,
     native_integer_vector,
     pointer_pair,
     short_bits,
@@ -67,6 +68,9 @@ def vector_width(value: Value) -> int:
             return 0
         if pointer_pair(vector):
             return 128
+        if not vector.scalable and (bits := float_lane(vector)):
+            size = bits * vector.num_elements
+            return size if size in (64, 128) else 0
         if native_integer_vector(vector):
             lane = vector.element_type
             assert isinstance(lane, IntegerType)
