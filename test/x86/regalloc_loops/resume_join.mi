@@ -363,14 +363,13 @@ func @resume_cold scheduled {
 //     %314:x.gr64<sub_32bit>[x.r13] = x.MOV32rr %285:x.gr64<sub_32bit>
 //     %315:x.gr64<sub_32bit>[x.r12] = x.MOV32rr %283:x.gr64<sub_32bit>
 //     %316:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
-//     %317:x.gr64<sub_32bit>[x.rcx] = x.MOV32rr %14:x.gr64<sub_32bit>
-//     %318:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
-//     %319:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %317:x.gr64<sub_32bit>
-//     %320:state, %321:x.gr64[x.rdx] = x.MOV64rm [stack.5] %12:state
-//     %322:state, %323:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.20] %12:state
+//     %317:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %14:x.gr64<sub_32bit>
+//     %318:state, %319:x.gr64[x.rdx] = x.MOV64rm [stack.5] %12:state
+//     %320:state, %321:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.20] %12:state
+//     %322:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
 //     x.JMP_1
-//     > ^mid %301, %319, %16, %18, %20, %22, %25, %28, %31, %315, %314, %318, %316, %321, %323
-//   ^exit(%324:state, %325:x.rax, %326:x.rsp, %327:x.rbx, %328:x.rbp, %329:x.r12, %330:x.r13, %331:x.r14, %332:x.r15):
+//     > ^mid %301, %317, %16, %18, %20, %22, %25, %28, %31, %315, %314, %322, %316, %319, %321
+//   ^exit(%323:state, %324:x.rax, %325:x.rsp, %326:x.rbx, %327:x.rbp, %328:x.r12, %329:x.r13, %330:x.r14, %331:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct
@@ -1832,12 +1831,11 @@ func @header_register scheduled {
 //     %177:x.gr64<sub_32bit>[x.r10] = x.MOV32rr %159:x.gr64<sub_32bit>
 //     %178:x.gr64[x.rsi] = x.MOV64rr %3:x.gr64
 //     %179:x.gr64<sub_32bit>[x.r8] = x.MOV32ri [0]
-//     %180:x.gr64<sub_32bit>[x.rdx] = x.MOV32rr %169:x.gr64<sub_32bit>
+//     %180:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %169:x.gr64<sub_32bit>
 //     %181:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [0]
-//     %182:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %180:x.gr64<sub_32bit>
 //     x.JMP_1
-//     > ^mid %170, %176, %177, %174, %175, %172, %173, %182, %181, %179, %178, %4, %7, %8, %9
-//   ^exit(%183:state, %184:x.rax, %185:x.rsp, %186:x.rbx, %187:x.rbp, %188:x.r12, %189:x.r13, %190:x.r14, %191:x.r15):
+//     > ^mid %170, %176, %177, %174, %175, %172, %173, %180, %181, %179, %178, %4, %7, %8, %9
+//   ^exit(%182:state, %183:x.rax, %184:x.rsp, %185:x.rbx, %186:x.rbp, %187:x.r12, %188:x.r13, %189:x.r14, %190:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct

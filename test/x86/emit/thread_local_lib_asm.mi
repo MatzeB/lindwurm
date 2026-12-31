@@ -149,9 +149,8 @@ func @lib_ld_zero_sum {
 // 	callq	__tls_get_addr@PLT
 // 	leaq	lib_ld_zero@DTPOFF(%rax), %rax
 // 	movl	$4, %ecx
-// 	movq	%rax, %rsi
+// 	movq	%rax, %rdx
 // 	xorl	%eax, %eax
-// 	movq	%rsi, %rdx
 // 	.p2align	5
 // .LBB1_1:
 // 	addl	(%rdx), %eax

@@ -45,13 +45,11 @@ func @undefined_join {
 // undefined_join:
 // 	.cfi_startproc
 // 	fmov	s2, wzr
-// 	movi	d3, #0x0000000000000000
-// 	fmov	s4, s2
-// 	fmov	s2, s0
-// 	fmov	s0, s4
-// 	fmov	d4, d3
 // 	fmov	d3, d1
-// 	fmov	d1, d4
+// 	fmov	s1, s2
+// 	fmov	s2, s0
+// 	fmov	s0, s1
+// 	movi	d1, #0x0000000000000000
 // 	cmp	w0, #0
 // 	b.le	.LBB0_3
 // .LBB0_1:
@@ -63,7 +61,6 @@ func @undefined_join {
 // 	b	use
 // .LBB0_3:
 // 	fmov	s0, wzr
-// 	movi	d1, #0x0000000000000000
 // 	b	.LBB0_2
 // 	.cfi_endproc
 // ```

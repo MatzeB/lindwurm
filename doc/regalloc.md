@@ -1395,6 +1395,10 @@ the register permutation, once its temporary is dead. Ordinary copies
 can benefit from hardware move elimination; x86's register `XCHG` executes
 several dependent micro-operations despite being one instruction. When no
 scratch register exists, target swaps still avoid a stack temporary.
+Before any of that, a short recipe on a cycle (a constant the target
+rebuilds in one instruction) leaves the cycle and is recreated after the
+moves (`_on_cycle()`): it costs the one instruction its copy would, and
+the rest of the cycle may become a chain.
 
 Edge reconciliation treats registers and stack slots as one parallel copy.
 A store must wait until every pending memory move or final register load has

@@ -13,6 +13,8 @@ recorded (`RegAllocContext.displaced_edges`), so deferred spill placement
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from ir.ir import (
     Block,
     BlockEdge,
@@ -136,6 +138,26 @@ def _emit_restore(
         reloaded = ctx.reload(at, stack_object)
     _set_register(ctx, reloaded, register)
     return reloaded
+
+
+def _on_cycle(
+    moves: dict[Register, Transfer],
+    holder: Callable[[Value], Register | None],
+    start: Register,
+) -> bool:
+    """Whether the move into `start` waits on a chain of moves that comes
+    back to the register it reads: each move waits on the one that reads
+    its target."""
+    source = holder(moves[start].source)
+    readers = {holder(transfer.source): target for target, transfer in moves.items()}
+    register: Register | None = start
+    for _ in range(len(moves)):
+        register = readers.get(register)
+        if register is None:
+            return False
+        if register is source:
+            return True
+    return False
 
 
 def _set_register(ctx: RegAllocContext, value: Value, register: Register) -> None:
@@ -328,6 +350,18 @@ def reconcile_edge(
         else:
             assert target_register not in moves, "two values into one register"
             moves[target_register] = transfer
+
+    # A recipe on a cycle of register moves would go through a scratch
+    # register; recreated after the moves instead, it breaks the cycle for
+    # the same one instruction a copy costs.
+    for target_register, transfer in list(moves.items()):
+        if (
+            _is_rematerializable(transfer.source)
+            and not ctx.long_recreation(transfer.source)
+            and _on_cycle(moves, holder, target_register)
+        ):
+            del moves[target_register]
+            loads.append((transfer, target_register))
 
     # These are physical storage identities, not phi/value identities: distinct
     # values can share a slot, and loop arguments overwrite their old instance.
