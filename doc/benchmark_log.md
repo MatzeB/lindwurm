@@ -5,6 +5,22 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Register cycles at returns
+
+Compared the port of Python 484e894df (71d13de0a) with 6d8d142bd. In each of
+the Haswell, default, static and znver4 modes 6 of 14,476 files change, all
+copies of `png_do_read_transformations`, by +2 instructions each: a cycle of
+two general registers in front of a loop is now three copies through a free
+register instead of `xchgq`. The target there is an ordinary block argument;
+the scratch register comes from the class of the source, which is wider than
+that of the target. The 18 comparisons with Python are equal. No return in
+these files changes.
+
+Of 8,000 generated functions that return permuted arguments, all gave the
+results of llc 23.1.5, in 78,401 instructions against 78,918 before. The
+nine dist compilations used 272,578,784,482 user instructions against
+272,567,261,919 before (+0.004%).
+
 ## Extensions of truncations that lost nothing
 
 Compared the port of Python 168420845 (`ext.trunc.known`) with cbf065e24.
