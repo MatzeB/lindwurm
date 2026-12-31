@@ -1881,6 +1881,18 @@ when an arm dies and the mask has more readers. The tied destination
 keeps the destructive use visible to allocation. Neoverse V2 models both
 the compare and the blend as two-cycle operations.
 
+A truncation of integer lanes to i1 is a compare of the low bit, shifted
+to the sign, with zero (`_truncate_to_mask()`), as llc's SHL and CMLT,
+so that mask lowering takes it like any compare. A store of a mask
+stores the bitcast to an integer of as many bits: memory holds the lanes
+packed, which the packed bit reader gathers.
+
+Lanes of widths no NEON lane has, such as `<2 x i5>` or `<4 x i19>`, and
+compares of them become scalar lanes in the shared legalizer, which also
+packs their stores. llc promotes them inside the register instead (a
+truncation is free, a zero extension one AND), which would need a
+promoting type action in the shared legalizer.
+
 Widen from D to Q with SSHLL or USHLL by zero, and take the low bits
 of Q lanes with XTN. These operate on the same number of lanes at
 twice or half the element width. For wider conversions with whole D

@@ -268,6 +268,17 @@ def _fold_wide_casts(function: MIFunction) -> None:
             invalidate_operation(op)
 
 
+def _odd_lanes(value: Value) -> bool:
+    """Whether `value` is a vector of integer lanes no NEON lane holds."""
+    typ = g.value_type(value)
+    return (
+        isinstance(typ, VectorType)
+        and not typ.scalable
+        and isinstance(typ.element_type, IntegerType)
+        and typ.element_type.bits not in (1, 8, 16, 32, 64)
+    )
+
+
 def prepare_vectors(
     function: MIFunction, after_split: Rewrites[GenericRewriteContext]
 ) -> None:
@@ -333,10 +344,12 @@ def prepare_vectors(
                         f"@{function.name}: unsupported AArch64 "
                         f"{op.name.name} type {type_text(typ)}"
                     )
-                if not isinstance(
-                    typ.element_type, IntegerType
-                ) or typ.element_type.bits not in (1, 8, 16, 32, 64):
+                if not isinstance(typ.element_type, IntegerType):
                     return
+                if _odd_lanes(result):
+                    # Its lanes become scalars.
+                    split = True
+                    continue
                 if typ.element_type.bits == 1:
                     if not result.uses and op.name in (
                         I_Constant,
@@ -346,6 +359,10 @@ def prepare_vectors(
                         # A mask constant nothing reads any more.
                         invalidate_operation(op)
                         break
+                    if op.name is I_ICmp and _odd_lanes(op.operands[0].value):
+                        # Its lanes become scalars with the operands'.
+                        split = True
+                        continue
                     if not mask_compare(op):
                         return
                     continue

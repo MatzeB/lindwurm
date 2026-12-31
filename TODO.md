@@ -101,6 +101,12 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   a 64x64 product shifted right by 51): one instruction each, rare today,
   worth it once 51-bit limb arithmetic reads such halves.
 
+- AArch64 vectors of odd lane widths (`<2 x i5>`, `<4 x i19>`) become
+  scalar lanes; llc promotes them in the register, so a truncation costs
+  nothing and a zero extension one AND (`odd_truncations_asm.mi`: 14
+  instructions where llc writes 3). Needs a promoting type action in the
+  shared vector legalizer.
+
 - AArch64 stores of many vector constants stay single STR Q when the
   scheduler loads all constants first: each holds its V register up to
   its store, so the pairing step finds no free register for the second

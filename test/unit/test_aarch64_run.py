@@ -242,6 +242,13 @@ def test_inline_asm_vector(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_odd_truncations(tmp_path: Path) -> None:
+    """Vectors truncated to lanes of odd widths and to i1, then extended,
+    stored, added, compared, bitcast and selected on, give llc's values."""
+    _against_llc(tmp_path, "odd_truncations")
+
+
+@needs_tools
 @pytest.mark.parametrize("ours", ["callee", "caller", "both"])
 def test_va_start(tmp_path: Path, ours: str) -> None:
     """Cross the Linux variadic boundary in both directions. The mixed

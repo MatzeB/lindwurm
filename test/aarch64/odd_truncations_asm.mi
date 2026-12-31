@@ -1,0 +1,325 @@
+// RUN: --start-before=isel.aggregates.split_aggregates --asm=full --check-regalloc --reparse-after=all
+// Vectors truncated to lanes no NEON register holds, <2 x i5>, <2 x i31>,
+// <2 x i33> and <4 x i19>, become scalar lanes; a truncation to <4 x i1> is
+// a compare of the low bit shifted to the sign, and a store of a mask
+// stores its lanes packed. All were refused before.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <2 x i5> @t2i5(<2 x i32>)
+declare void @s2i5(<2 x i32>, ptr)
+declare void @s2i31(<2 x i64>, ptr)
+declare void @s2i33(<2 x i64>, ptr)
+declare void @s4i19(<4 x i32>, ptr)
+declare void @s4i1(<4 x i32>, ptr)
+declare <4 x i32> @z4i19(<4 x i32>)
+declare <2 x i64> @s2i33x(<2 x i64>)
+declare i32 @b4i1(<4 x i32>)
+declare <4 x i32> @sel4i1(<4 x i32>, <4 x i32>, <4 x i32>)
+}
+g = import generic
+func @t2i5 {
+  ^entry(%0:state, %x:llvm<<2 x i32>>):
+    %r:llvm<<2 x i5>> = g.trunc %x
+    %1:llvm<<2 x i32>> = g.zext %r
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<2 x i32>>):
+}
+// ```output
+// .text
+// .globl	t2i5
+// .p2align	2
+// .type	t2i5,@function
+// t2i5:
+// 	.cfi_startproc
+// 	umov	w0, v0.s[0]
+// 	and	w0, w0, #0x1f
+// 	dup	v1.2s, w0
+// 	umov	w0, v0.s[1]
+// 	and	w0, w0, #0x1f
+// 	fmov	d0, d1
+// 	ins	v0.s[1], w0
+// 	ret
+// .Lfunc_end0:
+// .size	t2i5, .Lfunc_end0-t2i5
+// 	.cfi_endproc
+// ```
+func @s2i5 {
+  ^entry(%0:state, %x:llvm<<2 x i32>>, %p:llvm<ptr>):
+    %r:llvm<<2 x i5>> = g.trunc %x
+    %1:state = g.store %r, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// .text
+// .globl	s2i5
+// .p2align	2
+// .type	s2i5,@function
+// s2i5:
+// 	.cfi_startproc
+// 	umov	w1, v0.s[0]
+// 	and	w1, w1, #0x1f
+// 	umov	w2, v0.s[1]
+// 	and	w2, w2, #0x1f
+// 	orr	w1, w1, w2, lsl #5
+// 	and	w1, w1, #0x3ff
+// 	strh	w1, [x0]
+// 	ret
+// .Lfunc_end1:
+// .size	s2i5, .Lfunc_end1-s2i5
+// 	.cfi_endproc
+// ```
+func @s2i31 {
+  ^entry(%0:state, %x:llvm<<2 x i64>>, %p:llvm<ptr>):
+    %r:llvm<<2 x i31>> = g.trunc %x
+    %1:state = g.store %r, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// .text
+// .globl	s2i31
+// .p2align	2
+// .type	s2i31,@function
+// s2i31:
+// 	.cfi_startproc
+// 	umov	x1, v0.d[0]
+// 	and	x1, x1, #0x7fffffff
+// 	umov	x2, v0.d[1]
+// 	and	x2, x2, #0x7fffffff
+// 	orr	x1, x1, x2, lsl #31
+// 	and	x1, x1, #0x3fffffffffffffff
+// 	str	x1, [x0]
+// 	ret
+// .Lfunc_end2:
+// .size	s2i31, .Lfunc_end2-s2i31
+// 	.cfi_endproc
+// ```
+func @s2i33 {
+  ^entry(%0:state, %x:llvm<<2 x i64>>, %p:llvm<ptr>):
+    %r:llvm<<2 x i33>> = g.trunc %x
+    %1:state = g.store %r, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// .text
+// .globl	s2i33
+// .p2align	2
+// .type	s2i33,@function
+// s2i33:
+// 	.cfi_startproc
+// 	umov	x1, v0.d[0]
+// 	and	x1, x1, #0x1ffffffff
+// 	umov	x2, v0.d[1]
+// 	and	x2, x2, #0x1ffffffff
+// 	orr	x1, x1, x2, lsl #33
+// 	str	x1, [x0]
+// 	ubfm	x2, x2, #31, #32
+// 	strb	w2, [x0, #8]
+// 	ret
+// .Lfunc_end3:
+// .size	s2i33, .Lfunc_end3-s2i33
+// 	.cfi_endproc
+// ```
+func @s4i19 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %r:llvm<<4 x i19>> = g.trunc %x
+    %1:state = g.store %r, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// .text
+// .globl	s4i19
+// .p2align	2
+// .type	s4i19,@function
+// s4i19:
+// 	.cfi_startproc
+// 	umov	w1, v0.s[0]
+// 	and	x1, x1, #0x7ffff
+// 	umov	w2, v0.s[1]
+// 	and	x2, x2, #0x7ffff
+// 	orr	x1, x1, x2, lsl #19
+// 	umov	w3, v0.s[2]
+// 	and	x3, x3, #0x7ffff
+// 	orr	x1, x1, x3, lsl #38
+// 	umov	w4, v0.s[3]
+// 	and	x4, x4, #0x7ffff
+// 	orr	x1, x1, x4, lsl #57
+// 	str	x1, [x0]
+// 	ubfm	x2, x2, #45, #56
+// 	ubfm	x3, x3, #26, #37
+// 	orr	x2, x2, x3
+// 	ubfm	x4, x4, #7, #18
+// 	orr	x2, x2, x4
+// 	strh	w2, [x0, #8]
+// 	ret
+// .Lfunc_end4:
+// .size	s4i19, .Lfunc_end4-s4i19
+// 	.cfi_endproc
+// ```
+func @s4i1 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %r:llvm<<4 x i1>> = g.trunc %x
+    %1:state = g.store %r, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// .text
+// .globl	s4i1
+// .p2align	2
+// .type	s4i1,@function
+// s4i1:
+// 	.cfi_startproc
+// 	movi	v1.16b, #0
+// 	shl	v0.4s, v0.4s, #31
+// 	cmgt	v1.4s, v1.4s, v0.4s
+// 	adrp	x1, .Lconst.s4i1.v128.00000008000000040000000200000001
+// 	ldr	q0, [x1, :lo12:.Lconst.s4i1.v128.00000008000000040000000200000001]
+// 	and	v1.16b, v1.16b, v0.16b
+// 	addv	s0, v1.4s
+// 	umov	w1, v0.s[0]
+// 	and	w1, w1, #0xf
+// 	strb	w1, [x0]
+// 	ret
+// .Lfunc_end5:
+// .size	s4i1, .Lfunc_end5-s4i1
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	4
+// .type	.Lconst.s4i1.v128.00000008000000040000000200000001,@object
+// .Lconst.s4i1.v128.00000008000000040000000200000001:
+// 	.quad	8589934593
+// 	.quad	34359738372
+// .size	.Lconst.s4i1.v128.00000008000000040000000200000001, 16
+// ```
+func @z4i19 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %r:llvm<<4 x i19>> = g.trunc %x
+    %z:llvm<<4 x i32>> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	z4i19
+// .p2align	2
+// .type	z4i19,@function
+// z4i19:
+// 	.cfi_startproc
+// 	umov	w0, v0.s[0]
+// 	and	w0, w0, #0x7ffff
+// 	dup	v1.4s, w0
+// 	umov	w0, v0.s[1]
+// 	and	w0, w0, #0x7ffff
+// 	ins	v1.s[1], w0
+// 	umov	w0, v0.s[2]
+// 	and	w0, w0, #0x7ffff
+// 	ins	v1.s[2], w0
+// 	umov	w0, v0.s[3]
+// 	and	w0, w0, #0x7ffff
+// 	mov	v0.16b, v1.16b
+// 	ins	v0.s[3], w0
+// 	ret
+// .Lfunc_end6:
+// .size	z4i19, .Lfunc_end6-z4i19
+// 	.cfi_endproc
+// ```
+func @s2i33x {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %r:llvm<<2 x i33>> = g.trunc %x
+    %z:llvm<<2 x i64>> = g.sext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// .text
+// .globl	s2i33x
+// .p2align	2
+// .type	s2i33x,@function
+// s2i33x:
+// 	.cfi_startproc
+// 	umov	x0, v0.d[0]
+// 	sbfm	x0, x0, #0, #32
+// 	dup	v1.2d, x0
+// 	umov	x0, v0.d[1]
+// 	sbfm	x0, x0, #0, #32
+// 	mov	v0.16b, v1.16b
+// 	ins	v0.d[1], x0
+// 	ret
+// .Lfunc_end7:
+// .size	s2i33x, .Lfunc_end7-s2i33x
+// 	.cfi_endproc
+// ```
+func @b4i1 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %r:llvm<<4 x i1>> = g.trunc %x
+    %b:llvm<i4> = g.bitcast %r
+    %z:llvm<i32> = g.zext %b
+    g.return
+    > ^exit %0, %z
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	b4i1
+// .p2align	2
+// .type	b4i1,@function
+// b4i1:
+// 	.cfi_startproc
+// 	movi	v1.16b, #0
+// 	shl	v0.4s, v0.4s, #31
+// 	cmgt	v1.4s, v1.4s, v0.4s
+// 	adrp	x0, .Lconst.b4i1.v128.00000008000000040000000200000001
+// 	ldr	q0, [x0, :lo12:.Lconst.b4i1.v128.00000008000000040000000200000001]
+// 	and	v1.16b, v1.16b, v0.16b
+// 	addv	s0, v1.4s
+// 	umov	w0, v0.s[0]
+// 	and	w0, w0, #0xf
+// 	ret
+// .Lfunc_end8:
+// .size	b4i1, .Lfunc_end8-b4i1
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	4
+// .type	.Lconst.b4i1.v128.00000008000000040000000200000001,@object
+// .Lconst.b4i1.v128.00000008000000040000000200000001:
+// 	.quad	8589934593
+// 	.quad	34359738372
+// .size	.Lconst.b4i1.v128.00000008000000040000000200000001, 16
+// ```
+func @sel4i1 {
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %r:llvm<<4 x i1>> = g.trunc %x
+    %s:llvm<<4 x i32>> = g.select %r, %a, %b
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// .text
+// .globl	sel4i1
+// .p2align	2
+// .type	sel4i1,@function
+// sel4i1:
+// 	.cfi_startproc
+// 	movi	v3.16b, #0
+// 	shl	v0.4s, v0.4s, #31
+// 	cmgt	v0.4s, v3.4s, v0.4s
+// 	bsl	v0.16b, v1.16b, v2.16b
+// 	ret
+// .Lfunc_end9:
+// .size	sel4i1, .Lfunc_end9-sel4i1
+// 	.cfi_endproc
+// ```

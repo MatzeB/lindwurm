@@ -7,14 +7,17 @@ from isel import matchers as g
 from isel.generic_build import (
     build_constant,
     build_iconst,
+    build_splat,
     build_value,
     function_of,
 )
 from isel.generic_ops import (
+    BinOpProperties,
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
     I_And,
+    I_BitCast,
     I_BuiltinCall,
     I_Constant,
     I_ExtractElement,
@@ -26,6 +29,9 @@ from isel.generic_ops import (
     I_PtrToInt,
     I_Select,
     I_SExt,
+    I_Shl,
+    I_Store,
+    I_Trunc,
     I_Xor,
     I_ZExt,
     SelectProperties,
@@ -213,11 +219,62 @@ def _fold_mask_reduction(op: Operation) -> bool:
     return True
 
 
+def _truncate_to_mask(op: Operation) -> bool:
+    """A truncation of integer lanes to i1 as a compare of their low bit,
+    shifted to the sign, with zero, as llc's SHL and CMLT: the mask pass
+    then takes it."""
+    value = op.operands[0].value
+    src, dst = g.value_type(value), g.value_type(op.results[0])
+    if (
+        not isinstance(src, VectorType)
+        or not isinstance(dst, VectorType)
+        or dst.element_type != IntegerType(1)
+        or not isinstance(src.element_type, IntegerType)
+    ):
+        return False
+    function = function_of(op)
+    high = build_value(
+        op.block,
+        I_Shl,
+        src,
+        [value, build_splat(function, src, src.element_type.bits - 1)],
+        BinOpProperties(),
+    )
+    test = build_value(
+        op.block,
+        I_ICmp,
+        dst,
+        [high, build_splat(function, src, 0)],
+        CompareProperties(pred=Predicate.SLT),
+    )
+    replace_pure(op, test)
+    return True
+
+
+def _store_mask_bits(op: Operation) -> bool:
+    """A store of a mask as one of its bits, an integer of as many: memory
+    holds the lanes packed, which the bitcast of a mask gathers, as llc."""
+    value = op.operands[0].value
+    typ = g.value_type(value)
+    if not _is_mask(value) or not isinstance(typ, VectorType):
+        return False
+    bits = build_value(
+        op.block, I_BitCast, IntegerType(typ.num_elements), [value], CastProperties()
+    )
+    op.operands[0].set(bits)
+    return True
+
+
 def lower_masks(function: MIFunction) -> None:
     found = False
     expand = False
     for block in function:
         for op in list(block):
+            if op.name is I_Trunc and _truncate_to_mask(op):
+                found = True
+                continue
+            if op.name is I_Store and _store_mask_bits(op):
+                continue
             if op.name is I_Select:
                 _select_addresses(op)
                 continue

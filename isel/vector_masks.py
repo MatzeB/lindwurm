@@ -293,7 +293,8 @@ def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
     integer form."""
     name = operation.name
     inputs = g.data_inputs(operation)
-    result = operation.results[0] if operation.results else None
+    # The data result: a store has only its state.
+    result = next((v for v in operation.results if v.type is not type_state), None)
     result_type = g.value_type(result) if result is not None else None
     if name is ops.I_Select:
         if inputs[0] is not value or value in inputs[1:]:
