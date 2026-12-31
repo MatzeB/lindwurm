@@ -5,6 +5,20 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Sibling FP selects
+
+Compared the port of Python 20a15e33b with 70d2674ab. A diamond takes the
+block's other FP selects on its condition along as merge arguments. In each
+of the four modes (Haswell tuned for znver4, default, static, znver4) 12 of
+14,476 files change, one function each and three distinct: `dgefa`,
+`_Py_dg_dtoa` and a constructor of `moments`. Each mode saves 55 instructions;
+eight files get shorter and none longer. The changed functions of the
+Haswell, default and znver4 modes matched Python, and the allocation checker
+accepted them. All 1,200 programs of the generator for profiled selects
+changed and printed the results of llc 23.1.5; 100 of them were compared with
+Python and are equal. The nine dist compilations kept their output, at
+272,255,644,831 user instructions against 272,257,492,073 before.
+
 ## Loads selected twice
 
 Compared the port of Python 49085d7b0 with 294657234. An instruction could
