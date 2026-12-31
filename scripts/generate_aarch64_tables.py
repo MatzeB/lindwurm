@@ -4,11 +4,23 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tablegen import closure, def_name, is_a, load, rust_str, rust_units
+from tablegen import (
+    OperandPool,
+    layouts_in_order,
+    constraints,
+    instruction_flags,
+    closure,
+    def_name,
+    is_a,
+    load,
+    rust_str,
+    rust_units,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -99,17 +111,172 @@ def registers(data):
     yield "];"
 
 
+def operand(field):
+    from mir.mioperation import ReadRegister, WriteRegister, ReadState, WriteState
+    from mir.registers import Register
+    from aarch64.operands import (
+        ImmediateOperand,
+        PageOperand,
+        ShiftOperand,
+        LogicalImmediateOperand,
+    )
+
+    if isinstance(field, (ReadRegister, WriteRegister)):
+        target = field.constraint
+        constraint = (
+            f"Constraint::Register(R_{target.name})"
+            if isinstance(target, Register)
+            else f"Constraint::Class(CLS_{target.name})"
+        )
+        if isinstance(field, ReadRegister):
+            kind = f"ReadRegister {{ index: {field.operand_index}, constraint: {constraint} }}"
+        else:
+            tied = "None" if field.tied_to is None else f"Some({field.tied_to})"
+            kind = (
+                f"WriteRegister {{ index: {field.result_index}, constraint: {constraint}, "
+                f"tied_to: {tied}, early_clobber: {str(field.early_clobber).lower()}, omissible: {str(field.omissible).lower()} }}"
+            )
+    elif isinstance(field, ReadState):
+        kind = f"ReadState({field.operand_index})"
+    elif isinstance(field, WriteState):
+        kind = f"WriteState({field.result_index})"
+    elif isinstance(field, ImmediateOperand):
+        tag = {
+            "ImmediateOperand": "Integer",
+            "LowOperand": "Low",
+            "ExtendOperand": "Extend",
+            "FPImmediateOperand": "Float",
+        }[type(field).__name__]
+        kind = (
+            f"Immediate {{ kind: ImmediateKind::{tag}, bits: {field.bits}, step: {field.step}, "
+            f"signed: {str(field.signed).lower()}, minimum: {field.minimum} }}"
+        )
+    elif isinstance(field, PageOperand):
+        kind = "Page"
+    elif isinstance(field, ShiftOperand):
+        kind = (
+            f"Shift {{ width: {field.width}, logical: {str(field.logical).lower()} }}"
+        )
+    elif isinstance(field, LogicalImmediateOperand):
+        kind = f"Logical {{ width: {field.width} }}"
+    else:
+        raise ValueError(f"Unsupported operand {field}")
+    name = "None" if field.name is None else f"Some({rust_str(field.name)})"
+    return f"OperandSpec {{ name: {name}, kind: OperandKind::{kind} }}"
+
+
+def layout(op):
+    from dataclasses import fields
+
+    kinds = {
+        "int": "Integer",
+        "bool": "Boolean",
+        "PageReference": "PageReference",
+        "int | PageReference": "IntegerOrPage",
+    }
+    return tuple(
+        (f.name, kinds[f.type])
+        for f in fields(op.properties_type)
+        if f.name != "operand_constraints"
+    )
+
+
+def instructions(data, dump):
+    from aarch64.gen import instructions as gen
+    from aarch64.instruction_lists import PURE
+    from llvmtables.instruction_flags import apply_effects
+
+    info = dump / "AArch64GenInstrInfo.inc"
+    flags = instruction_flags(info)
+    # SchedClass is the fifth field of MCInstrDesc in the pinned LLVM.
+    schedule = {
+        m[2]: int(m[1])
+        for m in re.finditer(
+            r"^\s*\{\s*(?:\d+,\s*){4}(\d+),.*\},\s*// (\w+)\s*$", info.read_text(), re.M
+        )
+    }
+    ops = [op for key, op in vars(gen).items() if key.startswith("I_")]
+    layouts = layouts_in_order(layout(op) for op in ops)
+    pool = OperandPool()
+    yield f"pub const INSTRUCTION_COUNT: usize = {len(ops)};"
+    for i, op in enumerate(ops):
+        yield f"pub const {op.name}: Opcode = Opcode({i});"
+    yield "pub static INSTRUCTIONS: &[InstructionInfo] = &["
+    for op in ops:
+        # Python also models low-lane transfers as a D-register form
+        # of the same LLVM instruction.
+        base = op.name if op.name in data else op.name.removesuffix("_D")
+        rec = data[base]
+        apply_effects(base, rec, flags)
+        ties, early, unknown = constraints(rec)
+        if unknown:
+            raise ValueError((op.name, unknown))
+        inputs = {
+            s.name: s.operand_index
+            for s in op.operands_results
+            if hasattr(s, "operand_index")
+        }
+        for spec in op.operands_results:
+            if hasattr(spec, "tied_to"):
+                tied = inputs[ties[spec.name]] if spec.name in ties else None
+                if spec.tied_to != tied or spec.early_clobber != (spec.name in early):
+                    raise ValueError(
+                        f"{op.name}: inconsistent constraints for {spec.name}"
+                    )
+        specs = tuple(map(operand, op.operands_results))
+        start = pool.intern(specs)
+        effects = [
+            str(bool(rec[k])).lower() for k in ("mayLoad", "mayStore", "hasSideEffects")
+        ]
+        yield (
+            f"    InstructionInfo {{ name: {rust_str(op.name)}, asm: {rust_str(op.asmstring)}, "
+            f"flow: ControlFlow::{op.control_flow.name.title()}, may_load: {effects[0]}, "
+            f"may_store: {effects[1]}, side_effects: {effects[2]}, pure: {str(op in PURE).lower()}, "
+            f"schedule_class: {schedule[base]}, first: {start}, count: {len(specs)}, layout: {layouts[layout(op)]} }},"
+        )
+    yield "];"
+    yield "static OPERANDS: &[OperandSpec] = &["
+    for spec in pool.specs:
+        yield f"    {spec},"
+    yield "];"
+    yield "static PROPERTY_LAYOUTS: &[&[PropertyField]] = &["
+    for fields in layouts:
+        yield (
+            "    &["
+            + ", ".join(
+                f"PropertyField {{ name: {rust_str(name)}, kind: PropertyKind::{kind} }}"
+                for name, kind in fields
+            )
+            + "],"
+        )
+    yield "];"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python-repo", type=Path, default=ROOT / "python")
     parser.add_argument("--dump", type=Path, default=ROOT / "build/aarch64/gen")
     parser.add_argument("--out", type=Path, default=ROOT / "build/aarch64_tables")
+    parser.add_argument(
+        "--check-python",
+        type=Path,
+        metavar="REPO",
+        help="Read the existing Rust tables in --out and compare with REPO/aarch64/gen",
+    )
     args = parser.parse_args()
-    sys.path.insert(0, str(args.python_repo.resolve()))
+    sys.path.insert(0, str((args.check_python or args.python_repo).resolve()))
     data = load(args.dump / "aarch64.json")
+    if args.check_python:
+        from check_aarch64_tables import check
+
+        check(data, args.dump, args.out)
+        return
     args.out.mkdir(parents=True, exist_ok=True)
-    for table in (features, registers):
-        lines = ["// @generated by scripts/generate_aarch64_tables.py", *table(data)]
+    for table in (features, registers, instructions):
+        lines = [
+            "// @generated by scripts/generate_aarch64_tables.py",
+            *(table(data, args.dump) if table is instructions else table(data)),
+        ]
         (args.out / (table.__name__ + ".rs")).write_text(
             "\n".join(lines) + "\n", encoding="utf-8"
         )

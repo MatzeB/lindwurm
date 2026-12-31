@@ -156,6 +156,7 @@ fn aarch64(root: &Path, python: &str, out: &Path) {
             dir
         }
     };
+    println!("cargo:rerun-if-changed={}", dump.display());
     let dump = dump
         .canonicalize()
         .unwrap_or_else(|e| fail(&format!("{}: {e}", dump.display())));
@@ -187,7 +188,7 @@ fn aarch64(root: &Path, python: &str, out: &Path) {
     }
     let stamp = out.join("inputs.hash");
     let wanted = format!("{:016x}\n", hash.0);
-    let tables = ["features", "registers"];
+    let tables = ["features", "registers", "instructions"];
     if tables
         .iter()
         .all(|table| out.join(format!("{table}.rs")).exists())
