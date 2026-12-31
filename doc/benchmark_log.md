@@ -49,6 +49,52 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — Latch copies moved to the header before layout
+
+Branch `claude_3_latch_copy` (`2efe97be7`, kept, not landed) on main
+`b9639ff9e`. A step at the end of `hoist_edge_moves()` took a split edge
+block of a conditional branch holding only copies into the arguments of
+the join it jumps to, moved the copies to the top of the join, let the
+arguments arrive in the copies' source registers and copied into those on
+the other edges into the join, if the latch ran more than twice as often
+as all other entries times the copies. The emptied block then let the
+branch go straight back.
+
+x86 (checkout_compare `--quick`, 312 compiles): one function differs,
+an entry jump traded for a copy. AArch64 samples: l2 unchanged, l2f +176
+instructions (158 functions), l2v +93 (89). AArch64 step17 under QEMU,
+executed instructions, 71 programs: +67,865,323 (+0.028%), geometric mean
+0.99947; of 28 functions that differ 27 are worse:
+
+| Function | Change |
+| --- | ---: |
+| richards `handlerfn` | +28,586,141 (+3.03%) |
+| ReedSolomon `rsdec_204` | +14,255,027 (+0.09%) |
+| chomp `make_play` | +9,565,938 (+5.80%) |
+| Shootout-hash `main` | +6,874,638 (+0.40%) |
+| Shootout-lists `test_lists` | +6,000,000 (+0.03%) |
+| spiff `F_floatmul` | +1,980,066 (+0.70%) |
+| trie `main` | -19,711 (-8.25%) |
+
+Block layout already puts most copy-only latch blocks directly in front
+of their header and enters the loop at the header, so these loops run
+without a jump per round; `handlerfn`'s list walk is three instructions
+per round either way. Before layout the step cannot know that and only
+adds the copy on each entry and moves cold tails. It gains only where
+layout does not rotate the loop, as in the reduced Shootout-hash lookup
+(seven instructions per round, as llc, instead of eight). Two errors of
+the first version: a zero (`ORRXrs` of the zero register twice) taken
+for a copy of XZR, and an infinite loop's never-taken exit taken for a
+conditional branch.
+
+The same rewrite after layout, only for a latch that layout did not put in
+front of its header (`e94f43ff2` on the same branch), finds nothing in
+Shootout-hash or lzma_decode, where the other entry into the header is the
+fall-through of a `cbz` that reads the copy's target register, and makes
+both loops of trie that it changes worse: branch tail duplication already
+copies the header into such a latch, and without the latch the branch in
+front of it needs a second jump. Dropped.
+
 ## 2026-12-31 — Register choice at joins with many arguments
 
 Main `0074e5575`, AArch64, no code change. The joins that take most of

@@ -498,19 +498,16 @@ See doc/block_layout.md, doc/tail_duplication.md and doc/x86_emit.md.
   a conditional into a jump after forwarding and remove what only it
   read, with `_remove_unread()` of scheduler/block_merging.py shared.
 - A loop-carried copy left alone on a latch edge, because its target
-  register is live into an exit, costs AArch64 one jump per round
-  without a profile (netbench-url `find_destination`): static weights
-  send most header entries to a cold exit, so layout does not put the
-  copy block above the header, and tail duplication copies the header
-  into it, keeping a `b`. With a measured profile layout finds the
-  shape, and on x86 it already does. A step beside `hoist_edge_moves()`
-  would make it independent of the weights: let the header argument
-  arrive in the copy's source register, move the copy to the top of the
-  header, and deliver in that register on the other incoming edges,
-  if it is free there and those edges run less often; the edge block
-  then empties. The allocator cannot do this itself, as it fixes header
-  homes before it reaches the latch value. Only worth it if more
-  programs than this one show the case.
+  register is live into an exit, costs AArch64 one jump per round where
+  layout does not rotate the loop (Shootout-hash's lookup; netbench-url
+  `find_destination` without a profile, whose static weights send most
+  header entries to a cold exit). Moving the copy to the header's top
+  and delivering in its source register on the other edges removes the
+  jump, but neither before layout, which already rotates most such
+  loops, nor after it, where branch tail duplication copies the header
+  into the rest (doc/benchmark_log.md, 2026-12-31). What is left needs
+  the copy on the other entries in a block of its own, as in front of a
+  branch that reads the target register.
 
 ## Benchmark configurations
 
