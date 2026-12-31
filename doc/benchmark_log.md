@@ -49,7 +49,7 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
-## 2026-12-31 — Two leads closed without a change: rare-edge hoists, reloads after stores
+## 2026-12-31 — Leads closed without a change: rare-edge hoists, reloads after stores, tail-jump restores
 
 - Edge moves hoisted onto a rarely taken edge (main `9ea12b2cb`,
   haswell+znver4): of 15,365 hoists (18,981 moves) over the 1,100 files
@@ -64,6 +64,13 @@ original rankings, snippets and effort estimates of these surveys use
   30,345 reloads of 1.08 T instructions over the default set of 126
   (DynamoRIO, main `25bf573b9`), none into the stored register; with
   profiles, 16 places and 6,085 reloads of 1.17 T.
+- Restores, pops and stack adjustments in the code ending in a tail jump
+  (spiff's X_com, not in the default set): 258 M of 1.08 T over the
+  default set (0.024%, 255.5 M of it in spirit), 2.8 M of 1.17 T with
+  profiles, and that is all of their epilogue work. X_com's hot strcmp
+  tail path saves and restores %rbx and copies the string pointer from it
+  to %rdi because the cold case-insensitive path keeps the pointer in a
+  callee-saved register across its calls.
 
 ## 2026-12-31 — FP selects riding on a select's branch
 
