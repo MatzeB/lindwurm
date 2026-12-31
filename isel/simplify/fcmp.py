@@ -297,10 +297,11 @@ def _min_max_bound(
         return None
     if not holds(Predicate.OGT if maximum else Predicate.OLT, fmt, inner, bound):
         return None
-    mask = FP_MASK[predicate] & 7
-    if mask == FP_EQUAL:
+    # The result is on one side of the bound and never NaN.
+    mask = FP_MASK[predicate] & (FP_EQUAL | FP_LESS | FP_GREATER)
+    if mask in (0, FP_EQUAL):
         return False
-    if mask == FP_LESS | FP_GREATER:
+    if mask & FP_LESS and mask & FP_GREATER:
         return True
     if mask & FP_GREATER:
         return maximum
