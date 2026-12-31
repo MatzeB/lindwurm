@@ -294,6 +294,7 @@ import time
 import tomllib
 import types
 import urllib.request
+import uuid
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -5926,6 +5927,18 @@ def perf_key(
     }
 
 
+def _reusable_together(paths: list[Path]) -> bool:
+    """Whether the latest measurements in the perf entries `paths` may all
+    be reused, and, if there are several, were taken in one session."""
+    sessions = set()
+    for path in paths:
+        if not _reusable_perf(path):
+            return False
+        latest = json.loads(path.read_text(encoding="utf-8"))["measurements"][-1]
+        sessions.add(latest.get("session"))
+    return len(paths) == 1 or (len(sessions) == 1 and None not in sessions)
+
+
 def cached_perf(
     benchmark: Benchmark,
     exes: list[Path],
@@ -5935,15 +5948,21 @@ def cached_perf(
 ) -> list[tuple[list[dict[str, float]], float]]:
     """Perf samples of each of `exes`, measured again unless the latest
     ones of the same executable, inputs, protocol and machine may be
-    reused. Those measured again run interleaved (perf_stat()). An entry
-    keeps all measurements of its key, the latest last; executables of the
-    same key share one."""
+    reused. Numbers that are compared were taken in turn: the samples are
+    reused only if those of every distinct key may be and, with more than
+    one key, were measured together (the same `session`); otherwise all are
+    measured again, interleaved (perf_stat()). An entry keeps all
+    measurements of its key, the latest last; executables of the same key
+    share one."""
     store = ArtifactStore(args.build)
     keys = [perf_key(benchmark, exe, args, pmu, cpu) for exe in exes]
     first: dict[str, int] = {}
     for index, key in enumerate(keys):
         first.setdefault(json.dumps(key, sort_keys=True), index)
     distinct = list(first.values())
+    refresh = args.remeasure_perf or not _reusable_together(
+        [store.path("perf", keys[index]) for index in distinct]
+    )
     with contextlib.ExitStack() as stack:
         entries = {
             index: stack.enter_context(
@@ -5951,7 +5970,7 @@ def cached_perf(
                     "perf",
                     keys[index],
                     pin=exes[index].with_name(exes[index].name + ".perf.json"),
-                    refresh=args.remeasure_perf,
+                    refresh=refresh,
                     valid=_reusable_perf,
                 )
             )
@@ -5977,6 +5996,7 @@ def cached_perf(
                     "perf stat reported nothing; is perf_event_paranoid <= 2?"
                 )
             now = time.time_ns()
+            session = uuid.uuid4().hex
             for index, (runs, disturbed, known) in zip(fresh, measured, strict=True):
                 try:
                     history = json.loads(store.path("perf", keys[index]).read_text())
@@ -5989,6 +6009,7 @@ def cached_perf(
                         "disturbance_known": known,
                         "load": load,
                         "measured_at_ns": now,
+                        "session": session,
                     }
                 )
                 entries[index][0].write_text(json.dumps(history), encoding="utf-8")

@@ -1224,6 +1224,64 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert profile_calls == [1, 1]
 
 
+def test_compared_samples_come_from_one_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Numbers that are compared were taken in turn: reused only if every
+    # executable's latest samples may be and were measured together.
+    source = tmp_path / "source"
+    source.mkdir()
+    ll = source / "input.ll"
+    ll.write_text("IR")
+    state = tmp_path / "state"
+    state.mkdir()
+    main, experiment = state / "main", state / "experiment"
+    main.write_text("main binary")
+    experiment.write_text("experiment binary")
+    benchmark = bench.Benchmark("input", ll)
+    args = Namespace(build=state, events=("cycles",), repeat=1, remeasure_perf=False)
+    monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
+    monkeypatch.setattr(bench, "host_tool_version", lambda tool: {"version": tool})
+    monkeypatch.setattr(bench, "load_average", lambda: 0.5)
+    measured: list[list[str]] = []
+    disturbed = [0.0]
+
+    def perf_stat(
+        _benchmark: object,
+        exes: list[Path],
+        _events: object,
+        _pmu: str,
+        _cpu: int | None,
+        _repeat: int,
+    ) -> list[tuple[list[dict[str, float]], float, bool]]:
+        measured.append([exe.name for exe in exes])
+        return [([{"cycles": 1.0}], disturbed[0], True)] * len(exes)
+
+    monkeypatch.setattr(bench, "perf_stat", perf_stat)
+    both = [main, experiment]
+    # One configuration alone reuses its own samples as before.
+    bench.cached_perf(benchmark, [main], args, "", 0)
+    bench.cached_perf(benchmark, [main], args, "", 0)
+    bench.cached_perf(benchmark, [experiment], args, "", 0)
+    assert measured == [["main"], ["experiment"]]
+    # Both clean, but of different sessions: both run.
+    bench.cached_perf(benchmark, both, args, "", 0)
+    assert measured[-1] == ["main", "experiment"]
+    # Both fresh from the same session: none runs.
+    bench.cached_perf(benchmark, both, args, "", 0)
+    assert len(measured) == 3
+    # One stale of two: both run.
+    disturbed[0] = 0.5
+    args.remeasure_perf = True
+    bench.cached_perf(benchmark, [main], args, "", 0)
+    args.remeasure_perf = False
+    disturbed[0] = 0.0
+    bench.cached_perf(benchmark, both, args, "", 0)
+    assert measured[-2:] == [["main"], ["main", "experiment"]]
+    bench.cached_perf(benchmark, both, args, "", 0)
+    assert len(measured) == 5
+
+
 def test_failed_perf_is_not_cached(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

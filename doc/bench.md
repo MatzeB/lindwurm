@@ -1295,9 +1295,9 @@ slower whatever its code (doc/benchmark_log.md has a case). Timed as one block p
 configuration, all runs of main and then all of the experiment, such a
 phase fell on one side and showed a difference the code does not make;
 taking turns spreads it over all of them. The median of the repetitions
-per offset and the mean over offsets are as before; reused samples
-(below) are not run again, and the rest of the program's executables take
-turns among themselves.
+per offset and the mean over offsets are as before. Samples are reused
+only for all of a program's executables at once, when they were taken in
+one such session (below); otherwise all of them run again in turn.
 
 The defaults suit every run: parallel profiler runs count the same
 instructions as serial ones, and timing has no limit to set, since the
@@ -1645,6 +1645,15 @@ key says, and the latest measurement was clean (`reusable_measurement()`):
   `/proc/stat` to tell; a run of a few ticks says nothing either way;
 - on a quiet machine: a one-minute load average of at most 2.0 when it
   started, which allows for the benchmark measured just before.
+
+Numbers that are compared were taken in turn. A program's executables of
+different keys (its configurations and code offsets) are reused only all
+together: every one's latest measurement must be clean, and all of them
+must carry the same `session`, the id of the interleaved measurement that
+wrote them. If one is stale, or they come from different sessions (main
+measured beside one experiment, the other beside another), all of them
+are measured again in turn and each entry appends its new measurement. A
+program with a single key reuses its samples alone, as above.
 
 Otherwise the run measures again and appends the new measurement; a
 measurement under load is still a measurement of now. `--remeasure-perf`
