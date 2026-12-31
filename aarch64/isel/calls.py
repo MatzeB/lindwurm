@@ -108,6 +108,7 @@ from .leaf import (
     call_locations,
     call_part_arguments,
     call_result_registers,
+    in_vector_register,
     is_float_value,
     value_class,
 )
@@ -164,7 +165,7 @@ def _arguments(
     for index, arg, reg in zip(
         call_part_arguments(ctx.source, op), g.call_arguments(op), regs, strict=True
     ):
-        if is_float_value(arg):
+        if in_vector_register(arg):
             if not isinstance(reg, StackBlock):
                 isel_set_or_enqueue(
                     ctx, add_mi_operand(call, FixedRegisterOperand(reg)), arg
@@ -252,7 +253,7 @@ def _call(ctx: Context, op: Operation, state: Value) -> Value:
         ctx.value_map[result] = selected
         if (
             not invoke
-            and not is_float_value(result)
+            and not in_vector_register(result)
             and _bits(result) < 32
             and _call_extension(op, result) is not None
         ):
@@ -387,7 +388,12 @@ def _store_at(
     if offset >= size * 4096:
         base = _instruction(ctx, I_ADDXri, base, imm=offset >> 12, shift=12)
         offset &= 4095
-    table = FLOAT_STORES if value is not None and is_float_value(value) else STORES
+    # A Q register stores with STRQ, which is among the ordinary forms.
+    table = (
+        FLOAT_STORES
+        if value is not None and in_vector_register(value) and size < 16
+        else STORES
+    )
     name = table[size * 8].scaled
     store = new_mi_operation(
         name, ctx.block, name.properties_type(offset=offset, align=size)
@@ -415,7 +421,7 @@ def _save_varargs(ctx: Context, policy: AArch64Policy) -> None:
     for arg, loc in zip(
         ctx.source.entry().arguments[1:], cc.argument_locations, strict=True
     ):
-        floating = is_float_value(arg)
+        floating = in_vector_register(arg)
         if isinstance(loc, StackBlock):
             if floating:
                 vector = len(FLOAT_ARGUMENT_REGISTERS)
@@ -625,7 +631,7 @@ def _return(ctx: Context, source_block: Block, state: Value) -> None:
     for operand in source_block.outs[0].operands[1:]:
         source = operand.value
         decl = ctx.source.declaration
-        if is_float_value(source):
+        if in_vector_register(source):
             isel_set_or_enqueue(ctx, edge.add_operand(), source)
             continue
         bits = _bits(source)

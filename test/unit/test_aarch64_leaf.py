@@ -68,7 +68,7 @@ def test_return_copy() -> None:
     assert "\tmov\tw0, w1\n\tret\n" in text
 
 
-@pytest.mark.parametrize("typ", ["bfloat", "fp128", "i96", "<4 x i32>"])
+@pytest.mark.parametrize("typ", ["bfloat", "fp128", "i96", "<3 x float>"])
 def test_unsupported_type(typ: str) -> None:
     with pytest.raises(RefusedInputError, match=f"@f: .*{typ}"):
         compile_leaf(f"define {typ} @f({typ} %x) {{\n  ret {typ} %x\n}}")
@@ -201,7 +201,7 @@ def test_half_needs_fp16() -> None:
     ("body", "message"),
     [
         ("define void @f({ bfloat, bfloat } %x) { ret void }", "ABI type bfloat"),
-        ("define void @f([2 x <2 x float>] %x) { ret void }", r"<2 x float>"),
+        ("define void @f([2 x <3 x float>] %x) { ret void }", r"<3 x float>"),
         (
             "define void @f(ptr %p) {\n  store bfloat 0xR3F80, ptr %p\n  ret void\n}",
             "bfloat",

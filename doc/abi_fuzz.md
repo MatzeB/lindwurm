@@ -100,6 +100,14 @@ takes the list for a pointer. Its `va_list` is 32 bytes. Its cases are
 only made on request, since the target compiles no float yet; variadic
 aggregates and `half` are left out.
 
+`--cpu neoverse-v2-vector` adds to these D and Q vectors of integer,
+float and double lanes: a third of the arguments and results are a
+vector, a homogeneous aggregate of one to four of them (arrays and
+structs), a struct of five, or a struct mixing one with floats, integers
+or a pointer; some values the caller keeps across the call are Q
+vectors. Variadic vectors and vectors that fill no register are left
+out.
+
 Each AArch64 case also checks plain boolean transfers between separately
 compiled modules. The producer truncates a word with nonzero upper bits to
 `i1`. The consumer declares the same argument or result as `i8` to check

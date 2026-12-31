@@ -20,6 +20,7 @@ from isel.generic_ops import (
     I_AShr,
     I_BitCast,
     I_BuiltinCall,
+    I_Call,
     I_ExtractElement,
     I_FAdd,
     I_FCmp,
@@ -35,6 +36,7 @@ from isel.generic_ops import (
     I_ICmp,
     I_InsertElement,
     I_IntToPtr,
+    I_Invoke,
     I_Load,
     I_LShr,
     I_Mul,
@@ -431,6 +433,9 @@ class NeonPolicy(VectorLegalizationPolicy):
         ):
             return OperationAction.LEGAL
         if operation.name in VECTOR_TRANSFERS or operation.name in VECTOR_BINARY:
+            return OperationAction.LEGAL
+        if operation.name in (I_Call, I_Invoke):
+            # Its vectors are in D and Q registers (aarch64/isel/boundary.py).
             return OperationAction.LEGAL
         return OperationAction.UNROLL
 

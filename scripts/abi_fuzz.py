@@ -25,7 +25,8 @@ all with `--emit-only`, which writes them without compiling. `--compiler`
 runs another compiler instead of this one, as `COMMAND INPUT.ll -o OUT.s`.
 `--cpu neoverse-v2` makes AArch64 Linux cases of integer types, run under
 QEMU inside the flake's `aarch64` shell (scripts/aarch64_run.py);
-`--cpu neoverse-v2-float` adds float types and variadic calls to them.
+`--cpu neoverse-v2-float` adds float types and variadic calls to them,
+`--cpu neoverse-v2-vector` D and Q vectors and aggregates of them besides.
 doc/abi_fuzz.md describes the cases and what they do not cover.
 """
 
@@ -71,10 +72,17 @@ CPUS: dict[str, tuple[int, str]] = {
 AARCH64_CPUS: dict[str, str] = {
     "neoverse-v2": "aarch64-unknown-linux-gnu",
     "neoverse-v2-float": "aarch64-unknown-linux-gnu",
+    "neoverse-v2-vector": "aarch64-unknown-linux-gnu",
 }
 # Opt-in names for cases with float, double, homogeneous float aggregates
 # and variadic calls mixing them with integers, and the CPU they compile for.
-AARCH64_FLOAT_CPUS: dict[str, str] = {"neoverse-v2-float": "neoverse-v2"}
+AARCH64_FLOAT_CPUS: dict[str, str] = {
+    "neoverse-v2-float": "neoverse-v2",
+    "neoverse-v2-vector": "neoverse-v2",
+}
+# Opt-in names for cases with D and Q vectors and homogeneous aggregates of
+# them besides the float types.
+AARCH64_VECTOR_CPUS = frozenset({"neoverse-v2-vector"})
 AARCH64_LAYOUT = (
     "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128"
     "-n32:64-S128-Fn32"
@@ -537,9 +545,33 @@ def aarch64_float_type(rng: random.Random) -> Type:
     return struct([rng.choice(pool) for _ in range(rng.randint(2, 4))])
 
 
-def aarch64_type(rng: random.Random, *, floating: bool = False) -> Type:
+def aarch64_vector_type(rng: random.Random) -> Type:
+    """A D or Q vector of integer, float or double lanes, a homogeneous
+    aggregate of one to four of them, a struct of five, which is none, or a
+    struct mixing one with a float or an integer."""
+    element = rng.choice(COMMON_ELEMENTS)
+    single = vector(rng.choice((64, 128, 128)) // element.bits, element)
+    kind = rng.random()
+    if kind < 0.4:
+        return single
+    if kind < 0.6:
+        return array(rng.randint(1, 4), single)
+    if kind < 0.8:
+        return struct([single] * rng.randint(1, 4))
+    if kind < 0.85:
+        return struct([single] * 5)
+    pool = [single, *AARCH64_FLOATS, integer(32), integer(64), POINTER]
+    return struct([single, *(rng.choice(pool) for _ in range(rng.randint(1, 3)))])
+
+
+def aarch64_type(
+    rng: random.Random, *, floating: bool = False, vectors: bool = False
+) -> Type:
     """A scalar, an i128 or a struct or array of them; with `floating`,
-    half the time a float type of aarch64_float_type()."""
+    half the time a float type of aarch64_float_type(); with `vectors`, a
+    third of the time a vector type of aarch64_vector_type()."""
+    if vectors and rng.random() < 1 / 3:
+        return aarch64_vector_type(rng)
     if floating and rng.random() < 0.5:
         return aarch64_float_type(rng)
     kind = rng.random()
@@ -566,10 +598,13 @@ def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
     """A case of the integer subset the AArch64 target compiles, or with an
     AARCH64_FLOAT_CPUS name of float types and variadic calls too."""
     floating = cpu in AARCH64_FLOAT_CPUS
+    vectors = cpu in AARCH64_VECTOR_CPUS
     convention = rng.choice(("ccc", "ccc", "ccc", "fastcc"))
     arguments = []
     for index in range(rng.choice((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14))):
-        argument = make_argument(rng, f"a{index}", aarch64_type(rng, floating=floating))
+        argument = make_argument(
+            rng, f"a{index}", aarch64_type(rng, floating=floating, vectors=vectors)
+        )
         arguments.append(argument)
     result = None
     if rng.random() < 0.1:
@@ -581,7 +616,9 @@ def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
         result_memory.align = 8
         arguments.insert(0, result_memory)
     elif rng.random() < 0.85:
-        result = make_argument(rng, "result", aarch64_type(rng, floating=floating))
+        result = make_argument(
+            rng, "result", aarch64_type(rng, floating=floating, vectors=vectors)
+        )
         # A result for which X0 through X7 do not suffice returns in memory.
         # Its own generator leaves the cases of `rng` as they were.
         wide = random.Random(repr(rng.getstate()))  # noqa: S311
@@ -600,7 +637,12 @@ def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
         make_argument(
             rng,
             f"live{i}",
-            rng.choice((integer(64), integer(64), DOUBLE)) if floating else integer(64),
+            rng.choice(
+                (integer(64), integer(64), DOUBLE)
+                + ((vector(4, FLOAT), vector(2, integer(64))) if vectors else ())
+            )
+            if floating
+            else integer(64),
         )
         for i in range(rng.choice((0, 2, 5, 9)))
     ]
@@ -1191,7 +1233,7 @@ def caller_module(case: Case) -> str:
     where = f"case {number} caller"
     live = []
     for argument in case.live:
-        text = scalar_literal(argument.typ, argument.values[0])
+        text = literal(argument.typ, iter(argument.values))
         name = w.constant_global(argument.typ, text)
         live.append(w.value(f"load volatile {argument.typ.text}, ptr {name}, align 16"))
     memory = [
@@ -1795,7 +1837,8 @@ def main(argv: list[str] | None = None) -> int:
         "--cpu",
         action="append",
         choices=[*CPUS, *AARCH64_CPUS],
-        help="x86 CPUs by default; neoverse-v2 (-float) for AArch64 Linux under QEMU",
+        help="x86 CPUs by default; neoverse-v2 (-float, -vector) for AArch64 "
+        "Linux under QEMU",
     )
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--batch", type=int, default=25, help="cases linked together")

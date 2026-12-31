@@ -27,6 +27,17 @@ bytes at natural alignment on Darwin; a double takes eight bytes. The
 parts of a block are packed by their size, from an eight-byte boundary
 on Linux and from their natural alignment on Darwin.
 
+A vector that fills a D or Q register, of integer lanes of 8 to 64 bits,
+float, double or address lanes, takes the next V register as D or Q,
+counted with the floats; a homogeneous array of them, as Clang makes of
+`float32x4x2_t` or of an HVA struct, is a block as above. On the stack a
+D vector takes eight bytes at eight, a Q vector sixteen at sixteen, on
+both systems; a block of vectors starts at the alignment of its type. A
+`<1 x double>`, which selection scalarizes, passes as its double, as in
+llc. Only the low halves of V8 to V15 survive a call, so a Q vector kept
+over one is spilled: the call clobbers the register unit of the high
+half.
+
 Results use V0 to V7 in the same order, counted apart from X0 to X7; a
 result needs memory through X8 only when either bank runs out
 (`returns_in_memory()`). A call's results and a block argument fed by a
@@ -210,8 +221,6 @@ in float, as llc promotes it there, is added.
 
 ## What is left
 
-- The scheduler has no AArch64 latencies yet. The table and the ordering of
-  loop bodies follow as their own steps.
 - Across a call in a loop, the allocator keeps constants that the loop reads
   in registers the call leaves alone, D8 to D15, and stores carried sums
   instead, where llc rebuilds the constants with an FMOV each and keeps the
@@ -224,6 +233,11 @@ in float, as llc promotes it there, is added.
   test/aarch64/float_copysign_asm.mi).
 - llc calls `sincos` once for a `sin` and a `cos` of the same value.
 - Without FP16, `half` is refused; llc computes it in float there.
+- Vectors that fill no register (`<4 x i8>`, `<2 x i16>`, `<3 x float>`,
+  `<8 x float>`) and vectors of half lanes are refused at a boundary;
+  llc promotes or widens their lanes, or splits them into Q registers.
+- Variadic vector and aggregate arguments are refused on both systems,
+  and `va_arg` of a vector.
 
 ## NEON float transfers
 

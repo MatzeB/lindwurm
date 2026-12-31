@@ -12,6 +12,7 @@ from isel.calling_convention import CallingConvention, StackBlock
 from isel.discarded_intrinsics import is_discarded_intrinsic
 from isel.extensions import ExtensionKind
 from isel.generic_ops import (
+    NONTERMINATING_CALLS,
     BuiltinCallProperties,
     I_AtomicCmpXchg,
     I_BuiltinCall,
@@ -21,6 +22,7 @@ from isel.generic_ops import (
     I_ICmp,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
+    I_Invoke,
     I_Load,
     I_PoisonValue,
     I_Select,
@@ -51,7 +53,6 @@ from llvm_ir.types import (
     IntegerType,
     PointerType,
     VectorType,
-    typ_double,
     typ_half,
     typ_void,
 )
@@ -73,7 +74,10 @@ from .boundary import (
     abi_parts,
     float_bits,
     is_float_part,
+    is_register_part,
+    register_part_bits,
     returns_in_memory,
+    vector_part_bits,
 )
 from .floats import (
     R_FLOAT_UNDEFINED,
@@ -272,7 +276,11 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
             if (
                 neon
                 and vector_width(arg)
-                and block not in (function.blocks[0], function.blocks[-1])
+                and (
+                    block not in (function.blocks[0], function.blocks[-1])
+                    # An argument or result in a D or Q register.
+                    or vector_bits(arg)
+                )
             ):
                 needs_fp = True
             elif arg.type is not type_state:
@@ -318,6 +326,14 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                 _width(function, op.name.name, op.operands[1].value, wide=wide)
                 continue
             for value in op.results:
+                if (
+                    neon
+                    and op.name in (*NONTERMINATING_CALLS, I_Invoke)
+                    and vector_bits(value)
+                ):
+                    # A result in a D or Q register.
+                    needs_fp = True
+                    continue
                 if value.type is not type_state and not only_without_code(value):
                     _width(function, op.name.name, value, wide=wide)
                     needs_fp |= is_float_value(value)
@@ -340,11 +356,25 @@ def only_without_code(value: Value) -> bool:
 ARGUMENT_REGISTERS = (r.R_X0, r.R_X1, r.R_X2, r.R_X3, r.R_X4, r.R_X5, r.R_X6, r.R_X7)
 # V0 through V7 as D registers, and their S views.
 FLOAT_ARGUMENT_REGISTERS = r.D_REGISTERS[:8]
-# The number of each, H, S or D.
+# V0 through V7 as Q registers.
+_Q_ARGUMENT_REGISTERS = (
+    r.R_Q0,
+    r.R_Q1,
+    r.R_Q2,
+    r.R_Q3,
+    r.R_Q4,
+    r.R_Q5,
+    r.R_Q6,
+    r.R_Q7,
+)
+# The number of each, H, S, D or Q.
 FLOAT_ARGUMENT_INDEX = {
     reg: index
-    for index, d in enumerate(FLOAT_ARGUMENT_REGISTERS)
+    for index, (q, d) in enumerate(
+        zip(_Q_ARGUMENT_REGISTERS, FLOAT_ARGUMENT_REGISTERS, strict=True)
+    )
     for reg in (
+        q,
         d,
         d.sub_registers[r.AArch64SubReg.ssub],
         d.sub_registers[r.AArch64SubReg.ssub].sub_registers[r.AArch64SubReg.hsub],
@@ -353,11 +383,29 @@ FLOAT_ARGUMENT_INDEX = {
 
 
 def _float_register(index: int, typ: LLVMType) -> Register:
+    """V register `index` as the view of a part of type `typ`."""
+    bits = register_part_bits(typ)
+    if bits == 128:
+        return _Q_ARGUMENT_REGISTERS[index]
     reg = FLOAT_ARGUMENT_REGISTERS[index]
-    if typ is typ_double:
+    if bits == 64:
         return reg
     single = reg.sub_registers[r.AArch64SubReg.ssub]
-    return single.sub_registers[r.AArch64SubReg.hsub] if typ is typ_half else single
+    return single.sub_registers[r.AArch64SubReg.hsub] if bits == 16 else single
+
+
+def in_vector_register(value: Value) -> bool:
+    """Whether `value` lives in a V register: a float or a D or Q vector."""
+    return is_float_value(value) or bool(vector_bits(value))
+
+
+def vector_bits(value: Value) -> int:
+    """64 or 128 for a vector value in a D or Q register at a boundary
+    (`vector_part_bits()`), else 0."""
+    typ = value.type
+    if isinstance(typ, LLVMValueType):
+        return vector_part_bits(typ.llvm_type)
+    return 0
 
 
 _SAVED = (
@@ -378,7 +426,7 @@ _SAVED = (
 
 
 def boundary(function: MIFunction, value: Value, reg: Register) -> FixedRegisterResult:
-    if is_float_value(value):
+    if in_vector_register(value):
         return FixedRegisterResult(reg)
     sub = r.AArch64SubReg.sub_32 if _width(function, "ABI", value) <= 32 else None
     return FixedRegisterResult(reg, sub)
@@ -392,18 +440,20 @@ def call_result_registers(op: Operation) -> list[Register]:
 
 
 def value_class(value: Value) -> RegisterClass:
-    """The class a scalar value lives in: FPR16, FPR32 or FPR64 for a
-    half, float or double, GPR64 for the rest."""
+    """The class a value lives in: FPR16, FPR32 or FPR64 for a half, float
+    or double, FPR64 or FPR128 for a D or Q vector, GPR64 for the rest."""
+    if width := vector_bits(value):
+        return r.CLS_FPR64 if width == 64 else r.CLS_FPR128
     return float_class(value) if is_float_value(value) else r.CLS_GPR64
 
 
 def result_registers(types: list[LLVMType]) -> list[Register]:
     """The registers of results with these parts: X0 upwards for integers
-    and pointers, V0 upwards, as H, S or D, for floats."""
+    and pointers, V0 upwards, as H, S, D or Q, for floats and vectors."""
     regs: list[Register] = []
     integers = floats = 0
     for typ in types:
-        if is_float_part(typ):
+        if is_register_part(typ):
             regs.append(_float_register(floats, typ))
             floats += 1
         else:
@@ -429,19 +479,30 @@ def _stack_slot(
 ) -> tuple[StackBlock, int]:
     # The slot spacing and the width actually accessed are separate.
     bits = (
-        float_bits(typ)
-        if is_float_part(typ)
+        register_part_bits(typ)
+        if is_register_part(typ)
         else typ.bits
         if isinstance(typ, IntegerType)
         else 64
     )
     # LLVM preserves i1, i8 and i16 specifically. Other short integers
     # first legalize to a word, even on the packed ABI.
-    size = 1 if bits in (1, 8) else 2 if bits == 16 else 4 if bits <= 32 else 8
+    size = (
+        1
+        if bits in (1, 8)
+        else 2
+        if bits == 16
+        else 4
+        if bits <= 32
+        else 16
+        if bits == 128
+        else 8
+    )
     if darwin and unnamed and bits == 1:
         # Darwin passes a variadic boolean extended over the whole slot.
         size = 8
-    align = size if darwin and not unnamed else 8
+    # A Q vector takes 16 aligned bytes everywhere (CCAssignToStack<16, 16>).
+    align = size if (darwin and not unnamed) or size == 16 else 8
     offset = (offset + align - 1) & -align
     return StackBlock(offset, size, align), offset + align
 
@@ -511,7 +572,7 @@ def _locations(
         unnamed = darwin and fixed is not None and index >= fixed
         for group in groups:
             count = len(group.parts)
-            if is_float_part(group.parts[0]):
+            if is_register_part(group.parts[0]):
                 # V0 through V7, counted apart; a block that does not fit
                 # goes to the stack whole and closes them (AAPCS64 C.3).
                 if not unnamed and vector + count <= len(FLOAT_ARGUMENT_REGISTERS):
@@ -550,21 +611,26 @@ def _stack_group(
     """Place `group` on the stack from `offset` and return the end. A pair
     or block is aligned once; its integer parts take a slot each, its float
     parts are packed by their size, as LLVM allocates a block of floats
-    (finishStackBlock), naturally aligned on Darwin. An `alignstack` of the
+    or vectors (finishStackBlock), naturally aligned, on Linux to at least
+    8. An `alignstack` of the
     argument replaces that alignment, at most 16 and on Linux at least 8,
     as llc's CC_AArch64_Custom_Block; a single value ignores it, as llc."""
     first = group.parts[0]
     if group.kind is not GroupKind.SINGLE:
         align = group.stack_align
-        if darwin and is_float_part(first):
-            align = float_bits(first) // 8
+        if is_register_part(first):
+            # The alignment of the type, at least 8 on Linux: a block of Q
+            # vectors 16, of floats 8 on Linux and their own on Darwin.
+            align = register_part_bits(first) // 8
+            if not darwin:
+                align = max(align, 8)
         if stack_align is not None:
             align = min(stack_align, 16)
             if not darwin:
                 align = max(align, 8)
         offset = (offset + align - 1) & -align
-    if group.kind is not GroupKind.SINGLE and is_float_part(first):
-        size = float_bits(first) // 8
+    if group.kind is not GroupKind.SINGLE and is_register_part(first):
+        size = register_part_bits(first) // 8
         for _ in group.parts:
             regs.append(StackBlock(offset, size, size))
             offset += size
@@ -662,7 +728,7 @@ def leaf_convention(function: MIFunction) -> CallingConvention:
             typ_void,
             [() for _ in args],
         )
-    floats = sum(is_float_value(value) for value in results)
+    floats = sum(in_vector_register(value) for value in results)
     if (
         len(args) != len(inputs)
         or floats > len(FLOAT_ARGUMENT_REGISTERS)

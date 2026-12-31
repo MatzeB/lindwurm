@@ -8,10 +8,13 @@ groups AAPCS64 places together (`_locations()` in aarch64/isel/leaf.py):
     i64, ptr, i8            one register or stack slot each
     float, double           an S or D register of V0 through V7, counted
                             apart from X0 through X7, or a stack slot
+    <4 x float>, <8 x i8>   a Q or D register of V0 through V7, counted
+                            with the floats, or a 16 or 8 byte stack slot
     i128                    a pair: an even register first on Linux, or 16
                             aligned bytes of stack, never split
     [2 x i64], [2 x i128],
-    [4 x float]             a block: consecutive registers, or all on the
+    [4 x float],
+    [2 x <4 x float>]       a block: consecutive registers, or all on the
                             stack, which closes the registers to later ones
     [2 x i32], { i64, i64 } two leaves, placed one by one: an array of
                             integers of up to 32 bits is no block
@@ -59,7 +62,9 @@ from isel.generic_ops import (
     I_Alloca,
     I_Br,
     I_Call,
+    I_ExtractElement,
     I_ExtractValue,
+    I_InsertElement,
     I_InsertValue,
     I_Invoke,
     I_Load,
@@ -81,6 +86,7 @@ from llvm_ir.types import (
     PointerType,
     StructType,
     Type,
+    VectorType,
     typ_double,
     typ_float,
     typ_half,
@@ -117,7 +123,7 @@ def _scalar(typ: Type) -> bool:
     return (
         (isinstance(typ, IntegerType) and typ.bits <= 64)
         or (isinstance(typ, PointerType) and typ.address_space_id == 0)
-        or is_float_part(typ)
+        or is_register_part(typ)
     )
 
 
@@ -132,6 +138,46 @@ def float_bits(typ: Type) -> int:
     return 16 if typ is typ_half else 32 if typ is typ_float else 64
 
 
+def vector_part_bits(typ: Type) -> int:
+    """64 or 128 for a vector passed in a D or Q register: integer lanes of
+    8 to 64 bits, float, double or address lanes, filling one; else 0."""
+    if not isinstance(typ, VectorType) or typ.scalable:
+        return 0
+    lane = typ.element_type
+    if isinstance(lane, IntegerType) and lane.bits in (8, 16, 32, 64):
+        bits = lane.bits
+    elif (lane is typ_float or lane is typ_double) and not _singleton(typ):
+        bits = float_bits(lane)
+    elif isinstance(lane, PointerType) and lane.address_space_id == 0:
+        bits = 64
+    else:
+        return 0
+    size = bits * typ.num_elements
+    return size if size in (64, 128) else 0
+
+
+def _singleton(typ: Type) -> bool:
+    """A vector of one float or double, which LLVM passes as that float
+    and selection takes apart (scalarized): the boundary does too."""
+    return (
+        isinstance(typ, VectorType)
+        and not typ.scalable
+        and typ.num_elements == 1
+        and (typ.element_type is typ_float or typ.element_type is typ_double)
+    )
+
+
+def is_register_part(typ: Type) -> bool:
+    """Whether `typ` is passed in a V register: a float of `is_float_part()`
+    or a vector of `vector_part_bits()`."""
+    return is_float_part(typ) or bool(vector_part_bits(typ))
+
+
+def register_part_bits(typ: Type) -> int:
+    """The bits of a part in a V register: its H, S, D or Q view."""
+    return vector_part_bits(typ) or float_bits(typ)
+
+
 def _leaves(typ: Type) -> list[Type]:
     if isinstance(typ, StructType):
         return [leaf for member in typ.element_types for leaf in _leaves(member)]
@@ -143,6 +189,9 @@ def _leaves(typ: Type) -> list[Type]:
 def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
     """The groups `typ` is passed in, or a refusal for a type no integer
     register holds."""
+    if _singleton(typ):
+        assert isinstance(typ, VectorType)
+        return [AbiGroup(GroupKind.SINGLE, (typ.element_type,))]
     if _scalar(typ):
         return [AbiGroup(GroupKind.SINGLE, (typ,))]
     if typ == _I128:
@@ -160,8 +209,11 @@ def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
             first = members[0]
             if first == _I128:
                 return [AbiGroup(GroupKind.BLOCK, (_I64, _I64) * len(members), 16)]
-            if is_float_part(first):
+            if is_register_part(first):
                 return [AbiGroup(GroupKind.BLOCK, tuple(members))]
+            if _singleton(first):
+                assert isinstance(first, VectorType)
+                return [AbiGroup(GroupKind.BLOCK, (first.element_type,) * len(members))]
             if isinstance(first, PointerType) or (
                 isinstance(first, IntegerType) and 32 < first.bits <= 64
             ):
@@ -187,12 +239,12 @@ def returns_in_memory(name: str, result: Type) -> bool:
     if result is typ_void:
         return False
     parts = abi_parts(name, result)
-    floats = sum(is_float_part(part) for part in parts)
+    floats = sum(is_register_part(part) for part in parts)
     return floats > RESULT_REGISTERS or len(parts) - floats > RESULT_REGISTERS
 
 
 def _splits(typ: Type) -> bool:
-    return isinstance(typ, (StructType, ArrayType)) or typ == _I128
+    return isinstance(typ, (StructType, ArrayType)) or typ == _I128 or _singleton(typ)
 
 
 def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
@@ -204,6 +256,18 @@ def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
         high_wide = build_value(block, I_LShr, _I128, (value, shift), BinOpProperties())
         high = build_value(block, I_Trunc, _I64, (high_wide,), CastProperties())
         return [low, high]
+    if _singleton(typ):
+        assert isinstance(typ, VectorType)
+        index = build_iconst(function_of(block), _I64, 0)
+        return [
+            build_value(
+                block,
+                I_ExtractElement,
+                typ.element_type,
+                (value, index),
+                MIOperationProperties(),
+            )
+        ]
     if not _splits(typ):
         return [value]
     parts: list[Value] = []
@@ -228,6 +292,15 @@ def _put_together(
         low, high = parts.pop(0), parts.pop(0)
         return build_value(
             block, I_JoinIntegers, _I128, (low, high), MIOperationProperties()
+        )
+    if _singleton(typ):
+        index = build_iconst(function_of(block), _I64, 0)
+        return build_value(
+            block,
+            I_InsertElement,
+            typ,
+            (build_poison(function_of(block), typ), parts.pop(0), index),
+            MIOperationProperties(),
         )
     if not _splits(typ):
         return parts.pop(0)
