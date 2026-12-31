@@ -1057,6 +1057,11 @@ For a fixed stack reserve X16 if the frame could reach 4096 times the
 narrowest direct stack access. Count both argument areas, padded
 objects, all saves, an eight-byte spill per SSA definition and two
 temporary slots per edge transfer. Spills and saves use eight bytes.
+An argument slot whose offset is no multiple of its size, a Q part of a
+Darwin unnamed block packed at eight, takes the unscaled form, which
+reaches -256 to 255; an incoming one, beyond a frame of unknown size, or
+an outgoing one above 255 reserves X16 too (`far_offset()`). A pair never
+gets such an offset.
 Taking the address of a local uses the result register as its own
 scratch. Before forming a distant load or store base, check that no
 allocated value uses X16, including when starting from allocated MIR.

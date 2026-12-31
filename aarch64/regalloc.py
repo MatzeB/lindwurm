@@ -224,6 +224,23 @@ def _long_recreation(value: Value) -> bool:
     return owner.name in (MOVaddr, TLS_IE)
 
 
+def _far_argument(slot: StackObject) -> bool:
+    """An argument slot whose offset is no multiple of its size, which only
+    the unscaled form reaches, from -256 to 255 (aarch64/frame.py
+    far_offset()): an incoming one sits beyond the frame, whose size is not
+    known yet, an outgoing one at its own offset. Darwin packs a Q part of
+    an unnamed block at eight, a part of a block of a small type at its
+    type's alignment."""
+    width = slot.size_bytes
+    if width not in (2, 4, 8, 16):
+        return False
+    if slot.incoming_offset is not None:
+        return slot.incoming_offset % width != 0
+    if slot.outgoing_offset is not None:
+        return slot.outgoing_offset % width != 0 and slot.outgoing_offset > 255
+    return False
+
+
 def _needs_scratch(function: MIFunction, live: LivenessInfo, fp: bool = False) -> bool:
     """Reserve X16 if a scaled stack access could run out of range.
 
@@ -249,6 +266,8 @@ def _needs_scratch(function: MIFunction, live: LivenessInfo, fp: bool = False) -
         else:
             size += slot.size_bytes + slot.alignment - 1 + 7
     size += incoming + outgoing
+    if any(_far_argument(slot) for slot in function.stack_objects):
+        return True
     for block in function.blocks:
         transfers = len(block.ins) * (len(live[block].live_in) + len(block.arguments))
         size += bound * (len(block.arguments) + 2 * transfers)

@@ -516,21 +516,27 @@ def _access(
 ) -> Operation:
     pair = len(regs) == 2
     fp = bool(regs[0].register_units & r.FP_UNITS)
+    misaligned = offset % width != 0
+    assert not (pair and misaligned), (
+        f"paired stack access at offset {offset}, no multiple of {width}"
+    )
+    # The unscaled form reaches -256 to 255, a negative offset or one that
+    # is no multiple of the width, as a Q part of a Darwin unnamed block
+    # packed at eight; anything else beyond the scaled range needs X16.
+    unscaled = -256 <= offset < 0 or (misaligned and 0 <= offset <= 255)
     if fp and pair:
         name = i.I_STPDi if store is not None else i.I_LDPDi
     elif fp:
-        name = (FP_STORES if store is not None else FP_LOADS)[width][
-            int(-256 <= offset < 0)
-        ]
+        name = (FP_STORES if store is not None else FP_LOADS)[width][int(unscaled)]
     elif store is not None:
         name = i.I_STPXi if pair else STORES[width * 8].scaled
     else:
         name = i.I_LDPXi if pair else LOADS[width * 8].scaled
-    if -256 <= offset < 0:
+    if unscaled:
         assert not pair
         if not fp:
             name = (STORES if store is not None else LOADS)[width * 8].unscaled
-    elif offset < -256 or offset >= width * 4096:
+    elif offset < -256 or offset >= width * 4096 or misaligned:
         if scratch is None:
             assert isinstance(block.parent, MIFunction)
             raise RefusedInputError(
@@ -748,10 +754,19 @@ def _uses_x16(value: Value) -> bool:
     return reg is not None and bool(reg.register_units & r.R_X16.register_units)
 
 
+def far_offset(offset: int, width: int) -> bool:
+    """Whether a stack access of `width` bytes at `offset` from its base is
+    beyond both immediate forms: the scaled one, and the unscaled one for
+    an offset that is no multiple of the width."""
+    if width in (2, 4, 8, 16) and offset % width:
+        return not -256 <= offset <= 255
+    return offset >= width * 4096
+
+
 def _scratch(function: MIFunction) -> Register | None:
     """Recheck actual assignments before using X16, including on MIR input."""
     if not function.has_property(DYNAMIC_STACK) and not any(
-        slot.offset is not None and slot.offset >= slot.size_bytes * 4096
+        slot.offset is not None and far_offset(slot.offset, slot.size_bytes)
         for slot in function.stack_objects
     ):
         return None

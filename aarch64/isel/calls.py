@@ -384,17 +384,23 @@ def _store_at(
     value: Value | None,
     size: int = 8,
 ) -> Value:
-    """A va_list field or an argument below a dynamic allocation."""
+    """A va_list field or an argument below a dynamic allocation: STUR
+    where the offset is no multiple of the size, as a Q vector of an
+    unnamed block on Darwin at an offset of 56."""
     if offset >= size * 4096:
         base = _instruction(ctx, I_ADDXri, base, imm=offset >> 12, shift=12)
         offset &= 4095
+    if offset % size and offset > 255:
+        base = _instruction(ctx, I_ADDXri, base, imm=offset & ~255, shift=0)
+        offset &= 255
     # A Q register stores with STRQ, which is among the ordinary forms.
     table = (
         FLOAT_STORES
         if value is not None and in_vector_register(value) and size < 16
         else STORES
     )
-    name = table[size * 8].scaled
+    forms = table[size * 8]
+    name = forms.unscaled if offset % size else forms.scaled
     store = new_mi_operation(
         name, ctx.block, name.properties_type(offset=offset, align=size)
     )
