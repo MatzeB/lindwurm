@@ -238,6 +238,17 @@ nothing into the slot. That path is usually the missing spill.
 - Widths come from types: a narrow value counts as all of itself after a
   32-bit move, which clears the upper half. That something reads that half
   as zero only, which the target ensures (doc/x86_isel.md), is not checked.
+  No target hook is needed to tell zero-extended 32-bit values from those
+  with an undefined upper half (an incoming argument, a call result, an
+  asm output): where the half is zero, the copy equals the value, and
+  where it is undefined, no correct reader depends on it, so an inserted
+  32-bit copy always stands for its value. The case that matters is the
+  other direction, an original zero-extending copy read as its source,
+  and the check keeps the two apart as different values; its unit tests
+  reload an argument's slot where the copy is read. A hook built on the
+  facts selection uses (`KnownExtensions`) only rejected such inserted
+  copies read by narrow readers the check cannot see, such as an `i32`
+  returned in a whole register.
   A whole register value that the target moves narrow because nothing reads
   more of it (x86's `narrow_reads()`) is truncated by those moves, and the
   check holds each of its readers to `operand_bits`, independently of the
