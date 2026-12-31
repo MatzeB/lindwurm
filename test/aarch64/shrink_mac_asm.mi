@@ -49,9 +49,8 @@ func @pair {
 // 	.cfi_offset w29, -16
 // 	.cfi_offset w27, -24
 // 	.cfi_offset w28, -32
-// 	mov	x1, xzr
 // 	mov	x28, x0
-// 	mov	x27, x1
+// 	mov	x27, xzr
 // 	b	LBB0_3
 // LBB0_2:
 // 	sub	x28, x28, #1

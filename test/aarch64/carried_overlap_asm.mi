@@ -210,11 +210,10 @@ func @swap_update {
 // 	.cfi_offset w25, -32
 // 	.cfi_offset w30, -40
 // 	.cfi_offset w29, -48
-// 	mov	x3, xzr
 // 	mov	x28, x0
 // 	mov	x27, x1
-// 	mov	x26, x3
 // 	mov	x25, x2
+// 	mov	x26, xzr
 // .LBB3_1:
 // 	mov	x0, x28
 // 	mov	x1, x27

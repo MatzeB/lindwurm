@@ -180,7 +180,7 @@ func @rare {
 // 	mov	x2, xzr
 // 	mov	x4, x0
 // 	mov	x3, x1
-// 	mov	x0, x2
+// 	mov	x0, xzr
 // 	b	.LBB2_2
 // .LBB2_1:
 // 	add	x2, x2, #1

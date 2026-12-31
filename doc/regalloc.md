@@ -1398,7 +1398,9 @@ scratch register exists, target swaps still avoid a stack temporary.
 Before any of that, a short recipe on a cycle (a constant the target
 rebuilds in one instruction) leaves the cycle and is recreated after the
 moves (`_on_cycle()`): it costs the one instruction its copy would, and
-the rest of the cycle may become a chain.
+the rest of the cycle may become a chain. With `edge_recipes` (AArch64,
+where a constant is never longer than a copy) every such recipe an edge
+moves is recreated instead of copied, wherever it is.
 
 Edge reconciliation treats registers and stack slots as one parallel copy.
 A store must wait until every pending memory move or final register load has

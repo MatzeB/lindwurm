@@ -52,7 +52,7 @@ func @sum {
 // sum:
 // 	.cfi_startproc
 // 	mov	x2, xzr
-// 	mov	x3, x2
+// 	mov	x3, xzr
 // .LBB0_1:
 // 	add	x4, x0, x3, lsl #3
 // 	add	x3, x3, #8

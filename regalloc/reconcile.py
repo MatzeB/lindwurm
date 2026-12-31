@@ -353,12 +353,14 @@ def reconcile_edge(
 
     # A recipe on a cycle of register moves would go through a scratch
     # register; recreated after the moves instead, it breaks the cycle for
-    # the same one instruction a copy costs.
+    # the same one instruction a copy costs. With `edge_recipes` every short
+    # recipe is recreated where the edge needs it, so that the definition
+    # the copy read need not stay live up to the edge.
     for target_register, transfer in list(moves.items()):
         if (
             _is_rematerializable(transfer.source)
             and not ctx.long_recreation(transfer.source)
-            and _on_cycle(moves, holder, target_register)
+            and (ctx.edge_recipes or _on_cycle(moves, holder, target_register))
         ):
             del moves[target_register]
             loads.append((transfer, target_register))

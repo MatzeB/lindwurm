@@ -237,10 +237,9 @@ func @switch_in_loop {
 // 	str	x20, [sp, #112]
 // 	add	w20, w1, w1, lsl #1
 // 	ubfm	w24, w20, #31, #30
-// 	mov	w10, wzr
-// 	mov	w28, w10
-// 	mov	w27, w10
 // 	ldp	x26, x25, [sp, #104]
+// 	mov	w28, wzr
+// 	mov	w27, wzr
 // 	b	.LBB0_14
 // .LBB0_3:
 // 	mov	w0, w26

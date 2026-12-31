@@ -57,7 +57,7 @@ func @main {
 // .LBB0_2:
 // 	tbnz	w1, #0, .LBB0_4
 // .LBB0_3:
-// 	mov	w2, w1
+// 	mov	w2, wzr
 // 	tbnz	w1, #0, .LBB0_2
 // 	b	.LBB0_1
 // .LBB0_4:

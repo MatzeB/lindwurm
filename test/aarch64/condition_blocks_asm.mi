@@ -88,8 +88,7 @@ func @edge {
 // 	tbnz	w2, #0, .LBB1_3
 // 	ret
 // .LBB1_3:
-// 	mov	w0, wzr
-// 	mov	w2, w0
+// 	mov	w2, wzr
 // .LBB1_4:
 // 	mov	w0, w2
 // 	ret
