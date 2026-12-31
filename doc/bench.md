@@ -1287,6 +1287,18 @@ measurement. The configurations of one program always follow each other:
 they share its run directory, and the first output is the reference of the
 others where the suite supplies none.
 
+Their timing runs after all of them are linked and checked, interleaved
+run by run: with two configurations and two code offsets each, one round
+runs a0, a1, b0, b1, and `--repeat` rounds follow (`perf_stat()`). The
+machine has slow phases of seconds, in which a program runs a few percent
+slower whatever its code (doc/benchmark_log.md has a case). Timed as one block per
+configuration, all runs of main and then all of the experiment, such a
+phase fell on one side and showed a difference the code does not make;
+taking turns spreads it over all of them. The median of the repetitions
+per offset and the mean over offsets are as before; reused samples
+(below) are not run again, and the rest of the program's executables take
+turns among themselves.
+
 The defaults suit every run: parallel profiler runs count the same
 instructions as serial ones, and timing has no limit to set, since the
 timed programs run one at a time and each fresh measurement takes
@@ -1466,7 +1478,7 @@ timing (see "CPU selection and interference").
 | Assembled unit | `<h>.object`, JSON naming an object by SHA-256; the bytes are `<h>.o`, keyed by that hash | one unit’s assembly contents, assembler identity and environment, assembly command flags without paths, harness |
 | Linked image | `<h>.link`, JSON naming the image by SHA-256; the image is `<h>.exe`, keyed by that hash | the contents of every unit's assembly in order, the assembler (clang's resolved path and version, or bench-gcc's store path and version for gcc's output) and its environment, the linking driver (clang or clang++) and its environment, the link command without paths (libraries, `-lm`, `--emit-relocs`), the contents of every library given as a file, harness (see "Linked images") |
 | Static code sizes (`--code-bytes`) | `<h>.code_sizes` | the objects' fields of the linked image's key, objdump, `--include-padding`, harness |
-| Perf samples | `<h>.perf`, JSON of every measurement | runtime key (below), perf's path and version, the CPU number, CPU identity (vendor, family, model, stepping, microcode, flags), host, kernel, frequency governor and energy preference, turbo, SMT, address-space randomization, events, PMU, repetitions, harness |
+| Perf samples | `<h>.perf`, JSON of every measurement | runtime key (below), perf's path and version, the CPU number, CPU identity (vendor, family, model, stepping, microcode, flags), host, kernel, frequency governor and energy preference, turbo, SMT, address-space randomization, events, PMU, repetitions, run order (`interleaved`; samples timed in blocks match no key of this version), harness |
 | DynamoRIO profile | `<h>.dynamorio.tar` | expected exit, runtime key, DynamoRIO's store path, version, client hash, options and format, CPU identity, kernel, harness |
 | Callgrind profile | `<h>.callgrind.tar` | expected exit, runtime key, Valgrind, options, the helper's source and compiler, process hint, CPU identity, kernel, harness |
 | BOLT profile | `<h>.bolt.tar` | expected exit, runtime key, llvm-bolt, options, linker, CPU identity, kernel, harness |
@@ -1622,7 +1634,8 @@ units per configuration. The cache therefore keeps it.
 
 A perf entry keeps every measurement of its key, the latest last. Its
 samples stand for a new measurement only if the executable, inputs,
-protocol (the harness code, events, repetitions) and machine (host, CPU
+protocol (the harness code, events, repetitions, the interleaved order)
+and machine (host, CPU
 and microcode, kernel, core, governor, turbo, SMT) are the same, which the
 key says, and the latest measurement was clean (`reusable_measurement()`):
 

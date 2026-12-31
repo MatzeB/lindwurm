@@ -137,11 +137,36 @@ def test_perf_counts_apart_from_program_stderr(
 
     monkeypatch.setattr(bench, "run_with_input", run)
     benchmark = bench.Benchmark("input", tmp_path / "x.ll")
-    runs, _, known = bench.perf_stat(
-        benchmark, tmp_path / "x", ("cycles", "branch-misses"), "cpu_core", None, 2
+    [(runs, _, known)] = bench.perf_stat(
+        benchmark, [tmp_path / "x"], ("cycles", "branch-misses"), "cpu_core", None, 2
     )
     assert not known  # Unpinned: another thread of its core may have run.
     assert runs == [{"cycles": 3591234567.0, "branch-misses": 7100000.0}] * 2
+
+
+def test_perf_runs_interleaved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The executables take turns run by run, so that a slow phase of the
+    # machine falls on all of them alike.
+    order: list[str] = []
+
+    def run(
+        _benchmark: bench.Benchmark, command: list[str], **_options: object
+    ) -> subprocess.CompletedProcess[str]:
+        exe = next(part for part in command if part.startswith(str(tmp_path)))
+        order.append(Path(exe).name)
+        out = Path(command[command.index("-o") + 1])
+        out.write_text(f"{len(order)},,cycles:u,1000,100.00,,\n", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(bench, "run_with_input", run)
+    benchmark = bench.Benchmark("input", tmp_path / "x.ll")
+    exes = [tmp_path / "main", tmp_path / "fp"]
+    results = bench.perf_stat(benchmark, exes, ("cycles",), "", None, 3)
+    assert order == ["main", "fp"] * 3
+    assert [[run["cycles"] for run in runs] for runs, _, _ in results] == [
+        [1.0, 3.0, 5.0],
+        [2.0, 4.0, 6.0],
+    ]
 
 
 def test_static_counts(tmp_path: Path) -> None:
@@ -1133,14 +1158,14 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     def perf_stat(
         _benchmark: object,
-        _exe: Path,
+        exes: list[Path],
         _events: object,
         _pmu: str,
         _cpu: int | None,
         repeat: int,
-    ) -> tuple[list[dict[str, float]], float, bool]:
+    ) -> list[tuple[list[dict[str, float]], float, bool]]:
         perf_calls.append(repeat)
-        return [{"cycles": float(len(perf_calls))}], disturbed[0], True
+        return [([{"cycles": float(len(perf_calls))}], disturbed[0], True)] * len(exes)
 
     def callgrind(
         _benchmark: object, _exe: Path, out: Path, _expected_returncode: int = 0
@@ -1152,33 +1177,32 @@ def test_cached_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(bench, "perf_stat", perf_stat)
     monkeypatch.setattr(bench, "callgrind", callgrind)
     monkeypatch.setattr(bench, "write_callgrind_disassembly", _fake_disassembly)
-    first = ([{"cycles": 1.0}], 0.01)
-    assert bench.cached_perf(benchmark, exe, args, "", None) == first
-    assert bench.cached_perf(benchmark, exe, args, "", None) == first
+    first = [([{"cycles": 1.0}], 0.01)]
+    assert bench.cached_perf(benchmark, [exe], args, "", None) == first
+    assert bench.cached_perf(benchmark, [exe], args, "", None) == first
     args.remeasure_perf = True
-    assert bench.cached_perf(benchmark, exe, args, "", None) == (
-        [{"cycles": 2.0}],
-        0.01,
-    )
+    assert bench.cached_perf(benchmark, [exe], args, "", None) == [
+        ([{"cycles": 2.0}], 0.01)
+    ]
     args.remeasure_perf = False
     args.repeat = 5
-    bench.cached_perf(benchmark, exe, args, "", None)
+    bench.cached_perf(benchmark, [exe], args, "", None)
     assert perf_calls == [3, 3, 5]
     # Samples that the other thread of their core disturbed, or taken on a
     # busy machine, are measured again; the entry keeps them all.
     disturbed[0] = 0.1
     args.repeat = 7
-    assert bench.cached_perf(benchmark, exe, args, "", None)[1] == 0.1
-    assert bench.cached_perf(benchmark, exe, args, "", None)[1] == 0.1
+    assert bench.cached_perf(benchmark, [exe], args, "", None)[0][1] == 0.1
+    assert bench.cached_perf(benchmark, [exe], args, "", None)[0][1] == 0.1
     assert perf_calls == [3, 3, 5, 7, 7]
     disturbed[0] = 0.0
     monkeypatch.setattr(bench, "load_average", lambda: 6.0)
-    bench.cached_perf(benchmark, exe, args, "", None)
-    bench.cached_perf(benchmark, exe, args, "", None)
+    bench.cached_perf(benchmark, [exe], args, "", None)
+    bench.cached_perf(benchmark, [exe], args, "", None)
     assert perf_calls == [3, 3, 5, 7, 7, 7, 7]
     monkeypatch.setattr(bench, "load_average", lambda: 0.5)
-    bench.cached_perf(benchmark, exe, args, "", None)
-    bench.cached_perf(benchmark, exe, args, "", None)
+    bench.cached_perf(benchmark, [exe], args, "", None)
+    bench.cached_perf(benchmark, [exe], args, "", None)
     assert perf_calls == [3, 3, 5, 7, 7, 7, 7, 7]
     measurements = json.loads(exe.with_name("exe.perf.json").read_text())
     assert len(measurements["measurements"]) == 5
@@ -1215,9 +1239,9 @@ def test_failed_perf_is_not_cached(
     args = Namespace(build=state, events=("cycles",), repeat=1, remeasure_perf=False)
     monkeypatch.setattr(bench, "tool_version", lambda tool: {"version": tool})
     monkeypatch.setattr(bench, "host_tool_version", lambda tool: {"version": tool})
-    monkeypatch.setattr(bench, "perf_stat", lambda *_args: ([], 0.0, True))
+    monkeypatch.setattr(bench, "perf_stat", lambda *_args: [])
     with pytest.raises(bench.PerfUnavailableError):
-        bench.cached_perf(benchmark, exe, args, "", None)
+        bench.cached_perf(benchmark, [exe], args, "", None)
     assert not list((state / "data").iterdir())
 
 
@@ -1245,14 +1269,14 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
 
     def perf_stat(
         _benchmark: object,
-        _exe: Path,
+        exes: list[Path],
         _events: object,
         _pmu: str,
         _cpu: int | None,
         _repeat: int,
-    ) -> tuple[list[dict[str, float]], float, bool]:
+    ) -> list[tuple[list[dict[str, float]], float, bool]]:
         measurements.append("perf")
-        return [{"cycles": 100.0}], 0.0, True
+        return [([{"cycles": 100.0}], 0.0, True)] * len(exes)
 
     def callgrind(
         _benchmark: object, _exe: Path, out: Path, _expected_returncode: int = 0
@@ -1276,10 +1300,9 @@ def test_identical_outputs_reuse_measurements_across_compiler_commits(
         exe = asm.with_suffix("")
         # Model a linker whose output is unchanged despite the new compiler.
         exe.write_bytes(asm.read_bytes())
-        assert bench.cached_perf(benchmark, exe, args, "", None) == (
-            [{"cycles": 100.0}],
-            0.0,
-        )
+        assert bench.cached_perf(benchmark, [exe], args, "", None) == [
+            ([{"cycles": 100.0}], 0.0)
+        ]
         assert bench.cached_callgrind(benchmark, exe, state) == 200.0
     assert compilations == ["old commit", "new commit"]
     assert measurements == ["perf", "callgrind"]
@@ -1757,7 +1780,7 @@ def test_setup_error_does_not_stop_other_benchmarks(
     monkeypatch.setattr(bench, "prepare_ir", ready_ir)
     monkeypatch.setattr(bench, "assembly", lambda *_args: tmp_path / "good.s")
     monkeypatch.setattr(
-        bench, "measure", lambda *_args: (bench.Result("good", "llc"), "exit 0\n")
+        bench, "measure", lambda *_args: (bench.Result("good", "llc"), "exit 0\n", [])
     )
     monkeypatch.setattr(bench, "report", lambda *_args, **_options: None)
     args = Namespace(
@@ -1941,20 +1964,20 @@ def test_only_fresh_perf_holds_timing_lock(
     monkeypatch.setattr(bench, "host_tool_version", lambda tool: {"version": tool})
     calls = []
 
-    def perf(*_args: object) -> tuple[list[dict[str, float]], float, bool]:
+    def perf(*_args: object) -> list[tuple[list[dict[str, float]], float, bool]]:
         with (
             (state / "perf.lock").open("a") as lock,
             pytest.raises(BlockingIOError),
         ):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         calls.append("perf")
-        return [{"cycles": 1.0}], 0.0, True
+        return [([{"cycles": 1.0}], 0.0, True)]
 
     monkeypatch.setattr(bench, "perf_stat", perf)
-    bench.cached_perf(benchmark, exe, args, "", None)
+    bench.cached_perf(benchmark, [exe], args, "", None)
     with bench.file_lock(state / "perf.lock"):
         # Cached results do not attempt a second flock on the held timing lock.
-        bench.cached_perf(benchmark, exe, args, "", None)
+        bench.cached_perf(benchmark, [exe], args, "", None)
     assert calls == ["perf"]
 
 
@@ -3028,6 +3051,7 @@ def test_untimed_inputs_are_instruction_profiled(
                 "untimed", "llc", code_size=_sized(main=(1, 1)), code_padding=padding
             ),
             "exit 0\n",
+            [],
         ),
     )
     selected = profiler if profiler in ("callgrind", "bolt") else "dynamorio"
@@ -3924,7 +3948,7 @@ def test_quiet_keeps_results_and_events(
     )
     monkeypatch.setattr(bench, "assembly", lambda *_args: tmp_path / "p.s")
     monkeypatch.setattr(
-        bench, "measure", lambda *_args: (bench.Result("prog", "llc"), "exit 0\n")
+        bench, "measure", lambda *_args: (bench.Result("prog", "llc"), "exit 0\n", [])
     )
     monkeypatch.setattr(bench, "QUIET", quiet)
     args = Namespace(

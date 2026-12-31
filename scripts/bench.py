@@ -5238,49 +5238,59 @@ def cpu_ticks(cpus: list[int]) -> tuple[int, int]:
 
 def perf_stat(
     benchmark: Benchmark,
-    exe: Path,
+    exes: list[Path],
     events: tuple[str, ...],
     pmu: str,
     cpu: int | None,
     repeat: int,
-) -> tuple[list[dict[str, float]], float, bool]:
-    """Counters of `repeat` runs, the largest share of time that another
-    hardware thread of the pinned core was busy during one of them, which
-    slows the benchmark down, and whether that share is known: not if the
-    measurement is not pinned, or if a run of a core with siblings was too
-    short for /proc/stat to tell. Each run is its own `perf stat`, so each gets
-    the whole input; `perf stat -r` would share one stdin. perf writes its
+) -> list[tuple[list[dict[str, float]], float, bool]]:
+    """For each of `exes`, the counters of `repeat` runs, the largest share
+    of time that another hardware thread of the pinned core was busy during
+    one of them, which slows the benchmark down, and whether that share is
+    known: not if the measurement is not pinned, or if a run of a core with
+    siblings was too short for /proc/stat to tell. Empty if perf counted
+    nothing.
+
+    The executables take turns, one run each per round, so that a slow
+    phase of the machine falls on all of them alike rather than on the one
+    measured during it. Each run is its own `perf stat`, so each gets the
+    whole input; `perf stat -r` would share one stdin. perf writes its
     counts to a file of their own: a program's stderr that does not end in
     a newline (PolyBench's array dump) would run into the first of them."""
     names = [f"{pmu}/{event}/u" if pmu else f"{event}:u" for event in events]
+    results: list[tuple[list[dict[str, float]], float, bool]] = [
+        ([], 0.0, cpu is not None) for _ in exes
+    ]
     with reserve_perf_core(cpu), tempfile.TemporaryDirectory() as scratch:
         counts = Path(scratch) / "perf.csv"
-        command = [host_command("perf"), "stat", "-x", ",", "-o", str(counts)]
-        command += ["-e", ",".join(names)]
+        prefix = [host_command("perf"), "stat", "-x", ",", "-o", str(counts)]
+        prefix += ["-e", ",".join(names)]
         if cpu is not None:
-            command += ["taskset", "-c", str(cpu)]
-        command += [str(exe), *benchmark.args]
+            prefix += ["taskset", "-c", str(cpu)]
         others = siblings(cpu) if cpu is not None else []
-        runs: list[dict[str, float]] = []
-        disturbed = 0.0
-        known = cpu is not None
         for _ in range(repeat):
-            before = cpu_ticks(others)
-            run_with_input(benchmark, command, capture=False)
-            after = cpu_ticks(others)
-            # /proc/stat counts 10 ms ticks: a run shorter than a few of them
-            # says nothing either way.
-            if after[1] - before[1] >= MIN_TICKS * max(len(others), 1):
-                share = (after[0] - before[0]) / (after[1] - before[1])
-                disturbed = max(disturbed, share)
-            elif others:
-                known = False
-            output = counts.read_text() if counts.exists() else ""
-            counters = parse_perf(output, events, names)
-            if not counters:
-                return [], disturbed, known
-            runs.append(counters)
-    return runs, disturbed, known
+            for index, exe in enumerate(exes):
+                runs, disturbed, known = results[index]
+                counts.unlink(missing_ok=True)
+                before = cpu_ticks(others)
+                run_with_input(
+                    benchmark, [*prefix, str(exe), *benchmark.args], capture=False
+                )
+                after = cpu_ticks(others)
+                # /proc/stat counts 10 ms ticks: a run shorter than a few of
+                # them says nothing either way.
+                if after[1] - before[1] >= MIN_TICKS * max(len(others), 1):
+                    share = (after[0] - before[0]) / (after[1] - before[1])
+                    disturbed = max(disturbed, share)
+                elif others:
+                    known = False
+                output = counts.read_text() if counts.exists() else ""
+                counters = parse_perf(output, events, names)
+                if not counters:
+                    return []
+                runs.append(counters)
+                results[index] = (runs, disturbed, known)
+    return results
 
 
 CALLGRIND_HELPER = ROOT / "scripts" / "bench_callgrind.ll"
@@ -5893,13 +5903,14 @@ def _reusable_perf(path: Path) -> bool:
     return bool(measurements) and reusable_measurement(measurements[-1])
 
 
-def cached_perf(
+def perf_key(
     benchmark: Benchmark, exe: Path, args: argparse.Namespace, pmu: str, cpu: int | None
-) -> tuple[list[dict[str, float]], float]:
-    """Perf samples of `exe`, measured again unless the latest ones of the
-    same executable, inputs, protocol and machine may be reused. The entry
-    keeps all measurements of its key, the latest last."""
-    key = {
+) -> dict[str, object]:
+    """What a perf measurement of `exe` stands for: executable, inputs,
+    protocol and machine. `order` names the protocol's interleaved runs:
+    samples of the old one, every run of a program in one block, are not
+    taken for them."""
+    return {
         "runtime": runtime_key(benchmark, exe, args.build),
         "tool": host_tool_version("perf"),
         "cpu": cpu,
@@ -5910,42 +5921,90 @@ def cached_perf(
         "events": args.events,
         "pmu": pmu,
         "repeat": args.repeat,
+        "order": "interleaved",
         "harness": code_identity(perf_stat),
     }
+
+
+def cached_perf(
+    benchmark: Benchmark,
+    exes: list[Path],
+    args: argparse.Namespace,
+    pmu: str,
+    cpu: int | None,
+) -> list[tuple[list[dict[str, float]], float]]:
+    """Perf samples of each of `exes`, measured again unless the latest
+    ones of the same executable, inputs, protocol and machine may be
+    reused. Those measured again run interleaved (perf_stat()). An entry
+    keeps all measurements of its key, the latest last; executables of the
+    same key share one."""
     store = ArtifactStore(args.build)
-    out = exe.with_name(exe.name + ".perf.json")
-    with store.file(
-        "perf", key, pin=out, refresh=args.remeasure_perf, valid=_reusable_perf
-    ) as (path, reused):
-        if not reused:
-            try:
-                history = json.loads(store.path("perf", key).read_text())
-            except (OSError, ValueError):
-                history = {"measurements": []}
+    keys = [perf_key(benchmark, exe, args, pmu, cpu) for exe in exes]
+    first: dict[str, int] = {}
+    for index, key in enumerate(keys):
+        first.setdefault(json.dumps(key, sort_keys=True), index)
+    distinct = list(first.values())
+    with contextlib.ExitStack() as stack:
+        entries = {
+            index: stack.enter_context(
+                store.file(
+                    "perf",
+                    keys[index],
+                    pin=exes[index].with_name(exes[index].name + ".perf.json"),
+                    refresh=args.remeasure_perf,
+                    valid=_reusable_perf,
+                )
+            )
+            for index in distinct
+        }
+        fresh = [index for index in distinct if not entries[index][1]]
+        if fresh:
             # A cache hit needs no timing lock. Serialize fresh timing across
             # cores in this state too: shared caches and power budgets couple
             # them. Compilation/checks/profiling never take this lock.
             with file_lock(args.build / "perf.lock"):
                 load = load_average()
-                runs, disturbed, known = perf_stat(
-                    benchmark, exe, args.events, pmu, cpu, args.repeat
+                measured = perf_stat(
+                    benchmark,
+                    [exes[index] for index in fresh],
+                    args.events,
+                    pmu,
+                    cpu,
+                    args.repeat,
                 )
-            if not runs:
+            if not measured:
                 raise PerfUnavailableError(
                     "perf stat reported nothing; is perf_event_paranoid <= 2?"
                 )
-            history["measurements"].append(
-                {
-                    "runs": runs,
-                    "disturbed": disturbed,
-                    "disturbance_known": known,
-                    "load": load,
-                    "measured_at_ns": time.time_ns(),
-                }
-            )
-            path.write_text(json.dumps(history), encoding="utf-8")
-        latest = json.loads(path.read_text(encoding="utf-8"))["measurements"][-1]
-    return latest["runs"], latest["disturbed"]
+            now = time.time_ns()
+            for index, (runs, disturbed, known) in zip(fresh, measured, strict=True):
+                try:
+                    history = json.loads(store.path("perf", keys[index]).read_text())
+                except (OSError, ValueError):
+                    history = {"measurements": []}
+                history["measurements"].append(
+                    {
+                        "runs": runs,
+                        "disturbed": disturbed,
+                        "disturbance_known": known,
+                        "load": load,
+                        "measured_at_ns": now,
+                    }
+                )
+                entries[index][0].write_text(json.dumps(history), encoding="utf-8")
+        latest = {
+            index: json.loads(entries[index][0].read_text(encoding="utf-8"))[
+                "measurements"
+            ][-1]
+            for index in distinct
+        }
+    return [
+        (
+            latest[first[json.dumps(key, sort_keys=True)]]["runs"],
+            latest[first[json.dumps(key, sort_keys=True)]]["disturbed"],
+        )
+        for key in keys
+    ]
 
 
 def dynamorio_environment(benchmark: Benchmark, config: Path) -> dict[str, str]:
@@ -6466,9 +6525,10 @@ def measure(
     asms: list[Path],
     expected: str | None,
     args: argparse.Namespace,
-    pmu: str,
-    cpu: int | None,
-) -> tuple[Result, str | None]:
+) -> tuple[Result, str | None, list[Path]]:
+    """Link and check `config`'s program; the result, its output and the
+    executables to time, one per code position (none if it is not timed).
+    time_results() times those of all configurations together."""
     result = Result(benchmark.name, config.label, static=static_counts(asms))
     gcc = config.kind == "gcc"
     exe = link(benchmark, asms, gcc=gcc, state=args.build)
@@ -6487,41 +6547,66 @@ def measure(
     if wrong is not None:
         result.status = "WRONG"
         result.detail = wrong
-        return result, output
+        return result, output, []
     if args.no_run or not benchmark.timed or not args.events:
-        return result, output
-    samples: dict[str, list[float]] = {}
+        return result, output, []
     offsets = (
         args.offsets
         if args.all_offsets or benchmark.layout_sensitive is not False
         else 1
     )
     hot = has_hot_section(asms)
-    for index in range(offsets):
-        # The first translation unit's padding moves all the code after it.
-        variant = link(
+    # The first translation unit's padding moves all the code after it.
+    variants = [
+        link(
             benchmark,
             [padded(asms[0], index * PAD_STEP, hot), *asms[1:]],
             gcc=gcc,
             state=args.build,
         )
-        try:
-            runs, disturbed = cached_perf(benchmark, variant, args, pmu, cpu)
-        except PerfUnavailableError as error:
+        for index in range(offsets)
+    ]
+    return result, output, variants
+
+
+def time_results(
+    benchmark: Benchmark,
+    pending: list[tuple[Result, list[Path]]],
+    args: argparse.Namespace,
+    pmu: str,
+    cpu: int | None,
+) -> None:
+    """Time the code positions of every configuration of `benchmark`
+    together, run by run in turn, and give each result its counters: per
+    position the median of the repetitions, then the mean over positions."""
+    exes = [exe for _result, variants in pending for exe in variants]
+    if not exes:
+        return
+    try:
+        measured = cached_perf(benchmark, exes, args, pmu, cpu)
+    except PerfUnavailableError as error:
+        for result, _variants in pending:
             result.status = "NOPERF"
             result.detail = str(error)
-            return result, output
-        result.disturbed = max(result.disturbed, disturbed)
-        # The median of the repetitions: now and then a run takes several
-        # times the branch misses of the others, with the same code.
-        for event in runs[0]:
-            values = sorted(counters[event] for counters in runs if event in counters)
-            samples.setdefault(event, []).append(values[len(values) // 2])
-    # The mean over code positions, which all count.
-    for event, values in samples.items():
-        result.counters[event] = sum(values) / len(values)
-        result.spread[event] = (min(values), max(values))
-    return result, output
+        return
+    position = 0
+    for result, variants in pending:
+        samples: dict[str, list[float]] = {}
+        for runs, disturbed in measured[position : position + len(variants)]:
+            result.disturbed = max(result.disturbed, disturbed)
+            # The median of the repetitions: now and then a run takes
+            # several times the branch misses of the others, with the same
+            # code.
+            for event in runs[0]:
+                values = sorted(
+                    counters[event] for counters in runs if event in counters
+                )
+                samples.setdefault(event, []).append(values[len(values) // 2])
+        position += len(variants)
+        # The mean over code positions, which all count.
+        for event, values in samples.items():
+            result.counters[event] = sum(values) / len(values)
+            result.spread[event] = (min(values), max(values))
 
 
 def fmt(value: float) -> str:
@@ -8624,27 +8709,36 @@ def _run_benchmarks(args: argparse.Namespace) -> None:
 
     # The configurations of one program one after another: the first
     # output is the reference of the others where the suite has none, and
-    # they run in the same directory.
+    # they run in the same directory. Their timing runs after all of them
+    # are checked, interleaved, and their jobs last until it ends.
     def run_program(
         benchmark: Benchmark,
     ) -> tuple[list[Result], list[tuple[Result, list[Path], int]]]:
         expected = references.get(benchmark.name)
         results: list[Result] = []
         measured: list[tuple[Result, list[Path], int]] = []
+        pending: list[tuple[Result, list[Path]]] = []
+        jobs: dict[str, bench_status.Job] = {}
         phase = run_phase(benchmark, timing)
-        for config in configs:
-            asms, error, seconds = built[benchmark.name, config.label]
-            if asms is None:
-                status = "SETUP" if benchmark.name in setup_errors else "BUILD"
-                results.append(Result(benchmark.name, config.label, status, error))
-                TRACKER.skip(phase, benchmark.name, config.label)
-                continue
-            with TRACKER.job(
-                phase, benchmark.name, config=config.label, suite=suite_of(benchmark)
-            ) as job:
+        with contextlib.ExitStack() as stack:
+            for config in configs:
+                asms, error, seconds = built[benchmark.name, config.label]
+                if asms is None:
+                    status = "SETUP" if benchmark.name in setup_errors else "BUILD"
+                    results.append(Result(benchmark.name, config.label, status, error))
+                    TRACKER.skip(phase, benchmark.name, config.label)
+                    continue
+                job = jobs[config.label] = stack.enter_context(
+                    TRACKER.job(
+                        phase,
+                        benchmark.name,
+                        config=config.label,
+                        suite=suite_of(benchmark),
+                    )
+                )
                 try:
-                    result, output = measure(
-                        benchmark, config, asms, expected, args, pmu, cpu
+                    result, output, variants = measure(
+                        benchmark, config, asms, expected, args
                     )
                 except RunTimeoutError as error:
                     results.append(
@@ -8660,19 +8754,34 @@ def _run_benchmarks(args: argparse.Namespace) -> None:
                     )
                     job.failed = True
                     continue
-                job.failed = result.status != "ok"
-            result.compile_seconds = seconds
-            if (
-                benchmark.external_build is None
-                and expected is None
-                and output is not None
-                and result.status == "ok"
-            ):
-                expected = output
-            results.append(result)
-            if result.status == "ok" and output is not None:
-                returncode = int(output.rsplit("exit ", 1)[1])
-                measured.append((result, asms, returncode))
+                result.compile_seconds = seconds
+                if (
+                    benchmark.external_build is None
+                    and expected is None
+                    and output is not None
+                    and result.status == "ok"
+                ):
+                    expected = output
+                results.append(result)
+                if variants:
+                    pending.append((result, variants))
+                if result.status == "ok" and output is not None:
+                    returncode = int(output.rsplit("exit ", 1)[1])
+                    measured.append((result, asms, returncode))
+            try:
+                time_results(benchmark, pending, args, pmu, cpu)
+            except RunTimeoutError as error:
+                for result, _variants in pending:
+                    result.status = "TIMEOUT"
+                    result.detail = str(error)[:200]
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                for result, _variants in pending:
+                    result.status = "RUN"
+                    result.detail = str(error)[:200]
+            for result in results:
+                if result.config in jobs:
+                    jobs[result.config].failed = result.status != "ok"
+        measured = [entry for entry in measured if entry[0].status == "ok"]
         return results, measured
 
     # Timing runs one program at a time. Without it only linking and the
