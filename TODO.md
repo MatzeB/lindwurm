@@ -155,17 +155,13 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
   Port the ordering in `regalloc/operation.rs` and the `until_read` option of
   `_try_preserve` in `regalloc/calls.rs`. Run the ABI fuzzer at `073708ca4` or
   later for narrow arguments with dirty upper bits and indirect tail calls.
-- `0801d88a1` shares the TableGen filter and instruction flags. Keep using the Python reader from `scripts/generate_x86_tables.py`.
-- `23744fb0a` shares register classes and units. Revisit the register generator there if another target uses it.
-- `809099382` shares operand, constraint and effect decoding. Check the instruction generator there when adding another target.
-- `8063f0525` shares feature closure and intrinsic attributes. The Python generators already supply the x86 tables.
 - `d925121b8` passes a dialect to the MIR parser, printer, symbol lookup, verifier and register diagnostics. Rust spells x86 directly in `mir_parse`, `mir_print`, `isel` and `x86`.
 - `56ade9816` adds the AArch64 operation alias to `ir/print.py`. Extend Rust's operation name formatting for the new dialect.
 - `08f9df72d` puts generic MIR phases on pipeline stages. Rust uses `src/isel/phases.rs` and stage names in `src/driver.rs`.
 - `2f657b6da` adds a common refusal base class. Rust already has `Raised::RefusedInput` and `DriverError::RefusedInput`.
 - `cdf1039fd` groups x86 options. Rust still parses them in the driver and binaries.
 - `376c8d75c` supplies a `Target` record with dialect, parse context, MIR completion and LLVM defaults. Rust checks the triple only.
-- AArch64 support remains deferred for `dd83ddb9b` (QEMU), `885c6572d` (tables), `9da591313` (policy), `5c6f5a025`, `e5112502e`, `6307309af` (integer operations and wide moves) and the AArch64 dialect of `56ade9816`.
+- AArch64 support remains deferred for `dd83ddb9b` (QEMU), `9da591313` (policy), `5c6f5a025`, `e5112502e`, `6307309af` (integer operations and wide moves) and the AArch64 dialect of `56ade9816`.
 
 The log update `2021e7ee3` and the Python checkout comparison and import
 report (`da79ffa17`, `21798120a`) need no Rust port.
