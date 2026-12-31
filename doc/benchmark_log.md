@@ -5,6 +5,30 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Upper halves of 32-bit results on x86
+
+Compared 1c541bd3a with 613f979fa. The work, default and static sweeps
+matched on all 14,476 files each, including diagnostics and exit status.
+The nine dist compilations used 272,403,560,072 user instructions against
+272,409,861,079 before (−0.0023%).
+
+At both Haswell tuned for znver4 and baseline x86-64, 17 producers, eight
+64-bit readers and four input cases gave 544 results per target. The
+caller passed dirty upper bits. Before the fixes 69 of 512 results per
+target differed from llc 23.1.5 (32 full-register asm writes, 16 tied
+outputs and 21 compare exchanges). The other 32 cases per target were in
+an asm goto module that failed during allocation. With both fixes all
+544 matched on each target. Assembly with the allocation checker enabled
+matched Python 1d0f7d1f5 for the two generated modules and four C inputs
+at both targets. Both new x86 MIR tests at that Python revision passed.
+
+An empty tied asm can leave the input untouched. A successful cmpxchg can
+leave EAX untouched too. An asm goto result only exists on outgoing edges,
+so its readers must stay after the terminator. For baseline cttz and ctlz
+with a defined result on zero, selection ties the scan to a clean fallback
+(32 for BSF, 63 before XOR with 31 for BSR). The execution test exercises
+both with zero and a dirty upper half.
+
 ## Object offset bounds on x86
 
 At 3a833f75c, enabling the AArch64 inbounds GEP proof on Haswell tuned for
