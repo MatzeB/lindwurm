@@ -165,17 +165,17 @@ func @three_bytes {
 // ```output
 // three_bytes:
 // 	.cfi_startproc
-// 	ldrb	w3, [x0]
-// 	ldrb	w4, [x0, #1]
+// 	ldrb	w3, [x0, #1]
+// 	ldrb	w4, [x0]
+// 	dup	v0.8b, w4
+// 	ins	v0.b[1], w3
 // 	ldrb	w0, [x0, #2]
-// 	ldrb	w5, [x1]
-// 	ldrb	w6, [x1, #1]
-// 	ldrb	w1, [x1, #2]
-// 	dup	v0.8b, w3
-// 	ins	v0.b[1], w4
 // 	ins	v0.b[2], w0
-// 	dup	v1.8b, w5
-// 	ins	v1.b[1], w6
+// 	ldrb	w0, [x1, #1]
+// 	ldrb	w3, [x1]
+// 	dup	v1.8b, w3
+// 	ins	v1.b[1], w0
+// 	ldrb	w1, [x1, #2]
 // 	ins	v1.b[2], w1
 // 	add	v0.8b, v0.8b, v1.8b
 // 	movi	v1.8b, #69
