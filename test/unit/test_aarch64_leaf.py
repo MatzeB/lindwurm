@@ -670,12 +670,12 @@ def test_guard_threshold(typ: str, attribute: str, linux: bool, darwin: bool) ->
         assert text.count("__stack_chk_guard") == (4 if enabled else 0)
 
 
-def test_linux_va_arg_needs_frontend_expansion() -> None:
-    with pytest.raises(RefusedInputError, match="va_arg"):
-        compile_leaf("""define ptr @read(ptr %ap) {
+def test_linux_va_arg_reads_the_stack_area() -> None:
+    text = compile_leaf("""define ptr @read(ptr %ap) {
           %v = va_arg ptr %ap, ptr
           ret ptr %v
         }""")
+    assert "\tadd\tx2, x1, #8\n\tstr\tx2, [x0]\n\tldr\tx0, [x1]\n" in text
 
 
 def test_return_address_without_pauth() -> None:

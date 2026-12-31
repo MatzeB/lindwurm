@@ -521,7 +521,9 @@ def _load_at(
 
 
 def _va_arg(ctx: Context, op: Operation, state: Value) -> Value:
-    """Darwin LP64: advance the cursor before reading the old slot.
+    """The stack slot `__stack` points at, as llc reads it on Darwin and
+    on Linux, where it is the first field of the va_list and Clang expands
+    va_arg itself: advance the cursor before reading the old slot.
     Narrow integer arguments are promoted to at least a word. A half,
     float or double is the double of its slot, a half or float rounded
     from it as in llc (C passes both as a double)."""

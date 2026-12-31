@@ -41,9 +41,10 @@ A Linux variadic definition saves all eight Q registers when it calls
 `va_start` (doc/aarch64_isel.md, "Integer stack arguments"). The offset
 of the first unnamed V register in `va_list` skips the named ones, so
 the save itself does not depend on the signature. Clang expands `va_arg`
-for Linux in IR, reading these areas with ordinary loads. On Darwin,
-`va_arg` of a double loads its eight-byte slot into D, and of a float
-rounds that double with FCVT, as llc does: C passes a float as a double.
+for Linux in IR, reading these areas with ordinary loads. The `va_arg`
+instruction, on Darwin and on Linux, reads the stack area as llc does:
+of a double its eight-byte slot into D, of a half or float that double
+rounded with FCVT, since C passes them as doubles.
 
 ## Memory
 
@@ -177,7 +178,7 @@ float and double: FADD to FSQRT, FMADD and its relatives, FRINT, FMINNM
 and the rest, FCMP, FCCMP and FCSEL, SCVTF to FCVTAS, FCVT to and from S
 and D. A constant is FMOV of its immediate or of a W register; a store of
 one stores its bits from W. Arguments and results take H registers and
-stack slots by the rules of float, `va_arg` on Darwin rounds the double
+stack slots by the rules of float, `va_arg` rounds the double
 of its slot. Math functions without an instruction compute in float and
 round back, `sinf` for `llvm.sin.f16`, `fmodf` for `frem` and
 `__powisf2` and `ldexpf`; a conversion from i128 calls `__floattihf`.

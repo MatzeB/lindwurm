@@ -380,10 +380,8 @@ def _check_operation(
         # lowering passes to its users.
         return
     if op.name is I_VAArg:
-        policy = function.policy
-        assert isinstance(policy, AArch64Policy)
         result = op.results[0]
-        if not policy.darwin or not (
+        if not (
             is_float_value(result)
             or (
                 isinstance(g.value_type(result), (IntegerType, PointerType))
