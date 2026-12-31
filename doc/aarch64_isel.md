@@ -592,6 +592,14 @@ volatile accesses stay separate.
 Use the generic GEP rewrite to expose byte offsets. A displacement is
 unsigned in units of the access size when it fits twelve bits, otherwise
 signed in bytes when it fits nine. Larger constants need a separate add.
+Right before selection, `split_large_offsets()` (aarch64/isel/large_offsets.py)
+turns a positive constant below 16 MiB that is out of reach into an ADD of
+its high part, `lsl #12`, and keeps the low twelve bits for the accesses,
+when every reader is a plain load or store that can take them. Placement
+CSE then shares that ADD between the fields of one page, across blocks
+where its profitability rule allows, as LLVM's CodeGenPrepare splits large
+GEP offsets around a common base; a single access trades its constant and
+ADD for the one ADD.
 For a split access try adding its piece offset to the original constant
 within the same block. For Q transfers also look through a pointer from
 an earlier block so split pieces keep a common base for LDP and STP.

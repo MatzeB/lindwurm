@@ -129,6 +129,7 @@ from .isel.atomics import ATOMIC_REWRITES
 from .isel.boundary import split_aarch64_boundaries, split_aarch64_call
 from .isel.dynamic_stack import lower_aarch64_allocas
 from .isel.floats import FLOAT_REWRITES, float_intrinsic
+from .isel.large_offsets import split_large_offsets
 from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .isel.matchers import native_funnel
 from .isel.memory_calls import lower_aarch64_memory_calls
@@ -891,6 +892,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             StageContext.mir,
             lambda _: (DEFAULT_DISAMBIGUATION,),
         ),
+        Stage(split_large_offsets, StageContext.mir),
         select_stage(aarch64_select_instructions, _policy),
         Stage(aarch64_split_critical_edges, StageContext.mir),
         Stage(aarch64_place_operations, StageContext.mir),

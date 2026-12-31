@@ -1,0 +1,163 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Displacements past reach: a shared ADD of the high part, the low part
+// in each access.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @use(ptr)
+declare i32 @same_page(ptr)
+declare void @both_paths(ptr, i1, i32)
+declare void @two_pages(ptr, i8, <4 x i32>)
+declare i64 @single(ptr)
+declare void @stay(ptr, i32)
+}
+g = import generic
+func @same_page {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [316856]
+    %a:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i32>, %2:state = g.load [align=4, min_object_offset=316856] %a, %0
+    %3:llvm<i64> = g.iconst [317052]
+    %b:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %3
+    %y:llvm<i32>, %4:state = g.load [align=4, min_object_offset=317052] %b, %0
+    %5:llvm<i64> = g.iconst [317064]
+    %c:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %5
+    %z:llvm<i64>, %6:state = g.load [align=8, min_object_offset=317064] %c, %0
+    %7:state = g.state_join %2:state, %4:state, %6:state
+    %s:llvm<i32> = g.add %x, %y
+    %t:llvm<i32> = g.trunc %z
+    %r:llvm<i32> = g.add %s, %t
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// same_page:
+// 	.cfi_startproc
+// 	add	x0, x0, #77, lsl #12
+// 	ldr	w1, [x0, #1464]
+// 	ldr	w2, [x0, #1660]
+// 	add	w1, w1, w2
+// 	ldr	x0, [x0, #1672]
+// 	add	w0, w1, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @both_paths {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [70000]
+    %a:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+    %2:llvm<i64> = g.iconst [70008]
+    %b:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^l %0
+    > ^r %0
+  ^l(%3:state):
+    %4:state = g.store [align=4, min_object_offset=70000] %v, %a, %3
+    g.br
+    > ^e %4
+  ^r(%5:state):
+    %6:state = g.store [align=4, min_object_offset=70008] %v, %b, %5
+    g.br
+    > ^e %6
+  ^e(%7:state):
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// both_paths:
+// 	.cfi_startproc
+// 	add	x0, x0, #17, lsl #12
+// 	tbz	w1, #0, .LBB1_2
+// 	str	w2, [x0, #368]
+// 	ret
+// .LBB1_2:
+// 	str	w2, [x0, #376]
+// .LBB1_3:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_pages {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i8>, %q:llvm<<4 x i32>>):
+    %1:llvm<i64> = g.iconst [8191]
+    %a:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=1, min_object_offset=8191] %v, %a, %0
+    %3:llvm<i64> = g.iconst [12304]
+    %b:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store [align=16, min_object_offset=12304] %q, %b, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// two_pages:
+// 	.cfi_startproc
+// 	add	x2, x0, #1, lsl #12
+// 	strb	w1, [x2, #4095]
+// 	str	q0, [x0, #12304]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @single {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1000008]
+    %a:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8, min_object_offset=1000008] %a, %0
+    g.return
+    > ^exit %2, %x
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// single:
+// 	.cfi_startproc
+// 	add	x0, x0, #244, lsl #12
+// 	ldr	x0, [x0, #584]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @stay {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i64> = g.iconst [70001]
+    %a:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %1
+    %2:state = g.store [align=1, min_object_offset=70001] %v, %a, %0
+    %3:llvm<i64> = g.iconst [70016]
+    %b:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store [align=4, min_object_offset=70016] %v, %b, %2
+    %use:llvm<ptr> = g.global [@use]
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %b, %4
+    %6:llvm<i64> = g.iconst [16777224]
+    %c:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %6
+    %7:state = g.store [align=4, min_object_offset=16777224] %v, %c, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// stay:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w19, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	movz	w2, #8
+// 	movk	w2, #256, lsl #16
+// 	add	x19, x0, x2
+// 	add	x0, x0, #17, lsl #12
+// 	add	x2, x0, #384
+// 	add	x0, x0, #369
+// 	str	w1, [x0]
+// 	str	w1, [x2]
+// 	mov	x0, x2
+// 	str	x1, [sp, #32]
+// 	bl	use
+// 	ldr	x0, [sp, #32]
+// 	str	w0, [x19]
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// ```
