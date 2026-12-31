@@ -599,6 +599,17 @@ Keep the nearer displacement if the sum is out
 of reach, the intermediate feeds its base back on a loop edge, or an
 unaligned displacement would prevent pairing on a base with more than
 two users.
+
+For at least four consecutive Q loads or four consecutive Q stores in
+one block, the addresses may come from a predecessor. Keep the first
+address as a common base when each displacement
+otherwise needs a private ADD (outside signed byte reach and not a
+multiple of 16). This saves at least three ADDs for one live register.
+Limit each run to 64 transfers so even its last offset fits a pair.
+For a split transfer straddling the end of scaled reach, reuse the
+pointer the last piece already needs. The late pairing pass still
+checks intervening instructions and register conflicts.
+
 A register index can be an X register or a sign or zero extended W
 register. Absorb multiplication by the access size into the scale bit.
 Base register 31 means SP, while an index or stored register 31 means zero.

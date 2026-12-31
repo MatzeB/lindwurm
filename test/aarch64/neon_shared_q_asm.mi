@@ -1,0 +1,237 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @two_pairs(ptr, i1)
+declare void @folded(ptr, i1)
+declare void @single_pair(ptr)
+declare void @unscaled(ptr)
+declare void @gap(ptr)
+declare void @edge(ptr, ptr)
+declare void @fits(ptr, ptr)
+}
+g = import generic
+// RC4 inlined. The four addresses are defined before the store block.
+func @two_pairs {
+  ^entry(%0:state, %p:llvm<ptr>, %active:llvm<i1>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [264]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %5:llvm<i64> = g.iconst [280]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %8:llvm<i64> = g.iconst [296]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %8
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %11:llvm<i64> = g.iconst [312]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %11
+    g.br [probabilities=(0x40000000, 0x40000000)] %active
+    > ^write %0
+    > ^exit %0
+  ^write(%s:state):
+    %3:state = g.store [align=1] %1, %p0, %s
+    %6:state = g.store [align=1] %4, %p1, %3
+    %9:state = g.store [align=1] %7, %p2, %6
+    %12:state = g.store [align=1] %10, %p3, %9
+    g.br
+    > ^exit %12
+  ^exit(%13:state):
+    g.return
+    > ^abi %13
+  ^abi(%14:state):
+}
+// ```output
+// two_pairs:
+// 	.cfi_startproc
+// 	tbz	w1, #0, .LBB0_2
+// 	movi	v0.16b, #0
+// 	add	x0, x0, #264
+// 	stp	q0, q0, [x0]
+// 	stp	q0, q0, [x0, #32]
+// .LBB0_2:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @single_pair {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [264]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store [align=1] %1, %p0, %0
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %5:llvm<i64> = g.iconst [280]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %6:state = g.store [align=1] %4, %p1, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// single_pair:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	add	x1, x0, #264
+// 	str	q0, [x1]
+// 	add	x0, x0, #280
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @unscaled {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [8]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store [align=1] %1, %p0, %0
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %5:llvm<i64> = g.iconst [24]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %6:state = g.store [align=1] %4, %p1, %3
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %8:llvm<i64> = g.iconst [40]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %8
+    %9:state = g.store [align=1] %7, %p2, %6
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %11:llvm<i64> = g.iconst [56]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %11
+    %12:state = g.store [align=1] %10, %p3, %9
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// unscaled:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	stur	q0, [x0, #8]
+// 	stur	q0, [x0, #24]
+// 	stur	q0, [x0, #40]
+// 	stur	q0, [x0, #56]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @gap {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [264]
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store [align=1] %1, %p0, %0
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %5:llvm<i64> = g.iconst [280]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %5
+    %6:state = g.store [align=1] %4, %p1, %3
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %8:llvm<i64> = g.iconst [312]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %8
+    %9:state = g.store [align=1] %7, %p2, %6
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %11:llvm<i64> = g.iconst [328]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %11
+    %12:state = g.store [align=1] %10, %p3, %9
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// gap:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	add	x1, x0, #264
+// 	str	q0, [x1]
+// 	add	x1, x0, #280
+// 	str	q0, [x1]
+// 	add	x1, x0, #312
+// 	str	q0, [x1]
+// 	add	x0, x0, #328
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @edge {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [65504]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %x:llvm<<16 x i32>>, %2:state = g.load [align=1] %a, %0
+    %3:state = g.store [align=1] %x, %q, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// edge:
+// 	.cfi_startproc
+// 	movz	w2, #65504
+// 	add	x0, x0, x2
+// 	ldp	q1, q0, [x0, #32]
+// 	ldp	q3, q2, [x0]
+// 	stp	q3, q2, [x1]
+// 	stp	q1, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fits {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [65472]
+    %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %x:llvm<<16 x i32>>, %2:state = g.load [align=1] %a, %0
+    %3:state = g.store [align=1] %x, %q, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// fits:
+// 	.cfi_startproc
+// 	ldr	q0, [x0, #65472]
+// 	ldr	q1, [x0, #65488]
+// 	ldr	q2, [x0, #65504]
+// 	ldr	q3, [x0, #65520]
+// 	stp	q0, q1, [x1]
+// 	stp	q2, q3, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+// The extra eight bytes already make every combined offset scaled.
+func @folded {
+  ^entry(%0:state, %p:llvm<ptr>, %active:llvm<i1>):
+    %inc:llvm<i64> = g.iconst [8]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %inc
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [264]
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %5:llvm<i64> = g.iconst [280]
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %8:llvm<i64> = g.iconst [296]
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %11:llvm<i64> = g.iconst [312]
+    g.br [probabilities=(0x40000000, 0x40000000)] %active
+    > ^write %0
+    > ^exit %0
+  ^write(%s:state):
+    %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %2
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %5
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %8
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %11
+    %3:state = g.store [align=1] %1, %p0, %s
+    %6:state = g.store [align=1] %4, %p1, %3
+    %9:state = g.store [align=1] %7, %p2, %6
+    %12:state = g.store [align=1] %10, %p3, %9
+    g.br
+    > ^exit %12
+  ^exit(%13:state):
+    g.return
+    > ^abi %13
+  ^abi(%14:state):
+}
+// ```output
+// folded:
+// 	.cfi_startproc
+// 	tbz	w1, #0, .LBB6_2
+// 	movi	v0.16b, #0
+// 	stp	q0, q0, [x0, #272]
+// 	stp	q0, q0, [x0, #304]
+// .LBB6_2:
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -231,6 +231,7 @@ from .memory import (
     _prefetch,
     _protect_arrays,
     _protect_stack,
+    _q_bases,
     _transfer,
 )
 from .overflow import OVERFLOW_BIT
@@ -666,6 +667,7 @@ def _effects(
         states[entry.arguments[0]] = ctx.after_saves
     initial = previous_call = states[entry.arguments[0]]
     saved = False
+    q_bases = None
     for op in order:
         if (
             op.name is I_Alloca and is_dynamic_alloca(op, ctx.source)
@@ -743,7 +745,13 @@ def _effects(
         elif op.name is I_VAArg:
             state = _va_arg(ctx, op, states[input_state(op)])
         elif op.name in (I_Load, I_Store):
-            state = _transfer(ctx, op, states[input_state(op)])
+            if q_bases is None:
+                data = op.results[0] if op.name is I_Load else op.operands[0].value
+                if vector_width(data) == 128:
+                    q_bases = _q_bases(order)
+            state = _transfer(
+                ctx, op, states[input_state(op)], q_bases.get(op) if q_bases else None
+            )
         elif op.name is I_Fence:
             state = _fence(ctx, op, states[input_state(op)])
         elif op.name is I_AtomicRMW:

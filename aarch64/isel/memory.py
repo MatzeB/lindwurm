@@ -24,6 +24,7 @@ from isel.generic_ops import (
     I_Global,
     I_Load,
     I_SExt,
+    I_Store,
     I_ZExt,
     LLVMSourceProperties,
     LoadProperties,
@@ -446,7 +447,75 @@ def _guard_read(
     return selected.add_result(type_state)
 
 
-def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
+def _q_bases(order: list[Operation]) -> dict[Operation, tuple[Value, int]]:
+    """Share a base for at least two consecutive pairs of Q accesses."""
+    # Use only nonnegative displacements so each access can start out
+    # as an ordinary scaled LDR or STR before the late pairing pass.
+    scaled_end = 4096 * 16
+    pair_end = 64 * 16
+    groups: dict[tuple[Value, bool], dict[int, Operation]] = {}
+    for op in order:
+        load = op.name is I_Load
+        if not load and op.name is not I_Store:
+            continue
+        pointer = op.operands[0 if load else 1].value
+        if not g.matches(pointer, I_PtrAdd):
+            continue
+        data = op.results[0] if load else op.operands[0].value
+        if vector_width(data) != 128 or op.props(MemoryAccessProperties).volatile:
+            continue
+        base, index = g.data_inputs(g.operation(pointer))
+        offset = g.int_constant(index)
+        if offset is None:
+            continue
+        if offset % 16:
+            # Each private pointer costs an ADD. Keeping the first live
+            # through four accesses saves three ADDs for one register.
+            # Check the normal match first: a nested offset can bring
+            # the total back into scaled reach.
+            _, inputs, _ = memory.address(pointer, LOADS[128], 16, op.block)
+            if inputs[0] is not pointer or len(pointer.uses) != 1:
+                continue
+        elif scaled_end - pair_end < offset < scaled_end:
+            # First piece of a split access near the end of scaled reach.
+            # Group the other pieces by this pointer, not its own base.
+            base, offset = pointer, 0
+        elif not (0 < offset < pair_end and g.matches(base, I_PtrAdd)):
+            continue
+        groups.setdefault((base, load), {}).setdefault(offset, op)
+
+    result: dict[Operation, tuple[Value, int]] = {}
+    for (base, load), group in groups.items():
+        if len(group) < 4:
+            continue
+        for start in group:
+            if start - 16 in group:
+                continue
+            while start in group:
+                end = start + 16
+                while end in group and end - start < pair_end:
+                    end += 16
+                # For a split transfer the last piece must need the
+                # pointer anyway. Otherwise keep folding into the root.
+                if start == 0:
+                    _, index = g.data_inputs(g.operation(base))
+                    displacement = g.int_constant(index)
+                    assert displacement is not None
+                    if displacement + end <= scaled_end:
+                        break
+                elif start % 16 == 0:
+                    break
+                if end - start >= 64:
+                    anchor = group[start].operands[0 if load else 1].value
+                    for offset in range(start, end, 16):
+                        result[group[offset]] = anchor, offset - start
+                start = end
+    return result
+
+
+def _transfer(
+    ctx: Context, op: Operation, state: Value, shared: tuple[Value, int] | None
+) -> Value:
     load = op.name is I_Load
     data = op.results[0] if load else op.operands[0].value
     access = op.props(MemoryAccessProperties)
@@ -510,7 +579,11 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
             offset=ref, align=alignment, volatile=access.volatile
         )
     else:
-        name, inputs, fields = memory.address(pointer, forms, bits // 8, op.block)
+        if shared is not None:
+            base, offset = shared
+            name, inputs, fields = forms.scaled, (base,), {"offset": offset}
+        else:
+            name, inputs, fields = memory.address(pointer, forms, bits // 8, op.block)
         props = name.properties_type(
             **fields, align=alignment, volatile=access.volatile
         )
