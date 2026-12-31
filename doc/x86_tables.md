@@ -15,6 +15,17 @@ Keep both generator files together. `scripts/generate_x86_tables.py` loads
 `scripts/tablegen.py` from its own directory, even under isolated Python.
 Both files contribute to the input hash.
 
+The optional `aarch64` Cargo feature generates a separate table set
+in `OUT_DIR/aarch64_tables/` with its own input hash. The default
+build requires only the x86 sources and dump. To check a feature
+build, set `LLPARSE_AARCH64_DUMP` to the AArch64 TableGen dump
+directory and run the following with the build's output directory.
+
+```sh
+python/.venv/bin/python -I scripts/generate_aarch64_tables.py --check-python python \
+    --out "$OUT_DIR/aarch64_tables" --dump "$LLPARSE_AARCH64_DUMP"
+```
+
 ## Pinned input (Nix)
 
 `flake.nix` has a second input, `nixpkgs-llvm`, pinned to nixpkgs revision 4975466d (the one

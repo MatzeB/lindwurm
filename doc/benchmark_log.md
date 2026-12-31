@@ -5,6 +5,32 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Optional AArch64 tables and shared float helpers
+
+From 341f55c31 to 6d3b570e6, the default build kept assembly,
+diagnostics and exit status identical across all 14,476 files in each
+of the three modes. Nine-file dist user instructions went from
+272,207,328,458 to 272,196,985,255 (−0.0038%). Changes ranged from
+−0.0145% on the reader to +0.0079% on 29fc463b. The dist executable
+went from 26,113,688 to 26,113,616 bytes.
+
+The offline control included the same two Python pins and float
+changes on 341f55c31. Each clean release build of cg_test used
+three jobs without network access or Nix on PATH. With just the
+x86 dump and python/aarch64 removed, the control and the default
+build took 273 and 284 seconds. Their .text sections were identical.
+The executable grew from 33,573,344 to 33,575,472 bytes with no
+growth in allocated sections. With both dumps and the aarch64
+feature, the build took 289 seconds. Other checks ran concurrently,
+so these times give only the scale of the builds. All three produced
+the same assembly on the nine inputs and refused AArch64 input.
+
+The compiled tables matched 260 registers, 163 units, 12 classes,
+356 features, 84 CPUs and 916 instructions. The checker detected
+changes to a W0 unit, the early clobber of LDRBBpre and the aes
+feature implication. Changing either target's instruction list
+regenerated only that target's tables.
+
 ## Shared fused multiply-add formation
 
 Moving `R_FORM_FMA` into the contraction module (87946e206 to
