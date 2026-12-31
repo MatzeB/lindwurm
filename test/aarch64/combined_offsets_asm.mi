@@ -99,8 +99,8 @@ func @walk {
 // 	.cfi_startproc
 // .LBB3_1:
 // 	ldr	x2, [x0], #32
-// 	ldr	x3, [x0, #8]
 // 	sub	w1, w1, #1
+// 	ldr	x3, [x0, #8]
 // 	cbnz	w1, .LBB3_1
 // 	add	x0, x3, x2
 // 	ret

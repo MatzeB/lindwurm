@@ -432,8 +432,8 @@ func @nand_monotonic {
 // 	mov	w0, w3
 // .LBB20_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	cas	w0, w3, [x2]
 // 	cmp	w0, w4
 // 	b.ne	.LBB20_1
@@ -456,8 +456,8 @@ func @nand_acquire {
 // 	mov	w0, w3
 // .LBB21_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	casa	w0, w3, [x2]
 // 	cmp	w0, w4
 // 	b.ne	.LBB21_1
@@ -480,8 +480,8 @@ func @nand_release {
 // 	mov	w0, w3
 // .LBB22_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	casl	w0, w3, [x2]
 // 	cmp	w0, w4
 // 	b.ne	.LBB22_1
@@ -504,8 +504,8 @@ func @nand_acq_rel {
 // 	mov	w0, w3
 // .LBB23_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	casal	w0, w3, [x2]
 // 	cmp	w0, w4
 // 	b.ne	.LBB23_1
@@ -528,8 +528,8 @@ func @nand_seq_cst {
 // 	mov	w0, w3
 // .LBB24_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	casal	w0, w3, [x2]
 // 	cmp	w0, w4
 // 	b.ne	.LBB24_1
@@ -1030,8 +1030,8 @@ func @nand_8 {
 // 	mov	w0, w3
 // .LBB59_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	casalb	w0, w3, [x2]
 // 	and	w3, w0, #0xff
 // 	cmp	w3, w4, uxtb
@@ -1197,8 +1197,8 @@ func @nand_16 {
 // 	mov	w0, w3
 // .LBB70_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	casalh	w0, w3, [x2]
 // 	and	w3, w0, #0xffff
 // 	cmp	w3, w4, uxth
@@ -1364,8 +1364,8 @@ func @nand_64 {
 // 	mov	x0, x3
 // .LBB81_1:
 // 	and	x3, x0, x1
-// 	orn	x3, xzr, x3
 // 	mov	x4, x0
+// 	orn	x3, xzr, x3
 // 	casal	x0, x3, [x2]
 // 	cmp	x0, x4
 // 	b.ne	.LBB81_1
@@ -1760,8 +1760,8 @@ func @uinc {
 // 	mov	w0, w3
 // .LBB106_1:
 // 	cmp	w0, w1
-// 	csinc	w3, wzr, w0, hs
 // 	mov	w4, w0
+// 	csinc	w3, wzr, w0, hs
 // 	casal	w0, w3, [x2]
 // 	cmp	w0, w4
 // 	b.ne	.LBB106_1
@@ -1784,10 +1784,10 @@ func @udec {
 // 	mov	x0, x3
 // .LBB107_1:
 // 	cmp	x0, #0
-// 	ccmp	x0, x1, #2, ne
 // 	sub	x3, x0, #1
-// 	csel	x3, x1, x3, hi
 // 	mov	x4, x0
+// 	ccmp	x0, x1, #2, ne
+// 	csel	x3, x1, x3, hi
 // 	casa	x0, x3, [x2]
 // 	cmp	x0, x4
 // 	b.ne	.LBB107_1
@@ -1812,8 +1812,8 @@ func @usub_cond {
 // 	and	w3, w0, #0xffff
 // 	sub	w4, w0, w1
 // 	cmp	w3, w1, uxth
-// 	csel	w4, w4, w0, hs
 // 	mov	w3, w0
+// 	csel	w4, w4, w0, hs
 // 	caslh	w0, w4, [x2]
 // 	and	w4, w0, #0xffff
 // 	cmp	w4, w3, uxth
@@ -1838,8 +1838,8 @@ func @usub_sat {
 // .LBB109_1:
 // 	cmp	w0, w1
 // 	sub	w3, w0, w1
-// 	csel	w3, w3, wzr, hs
 // 	mov	w4, w0
+// 	csel	w3, w3, wzr, hs
 // 	cas	w0, w3, [x2]
 // 	cmp	w0, w4
 // 	b.ne	.LBB109_1

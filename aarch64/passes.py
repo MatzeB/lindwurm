@@ -127,6 +127,7 @@ from .isel.memory_calls import lower_aarch64_memory_calls
 from .isel.overflow import OVERFLOW_REWRITES
 from .isel.reductions import reduction
 from .isel.vectors import FLOAT_INTRINSICS
+from .loop_order import aarch64_order_loop_bodies
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .pairs import neighbour_key, pair_aarch64_accesses, place_aarch64_updates
@@ -838,6 +839,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(merge_aarch64_blocks, StageContext.mir),
         Stage(layout_blocks, StageContext.mir),
         Stage(duplicate_aarch64_branch_tails, StageContext.mir, full_after=True),
+        Stage(aarch64_order_loop_bodies, StageContext.mir),
         emit_stage(aarch64_emit_function),
     )
 )

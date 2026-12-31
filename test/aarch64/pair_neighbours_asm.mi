@@ -55,16 +55,16 @@ func @sum {
 // 	mov	x3, x2
 // .LBB0_1:
 // 	add	x4, x0, x3, lsl #3
+// 	add	x3, x3, #8
 // 	ldp	x5, x6, [x4, #8]
 // 	add	x2, x2, x5
 // 	add	x2, x2, x6
 // 	ldp	x5, x6, [x4, #24]
 // 	add	x2, x2, x5
-// 	add	x2, x2, x6
 // 	ldp	x5, x4, [x4, #40]
+// 	add	x2, x2, x6
 // 	add	x2, x2, x5
 // 	add	x2, x2, x4
-// 	add	x3, x3, #8
 // 	cmp	x3, x1
 // 	b.lo	.LBB0_1
 // 	mov	x0, x2

@@ -97,6 +97,7 @@ func @sums {
 // 	fmov	d27, d18
 // .LBB0_1:
 // 	ldr	d28, [x0], #8
+// 	sub	x2, x2, #1
 // 	fmul	d29, d28, d0
 // 	fadd	d19, d19, d29
 // 	fmul	d29, d28, d1
@@ -114,10 +115,9 @@ func @sums {
 // 	fmul	d29, d28, d7
 // 	fadd	d26, d26, d29
 // 	fmul	d29, d28, d16
-// 	fadd	d27, d27, d29
 // 	fmul	d28, d28, d17
+// 	fadd	d27, d27, d29
 // 	fadd	d18, d18, d28
-// 	sub	x2, x2, #1
 // 	cbnz	x2, .LBB0_1
 // 	fadd	d19, d19, d20
 // 	fadd	d19, d19, d21

@@ -68,8 +68,8 @@ func @nand {
 // 	mov	w0, w3
 // LBB3_1:
 // 	and	w3, w0, w1
-// 	orn	w3, wzr, w3
 // 	mov	w4, w0
+// 	orn	w3, wzr, w3
 // 	casalb	w0, w3, [x2]
 // 	and	w3, w0, #0xff
 // 	cmp	w3, w4, uxtb

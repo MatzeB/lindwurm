@@ -39,8 +39,8 @@ func @atomic_walk {
 // 	.cfi_startproc
 // .LBB0_1:
 // 	ldr	w3, [x0], #4
-// 	str	w3, [x1], #-4
 // 	sub	x2, x2, #1
+// 	str	w3, [x1], #-4
 // 	cbnz	x2, .LBB0_1
 // 	ret
 // 	.cfi_endproc
@@ -94,10 +94,10 @@ func @volatile_walk {
 // 	.cfi_startproc
 // .LBB2_1:
 // 	ldr	w3, [x0]
-// 	str	w3, [x1]
 // 	add	x0, x0, #4
-// 	sub	x1, x1, #4
 // 	sub	x2, x2, #1
+// 	str	w3, [x1]
+// 	sub	x1, x1, #4
 // 	cbnz	x2, .LBB2_1
 // 	ret
 // 	.cfi_endproc
@@ -153,8 +153,8 @@ func @plain_walk {
 // 	.cfi_startproc
 // .LBB4_1:
 // 	ldr	w3, [x0], #4
-// 	str	w3, [x1], #-4
 // 	sub	x2, x2, #1
+// 	str	w3, [x1], #-4
 // 	cbnz	x2, .LBB4_1
 // 	ret
 // 	.cfi_endproc

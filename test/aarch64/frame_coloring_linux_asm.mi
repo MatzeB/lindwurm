@@ -166,8 +166,8 @@ func @dense {
 // .LBB3_1:
 // 	ldr	x3, [sp, #8]
 // 	add	x3, x3, x1
-// 	str	x3, [sp, #8]
 // 	add	x1, x1, #1
+// 	str	x3, [sp, #8]
 // 	cmp	x1, x2
 // 	b.lo	.LBB3_1
 // 	ldr	x0, [sp, #8]

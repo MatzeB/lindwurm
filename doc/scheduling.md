@@ -432,8 +432,9 @@ and ties keep the order the scheduler above chose. It is the "latency pass
 after allocation" that an earlier attempt before allocation left as its
 lead: that one moved values apart and so needed registers, and added stack
 accesses in a few functions. With the registers fixed the order can change
-nothing else. It is on by default when tuning for Zen 5, the processor
-it was measured on, and an option elsewhere.
+nothing else. On x86 it is on by default when tuning for Zen 5, the
+processor it was measured on, and an option elsewhere; on AArch64 it is
+always on (doc/aarch64_isel.md).
 
 The reason is the scheduler of an out-of-order processor, not the length
 of a chain. The processor dispatches in program order into schedulers of
@@ -453,9 +454,9 @@ among them; for each register (by its units) the last writer before a read
 or write and the readers before a write; clobbers; and memory, where loads
 pass each other but nothing passes a store or another side effect. The
 terminator stays last, and a pair the target wants adjacent, macro fusion
-on x86, stays adjacent. The latency is the target's table that
-reassociation uses (`instruction_latency()` on x86), so there is one
-table. False dependencies come after it and see the final order.
+on x86 and compare with B.cc on AArch64, stays adjacent. The latency
+is the target's table (`instruction_latency()`), which reassociation
+uses too on x86, so there is one table per target. False dependencies come after it and see the final order.
 
 The pass leaves alone a block with a call, an unscheduled operation, a
 value without a register (only state and undefined values pass) or more

@@ -1563,6 +1563,21 @@ accumulator, an MADD's addend and a CRC32 operand may arrive later than
 its other inputs; the extra cycle of H and Q loads with a register
 index; move elimination of register copies.
 
+## Loop bodies after allocation
+
+The last stage before emission, `aarch64_order_loop_bodies()` of
+aarch64/loop_order.py, orders each innermost one-block loop by the
+earliest start of its operations (`order_loop_bodies()`,
+doc/scheduling.md, "Loop bodies after allocation") with the latencies
+above: the loads and the operations that wait for nothing, such as the
+counter update, move to the front, and chains that wait for loads follow.
+It runs on every function: with the registers fixed it changes neither
+instructions nor stack accesses. A compare stays in front of the B.cc it
+feeds, which Neoverse fuses. Memory is ordered by state as everywhere,
+and in addition an operation with state that is not a plain load (an
+atomic, an acquiring load, a barrier, a store) orders all memory around
+it.
+
 ## Fixed vectors
 
 `aarch64/isel/vector_legalize.py` supplies the type and operation choices
