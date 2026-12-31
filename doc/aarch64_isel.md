@@ -65,7 +65,10 @@ moves to four stores and fills to eight. Keep scalar accesses for
 use XZR. A wider fill uses MOVI for a constant or DUP for a variable byte.
 MOVI takes no register input, so allocation can rebuild it after a call.
 A copy from constant data keeps its Q load from the original object
-unless the whole chunk is zero. Late simplification leaves vector loads
+unless the whole chunk is zero. An integer chunk is an immediate when it is
+zero, a logical immediate or a MOVZ or MOVN with at most one MOVK, and a
+load otherwise (`immediate_store()`, as llc; size optimization changes
+nothing). Late simplification leaves vector loads
 alone to avoid materializing another copy of the data. Volatile operations, strict alignment
 and sizes outside the budget take the library path.
 

@@ -2079,7 +2079,9 @@ number of simultaneously live loaded values.
 A copy whose source is a constant global at a constant offset stores
 immediates instead of loading: `llvm_ir/constant_bytes.py` reads the
 initializer's bytes, and every integer chunk becomes a constant store without
-a state-threaded load. The global must be `constant`, with a linkage whose
+a state-threaded load, unless the policy's `immediate` finds the value dearer
+than a load (LLVM's `shouldConvertConstantLoadToIntImm()`): such a chunk
+stays a load marked `keep_constant`, which simplification does not fold. The global must be `constant`, with a linkage whose
 initializer cannot be replaced at link time (not weak, linkonce, common or
 extern_weak), not `externally_initialized` and not thread-local. Bytes holding
 an address keep the whole copy as loads, since only the linker knows them.

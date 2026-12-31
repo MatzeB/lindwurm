@@ -28,6 +28,7 @@ from isel.rewrite_utils import replace_call
 from llvm_ir.types import IntegerType, VectorType
 from mir.mifunction import MIFunction
 
+from ..operands import encode_logical
 from ..policy import AArch64Policy
 from ..thread_local import fast_tls
 
@@ -47,12 +48,27 @@ def _memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def immediate_store(number: int, bits: int) -> bool:
+    """Whether a chunk of a copy from constant data is cheaper as an
+    immediate than loaded, as LLVM's shouldConvertConstantLoadToIntImm():
+    zero, a logical immediate or a MOVZ or MOVN with at most one MOVK."""
+    mask = (1 << bits) - 1
+    if not number or encode_logical(number & mask, max(bits, 32)) is not None:
+        return True
+    if number < 0:
+        number = ~number
+    if bits == 32:
+        number &= mask
+    return number.bit_length() <= 48
+
+
 _EXPANSION = MemoryLoweringPolicy(
     max_bytes=256,
     accesses=SCALAR_ACCESSES,
     max_copy_stores=16,
     max_set_stores=32,
     allow_overlap=True,
+    immediate=immediate_store,
 )
 
 COPY_TYPE = VectorType(IntegerType(8), 16)
@@ -64,6 +80,7 @@ _Q_EXPANSION = MemoryLoweringPolicy(
     accesses=(MemOpAccess(COPY_TYPE), *SCALAR_ACCESSES),
     max_copy_stores=16,
     allow_overlap=True,
+    immediate=immediate_store,
 )
 _SMALL_Q_EXPANSION = MemoryLoweringPolicy(
     max_bytes=128,
@@ -71,6 +88,7 @@ _SMALL_Q_EXPANSION = MemoryLoweringPolicy(
     accesses=_Q_EXPANSION.accesses,
     max_copy_stores=4,
     allow_overlap=True,
+    immediate=immediate_store,
 )
 
 

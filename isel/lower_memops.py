@@ -19,6 +19,7 @@ memmove ordering and handle plans that exceed the budget.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
@@ -116,6 +117,11 @@ class MemoryLoweringPolicy:
     # Splits a copy's reads at the edges of the stores before it in its
     # block (split_at_stores()); None reads in the planned chunks.
     disambiguation: DisambiguationPolicy | None = None
+    # Whether an integer chunk of a copy from constant data, given its
+    # signed value and width, is stored as an immediate rather than loaded
+    # from the source (LLVM's shouldConvertConstantLoadToIntImm()); None
+    # stores every one as an immediate.
+    immediate: Callable[[int, int], bool] | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -419,11 +425,15 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
 
 
 def _source_constants(
-    source: Value, chunks: list[tuple[int, MemOpAccess]], layout: DataLayout
+    source: Value,
+    chunks: list[tuple[int, MemOpAccess]],
+    layout: DataLayout,
+    policy: MemoryLoweringPolicy,
 ) -> dict[int, Constant]:
     """Chunks whose bytes come from a constant initializer, by index.
 
-    Integer chunks become immediates. A vector chunk would have to be loaded
+    Integer chunks become immediates where the policy's `immediate` takes
+    them; the others read the source. A vector chunk would have to be loaded
     from a constant pool instead, which is no better than reading the source,
     so only zeros replace a vector load, as in LLVM's getMemcpyLoadsAndStores.
     """
@@ -438,9 +448,9 @@ def _source_constants(
             return {}
         type = access.type
         if isinstance(type, IntegerType):
-            constants[index] = ConstantInt(
-                type, int.from_bytes(data, "little", signed=True)
-            )
+            number = int.from_bytes(data, "little", signed=True)
+            if policy.immediate is None or policy.immediate(number, type.bits):
+                constants[index] = ConstantInt(type, number)
         elif not any(data):
             constants[index] = ConstantAggregateZero(type)
     return constants
@@ -451,12 +461,27 @@ def _expand(
     routine: str,
     chunks: list[tuple[int, MemOpAccess]],
     layout: DataLayout,
+    policy: MemoryLoweringPolicy,
     *,
     parallel_loads: bool,
 ) -> None:
     destination, source, _length = g.call_arguments(call)[:3]
     index_type = IntegerType(layout.index_size_bits())
-    constants = {} if routine == "memset" else _source_constants(source, chunks, layout)
+    constants = (
+        {} if routine == "memset" else _source_constants(source, chunks, layout, policy)
+    )
+    # Integer chunks of constant data the policy reads stay loads.
+    declined = (
+        {
+            index
+            for index, (_, access) in enumerate(chunks)
+            if index not in constants and isinstance(access.type, IntegerType)
+        }
+        if policy.immediate is not None
+        and routine != "memset"
+        and g.constant_source(source, layout) is not None
+        else set()
+    )
     assert len(call.results) == 1 and call.results[0].type is type_state
     incoming = input_state(call)
     state = incoming
@@ -478,7 +503,9 @@ def _expand(
                 ops.I_Load,
                 (access.type, type_state),
                 (_address(ctx, source, offset), incoming if parallel_loads else state),
-                ops.LoadProperties(align=gcd(source_alignment, offset)),
+                ops.LoadProperties(
+                    align=gcd(source_alignment, offset), keep_constant=index in declined
+                ),
             )
             values.append(value)
             reads.append(state)
@@ -497,7 +524,9 @@ def _expand(
                 ops.I_Load,
                 (access.type, type_state),
                 (_address(ctx, source, offset), state),
-                ops.LoadProperties(align=gcd(source_alignment, offset)),
+                ops.LoadProperties(
+                    align=gcd(source_alignment, offset), keep_constant=index in declined
+                ),
             )
         elif routine == "memset":
             value = _fill(ctx, source, access.type)
@@ -577,7 +606,7 @@ def rewrite_memory_intrinsic(
         chunks = split_at_stores(
             chunks, stored, source_alignment, destination_alignment, policy
         )
-    _expand(call, routine, chunks, layout, parallel_loads=parallel_loads)
+    _expand(call, routine, chunks, layout, policy, parallel_loads=parallel_loads)
     return True
 
 

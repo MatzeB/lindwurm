@@ -261,6 +261,10 @@ class LoadProperties(MemoryAccessProperties):
     range: tuple[int, ...] | None = None
     unpredictable: bool = False
     extension: ExtensionKind | None = None
+    # A piece of a copy from constant data that the target reads rather
+    # than store as an immediate (MemoryLoweringPolicy.immediate): the
+    # load is not folded into its constant.
+    keep_constant: bool = False
 
 
 @dataclass(slots=True)

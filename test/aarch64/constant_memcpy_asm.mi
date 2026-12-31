@@ -1,0 +1,193 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Copies from constant data: immediates or loads.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@text8 = private unnamed_addr constant [8 x i8] c"memories", align 1
+@text11 = private unnamed_addr constant [11 x i8] c"mesh domain", align 1
+@text16 = private unnamed_addr constant [16 x i8] c"sixteen chars ok", align 1
+@text19 = private unnamed_addr constant [19 x i8] c"nineteen characters", align 1
+@small = private unnamed_addr constant [8 x i8] c"\01\00\00\00\02\00\00\00", align 4
+@half = private unnamed_addr constant [2 x i8] c"ab", align 1
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @copy8(ptr)
+declare void @copy11(ptr)
+declare void @copy16(ptr)
+declare void @copy19(ptr)
+declare void @copy_small(ptr)
+declare void @copy2(ptr)
+declare void @copy11_minsize(ptr) minsize optsize
+declare void @copy19_optsize(ptr) optsize
+}
+g = import generic
+func @copy8 {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %text8:llvm<ptr> = g.global [@text8]
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %text8, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy8:
+// 	.cfi_startproc
+// 	adrp	x1, .Ltext8
+// 	add	x1, x1, :lo12:.Ltext8
+// 	ldr	x1, [x1]
+// 	str	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @copy11 {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %text11:llvm<ptr> = g.global [@text11]
+    %1:llvm<i64> = g.iconst [11]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %text11, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy11:
+// 	.cfi_startproc
+// 	adrp	x1, .Ltext11
+// 	add	x1, x1, :lo12:.Ltext11
+// 	ldr	x1, [x1]
+// 	str	x1, [x0]
+// 	movz	w1, #24941
+// 	movk	w1, #28265, lsl #16
+// 	stur	w1, [x0, #7]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @copy16 {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %text16:llvm<ptr> = g.global [@text16]
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %text16, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy16:
+// 	.cfi_startproc
+// 	adrp	x1, .Ltext16
+// 	add	x1, x1, :lo12:.Ltext16
+// 	ldr	q0, [x1]
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @copy19 {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %text19:llvm<ptr> = g.global [@text19]
+    %1:llvm<i64> = g.iconst [19]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %text19, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy19:
+// 	.cfi_startproc
+// 	adrp	x1, .Ltext19
+// 	add	x1, x1, :lo12:.Ltext19
+// 	ldr	q0, [x1]
+// 	str	q0, [x0]
+// 	movz	w1, #25972
+// 	movk	w1, #29554, lsl #16
+// 	stur	w1, [x0, #15]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @copy_small {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %small:llvm<ptr> = g.global [@small]
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %small, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy_small:
+// 	.cfi_startproc
+// 	movz	x1, #1
+// 	movk	x1, #2, lsl #32
+// 	str	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @copy2 {
+  ^entry(%0:state, %d:llvm<ptr>):
+    %half:llvm<ptr> = g.global [@half]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %half, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy2:
+// 	.cfi_startproc
+// 	movz	w1, #25185
+// 	strh	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @copy11_minsize {
+  attributes minsize optsize
+  ^entry(%0:state, %d:llvm<ptr>):
+    %text11:llvm<ptr> = g.global [@text11]
+    %1:llvm<i64> = g.iconst [11]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %text11, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy11_minsize:
+// 	.cfi_startproc
+// 	adrp	x1, .Ltext11
+// 	add	x1, x1, :lo12:.Ltext11
+// 	ldr	x1, [x1]
+// 	str	x1, [x0]
+// 	movz	w1, #24941
+// 	movk	w1, #28265, lsl #16
+// 	stur	w1, [x0, #7]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @copy19_optsize {
+  attributes optsize
+  ^entry(%0:state, %d:llvm<ptr>):
+    %text19:llvm<ptr> = g.global [@text19]
+    %1:llvm<i64> = g.iconst [19]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %d, %text19, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// copy19_optsize:
+// 	.cfi_startproc
+// 	adrp	x1, .Ltext19
+// 	add	x1, x1, :lo12:.Ltext19
+// 	ldr	q0, [x1]
+// 	str	q0, [x0]
+// 	movz	w1, #25972
+// 	movk	w1, #29554, lsl #16
+// 	stur	w1, [x0, #15]
+// 	ret
+// 	.cfi_endproc
+// ```

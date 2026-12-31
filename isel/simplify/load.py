@@ -325,7 +325,7 @@ def simplify_load(
     """load.constant, load.uniform and load.constant-offset."""
     if isinstance(properties, Operation):
         access = properties.props(ops.LoadProperties)
-        if access.volatile or access.extension is not None:
+        if access.volatile or access.extension is not None or access.keep_constant:
             return None
     pointer = operands[0]
     layout = ctx.layout
