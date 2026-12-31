@@ -2181,7 +2181,7 @@ fn limb_arguments<X>(
     let joined = cx.build_value(
         block,
         GenericOp::JoinIntegers,
-        &LlvmType::Integer(bits),
+        LlvmType::Integer(bits),
         &words,
         Plain,
     );
