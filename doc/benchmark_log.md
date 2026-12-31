@@ -5,6 +5,33 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Loads selected twice
+
+Compared the port of Python 49085d7b0 with 294657234. An instruction could
+fold a load that another reader of the same comparison selected again.
+Only the second one stayed in the state order, so the folded one could
+pass a later store to the same address. Of 1,200 generated programs with
+aliasing stores (40 functions each), 11 printed other results than those of
+llc 23.1.5 before, and none after.
+
+In 14,476 corpus files, 542 selected an ordered load twice in the Haswell
+mode with znver4 tuning, 1,499 times in all.
+
+| Mode | Files changed | Functions | Instructions added |
+| --- | ---: | ---: | ---: |
+| Haswell, tuned for znver4 | 74 | 117 | 95 |
+| default | 69 | 105 | 65 |
+| static | 69 | 105 | 71 |
+
+Four distinct functions had read a second time after a store or call:
+`global_alloc`, `record_value_for_reg`, `record_dead_and_set_regs_1` and
+`isDate`. Reading the code showed other memory in between, so no corpus
+file is known to have been wrong. Every changed function in the Haswell
+and default modes matched Python. The debug build agreed with the release
+build on the 522 files that select a load twice in the default mode. The
+nine dist compilations used 272,299,934,039 user instructions against
+272,263,002,664 before (+0.01%).
+
 ## Odd masked loads and stores
 
 Compared the port of Python 420074ca1 with 96b74a171 on 14,476 files.
