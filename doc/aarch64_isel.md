@@ -1535,6 +1535,11 @@ no instruction. Choose zero for undefined lanes before materializing a
 constant. Vector arguments and results at the ABI boundary are separate
 work. Keep the same NEON feature check as for memory expansion.
 
+A pair of address-space-zero pointers fits in Q. For vector GEPs the
+shared legalizer computes each address, including the sign extension
+of each index and its stride. Other fixed pointer counts use scalar
+lanes as well, including shuffles that repeat a pair into four pointers.
+
 For constants, try an immediate MOVI or MVNI (including LSL, MSL and byte
 masks), or FMOV for matching bit patterns. LLVM's Neoverse V2 model gives
 each immediate move two cycles of latency and a Q load six. Load other

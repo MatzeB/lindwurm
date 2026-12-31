@@ -1,0 +1,72 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @scaled(ptr, ptr, ptr)
+declare void @two_bases(ptr, ptr)
+declare void @repeat(ptr, ptr, ptr)
+}
+g = import generic
+func @scaled {
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %dest:llvm<ptr>):
+    %offsets:llvm<<2 x i32>>, %1:state = g.load %indices, %0
+    %p:llvm<<2 x ptr>> = g.gep [source_element_type=llvm<[8 x i8]>] %base, %offsets
+    %2:state = g.store %p, %dest, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// scaled:
+// 	.cfi_startproc
+// 	ldpsw	x3, x1, [x1]
+// 	add	x3, x0, x3, lsl #3
+// 	add	x0, x0, x1, lsl #3
+// 	stp	x3, x0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_bases {
+  ^entry(%0:state, %src:llvm<ptr>, %dest:llvm<ptr>):
+    %bases:llvm<<2 x ptr>>, %1:state = g.load %src, %0
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 65504, i64 -32>"]
+    %p:llvm<<2 x ptr>> = g.gep [source_element_type=llvm<i8>] %bases, %2
+    %3:state = g.store %p, %dest, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// two_bases:
+// 	.cfi_startproc
+// 	ldp	x2, x0, [x0]
+// 	movz	w3, #65504
+// 	add	x2, x2, x3
+// 	sub	x0, x0, #32
+// 	stp	x2, x0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @repeat {
+  ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %dest:llvm<ptr>):
+    %offsets:llvm<<2 x i64>>, %1:state = g.load %indices, %0
+    %p:llvm<<2 x ptr>> = g.gep [source_element_type=llvm<i8>] %base, %offsets
+    %2:llvm<<2 x ptr>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 0, i32 1, i32 1>"]
+    %four:llvm<<4 x ptr>> = g.shuffle_vector %p, %2, %3
+    %4:state = g.store %four, %dest, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// repeat:
+// 	.cfi_startproc
+// 	ldp	x1, x3, [x1]
+// 	add	x3, x0, x3
+// 	add	x0, x0, x1
+// 	stp	x0, x0, [x2]
+// 	stp	x3, x3, [x2, #16]
+// 	ret
+// 	.cfi_endproc
+// ```

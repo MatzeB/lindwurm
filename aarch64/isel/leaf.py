@@ -17,6 +17,7 @@ from isel.generic_ops import (
     I_BuiltinCall,
     I_Constant,
     I_FCmp,
+    I_GetElementPtr,
     I_ICmp,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
@@ -196,10 +197,21 @@ def prepare_vectors(function: MIFunction) -> None:
                 if not isinstance(typ, VectorType):
                     continue
                 if vector_width(result) or shuffle_mask(result):
+                    # A GEP still needs per-lane address computation even
+                    # when the resulting pair of pointers fits in Q.
                     if (
-                        op.name in FP_CONVERSIONS and not lane_conversion(op)
-                    ) or scalar_saturation(op):
+                        op.name is I_GetElementPtr
+                        or (op.name in FP_CONVERSIONS and not lane_conversion(op))
+                        or scalar_saturation(op)
+                    ):
                         split = True
+                    continue
+                if (
+                    not typ.scalable
+                    and isinstance(typ.element_type, PointerType)
+                    and typ.element_type.address_space_id == 0
+                ):
+                    split = True
                     continue
                 if not typ.scalable and float_lane(typ):
                     split = split_float = True
