@@ -23,6 +23,7 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     I_And,
     I_AShr,
+    I_BSwap,
     I_BuiltinCall,
     I_Call,
     I_ExtractElement,
@@ -144,6 +145,15 @@ def _produced(op: Operation) -> Extension | None:
     if op.name is I_Load:
         return _load_extension(op)
     value = op.results[0]
+    # REV16 swaps bytes within each halfword. The upper half stays zero
+    # after LDRH, but can still be dirty for an incoming i16 argument.
+    if op.name is I_BSwap or (
+        op.name is I_BuiltinCall
+        and op.props(BuiltinCallProperties).callee_name == "llvm.bswap.i16"
+    ):
+        source = op.operands[0].value if op.name is I_BSwap else g.call_arguments(op)[0]
+        if _bits(value) == 16 and g.matches(source, I_Load):
+            return _load_extension(g.operation(source))
     if op.name is I_Call:
         return _call_extension(op, value)
     if op.name is I_IConst and _bits(value) < 32:

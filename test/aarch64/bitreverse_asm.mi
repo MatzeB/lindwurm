@@ -10,6 +10,8 @@ declare i32 @llvm.bswap.i32(i32)
 declare i8 @llvm.ctlz.i8(i8, i1)
 declare i64 @llvm.cttz.i64(i64, i1)
 declare i16 @llvm.abs.i16(i16, i1)
+declare i32 @from_load(ptr) nounwind
+declare i32 @from_arg(i16) nounwind
 declare i16 @swap16(i16) nounwind
 declare i32 @swap32(i32) nounwind
 declare i8 @lz8(i8) nounwind
@@ -122,5 +124,38 @@ func @abs16 {
 // 	sbfm	w0, w0, #0, #15
 // 	cmp	w0, #0
 // 	csneg	w0, w0, w0, ge
+// 	ret
+// ```
+func @from_load {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i16>, %s:state = g.load %p, %0
+    %1:state = g.arbitrary_state
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %x, %1
+    %z:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %s, %z
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// from_load:
+// 	ldrh	w0, [x0]
+// 	rev16	w0, w0
+// 	ret
+// ```
+func @from_arg {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %x, %1
+    %z:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// from_arg:
+// 	rev16	w0, w0
+// 	and	w0, w0, #0xffff
 // 	ret
 // ```

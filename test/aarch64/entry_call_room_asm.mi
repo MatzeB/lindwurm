@@ -183,8 +183,7 @@ func @unpack11 {
 // 	mov	x1, xzr
 // 	str	x1, [sp, #112]
 // 	ldrh	w2, [x0]
-// 	rev16	w2, w2
-// 	and	w19, w2, #0xffff
+// 	rev16	w19, w2
 // 	cbz	w19, .LBB0_16
 // 	movz	w20, #256
 // 	movz	w21, #5

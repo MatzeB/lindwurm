@@ -341,7 +341,8 @@ extended. Selection asks `isel/carrier_extensions.py` at its first
 extension of a function: what each narrow carrier holds above its source
 bits, from what the AArch64 instruction of each operation leaves there.
 LDRB and LDRH clear the register unless a sole sext reader turns them into
-LDRSB or LDRSH; a truncation of a load that zero-extends at most its own
+LDRSB or LDRSH. REV16 after LDRH preserves the zero upper halfword.
+A truncation of a load that zero-extends at most its own
 width keeps that cleared register. Compares and right shifts clear it, and a constant
 narrower than a word is materialized masked to its source bits. A call
 result declared `zeroext` or `signext` arrives extended to 32 bits, as
