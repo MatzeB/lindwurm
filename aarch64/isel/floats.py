@@ -11,11 +11,14 @@ store of a constant stores its bits from a general register instead
 (`R_STORE_FLOAT_BITS`).
 
 Arithmetic is one instruction per operation: FADD, FSUB, FMUL, FDIV, FNEG,
-FABS and FSQRT. FNMUL computes the negation of a product only the
-negation reads. `FLOAT_REWRITES` make `I_FMA` of `llvm.fma`,
-`llvm.fmuladd` and contractable sums, and take negations into it, for
-FMADD, FMSUB, FNMADD and FNMSUB (isel/contraction.py,
-isel/fma_negation.py).
+FABS and FSQRT, and so are the roundings, minimum and maximum
+(`float_intrinsic()`) and `lround` and `lrint` (FCVTAS; FRINTX and
+FCVTZS). The math intrinsics without an instruction are calls, made before
+selection (isel/runtime_calls.py, aarch64/passes.py). FNMUL computes the
+negation of a product only the negation reads. `FLOAT_REWRITES` make
+`I_FMA` of `llvm.fma`, `llvm.fmuladd` and contractable sums, and take
+negations into it, for FMADD, FMSUB, FNMADD and FNMSUB
+(isel/contraction.py, isel/fma_negation.py).
 
 Conversions are one instruction as in llc: FCVT between S and D, SCVTF and
 UCVTF from an integer extended to its W or X register, FCVTZS and FCVTZU
@@ -97,6 +100,8 @@ from ..gen.instructions import (
     I_FNMSUBSrrr,
     I_FNMULDrr,
     I_FNMULSrr,
+    I_FRINTXDr,
+    I_FRINTXSr,
     I_FSQRTDr,
     I_FSQRTSr,
     I_FSUBDrr,
@@ -242,9 +247,39 @@ _FUSED: dict[tuple[bool, bool], tuple[MIOperationName, MIOperationName]] = {
     (False, True): (I_FNMSUBSrrr, I_FNMSUBDrrr),
 }
 
-_INTRINSICS: dict[str, tuple[MIOperationName, MIOperationName]] = {
-    "fabs": (I_FABSSr, I_FABSDr),
-    "sqrt": (I_FSQRTSr, I_FSQRTDr),
+
+def _float_forms(stem: str, form: str) -> tuple[MIOperationName, MIOperationName]:
+    return (
+        getattr(instructions, f"I_{stem}S{form}"),
+        getattr(instructions, f"I_{stem}D{form}"),
+    )
+
+
+# The instructions of float and double per intrinsic, and its operand count.
+_INTRINSICS: dict[str, tuple[MIOperationName, MIOperationName, int]] = {
+    "fabs": (I_FABSSr, I_FABSDr, 1),
+    "sqrt": (I_FSQRTSr, I_FSQRTDr, 1),
+    **{
+        stem: (*_float_forms(f"FRINT{mode}", "r"), 1)
+        for stem, mode in (
+            ("floor", "M"),
+            ("ceil", "P"),
+            ("trunc", "Z"),
+            ("round", "A"),
+            ("rint", "X"),
+            ("nearbyint", "I"),
+            ("roundeven", "N"),
+        )
+    },
+    **{
+        stem: (*_float_forms(op, "rr"), 2)
+        for stem, op in (
+            ("minnum", "FMINNM"),
+            ("maxnum", "FMAXNM"),
+            ("minimum", "FMIN"),
+            ("maximum", "FMAX"),
+        )
+    },
 }
 
 
@@ -276,8 +311,14 @@ def float_fused(ctx: Context, op: Operation) -> Value:
 
 
 def float_intrinsic(op: Operation) -> MIOperationName | None:
-    """The instruction of an `llvm.fabs` or `llvm.sqrt` of a float or
-    double, which selection takes as it is."""
+    """The instruction of an intrinsic of a float or double that is one
+    instruction on its operands: `llvm.fabs`, `llvm.sqrt`, the roundings
+    (FRINTM for `floor`, P `ceil`, Z `trunc`, A `round`, X `rint`, I
+    `nearbyint`, N `roundeven`), `minnum` and `maxnum` (FMINNM, FMAXNM,
+    which return the number of a number and a quiet NaN, as IEEE 754-2008
+    minNum and LLVM's intrinsics; a signaling NaN gives NaN, which LLVM
+    allows) and `minimum` and `maximum` (FMIN, FMAX: NaN, and -0 below
+    +0)."""
     name = op.props(BuiltinCallProperties).callee_name
     parts = name.split(".")
     props = g.call_properties(op)
@@ -288,14 +329,15 @@ def float_intrinsic(op: Operation) -> MIOperationName | None:
         or parts[1] not in _INTRINSICS
         or parts[2] not in ("f32", "f64")
         or props.bundles
-        or len(args) != 1
-        or not is_float_value(args[0])
+        or len(args) != _INTRINSICS[parts[1]][2]
+        or not all(map(is_float_value, args))
     ):
         return None
     typ = props.function_type.return_type
     if typ is not (typ_float if parts[2] == "f32" else typ_double):
         return None
-    return _INTRINSICS[parts[1]][parts[2] == "f64"]
+    single, double, _ = _INTRINSICS[parts[1]]
+    return double if parts[2] == "f64" else single
 
 
 # Per signedness, register width and float width (`_converting()`).
@@ -363,6 +405,46 @@ def saturating_conversion(op: Operation) -> bool | None:
     ):
         return None
     return name.startswith("llvm.fptosi.sat.")
+
+
+def rounding_conversion(op: Operation) -> str | None:
+    """`lround` for `llvm.lround` and `llvm.llround`, `lrint` for
+    `llvm.lrint` and `llvm.llrint` of a float or double to i32 or i64, or
+    None."""
+    name = op.props(BuiltinCallProperties).callee_name
+    parts = name.split(".")
+    props = g.call_properties(op)
+    args = g.call_arguments(op)
+    typ = props.function_type.return_type
+    if (
+        len(parts) != 4
+        or parts[1] not in ("lround", "llround", "lrint", "llrint")
+        or props.bundles
+        or len(args) != 1
+        or not is_float_value(args[0])
+        or not isinstance(typ, IntegerType)
+        or typ.bits not in (32, 64)
+    ):
+        return None
+    return "lround" if parts[1].endswith("round") else "lrint"
+
+
+def float_rounding_conversion(ctx: Context, op: Operation) -> Value:
+    """FCVTAS for `lround`, which rounds half away from zero as `round`;
+    FRINTX and FCVTZS for `lrint`, which rounds in the current mode, as
+    llc. Out of range, the result is unspecified, and saturation is one."""
+    kind = rounding_conversion(op)
+    (source,) = g.call_arguments(op)
+    double = data_bits(source) == 64
+    width = _width(op.results[0])
+    if kind == "lround":
+        name = getattr(
+            instructions,
+            f"I_FCVTASU{'X' if width == 64 else 'W'}{'D' if double else 'S'}r",
+        )
+        return _instruction(ctx, name, source)
+    rounded = _instruction(ctx, (I_FRINTXSr, I_FRINTXDr)[double], source)
+    return _instruction(ctx, _TO_INTEGER[True, width, double], rounded)
 
 
 def float_saturating(ctx: Context, op: Operation) -> Value:

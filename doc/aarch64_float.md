@@ -146,6 +146,26 @@ unsigned clamp leaves the high bits clear. llc computes the clamp of an
 Integers wider than 64 bits and `half` stay refused: their conversions
 are library calls, which come with that step.
 
+## Math intrinsics and library calls
+
+The roundings are one instruction each, as llc selects them: FRINTM for
+`floor`, FRINTP `ceil`, FRINTZ `trunc`, FRINTA `round`, FRINTX `rint`,
+FRINTI `nearbyint` and FRINTN `roundeven`. `minnum` and `maxnum` are
+FMINNM and FMAXNM, `minimum` and `maximum` FMIN and FMAX, which give the
+results LLVM defines for NaN and signed zeros. `lround` and `llround`
+are FCVTAS, which rounds half away from zero; `lrint` and `llrint` round
+in the current mode with FRINTX and convert with FCVTZS.
+
+The other math intrinsics of libm's functions call the C library (`sin`,
+`sinf`), `frem` calls `fmod` or `fmodf`, `llvm.ldexp` calls `ldexp` (llc
+uses SVE's FSCALE where it may; here there is no SVE), `llvm.powi` the
+runtime's `__powisf2` or `__powidf2`, and conversions between i128 and a
+float `__floattidf` and its siblings. isel/runtime_calls.py builds these
+calls for both targets; they are made in `lower_aarch64_intrinsics()`,
+after the boundaries were split, and split their own i128 values
+(`split_aarch64_call()`). A call in return position becomes a tail call
+where llc keeps a frame for the i128 conversions.
+
 ## What is left
 
 - The scheduler has no AArch64 latencies yet. The table and the ordering of
@@ -154,8 +174,13 @@ are library calls, which come with that step.
   in registers the call leaves alone, D8 to D15, and stores carried sums
   instead, where llc rebuilds the constants with an FMOV each and keeps the
   sums (`sums_call` in test/aarch64/float_pressure_asm.mi).
-- The order of the remaining steps: library calls, `va_start` and `va_arg`
-  for floats.
+- `llvm.copysign` and `llvm.is.fpclass` are refused: llc selects BIF with
+  a NEON mask for the first.
+- llc calls `sincos` once for a `sin` and a `cos` of the same value.
+- `half` is refused. Neoverse V2 has FP16: H registers, FCVT to and from S
+  and D, and its arithmetic in H.
+- The order of the remaining steps: `half`, `va_start` and `va_arg` for
+  floats.
 
 ## NEON float transfers
 

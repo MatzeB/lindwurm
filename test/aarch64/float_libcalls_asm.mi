@@ -1,0 +1,558 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @sin_f64(double)
+declare double @llvm.sin.f64(double)
+declare double @pow_f64(double, double)
+declare double @llvm.pow.f64(double, double)
+declare double @floor_f64(double)
+declare double @llvm.floor.f64(double)
+declare float @ceil_f32(float)
+declare float @llvm.ceil.f32(float)
+declare double @trunc_f64(double)
+declare double @llvm.trunc.f64(double)
+declare double @round_f64(double)
+declare double @llvm.round.f64(double)
+declare double @rint_f64(double)
+declare double @llvm.rint.f64(double)
+declare float @nearbyint_f32(float)
+declare float @llvm.nearbyint.f32(float)
+declare double @roundeven_f64(double)
+declare double @llvm.roundeven.f64(double)
+declare double @fma_f64(double, double, double)
+declare double @llvm.fma.f64(double, double, double)
+declare double @minnum_f64(double, double)
+declare double @llvm.minnum.f64(double, double)
+declare float @maxnum_f32(float, float)
+declare float @llvm.maxnum.f32(float, float)
+declare double @minimum_f64(double, double)
+declare double @llvm.minimum.f64(double, double)
+declare double @maximum_f64(double, double)
+declare double @llvm.maximum.f64(double, double)
+declare float @exp_f32(float)
+declare float @llvm.exp.f32(float)
+declare double @log10_f64(double)
+declare double @llvm.log10.f64(double)
+declare double @atan2_f64(double, double)
+declare double @llvm.atan2.f64(double, double)
+declare double @frem_d(double, double)
+declare double @powi_d(double, i32)
+declare double @llvm.powi.f64.i32(double, i32)
+declare double @ldexp_d(double, i32)
+declare double @llvm.ldexp.f64.i32(double, i32)
+declare i64 @lround_d(double)
+declare i64 @llvm.lround.i64.f64(double)
+declare i64 @lrint_d(double)
+declare i64 @llvm.lrint.i64.f64(double)
+declare float @frem_s(float, float)
+declare i32 @lround_w(float)
+declare i64 @llrint_d(double)
+declare i32 @llvm.lround.i32.f32(float)
+declare i64 @llvm.llrint.i64.f64(double)
+declare double @si128d(i128)
+declare float @ui128s(i128)
+declare i128 @d2si128(double)
+declare i128 @s2ui128(float)
+declare double @live(double, double)
+declare float @wide_add(i128, i128)
+declare double @llvm.cos.f64(double)
+}
+g = import generic
+// Roundings, minimum and maximum and fused multiply-adds are one instruction
+// each, as llc selects them; the other math intrinsics, frem, powi, ldexp and
+// conversions of i128 call the C library or compiler-rt.
+func @sin_f64 {
+  ^entry(%0:state, %a0:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.sin.f64", function_type=llvm<"double (double)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sin_f64:
+// 	.cfi_startproc
+// 	b	sin
+// 	.cfi_endproc
+// ```
+func @pow_f64 {
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.pow.f64", function_type=llvm<"double (double, double)">] %a0, %a1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// pow_f64:
+// 	.cfi_startproc
+// 	b	pow
+// 	.cfi_endproc
+// ```
+func @floor_f64 {
+  ^entry(%0:state, %a0:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// floor_f64:
+// 	.cfi_startproc
+// 	frintm	d0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ceil_f32 {
+  ^entry(%0:state, %a0:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.ceil.f32", function_type=llvm<"float (float)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// ceil_f32:
+// 	.cfi_startproc
+// 	frintp	s0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @trunc_f64 {
+  ^entry(%0:state, %a0:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.trunc.f64", function_type=llvm<"double (double)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// trunc_f64:
+// 	.cfi_startproc
+// 	frintz	d0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @round_f64 {
+  ^entry(%0:state, %a0:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.round.f64", function_type=llvm<"double (double)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// round_f64:
+// 	.cfi_startproc
+// 	frinta	d0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @rint_f64 {
+  ^entry(%0:state, %a0:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.rint.f64", function_type=llvm<"double (double)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// rint_f64:
+// 	.cfi_startproc
+// 	frintx	d0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @nearbyint_f32 {
+  ^entry(%0:state, %a0:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.nearbyint.f32", function_type=llvm<"float (float)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// nearbyint_f32:
+// 	.cfi_startproc
+// 	frinti	s0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @roundeven_f64 {
+  ^entry(%0:state, %a0:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.roundeven.f64", function_type=llvm<"double (double)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// roundeven_f64:
+// 	.cfi_startproc
+// 	frintn	d0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fma_f64 {
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>, %a2:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a0, %a1, %a2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// fma_f64:
+// 	.cfi_startproc
+// 	fmadd	d0, d0, d1, d2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @minnum_f64 {
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.minnum.f64", function_type=llvm<"double (double, double)">] %a0, %a1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// minnum_f64:
+// 	.cfi_startproc
+// 	fminnm	d0, d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @maxnum_f32 {
+  ^entry(%0:state, %a0:llvm<float>, %a1:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.maxnum.f32", function_type=llvm<"float (float, float)">] %a0, %a1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// maxnum_f32:
+// 	.cfi_startproc
+// 	fmaxnm	s0, s0, s1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @minimum_f64 {
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.minimum.f64", function_type=llvm<"double (double, double)">] %a0, %a1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// minimum_f64:
+// 	.cfi_startproc
+// 	fmin	d0, d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @maximum_f64 {
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.maximum.f64", function_type=llvm<"double (double, double)">] %a0, %a1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// maximum_f64:
+// 	.cfi_startproc
+// 	fmax	d0, d0, d1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @exp_f32 {
+  ^entry(%0:state, %a0:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.exp.f32", function_type=llvm<"float (float)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// exp_f32:
+// 	.cfi_startproc
+// 	b	expf
+// 	.cfi_endproc
+// ```
+func @log10_f64 {
+  ^entry(%0:state, %a0:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.log10.f64", function_type=llvm<"double (double)">] %a0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// log10_f64:
+// 	.cfi_startproc
+// 	b	log10
+// 	.cfi_endproc
+// ```
+func @atan2_f64 {
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.atan2.f64", function_type=llvm<"double (double, double)">] %a0, %a1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// atan2_f64:
+// 	.cfi_startproc
+// 	b	atan2
+// 	.cfi_endproc
+// ```
+func @frem_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %r:llvm<double> = g.frem %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// frem_d:
+// 	.cfi_startproc
+// 	b	fmod
+// 	.cfi_endproc
+// ```
+func @powi_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.powi.f64.i32", function_type=llvm<"double (double, i32)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// powi_d:
+// 	.cfi_startproc
+// 	b	__powidf2
+// 	.cfi_endproc
+// ```
+func @ldexp_d {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.ldexp.f64.i32", function_type=llvm<"double (double, i32)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// ldexp_d:
+// 	.cfi_startproc
+// 	b	ldexp
+// 	.cfi_endproc
+// ```
+func @lround_d {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.lround.i64.f64", function_type=llvm<"i64 (double)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// lround_d:
+// 	.cfi_startproc
+// 	fcvtas	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @lrint_d {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.lrint.i64.f64", function_type=llvm<"i64 (double)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// lrint_d:
+// 	.cfi_startproc
+// 	frintx	d0, d0
+// 	fcvtzs	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @frem_s {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %r:llvm<float> = g.frem %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// frem_s:
+// 	.cfi_startproc
+// 	b	fmodf
+// 	.cfi_endproc
+// ```
+func @lround_w {
+  ^entry(%0:state, %a:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.lround.i32.f32", function_type=llvm<"i32 (float)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// lround_w:
+// 	.cfi_startproc
+// 	fcvtas	w0, s0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @llrint_d {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.llrint.i64.f64", function_type=llvm<"i64 (double)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// llrint_d:
+// 	.cfi_startproc
+// 	frintx	d0, d0
+// 	fcvtzs	x0, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @si128d {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<double> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// si128d:
+// 	.cfi_startproc
+// 	b	__floattidf
+// 	.cfi_endproc
+// ```
+func @ui128s {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<float> = g.uitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// ui128s:
+// 	.cfi_startproc
+// 	b	__floatuntisf
+// 	.cfi_endproc
+// ```
+func @d2si128 {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<i128> = g.fptosi %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// d2si128:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	__fixdfti
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @s2ui128 {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<i128> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// s2ui128:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	__fixunssfti
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @live {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %s:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.sin.f64", function_type=llvm<"double (double)">] %a, %1
+    %m:llvm<double> = g.frem %s, %b
+    %c:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.cos.f64", function_type=llvm<"double (double)">] %a, %1
+    %t:llvm<double> = g.fadd %m, %c
+    %u:llvm<double> = g.fmul %t, %b
+    g.return
+    > ^exit %0, %u
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// live:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	stp	d1, d0, [sp, #16]
+// 	bl	sin
+// 	ldr	d1, [sp, #16]
+// 	bl	fmod
+// 	str	d0, [sp, #32]
+// 	ldr	d0, [sp, #24]
+// 	bl	cos
+// 	ldr	d1, [sp, #32]
+// 	fadd	d1, d1, d0
+// 	ldr	d0, [sp, #16]
+// 	fmul	d0, d1, d0
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_add {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %s:llvm<i128> = g.add %a, %b
+    %f:llvm<float> = g.sitofp %s
+    %1:llvm<float> = g.fconst [0x1p+0]
+    %g:llvm<float> = g.fadd %f, %1
+    g.return
+    > ^exit %0, %g
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// wide_add:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adds	x0, x0, x2
+// 	adcs	x1, x1, x3
+// 	bl	__floattisf
+// 	fmov	s1, #1.00000000
+// 	fadd	s0, s0, s1
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```

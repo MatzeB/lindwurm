@@ -165,6 +165,9 @@ OPCODES = (
     "FCCMPDrr",
     "FCVTDSr",
     "FCVTSDr",
+    *(f"FRINT{mode}{size}r" for mode in "MPZAXIN" for size in "SD"),
+    *(f"{op}{size}rr" for op in ("FMINNM", "FMAXNM", "FMIN", "FMAX") for size in "SD"),
+    *(f"FCVTASU{gpr}{fpr}r" for gpr in "WX" for fpr in "SD"),
     *(
         f"{op}U{gpr}{fpr}ri"
         for op in ("SCVTF", "UCVTF")

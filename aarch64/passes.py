@@ -42,7 +42,18 @@ from isel.phases import GenericPhase
 from isel.raise_load_states import raise_load_states
 from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
-from isel.runtime_calls import I128_DIVISION, lower_i128_division
+from isel.runtime_calls import (
+    I128_CONVERSIONS,
+    I128_DIVISION,
+    LIBM_FUNCTIONS,
+    RUNTIME_FUNCTIONS,
+    libm_intrinsic,
+    lower_frem,
+    lower_i128_conversion,
+    lower_i128_division,
+    lower_libm_call,
+    lower_runtime_function,
+)
 from isel.switch import SwitchLoweringPolicy
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
@@ -87,7 +98,7 @@ from .isel import aarch64_select_instructions, check_aarch64_leaf
 from .isel.atomics import ATOMIC_REWRITES
 from .isel.boundary import split_aarch64_boundaries, split_aarch64_call
 from .isel.dynamic_stack import lower_aarch64_allocas
-from .isel.floats import FLOAT_REWRITES
+from .isel.floats import FLOAT_REWRITES, float_intrinsic
 from .isel.leaf import CARRIERS, plan_aarch64_abi
 from .isel.matchers import native_funnel
 from .isel.memory_calls import lower_aarch64_memory_calls
@@ -338,6 +349,41 @@ def _i128_division(_ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+def _libm_call(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """A math intrinsic without an instruction as a call of the C library,
+    as llc calls it; float_intrinsic() selects the others (`fma` and the
+    roundings)."""
+    found = libm_intrinsic(op)
+    if found is None or float_intrinsic(op) is not None or found[0] == "fma":
+        return False
+    split_aarch64_call(lower_libm_call(op, *found))
+    return True
+
+
+def _runtime_function(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """`ldexp` and the `powi` helpers (isel/runtime_calls.py)."""
+    if (call := lower_runtime_function(op)) is None:
+        return False
+    split_aarch64_call(call)
+    return True
+
+
+def _frem(ctx: GenericRewriteContext, op: Operation) -> bool:
+    """`fmod` or `fmodf`, as llc calls them."""
+    if (call := lower_frem(ctx.function, op)) is None:
+        return False
+    split_aarch64_call(call)
+    return True
+
+
+def _i128_conversion(ctx: GenericRewriteContext, op: Operation) -> bool:
+    """`__floattidf` and its siblings, as llc calls them."""
+    if (call := lower_i128_conversion(ctx.function, op)) is None:
+        return False
+    split_aarch64_call(call)
+    return True
+
+
 _INTRINSICS = rewrites_of(
     *ATOMIC_REWRITES,
     *FLOAT_REWRITES,
@@ -346,6 +392,13 @@ _INTRINSICS = rewrites_of(
         callee_prefixes=("llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."),
     ),
     RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),
+    RewriteRule(_i128_conversion, operations=I128_CONVERSIONS),
+    RewriteRule(_frem, operations=(ops.I_FRem,)),
+    RewriteRule(
+        _libm_call,
+        callee_prefixes=tuple(f"llvm.{name}." for name in sorted(LIBM_FUNCTIONS)),
+    ),
+    RewriteRule(_runtime_function, callees=tuple(RUNTIME_FUNCTIONS)),
     RewriteRule(
         partial(_expand, expand=expand_three_way_compare),
         callee_prefixes=("llvm.scmp.", "llvm.ucmp."),

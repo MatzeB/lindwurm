@@ -194,6 +194,7 @@ from .floats import (
     float_negate,
     float_zero,
     is_float_bitcast,
+    rounding_conversion,
     saturating_conversion,
 )
 from .inline_asm import constraints, select_asm
@@ -436,7 +437,11 @@ def _check_operation(
             return
         if vector_builtin(op) is not None or reduction(op) is not None:
             return
-        if float_intrinsic(op) is not None or saturating_conversion(op) is not None:
+        if (
+            float_intrinsic(op) is not None
+            or saturating_conversion(op) is not None
+            or rounding_conversion(op) is not None
+        ):
             return
         if name in CRC32:
             policy = function.policy
