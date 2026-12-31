@@ -32,8 +32,11 @@ from mir.mioperation import (
     MIOperationName,
     MIOperationProperties,
     ReadRegister,
+    RegisterClassOperand,
+    RegisterClassResult,
     add_mi_operand,
     clobbered_register_units,
+    operand_constraints,
 )
 from mir.mistate import STATE_JOIN, StateType, type_state
 from mir.registers import assigned_register
@@ -310,12 +313,19 @@ def _pair(
         block,
         name.properties_type(offset=low.offset, align=_memory(low.op).align),
     )
-    sub = r.AArch64SubReg.sub_32 if name in (i.I_LDPWi, i.I_STPWi) else None
     if not first.load:
         for access in (low, high):
             register = assigned_register(access.data)
             assert register is not None
-            add_mi_operand(pair, FixedRegisterOperand(register, sub), access.data)
+            # The two S operands may have different views. A float
+            # lives in S and a short vector reads the low S of D.
+            read = operand_constraints(access.op)[0]
+            assert isinstance(read, (RegisterClassOperand, FixedRegisterOperand))
+            add_mi_operand(
+                pair,
+                FixedRegisterOperand(register, read.subregister_index),
+                access.data,
+            )
     base = assigned_register(first.base)
     assert base is not None
     add_mi_operand(pair, FixedRegisterOperand(base), first.base)
@@ -342,8 +352,13 @@ def _pair(
         for access in (low, high):
             register = assigned_register(access.data)
             assert register is not None
+            result = access.data.type
+            assert isinstance(result, (RegisterClassResult, FixedRegisterResult))
             replace_uses_with(
-                access.data, pair.add_result(FixedRegisterResult(register, sub))
+                access.data,
+                pair.add_result(
+                    FixedRegisterResult(register, result.subregister_index)
+                ),
             )
     state = pair.add_result(type_state)
     _insert(block, positions, pair, at.op)

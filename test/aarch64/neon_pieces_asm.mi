@@ -20,12 +20,10 @@ func @extend {
 // ```output
 // extend:
 // 	.cfi_startproc
-// 	ldrb	w2, [x0]
-// 	ldrb	w3, [x0, #1]
-// 	ldrb	w4, [x0, #2]
-// 	ldrb	w0, [x0, #3]
-// 	stp	w2, w3, [x1]
-// 	stp	w4, w0, [x1, #8]
+// 	ldr	s0, [x0]
+// 	ushll	v0.8h, v0.8b, #0
+// 	ushll	v0.4s, v0.4h, #0
+// 	str	q0, [x1]
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -41,12 +39,10 @@ func @narrow {
 // ```output
 // narrow:
 // 	.cfi_startproc
-// 	ldp	w2, w3, [x0]
-// 	ldp	w4, w0, [x0, #8]
-// 	strb	w2, [x1]
-// 	strb	w3, [x1, #1]
-// 	strb	w4, [x1, #2]
-// 	strb	w0, [x1, #3]
+// 	ldr	q0, [x0]
+// 	xtn	v0.4h, v0.4s
+// 	xtn	v0.8b, v0.8h
+// 	str	s0, [x1]
 // 	ret
 // 	.cfi_endproc
 // ```

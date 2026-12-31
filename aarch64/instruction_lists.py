@@ -646,12 +646,14 @@ SIGNED_LOADS: Mapping[tuple[int, int], Forms] = frozendict(
 _I = instructions
 FLOAT_LOADS: Mapping[int, Forms] = frozendict(
     {
+        16: Forms(_I.I_LDRHui, _I.I_LDURHi, _I.I_LDRHroW, _I.I_LDRHroX),
         32: Forms(_I.I_LDRSui, _I.I_LDURSi, _I.I_LDRSroW, _I.I_LDRSroX),
         64: Forms(_I.I_LDRDui, _I.I_LDURDi, _I.I_LDRDroW, _I.I_LDRDroX),
     }
 )
 FLOAT_STORES: Mapping[int, Forms] = frozendict(
     {
+        16: Forms(_I.I_STRHui, _I.I_STURHi, _I.I_STRHroW, _I.I_STRHroX),
         32: Forms(_I.I_STRSui, _I.I_STURSi, _I.I_STRSroW, _I.I_STRSroX),
         64: Forms(_I.I_STRDui, _I.I_STURDi, _I.I_STRDroW, _I.I_STRDroX),
     }
@@ -675,8 +677,10 @@ _SINGLE_WRITEBACK = (
     (SIGNED_LOADS[16, 32], I_LDRSHWpre, I_LDRSHWpost),
     (SIGNED_LOADS[16, 64], I_LDRSHXpre, I_LDRSHXpost),
     (SIGNED_LOADS[32, 64], I_LDRSWpre, I_LDRSWpost),
+    (FLOAT_LOADS[16], _I.I_LDRHpre, _I.I_LDRHpost),
     (FLOAT_LOADS[32], _I.I_LDRSpre, _I.I_LDRSpost),
     (FLOAT_LOADS[64], _I.I_LDRDpre, I_LDRDpost),
+    (FLOAT_STORES[16], _I.I_STRHpre, _I.I_STRHpost),
     (FLOAT_STORES[32], _I.I_STRSpre, _I.I_STRSpost),
     (FLOAT_STORES[64], I_STRDpre, _I.I_STRDpost),
 )
@@ -767,6 +771,11 @@ OFFSET_FORMS: Mapping[OperationName, tuple[MIOperationName, ...]] = frozendict(
 PLAIN_ACCESS_BYTES: Mapping[OperationName, int] = frozendict(
     {
         **{name: size for name, (_, size, _) in PAIRED.items()},
+        **{
+            name: 2
+            for table in (FLOAT_LOADS, FLOAT_STORES)
+            for name in (table[16].scaled, table[16].unscaled)
+        },
         **{
             name: bits // 8
             for table in (LOADS, STORES)
@@ -1170,7 +1179,19 @@ VECTOR_ALU = {
     ("sshr", 128, 32): I_SSHRv4i32_shift,
     ("sshr", 128, 64): I_SSHRv2i64_shift,
 }
+# Casts with both input and live result in D. The assembly still names
+# the whole Q destination for extensions and Q source for narrowing.
+LOW_CASTS = {
+    I_SSHLLv8i8_shift: _I.I_SSHLLv8i8_shift_D,
+    I_SSHLLv4i16_shift: _I.I_SSHLLv4i16_shift_D,
+    I_USHLLv8i8_shift: _I.I_USHLLv8i8_shift_D,
+    I_USHLLv4i16_shift: _I.I_USHLLv4i16_shift_D,
+    I_XTNv8i8: _I.I_XTNv8i8_D,
+    I_XTNv4i16: _I.I_XTNv4i16_D,
+    I_XTNv2i32: _I.I_XTNv2i32_D,
+}
 VECTOR_FORMS = {name: form for form, name in VECTOR_ALU.items()}
+VECTOR_FORMS.update({low: VECTOR_FORMS[name] for name, low in LOW_CASTS.items()})
 
 
 # Operation, vector bits, lane bits, and for DUP the source width
@@ -1318,7 +1339,7 @@ PURE = frozenset(
         I_MOVNWi,
         I_MOVNXi,
         *LANE_FORMS.values(),
-        *VECTOR_ALU.values(),
+        *VECTOR_FORMS,
         *REDUCTIONS.values(),
         *VECTOR_IMMEDIATES,
         I_MOVZWi,

@@ -206,7 +206,7 @@ from .memory import (
 from .overflow import OVERFLOW_BIT
 from .reductions import reduction
 from .tail_calls import find_tail_calls
-from .vector_legalize import VECTOR_BINARY
+from .vector_legalize import VECTOR_BINARY, short_bits
 from .vectors import (
     binary,
     cast_lanes,
@@ -351,7 +351,7 @@ def _check_operation(
     if op.name in (I_Load, I_Store):
         access = op.props(MemoryAccessProperties)
         data = op.results[0] if op.name is I_Load else op.operands[0].value
-        if vector_width(data):
+        if vector_width(data) or short_bits(data):
             if access.ordering is not None:
                 raise RefusedInputError(
                     f"@{function.name}: unsupported AArch64 atomic vector"

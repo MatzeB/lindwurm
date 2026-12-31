@@ -1586,6 +1586,14 @@ SSHLL2 or USHLL2 on the high half. UZP1 takes the low bits from two
 Q inputs when their truncated results are concatenated. LLVM models
 all these operations with two cycles of latency on Neoverse V2.
 
+A two- or four-byte vector can stay in the low part of D when only
+loads, stores and casts touch the short value. Use H or S memory
+operands so no byte beyond the vector is read or written. The remaining
+lanes are unused. The low-D variants of widening and narrowing keep
+the same opcodes in assembly. When two S accesses become a pair,
+preserve each register view independently since the other access may
+be a scalar float.
+
 NEON horizontal sums use ADDV for bytes, halfwords and four words.
 Pairs use ADDP instead. The same distinction applies to integer minima
 and maxima up to word lanes. Keep a scalar B, H or S result in a D

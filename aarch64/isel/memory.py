@@ -39,10 +39,12 @@ from mir.mifunction import (
     get_stack_object_name,
 )
 from mir.mioperation import (
+    RegisterClassOperand,
     RegisterClassResult,
     WriteRegister,
     add_mi_operand,
     new_mi_operation,
+    operand_constraints,
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import (
@@ -102,6 +104,7 @@ from .jump_tables import (
 )
 from .matchers import _bits, _width, data_bits, is_float_value
 from .pages import direct_page
+from .vector_legalize import short_bits
 from .vectors import vector_width
 
 
@@ -447,7 +450,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
     load = op.name is I_Load
     data = op.results[0] if load else op.operands[0].value
     access = op.props(MemoryAccessProperties)
-    vector = vector_width(data)
+    vector = vector_width(data) or short_bits(data)
     bits = vector or access.memory_bits or data_bits(data)
     policy = ctx.function.policy
     assert isinstance(policy, AArch64Policy)
@@ -481,7 +484,7 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
             signed = use.owner.name is I_SExt
     # A store of +0.0 writes WZR or XZR, as llc's.
     zero = not load and g.float_constant_bits(data) == 0
-    if vector == 64 or (is_float_value(data) and not zero):
+    if (vector and vector <= 64) or (is_float_value(data) and not zero):
         forms = (FLOAT_LOADS if load else FLOAT_STORES)[bits]
     elif signed:
         forms = SIGNED_LOADS[bits, _width(dest)]
@@ -523,4 +526,16 @@ def _transfer(ctx: Context, op: Operation, state: Value) -> Value:
         # An indexed address can use the original W index even when
         # its extension was folded into this load.
         ctx.value_map[data] = ctx.value_map[dest]
+    if vector in (16, 32):
+        # Keep D as the allocation unit for the whole cast chain. The
+        # actual load or store addresses only its low H or S lane.
+        view = r.AArch64SubReg.hsub if vector == 16 else r.AArch64SubReg.ssub
+        if load:
+            result = RegisterClassResult(r.CLS_FPR64)
+            result.subregister_index = view
+            selected.results[0].type = result
+        else:
+            read = RegisterClassOperand(r.CLS_FPR64)
+            read.subregister_index = view
+            operand_constraints(selected)[0] = read
     return selected.add_result(type_state)

@@ -36,6 +36,8 @@ _MEMORY = (
     "STRW",
     "STRX",
     "STRQ",
+    "LDRH",
+    "STRH",
     "LDRS",
     "LDRD",
     "STRS",
@@ -575,7 +577,11 @@ def write_instruction(
         # the rest. Keep the result in D through the low-lane transfer.
         if name in _HORIZONTAL:
             cls = "FPR64"
-        if low_lane and name.startswith("INSvi"):
+        if (
+            low_lane
+            and cls == "FPR128"
+            and name.startswith(("INSvi", "USHLL", "SSHLL"))
+        ):
             cls = "FPR64"
         if cls not in CLASSES or key is None or arg["kind"] != "def":
             raise ValueError(f"{name}: unsupported result {kind}")
@@ -609,6 +615,12 @@ def write_instruction(
     print(", ".join(specs), ")")
 
 
+# A short extension only reads D and only its low D result is used.
+_LOW_EXTENDS = frozenset(
+    f"{op}v{64 // bits}i{bits}_shift" for op in ("SSHLL", "USHLL") for bits in (8, 16)
+)
+
+
 def main() -> None:
     data = json.load(sys.stdin)
     with open(sys.argv[1], encoding="utf-8") as file:
@@ -627,7 +639,11 @@ from aarch64.gen import registers as r
     layouts = PropertyLayouts()
     for name in OPCODES:
         write_instruction(name, data, flags, layouts)
-        if name.startswith(("UMOVvi", "INSvi")) or name.endswith("lane"):
+        if (
+            name.startswith(("UMOVvi", "INSvi", "XTNv"))
+            or name.endswith("lane")
+            or name in _LOW_EXTENDS
+        ):
             write_instruction(name, data, flags, layouts, low_lane=True)
 
 

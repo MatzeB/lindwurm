@@ -1,0 +1,191 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @touch()
+declare void @extend_two(ptr, ptr)
+declare void @narrow_two(ptr, ptr)
+declare void @extend_pair(ptr, ptr)
+declare void @truncate_pair(ptr, ptr)
+declare float @mixed(ptr, ptr)
+declare void @three_bytes(ptr, ptr, ptr)
+}
+g = import generic
+func @extend_two {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<2 x i8>>, %1:state = g.load [align=1] %a, %0
+    %touch:llvm<ptr> = g.global [@touch]
+    %2:state = g.call [function_type=llvm<"void ()">] %touch, %1
+    %y:llvm<<2 x i64>> = g.sext %x
+    %3:state = g.store [align=1] %y, %b, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// extend_two:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	str	d8, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset b8, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	ldr	h8, [x0]
+// 	str	x1, [sp, #32]
+// 	bl	touch
+// 	sshll	v8.8h, v8.8b, #0
+// 	sshll	v8.4s, v8.4h, #0
+// 	sshll	v0.2d, v8.2s, #0
+// 	ldr	x0, [sp, #32]
+// 	str	q0, [x0]
+// 	ldr	d8, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// ```
+func @narrow_two {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<2 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i8>> = g.trunc %x
+    %2:state = g.store [align=1] %y, %b, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// narrow_two:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	xtn	v0.2s, v0.2d
+// 	xtn	v0.4h, v0.4s
+// 	xtn	v0.8b, v0.8h
+// 	str	h0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @extend_pair {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<4 x i8>>, %1:state = g.load [align=4] %a, %0
+    %2:llvm<i64> = g.iconst [4]
+    %pa:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %2
+    %z:llvm<<4 x i8>>, %3:state = g.load [align=4] %pa, %0
+    %4:state = g.state_join %1:state, %3:state
+    %y:llvm<<4 x i32>> = g.sext %x
+    %5:state = g.store [align=4] %y, %b, %4
+    %w:llvm<<4 x i32>> = g.zext %z
+    %6:llvm<i64> = g.iconst [16]
+    %pb:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %b, %6
+    %7:state = g.store [align=4] %w, %pb, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// extend_pair:
+// 	.cfi_startproc
+// 	ldp	s0, s1, [x0]
+// 	sshll	v0.8h, v0.8b, #0
+// 	sshll	v0.4s, v0.4h, #0
+// 	str	q0, [x1]
+// 	ushll	v1.8h, v1.8b, #0
+// 	ushll	v0.4s, v1.4h, #0
+// 	str	q0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @truncate_pair {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=4] %a, %0
+    %2:llvm<i64> = g.iconst [16]
+    %pa:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %2
+    %z:llvm<<4 x i32>>, %3:state = g.load [align=4] %pa, %0
+    %4:state = g.state_join %1:state, %3:state
+    %y:llvm<<4 x i8>> = g.trunc %x
+    %5:state = g.store [align=4] %y, %b, %4
+    %w:llvm<<4 x i8>> = g.trunc %z
+    %6:llvm<i64> = g.iconst [4]
+    %pb:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %b, %6
+    %7:state = g.store [align=4] %w, %pb, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// truncate_pair:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	xtn	v0.4h, v0.4s
+// 	xtn	v0.8b, v0.8h
+// 	str	s0, [x1]
+// 	xtn	v0.4h, v1.4s
+// 	xtn	v0.8b, v0.8h
+// 	str	s0, [x1, #4]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<4 x i8>>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<i64> = g.iconst [4]
+    %b:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %f:llvm<float>, %3:state = g.load [align=4] %b, %0
+    %4:state = g.state_join %1:state, %3:state
+    %v:llvm<<4 x i32>> = g.sext %x
+    %5:state = g.store [align=4] %v, %q, %4
+    g.return
+    > ^exit %5, %f
+  ^exit(%6:state, %7:llvm<float>):
+}
+// ```output
+// mixed:
+// 	.cfi_startproc
+// 	ldp	s0, s1, [x0]
+// 	sshll	v0.8h, v0.8b, #0
+// 	sshll	v0.4s, v0.4h, #0
+// 	str	q0, [x1]
+// 	fmov	s0, s1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @three_bytes {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<3 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<3 x i8>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %z:llvm<<3 x i8>> = g.add %x, %y
+    %4:llvm<<3 x i8>> = g.constant [constant="<3 x i8> <i8 69, i8 69, i8 69>"]
+    %r:llvm<<3 x i8>> = g.add %z, %4
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// three_bytes:
+// 	.cfi_startproc
+// 	ldrb	w3, [x0]
+// 	ldrb	w4, [x0, #1]
+// 	ldrb	w0, [x0, #2]
+// 	ldrb	w5, [x1]
+// 	ldrb	w6, [x1, #1]
+// 	ldrb	w1, [x1, #2]
+// 	dup	v0.8b, w3
+// 	ins	v0.b[1], w4
+// 	ins	v0.b[2], w0
+// 	dup	v1.8b, w5
+// 	ins	v1.b[1], w6
+// 	ins	v1.b[2], w1
+// 	add	v0.8b, v0.8b, v1.8b
+// 	movi	v1.8b, #69
+// 	add	v0.8b, v0.8b, v1.8b
+// 	umov	w0, v0.b[0]
+// 	strb	w0, [x2]
+// 	umov	w0, v0.b[1]
+// 	strb	w0, [x2, #1]
+// 	umov	w0, v0.b[2]
+// 	strb	w0, [x2, #2]
+// 	ret
+// 	.cfi_endproc
+// ```

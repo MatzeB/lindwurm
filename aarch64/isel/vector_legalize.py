@@ -8,7 +8,7 @@ before asking the shared pass to split a graph.
 
 from __future__ import annotations
 
-from ir.ir import Operation, OperationName
+from ir.ir import Operation, OperationName, Value
 from isel import matchers as g
 from isel.generic_build import build_value
 from isel.generic_ops import (
@@ -37,6 +37,7 @@ from isel.generic_ops import (
     I_Trunc,
     I_Xor,
     I_ZExt,
+    LLVMValueType,
 )
 from isel.vector_legalize import (
     OperationAction,
@@ -95,15 +96,41 @@ def pointer_pair(typ: VectorType) -> bool:
     )
 
 
-def _whole_cast(src: VectorType, dst: VectorType) -> bool:
-    """Every step of this cast consumes or produces whole D registers."""
+def _short_bits(typ: VectorType) -> int:
+    if (
+        not typ.scalable
+        and typ.num_elements in (2, 4)
+        and isinstance(typ.element_type, IntegerType)
+        and typ.element_type.bits in (8, 16)
+    ):
+        bits = typ.num_elements * typ.element_type.bits
+        return bits if bits < 64 else 0
+    return 0
+
+
+def short_bits(value: Value) -> int:
+    typ = value.type
+    if isinstance(typ, LLVMValueType) and isinstance(typ.llvm_type, VectorType):
+        return _short_bits(typ.llvm_type)
+    return 0
+
+
+def _whole_cast(src: VectorType, dst: VectorType, short: bool) -> bool:
+    """Use whole registers, or their low H and S lanes for short casts."""
     a, b = src.element_type, dst.element_type
     return (
         isinstance(a, IntegerType)
         and a.bits in (8, 16, 32, 64)
         and isinstance(b, IntegerType)
         and b.bits in (8, 16, 32, 64)
-        and min(a.bits, b.bits) * src.num_elements % 64 == 0
+        and (
+            min(a.bits, b.bits) * src.num_elements % 64 == 0
+            or (
+                short
+                and min(a.bits, b.bits) * src.num_elements in (16, 32)
+                and src.num_elements in (2, 4)
+            )
+        )
     )
 
 
@@ -120,7 +147,7 @@ def stage_cast(op: Operation) -> None:
     if (
         not isinstance(src, VectorType)
         or not isinstance(dst, VectorType)
-        or not _whole_cast(src, dst)
+        or not _whole_cast(src, dst, True)
     ):
         return
     assert isinstance(src.element_type, IntegerType) and isinstance(
@@ -137,11 +164,48 @@ def stage_cast(op: Operation) -> None:
 class NeonPolicy(VectorLegalizationPolicy):
     """Use independent Q pieces and the smallest register for a tail."""
 
-    __slots__ = ()
+    __slots__ = ("short",)
+
+    def __init__(self, *, short: bool = False) -> None:
+        self.short = short
+
+    def for_component(
+        self, component: list[Operation], arguments: list[Value], layout: DataLayout
+    ) -> NeonPolicy:
+        """Only loads, stores and casts understand the partial D view.
+        Leave graphs with other short users to the normal lane legalizer."""
+        if any(short_bits(arg) for arg in arguments):
+            return self
+        # Widening a different tail may create short temporaries of its
+        # own. They need the normal legalization, even in a graph which
+        # also contains a short cast.
+        found = False
+        for op in component:
+            for value in (*op.results, *g.data_inputs(op)):
+                if not short_bits(value):
+                    typ = value.type
+                    if (
+                        isinstance(typ, LLVMValueType)
+                        and isinstance(typ.llvm_type, VectorType)
+                        and self.type_action(typ.llvm_type, layout) is TypeAction.WIDEN
+                    ):
+                        return self
+                    continue
+                found = True
+                if value.owner.name not in (
+                    I_Load,
+                    I_ZExt,
+                    I_SExt,
+                    I_Trunc,
+                ) or op.name not in (I_Load, I_Store, I_Trunc, I_SExt, I_ZExt):
+                    return self
+        return _SHORT if found else self
 
     def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
-        if pointer_pair(typ) or (
-            not typ.scalable and typ.element_type == IntegerType(1)
+        if (
+            (self.short and _short_bits(typ))
+            or pointer_pair(typ)
+            or (not typ.scalable and typ.element_type == IntegerType(1))
         ):
             return TypeAction.LEGAL
         lane = typ.element_type
@@ -184,7 +248,10 @@ class NeonPolicy(VectorLegalizationPolicy):
             if (
                 isinstance(src, VectorType)
                 and isinstance(dst, VectorType)
-                and (src.element_type == IntegerType(1) or _whole_cast(src, dst))
+                and (
+                    src.element_type == IntegerType(1)
+                    or _whole_cast(src, dst, self.short)
+                )
             ):
                 return OperationAction.LEGAL
             return OperationAction.UNROLL
@@ -196,3 +263,4 @@ class NeonPolicy(VectorLegalizationPolicy):
 
 
 NEON = NeonPolicy()
+_SHORT = NeonPolicy(short=True)

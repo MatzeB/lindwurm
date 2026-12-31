@@ -48,10 +48,15 @@ from passes.refusal import RefusedInputError
 
 from ..gen import registers as r
 from ..gen.instructions import I_MOVID, I_FMOVDi
-from ..instruction_lists import VECTOR_ALU, VECTOR_MOVE
+from ..instruction_lists import LOW_CASTS, VECTOR_ALU, VECTOR_MOVE
 from ..operands import encode_fp_immediate
 from .context import Context, _instruction
-from .vector_legalize import VECTOR_BINARY, native_integer_vector, pointer_pair
+from .vector_legalize import (
+    VECTOR_BINARY,
+    native_integer_vector,
+    pointer_pair,
+    short_bits,
+)
 
 
 def vector_width(value: Value) -> int:
@@ -269,7 +274,8 @@ def native_cast(op: Operation) -> bool:
     src = op.operands[0].value
     dst = op.results[0]
     narrow, wide = (dst, src) if op.name is I_Trunc else (src, dst)
-    return vector_width(narrow) == 64 and vector_width(wide) == 128
+    n = vector_width(narrow) or short_bits(narrow)
+    return bool(n and (vector_width(wide) or short_bits(wide)) == 2 * n)
 
 
 def cast_lanes(ctx: Context, op: Operation) -> Value:
@@ -279,8 +285,13 @@ def cast_lanes(ctx: Context, op: Operation) -> Value:
     assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
     bits = typ.element_type.bits
     if op.name is I_Trunc:
-        return _instruction(ctx, VECTOR_ALU["xtn", 64, bits], source)
+        name = VECTOR_ALU["xtn", 64, bits]
+        return _instruction(
+            ctx, LOW_CASTS[name] if short_bits(narrow) else name, source
+        )
     form = "sshll" if op.name is I_SExt else "ushll"
+    if short_bits(narrow):
+        return _instruction(ctx, LOW_CASTS[VECTOR_ALU[form, 64, bits]], source, imm=0)
     if g.matches(source, I_ShuffleVector):
         whole = g.input_value(source, 0)
         mask = g.vector_mask(source)

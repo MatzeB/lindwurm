@@ -25,7 +25,7 @@ _INTEGER = (
 )
 
 
-_FP = {"FPR32": 32, "FPR64": 64, "FPR128": 128}
+_FP = {"FPR16": 16, "FPR32": 32, "FPR64": 64, "FPR128": 128}
 CLASSES = (*_INTEGER, *_FP)
 
 

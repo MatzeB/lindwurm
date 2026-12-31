@@ -18,6 +18,7 @@ from isel.generic_ops import (
     I_ICmp,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
+    I_Load,
     I_PoisonValue,
     I_SExt,
     I_UndefValue,
@@ -71,7 +72,13 @@ from .floats import R_STORE_FLOAT_BITS, float_immediate
 from .lanes import shuffle_mask
 from .masks import mask_compare
 from .matchers import float_class, is_float_value
-from .vector_legalize import NEON, VECTOR_BINARY, VECTOR_TRANSFERS, stage_cast
+from .vector_legalize import (
+    NEON,
+    VECTOR_BINARY,
+    VECTOR_TRANSFERS,
+    short_bits,
+    stage_cast,
+)
 from .vectors import native_cast, pack_short_store, vector_builtin, vector_width
 
 
@@ -213,13 +220,14 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                 continue
             if neon and (
                 mask_compare(op)
+                or (op.name is I_Load and short_bits(op.results[0]))
+                or native_cast(op)
                 or (op.name is I_Constant and shuffle_mask(op.results[0]))
                 or (
                     (
                         op.name in VECTOR_TRANSFERS
                         or op.name in VECTOR_BINARY
                         or vector_builtin(op) is not None
-                        or native_cast(op)
                         or (
                             op.name is I_SExt
                             and op.operands[0].value.owner.name is I_ICmp
