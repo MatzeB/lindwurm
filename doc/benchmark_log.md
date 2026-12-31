@@ -5,6 +5,25 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Extensions of truncations that lost nothing
+
+Compared the port of Python 168420845 (`ext.trunc.known`) with cbf065e24.
+At `-march=haswell -mtune=znver4`, 318 functions in 165 of 14,476 files
+change (59 distinct names), from 334,609 to 335,261 instructions: 212 are
+longer and 56 shorter. Default: 322 functions, +685; static: +676; znver4:
++738. In one copy of each function, the innermost loops grow by 66 of 148
+instructions, 46 of them in `init_emit_once`, and 59 of 64 functions keep
+their size there. In the two functions read, `HUF_cardinality` and
+`gray_rgb_convert`, the setup of vectorized loops grows: `(n >> 6) << 8`
+is no longer computed from the mask `n & -64`, which the loop's exit test
+computes separately. No cycles were measured. The 835 comparisons of
+changed functions with Python are equal.
+
+Of 8,000 generated functions with extensions of truncations, all gave the
+results of llc 23.1.5, in 84,617 instructions against 107,373 before. The
+nine dist compilations used 272,601,659,503 user instructions against
+272,571,435,389 before (+0.011%).
+
 ## Volatile vector pieces
 
 Compared the port of Python e20440c31 with fa85191ed. None of the 14,476
