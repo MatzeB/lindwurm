@@ -38,7 +38,12 @@ representation operations, with no machine instruction of their own. Keeping
 the logical type at boundaries preserves calling-convention classification
 and allows block arguments, including loop backedges, to use the existing
 SSA graph. Selection gives each such argument one machine argument per limb
-and expands its incoming edge values in the same order. Extractions of joins
+and expands its incoming edge values in the same order (x86). A target
+whose selection takes no wide value across an edge sets
+`WideIntegerPolicy.limb_arguments` (AArch64): the pass then gives each block
+argument it may split, the condition `split_aggregates()` uses for
+structs, one argument per limb, whose readers take their join, and each
+edge passes the limbs of its value, the bits above the width zero. Extractions of joins
 fold after rewriting all producers, so the unscheduled order need not put a
 producer before its consumer. Extracting limbs from an ABI or block boundary
 masks the bits above the width: incoming upper bits are unspecified.

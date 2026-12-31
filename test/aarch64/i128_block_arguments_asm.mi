@@ -1,0 +1,142 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @carried(ptr, i64)
+declare i128 @joined(i1, i128, i128)
+declare i64 @odd(i1, i64, i64)
+}
+g = import generic
+// Wide integers that cross edges: each block argument is split into i64
+// limbs, fed by the limbs of what each edge passes.
+// A loop-carried i128: multiply by five and add a limb, as fast_float's
+// bigint does.
+func @carried {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i128> = g.iconst [0]
+    %2:llvm<i128> = g.iconst [7450580596923828125]
+    %3:llvm<i64> = g.iconst [-1]
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<i128> = g.iconst [64]
+    g.br
+    > ^loop %0, %p, %n, %1
+  ^loop(%7:state, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>, %carry:llvm<i128>):
+    %x:llvm<i64>, %8:state = g.load [align=8] %lsr.iv1, %7
+    %wide:llvm<i128> = g.zext %x
+    %product:llvm<i128> = g.mul [flags=("nuw")] %wide, %2
+    %sum:llvm<i128> = g.add [flags=("nuw")] %product, %carry
+    %low:llvm<i64> = g.trunc %sum
+    %9:state = g.store [align=8] %low, %lsr.iv1, %8
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %4
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %5
+    %high:llvm<i128> = g.lshr %sum, %6
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %9
+    > ^loop %9, %scevgep, %lsr.iv.next, %high
+  ^exit(%10:state):
+    %result:llvm<i64> = g.trunc %high
+    g.return
+    > ^abi_exit %10, %result
+  ^abi_exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// carried:
+// 	.cfi_startproc
+// 	movz	x2, #1949
+// 	movk	x2, #64016, lsl #16
+// 	movk	x2, #51091, lsl #32
+// 	movk	x2, #26469, lsl #48
+// 	mov	x3, xzr
+// .LBB0_1:
+// 	ldr	x4, [x0]
+// 	sub	x1, x1, #1
+// 	umulh	x5, x4, x2
+// 	madd	x4, x4, x2, xzr
+// 	adds	x4, x4, x3
+// 	adcs	x3, x5, xzr
+// 	str	x4, [x0], #8
+// 	cbnz	x1, .LBB0_1
+// 	mov	x0, x3
+// 	ret
+// 	.cfi_endproc
+// ```
+// An i128 that two branches make.
+func @joined {
+  ^entry(%0:state, %c:llvm<i1>, %a:llvm<i128>, %b:llvm<i128>):
+    %1:llvm<i128> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^left %0
+    > ^right %0
+  ^left(%2:state):
+    %x:llvm<i128> = g.mul %a, %b
+    g.br
+    > ^join %2, %x
+  ^right(%3:state):
+    %y:llvm<i128> = g.sub %a, %b
+    g.br
+    > ^join %3, %y
+  ^join(%4:state, %v:llvm<i128>):
+    %w:llvm<i128> = g.shl %v, %1
+    g.return
+    > ^exit %4, %w
+  ^exit(%5:state, %6:llvm<i128>):
+}
+// ```output
+// joined:
+// 	.cfi_startproc
+// 	tbz	w0, #0, .LBB1_2
+// 	madd	x0, x2, x4, xzr
+// 	umulh	x1, x2, x4
+// 	madd	x2, x2, x5, x1
+// 	madd	x3, x3, x4, x2
+// 	mov	x2, x0
+// 	b	.LBB1_3
+// .LBB1_2:
+// 	subs	x2, x2, x4
+// 	sbcs	x3, x3, x5
+// .LBB1_3:
+// 	ubfm	x3, x3, #61, #60
+// 	orr	x1, x3, x2, lsr #61
+// 	ubfm	x0, x2, #61, #60
+// 	ret
+// 	.cfi_endproc
+// ```
+// An i96 takes two limbs; the bits above its width stay zero.
+func @odd {
+  ^entry(%0:state, %c:llvm<i1>, %a:llvm<i64>, %b:llvm<i64>):
+    %wb:llvm<i96> = g.zext %b
+    %wa:llvm<i96> = g.zext %a
+    %1:llvm<i96> = g.iconst [32]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^left %0
+    > ^join %0, %wb
+  ^left(%2:state):
+    %m:llvm<i96> = g.mul %wa, %wb
+    g.br
+    > ^join %2, %m
+  ^join(%3:state, %v:llvm<i96>):
+    %s:llvm<i96> = g.lshr %v, %1
+    %t:llvm<i64> = g.trunc %s
+    g.return
+    > ^exit %3, %t
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// odd:
+// 	.cfi_startproc
+// 	tbz	w0, #0, .LBB2_2
+// 	madd	x3, x1, x2, xzr
+// 	umulh	x1, x1, x2
+// 	and	x0, x1, #0xffffffff
+// 	mov	x2, x3
+// 	b	.LBB2_3
+// .LBB2_2:
+// 	mov	x0, xzr
+// .LBB2_3:
+// 	ubfm	x2, x2, #32, #63
+// 	orr	x0, x2, x0, lsl #32
+// 	ret
+// 	.cfi_endproc
+// ```

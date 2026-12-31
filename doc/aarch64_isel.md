@@ -505,6 +505,9 @@ save the separate shift, as in LLVM's selection.
 A product wider than a register takes the high half of a 64-bit product
 from UMULH, or from SMULH when both factors are sign extended, and adds
 the cross products with MADD, as llc does.
+An integer wider than a register that crosses an edge becomes one
+block argument per i64 limb in wide integer lowering
+(`limb_arguments`, doc/wide_integers.md), so selection never sees one.
 
 ADD, SUB and CMP can absorb extension of a byte, halfword or word in
 their second operand, optionally followed by a left shift of up to four.

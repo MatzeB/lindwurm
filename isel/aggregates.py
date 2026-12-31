@@ -408,13 +408,18 @@ class _Splitter:
 
 
 def splits_argument(function: MIFunction, argument: Value) -> bool:
+    """Whether a block argument is an aggregate the program may split
+    (`program_argument()`)."""
+    return _is_aggregate(argument) and program_argument(function, argument)
+
+
+def program_argument(function: MIFunction, argument: Value) -> bool:
     """Whether a block argument is the program's to split: not one that the
     function's callers, its returns, the unwinder or a second return set."""
     block = argument.owner
     assert isinstance(block, Block)
     return (
-        _is_aggregate(argument)
-        and block is not function.entry()
+        block is not function.entry()
         and block is not function.exit()
         and not is_landing_pad(block)
         and not is_abnormal_entry(block)

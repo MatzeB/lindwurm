@@ -32,9 +32,10 @@ from itertools import pairwise
 from math import gcd
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
-from ir.mutate import invalidate_operation, replace_uses_with
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.aggregates import program_argument
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.expand import count_in_width
 from isel.generic_analysis.demanded_bits import demanded_low_bits
@@ -102,10 +103,14 @@ class WideIntegerPolicy:
     with `adc` and `sbb`, and g.wide_compare, an ordered comparison as a
     chain of them that ends in a condition. `signed_high`: it selects
     g.smul_high, which takes the high limb of a product of two sign
-    extended limbs, as AArch64 does with SMULH."""
+    extended limbs, as AArch64 does with SMULH. `limb_arguments`: a wide
+    block argument the program may split becomes one argument for each
+    limb, for a target whose selection takes no wide value across an edge
+    (x86 selects one as its parts)."""
 
     carry_operations: bool = False
     signed_high: bool = False
+    limb_arguments: bool = False
 
 
 # Comparison carries, which every target selects.
@@ -1587,6 +1592,17 @@ def lower_wide_integers(
     GenericPhase.WIDE_INTEGERS_LOWERED.enter(function)
     sort_into_definition_order(function.blocks)
     layout = function.data_layout
+    existing = {operation for block in function for operation in block}
+    arguments = (
+        [
+            (argument, _limb_arguments(argument))
+            for block in function
+            for argument in tuple(block.arguments)
+            if _wide(argument) and program_argument(function, argument)
+        ]
+        if policy.limb_arguments
+        else []
+    )
     wide = [
         operation
         for block in function
@@ -1597,10 +1613,11 @@ def lower_wide_integers(
     ]
     if not wide:
         return
-    existing = {operation for block in function for operation in block}
     for operation in wide:
         if operation.block is not INVALID_BLOCK:
             _rewrite(operation, layout, policy, parallel_loads)
+    for argument, limbs in arguments:
+        _feed_limbs(argument, limbs)
     # A producer need not precede its consumer in unscheduled MIR. Resolve
     # extractions after every producer has acquired its explicit pair.
     for block in function:
@@ -1616,6 +1633,32 @@ def lower_wide_integers(
     # cast to a wide integer that a shift and a truncation take only some
     # of (n-body under full LTO). Unread-load removal ran before.
     remove_unread_loads(function)
+
+
+def _limb_arguments(argument: Value) -> list[Value]:
+    """Arguments for the limbs of a block's wide `argument`, whose readers
+    take their join instead; `_feed_limbs()` connects them."""
+    block = argument.owner
+    assert isinstance(block, Block)
+    typ = g.value_type(argument)
+    assert isinstance(typ, IntegerType)
+    limbs = [block.add_argument(_LIMB) for _ in range(_limbs(typ))]
+    join = build_value(block, I_JoinIntegers, typ, limbs, MIOperationProperties())
+    replace_uses_with(argument, join)
+    return limbs
+
+
+def _feed_limbs(argument: Value, limbs: list[Value]) -> None:
+    """Pass the limbs of what each edge passes to `argument`, with the bits
+    above its width zero, and remove it."""
+    block = argument.owner
+    assert isinstance(block, Block)
+    for edge in block.ins:
+        value = edge.operands[argument.number].value
+        for limb, passed in zip(limbs, _parts(edge.source, value), strict=True):
+            operand = edge.add_operand(passed)
+            assert operand.number == limb.number
+    remove_block_argument(argument)
 
 
 def _remove_unread(function: MIFunction, existing: set[Operation]) -> None:
