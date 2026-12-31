@@ -21,6 +21,10 @@ nothing in front of the branch may be ordered after it. A select that
 reads or feeds another select keeps its move: a chain of them, such as a
 scalarized reduction, would become a branch per lane.
 
+Where the policy accepts them (`siblings`), the block's other selects on
+the same condition go along with a diamond as further arguments of its
+merge (`_siblings()`): the branch has resolved their condition already.
+
 Run before ABI materialization and scalar operation legalization.
 """
 
@@ -30,7 +34,7 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
 from isel.generic_build import build, build_value
 from isel.generic_ops import BranchProperties
@@ -103,6 +107,9 @@ class SelectLoweringPolicy:
     # Whether a select whose arm is a load only it reads becomes a branch
     # with the load in that arm.
     load_arms: bool = False
+    # Which other selects of the block on the same condition a diamond
+    # takes along as arguments of its merge (`_siblings()`); None for none.
+    siblings: Callable[[Operation], bool] | None = None
 
 
 @dataclass(slots=True)
@@ -189,7 +196,9 @@ def _add_readers(selected: set[Operation], roots: Iterable[Operation]) -> None:
                     pending.append(use.owner)
 
 
-def _dependent_operations(select: Operation) -> set[Operation]:
+def _dependent_operations(
+    select: Operation, siblings: tuple[Operation, ...] = ()
+) -> set[Operation]:
     """What goes behind the merge: the readers of the select, and the
     effects of its block that are ordered with neither side.
 
@@ -202,9 +211,10 @@ def _dependent_operations(select: Operation) -> set[Operation]:
     lists say nothing about which side such an effect stood on.
     """
     block = select.block
-    required = _read_in_block((select,), block)
+    roots = (select, *siblings)
+    required = _read_in_block(roots, block)
     readers: set[Operation] = set()
-    _add_readers(readers, (select,))
+    _add_readers(readers, roots)
     awaited = _read_in_block(readers, block)
     terminator = block.terminator()
     effects = [
@@ -227,7 +237,7 @@ def _dependent_operations(select: Operation) -> set[Operation]:
     ]
     selected = {terminator, *readers, *effects}
     _add_readers(selected, effects)
-    selected.discard(select)
+    selected.difference_update(roots)
     return selected
 
 
@@ -240,6 +250,55 @@ def _in_select_chain(select: Operation) -> bool:
     ) or any(
         isinstance(use, OpOperand) and use.owner.name is ops.I_Select
         for use in select.results[0].uses
+    )
+
+
+def _siblings(
+    select: Operation,
+    slices: tuple[tuple[Operation, ...], ...],
+    accept: Callable[[Operation], bool] | None,
+    load_arms: bool = False,
+) -> tuple[Operation, ...]:
+    """The other selects of `select`'s block on the same condition that its
+    diamond can take along as merge arguments. Their arm values stay in
+    front of the branch, as what the slices compute has no other reader,
+    and no select may read another, directly or through operations of the
+    block. With `load_arms`, a select with an arm that is a load only it
+    reads stays for a branch of its own, which moves the load into its arm:
+    taken along, the load would run in front of the branch on every path."""
+    if accept is None:
+        return ()
+    block = select.block
+    condition = select.operands[0].value
+    found: list[Operation] = []
+    for operation in block.operations:
+        if (
+            operation is select
+            or operation.name is not ops.I_Select
+            or operation.operands[0].value is not condition
+            or not operation.results[0].uses
+            or operation.props(ops.SelectProperties).unpredictable
+            or isinstance(g.value_type(operation.results[0]), VectorType)
+            or _in_select_chain(operation)
+            or not accept(operation)
+            or (
+                load_arms
+                and any(_arm_load(operation, arm) is not None for arm in (1, 2))
+            )
+        ):
+            continue
+        found.append(operation)
+    if not found:
+        return ()
+    # No select reads another, nor what the slices compute from it.
+    roots = (select, *found)
+    read = _read_in_block(roots, block)
+    for instructions in slices:
+        read |= _read_in_block(instructions, block)
+    return tuple(
+        sibling
+        for sibling in found
+        if sibling not in read and select not in _read_in_block((sibling,), block)
     )
 
 
@@ -299,12 +358,14 @@ def _lower(
     moved: set[Operation],
     rare: int | None = None,
     loads: tuple[Operation, ...] = (),
+    siblings: tuple[Operation, ...] = (),
 ) -> None:
     """Make the diamond of `select`, an arm for each nonempty slice. With
     two empty ones the arm `rare` gets an empty block, so that the two
     edges do not join the same blocks. `moved` goes behind the merge
     (`_dependent_operations()`). `loads` are loads of the slices
-    (`_load_arms()`): each reads its arm's state and passes on its own."""
+    (`_load_arms()`): each reads its arm's state and passes on its own.
+    `siblings` become further arguments of the merge (`_siblings()`)."""
     block = select.block
     for load in loads:
         # Only the arm runs it: in front of the branch, and behind the merge
@@ -312,6 +373,9 @@ def _lower(
         replace_uses_with(state_result(load), state_operand(load).value)
     merge = _new_block(ctx, "end")
     result = merge.add_argument(select.results[0].type)
+    sibling_results = [
+        merge.add_argument(sibling.results[0].type) for sibling in siblings
+    ]
     # All at once: taking one after the other out of a long list searches it
     # for each. The terminator stays last.
     merge.operations[:] = [op for op in block.operations if op in moved]
@@ -372,7 +436,14 @@ def _lower(
                 # either ordered after or independent of.
                 state_operand(load).set(arm_state)
                 arm_state = state_result(load)
-        arm.add_successor(merge, (arm_state, value))
+        arm.add_successor(
+            merge,
+            (
+                arm_state,
+                value,
+                *(sibling.operands[number].value for sibling in siblings),
+            ),
+        )
     if not g.matches(condition, ops.I_Freeze):
         condition = build_value(
             block,
@@ -382,9 +453,18 @@ def _lower(
             MIOperationProperties(),
         )
     build(block, ops.I_Br, (condition,), BranchProperties())
-    for destination, value in zip(destinations, (true_value, false_value), strict=True):
+    for number, destination, value in zip(
+        (1, 2), destinations, (true_value, false_value), strict=True
+    ):
         block.add_successor(
-            destination, (state, value) if destination is merge else (state,)
+            destination,
+            (
+                state,
+                value,
+                *(sibling.operands[number].value for sibling in siblings),
+            )
+            if destination is merge
+            else (state,),
         )
     # What llvm2mir found for a branch on the select's condition.
     probabilities = g.select_probabilities(select)
@@ -394,16 +474,24 @@ def _lower(
         probabilities is not None and select.props(ops.SelectProperties).profiled,
     )
     replace_uses_with(select.results[0], result)
-    name = ctx.function.value_names.pop(select.results[0], None)
-    if name is not None:
-        ctx.function.value_names[result] = name
-        if select.results[0] in ctx.function.numbered_values:
-            ctx.function.numbered_values.add(result)
-        else:
-            ctx.function.numbered_values.discard(result)
+    _carry_name(ctx, select.results[0], result)
     invalidate_operation(select)
+    for sibling, sibling_result in zip(siblings, sibling_results, strict=True):
+        replace_uses_with(sibling.results[0], sibling_result)
+        _carry_name(ctx, sibling.results[0], sibling_result)
+        invalidate_operation(sibling)
     position = ctx.function.blocks.index(block) + 1
     ctx.function.blocks[position:position] = [*arms, merge]
+
+
+def _carry_name(ctx: Context, old: Value, new: Value) -> None:
+    name = ctx.function.value_names.pop(old, None)
+    if name is not None:
+        ctx.function.value_names[new] = name
+        if old in ctx.function.numbered_values:
+            ctx.function.numbered_values.add(new)
+        else:
+            ctx.function.numbered_values.discard(new)
 
 
 def _load_arms(
@@ -448,9 +536,12 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
     ctx = Context(function, set(function.value_names.values()))
     changed = False
     candidates = [op for block in function for op in block if op.name is ops.I_Select]
+    taken: set[Operation] = set()
     for select in candidates:
         if not remaining and not predictable:
             break
+        if select in taken:
+            continue
         assert len(select.operands) == 3 and len(select.results) == 1
         condition, true_value, false_value = g.data_inputs(select)
         if (
@@ -481,12 +572,17 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
         if found is not None:
             loads, moved = found
             slices = tuple((load,) if load is not None else () for load in loads)
+            siblings = _siblings(select, slices, policy.siblings, policy.load_arms)
+            if siblings:
+                moved = _dependent_operations(select, siblings)
+            taken.update(siblings)
             _lower(
                 ctx,
                 select,
                 (slices[0], slices[1]),
                 moved,
                 loads=tuple(load for load in loads if load is not None),
+                siblings=siblings,
             )
             predictable -= 1
             changed = True
@@ -495,12 +591,17 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             and predictable
             and g.value_type(select.results[0]) != IntegerType(1)
         ):
+            siblings = _siblings(
+                select, (true_slice, false_slice), policy.siblings, policy.load_arms
+            )
+            taken.update(siblings)
             _lower(
                 ctx,
                 select,
                 (true_slice, false_slice),
-                _dependent_operations(select),
+                _dependent_operations(select, siblings),
                 rare,
+                siblings=siblings,
             )
             predictable -= 1
             changed = True
@@ -509,11 +610,16 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             and (true_slice or false_slice)
             and policy.profitable(select, true_slice, false_slice)
         ):
+            siblings = _siblings(
+                select, (true_slice, false_slice), policy.siblings, policy.load_arms
+            )
+            taken.update(siblings)
             _lower(
                 ctx,
                 select,
                 (true_slice, false_slice),
-                _dependent_operations(select),
+                _dependent_operations(select, siblings),
+                siblings=siblings,
             )
             remaining -= 1
             changed = True

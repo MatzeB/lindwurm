@@ -49,6 +49,39 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — FP selects riding on a select's branch
+
+Branch `claude_3_sibling_selects` on main `25bf573b9`, x86
+`-march=haswell -mtune=znver4`. When a select becomes a branch, the
+block's other FP selects on the same condition become merge arguments.
+
+- Default set, 126 benchmarks, DynamoRIO: no executed or static change.
+  The rule fires on profiled builds, where a select becomes a branch by
+  its weights: of 515 bench-state IR files with FP selects, 17 change, all
+  profiled (lpbench, moments, sqlite3, CPython's dtoa.c).
+- PGO counts: lpbench -0.038% executed, -12 static instructions (its pivot
+  search); moments unchanged; sqlite3 -0.001%, -7 static. Taking integer
+  siblings too gives sqlite3 -0.010% and -26 static, and no cycles.
+- Cycles, the reduced lattice-Boltzmann loop at three code positions:
+  -10.0%, -7.1%, -4.6%. lpbench PGO 0.99 of main.
+- sqlite3 PGO came out 1.02 in the first bench.py run and 1.03 (±1%) in a
+  rerun of 5 offsets x 7 runs, from one changed function that executes
+  0.64% of the instructions. That did not reproduce. With perf stat
+  outside bench.py on CPU 3, 10 to 17 interleaved rounds each, all were
+  equal: hand-relinked main and fp, fp with that function padded so that
+  every function keeps main's address, and bench.py's own binaries (offset
+  0 and 32) run from their paths and from copies at equal-length paths.
+  Minimums 2.815-2.826G, medians 2.82-2.86G with no side ahead,
+  instructions -110K as counted, branch misses equal.
+- sqlite3 is bimodal by about 3%: a fast floor near 2.82G, and about one
+  run in four near 2.89-2.95G, on every binary alike. A median of 5 to 7
+  runs can land in either mode, so it is no gate for a change of this
+  size.
+- bench.py times each configuration as one block: all 35 runs of main
+  (offsets x repeats, about 20 s) on its chosen core (CPU 1 here), then
+  all of fp. A slow phase of the machine then falls on one configuration
+  only, the likely cause of the 1.03.
+
 ## 2026-12-31 — Masked loads and stores of odd widths widened
 
 Main `442beca33` (`7bf11a8be` and `442beca33`) against `b0cce148f`, and

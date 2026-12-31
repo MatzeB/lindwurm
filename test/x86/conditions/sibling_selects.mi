@@ -1,0 +1,172 @@
+// RUN: --run-pass=x86.isel.lower_selects.lower_x86_selects
+// Selects on the condition of a select that becomes a branch go along as
+// arguments of its merge (isel/lower_selects.py, `_siblings()`): @relax,
+// one cell of a lattice-Boltzmann loop, has its divide on a branch, and
+// the two other FP selects on the same condition are taken by the edges
+// instead of moving through general registers. @counted keeps its integer
+// select, as x86 takes FP siblings only; in @chained a select reads the
+// sibling %y, so neither goes along, nor does the unpredictable %v.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @relax(ptr, i1)
+declare double @counted(ptr, ptr, i1)
+declare double @chained(ptr, i1)
+}
+g = import generic
+func @relax {
+  ^entry(%0:state, %s:llvm<ptr>, %solid:llvm<i1>):
+    %a:llvm<double>, %1:state = g.load %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.ptr_add %s, %2
+    %b:llvm<double>, %3:state = g.load %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+    %u:llvm<double> = g.fsub %a, %b
+    %rho:llvm<double> = g.fadd %a, %b
+    %q:llvm<double> = g.fdiv %u, %rho
+    %x:llvm<double> = g.select %solid, %5, %q
+    %6:llvm<double> = g.fconst [0x1.0624dd2f1a9fcp-9]
+    %e:llvm<double> = g.fmul %a, %rho
+    %y:llvm<double> = g.select %solid, %6, %e
+    %m:llvm<double> = g.fmul %x, %y
+    %7:llvm<double> = g.fconst [0x0p+0]
+    %z:llvm<double> = g.select %solid, %7, %b
+    %r:llvm<double> = g.fadd %m, %z
+    %8:llvm<i64> = g.iconst [8]
+    g.return
+    > ^exit %4, %r
+  ^exit(%9:state, %10:llvm<double>):
+}
+// ```output
+// func @relax {
+//   ^entry(%0:state, %s:llvm<ptr>, %solid:llvm<i1>):
+//     %a:llvm<double>, %1:state = g.load %s, %0
+//     %2:llvm<i64> = g.iconst [8]
+//     %p1:llvm<ptr> = g.ptr_add %s, %2
+//     %b:llvm<double>, %3:state = g.load %p1, %0
+//     %4:state = g.state_join %1:state, %3:state
+//     %5:llvm<i1> = g.freeze %solid
+//     %6:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+//     %7:llvm<double> = g.fconst [0x1.0624dd2f1a9fcp-9]
+//     %8:llvm<double> = g.fconst [0x0p+0]
+//     %rho:llvm<double> = g.fadd %a, %b
+//     %e:llvm<double> = g.fmul %a, %rho
+//     %9:state = g.state_join %1:state, %3:state
+//     %10:llvm<i64> = g.iconst [8]
+//     g.br %5
+//     > ^select.end %4, %6, %7, %8
+//     > ^select.false %4
+//   ^select.false(%11:state) no_edge_hoist:
+//     %u:llvm<double> = g.fsub %a, %b
+//     %q:llvm<double> = g.fdiv %u, %rho
+//     g.br
+//     > ^select.end %11, %q, %e, %b
+//   ^select.end(%12:state, %x:llvm<double>, %y:llvm<double>, %z:llvm<double>):
+//     %m:llvm<double> = g.fmul %x, %y
+//     %r:llvm<double> = g.fadd %m, %z
+//     g.return
+//     > ^exit %12, %r
+//   ^exit(%13:state, %14:llvm<double>):
+// }
+// ```
+func @counted {
+  ^entry(%0:state, %s:llvm<ptr>, %n:llvm<ptr>, %solid:llvm<i1>):
+    %a:llvm<double>, %1:state = g.load %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.ptr_add %s, %2
+    %b:llvm<double>, %3:state = g.load %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [1]
+    %k:llvm<i64> = g.select %solid, %5, %6
+    %7:state = g.store %k, %n, %4
+    %8:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+    %q:llvm<double> = g.fdiv %a, %b
+    %x:llvm<double> = g.select %solid, %8, %q
+    %9:llvm<i64> = g.iconst [8]
+    g.return
+    > ^exit %7, %x
+  ^exit(%10:state, %11:llvm<double>):
+}
+// ```output
+// func @counted {
+//   ^entry(%0:state, %s:llvm<ptr>, %n:llvm<ptr>, %solid:llvm<i1>):
+//     %a:llvm<double>, %1:state = g.load %s, %0
+//     %2:llvm<i64> = g.iconst [8]
+//     %p1:llvm<ptr> = g.ptr_add %s, %2
+//     %b:llvm<double>, %3:state = g.load %p1, %0
+//     %4:state = g.state_join %1:state, %3:state
+//     %5:llvm<i1> = g.freeze %solid
+//     %6:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
+//     %k:llvm<i64> = g.select %solid, %7, %8
+//     %9:state = g.state_join %1:state, %3:state
+//     %10:llvm<i64> = g.iconst [8]
+//     g.br %5
+//     > ^select.end %4, %6
+//     > ^select.false %4
+//   ^select.false(%11:state) no_edge_hoist:
+//     %q:llvm<double> = g.fdiv %a, %b
+//     g.br
+//     > ^select.end %11, %q
+//   ^select.end(%12:state, %x:llvm<double>):
+//     %13:state = g.store %k, %n, %12
+//     g.return
+//     > ^exit %13, %x
+//   ^exit(%14:state, %15:llvm<double>):
+// }
+// ```
+func @chained {
+  ^entry(%0:state, %s:llvm<ptr>, %solid:llvm<i1>):
+    %a:llvm<double>, %1:state = g.load %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.ptr_add %s, %2
+    %b:llvm<double>, %3:state = g.load %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+    %q:llvm<double> = g.fdiv %a, %b
+    %x:llvm<double> = g.select %solid, %5, %q
+    %6:llvm<double> = g.fconst [0x1.0624dd2f1a9fcp-9]
+    %y:llvm<double> = g.select %solid, %6, %a
+    %w:llvm<double> = g.select %solid, %y, %b
+    %m:llvm<double> = g.fmul %x, %w
+    %v:llvm<double> = g.select [unpredictable=true] %solid, %b, %a
+    %r:llvm<double> = g.fadd %m, %v
+    %7:llvm<i64> = g.iconst [8]
+    g.return
+    > ^exit %4, %r
+  ^exit(%8:state, %9:llvm<double>):
+}
+// ```output
+// func @chained {
+//   ^entry(%0:state, %s:llvm<ptr>, %solid:llvm<i1>):
+//     %a:llvm<double>, %1:state = g.load %s, %0
+//     %2:llvm<i64> = g.iconst [8]
+//     %p1:llvm<ptr> = g.ptr_add %s, %2
+//     %b:llvm<double>, %3:state = g.load %p1, %0
+//     %4:state = g.state_join %1:state, %3:state
+//     %5:llvm<i1> = g.freeze %solid
+//     %6:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+//     %7:llvm<double> = g.fconst [0x1.0624dd2f1a9fcp-9]
+//     %y:llvm<double> = g.select %solid, %7, %a
+//     %w:llvm<double> = g.select %solid, %y, %b
+//     %v:llvm<double> = g.select [unpredictable=true] %solid, %b, %a
+//     %8:state = g.state_join %1:state, %3:state
+//     %9:llvm<i64> = g.iconst [8]
+//     g.br %5
+//     > ^select.end %4, %6
+//     > ^select.false %4
+//   ^select.false(%10:state) no_edge_hoist:
+//     %q:llvm<double> = g.fdiv %a, %b
+//     g.br
+//     > ^select.end %10, %q
+//   ^select.end(%11:state, %x:llvm<double>):
+//     %m:llvm<double> = g.fmul %x, %w
+//     %r:llvm<double> = g.fadd %m, %v
+//     g.return
+//     > ^exit %11, %r
+//   ^exit(%12:state, %13:llvm<double>):
+// }
+// ```

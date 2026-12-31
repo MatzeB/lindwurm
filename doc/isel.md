@@ -1123,6 +1123,23 @@ move here too, and so does a select that reads or feeds another select: a
 chain of them, such as the scalarized extraction of a vector's last active
 lane, would become a branch per lane.
 
+With `SelectLoweringPolicy.siblings`, a diamond takes the block's other
+selects on the same condition value along as further arguments of its
+merge, where the policy accepts them (x86: `float` and `double` results):
+each arm edge passes that select's arm value. Once the branch has resolved
+the condition, the other selects need no conditional move: on x86 an FP
+select that stays branchless moves both arms to general registers and back.
+Their arm values stay in front of the branch, as what a slice computes has
+no other reader, and their readers go behind the merge with the select's
+(`_dependent_operations()`). A sibling that reads or feeds another select,
+or that the select or its slices read, stays a select, and so does an
+`!unpredictable` one; the condition is frozen once. With `load_arms`, a
+select with an arm that is a load only it reads waits for a branch of its
+own, which moves the load into the arm: taken along, the load would run
+in front of the branch on every path. One cell of a
+lattice-Boltzmann loop has its divide on such a branch and two more FP
+selects on the same condition, which then ride on the edges.
+
 Splitting follows SSA users. Every operation in the block that depends on the
 select result moves to a merge block, together with the original terminator
 and outgoing edges. Independent stateful operations following the select also

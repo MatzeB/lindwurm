@@ -1,0 +1,160 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body
+// Selects on the condition of a select that becomes a branch go along as
+// arguments of its merge (isel/lower_selects.py, `_siblings()`): @relax,
+// one cell of a lattice-Boltzmann loop, has its divide on a branch, and
+// the two other FP selects on the same condition are taken by the edges
+// instead of moving through general registers. @counted keeps its integer
+// select, as x86 takes FP siblings only; in @chained a select reads the
+// sibling %y, so neither goes along, nor does the unpredictable %v.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @relax(ptr, i1)
+declare double @counted(ptr, ptr, i1)
+declare double @chained(ptr, i1)
+}
+g = import generic
+func @relax {
+  ^entry(%0:state, %s:llvm<ptr>, %solid:llvm<i1>):
+    %a:llvm<double>, %1:state = g.load %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %s, %2
+    %b:llvm<double>, %3:state = g.load %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+    %u:llvm<double> = g.fsub %a, %b
+    %rho:llvm<double> = g.fadd %a, %b
+    %q:llvm<double> = g.fdiv %u, %rho
+    %x:llvm<double> = g.select %solid, %5, %q
+    %6:llvm<double> = g.fconst [0x1.0624dd2f1a9fcp-9]
+    %e:llvm<double> = g.fmul %a, %rho
+    %y:llvm<double> = g.select %solid, %6, %e
+    %m:llvm<double> = g.fmul %x, %y
+    %7:llvm<double> = g.fconst [0x0p+0]
+    %z:llvm<double> = g.select %solid, %7, %b
+    %r:llvm<double> = g.fadd %m, %z
+    g.return
+    > ^exit %4, %r
+  ^exit(%8:state, %9:llvm<double>):
+}
+// ```output
+// relax:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	8(%rdi), %xmm1
+// 	testb	$1, %sil
+// 	jne	.LBB0_2
+// 	movaps	%xmm0, %xmm2
+// 	addsd	%xmm1, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	mulsd	%xmm2, %xmm3
+// 	subsd	%xmm1, %xmm0
+// 	divsd	%xmm2, %xmm0
+// 	mulsd	%xmm3, %xmm0
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// .LBB0_2:
+// 	movsd	.Lconst.relax.f64.3f747ae147ae147b(%rip), %xmm0
+// 	mulsd	.Lconst.relax.f64.3f60624dd2f1a9fc(%rip), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.relax.f64.3f747ae147ae147b:
+// 	.quad	4572414629676717179
+// .section	.rodata
+// .Lconst.relax.f64.3f60624dd2f1a9fc:
+// 	.quad	4566758108544739836
+// ```
+func @counted {
+  ^entry(%0:state, %s:llvm<ptr>, %n:llvm<ptr>, %solid:llvm<i1>):
+    %a:llvm<double>, %1:state = g.load %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %s, %2
+    %b:llvm<double>, %3:state = g.load %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [1]
+    %k:llvm<i64> = g.select %solid, %5, %6
+    %7:state = g.store %k, %n, %4
+    %8:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+    %q:llvm<double> = g.fdiv %a, %b
+    %x:llvm<double> = g.select %solid, %8, %q
+    g.return
+    > ^exit %7, %x
+  ^exit(%9:state, %10:llvm<double>):
+}
+// ```output
+// counted:
+// 	.cfi_startproc
+// 	xorl	%ecx, %ecx
+// 	testb	$1, %dl
+// 	movsd	(%rdi), %xmm0
+// 	movsd	8(%rdi), %xmm1
+// 	movl	$1, %eax
+// 	cmovneq	%rcx, %rax
+// 	jne	.LBB1_2
+// 	movq	%rax, (%rsi)
+// 	divsd	%xmm1, %xmm0
+// 	retq
+// .LBB1_2:
+// 	movq	%rax, (%rsi)
+// 	movsd	.Lconst.counted.f64.3f747ae147ae147b(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.counted.f64.3f747ae147ae147b:
+// 	.quad	4572414629676717179
+// ```
+func @chained {
+  ^entry(%0:state, %s:llvm<ptr>, %solid:llvm<i1>):
+    %a:llvm<double>, %1:state = g.load %s, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %s, %2
+    %b:llvm<double>, %3:state = g.load %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<double> = g.fconst [0x1.47ae147ae147bp-8]
+    %q:llvm<double> = g.fdiv %a, %b
+    %x:llvm<double> = g.select %solid, %5, %q
+    %6:llvm<double> = g.fconst [0x1.0624dd2f1a9fcp-9]
+    %y:llvm<double> = g.select %solid, %6, %a
+    %w:llvm<double> = g.select %solid, %y, %b
+    %m:llvm<double> = g.fmul %x, %w
+    %v:llvm<double> = g.select [unpredictable=true] %solid, %b, %a
+    %r:llvm<double> = g.fadd %m, %v
+    g.return
+    > ^exit %4, %r
+  ^exit(%7:state, %8:llvm<double>):
+}
+// ```output
+// chained:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	movsd	(%rdi), %xmm0
+// 	movsd	8(%rdi), %xmm1
+// 	movq	%xmm0, %rax
+// 	movabsq	$4566758108544739836, %rcx
+// 	cmoveq	%rax, %rcx
+// 	movq	%rcx, %xmm2
+// 	movq	%xmm2, %rcx
+// 	movq	%xmm1, %rdx
+// 	cmovneq	%rdx, %rax
+// 	cmovneq	%rcx, %rdx
+// 	movq	%rdx, %xmm2
+// 	movq	%rax, %xmm3
+// 	jne	.LBB2_2
+// 	divsd	%xmm1, %xmm0
+// 	mulsd	%xmm2, %xmm0
+// 	addsd	%xmm3, %xmm0
+// 	retq
+// .LBB2_2:
+// 	movsd	.Lconst.chained.f64.3f747ae147ae147b(%rip), %xmm0
+// 	mulsd	%xmm2, %xmm0
+// 	addsd	%xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.chained.f64.3f747ae147ae147b:
+// 	.quad	4572414629676717179
+// ```

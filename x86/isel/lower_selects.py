@@ -52,9 +52,20 @@ def _profitable(
     return False
 
 
+def _fp_sibling(select: Operation) -> bool:
+    """FP selects go along with a branch on their condition; an integer
+    conditional move between general registers is cheap."""
+    return g.value_type(select.results[0]) in (typ_float, typ_double)
+
+
 def lower_x86_selects(function: MIFunction, policy: X86Policy) -> bool:
     """Keep small expressions and FP-conditioned patterns branchless."""
     return policy.select_diamonds and lower_selects(
         function,
-        SelectLoweringPolicy(_profitable, predictable_percent=99, load_arms=True),
+        SelectLoweringPolicy(
+            _profitable,
+            predictable_percent=99,
+            load_arms=True,
+            siblings=_fp_sibling,
+        ),
     )

@@ -2436,7 +2436,10 @@ and read by an FP
 arithmetic instruction in the movable slice. This lets the unchanged path
 bypass both the arithmetic and the FP-to-GPR CMOV round trip. Selects of
 every scalar type whose profile gives one side more than 99% become
-branches as well (doc/isel.md, "Select diamonds").
+branches as well (doc/isel.md, "Select diamonds"). Other `float` and
+`double` selects on the same condition go along with such a branch as merge
+arguments; integer ones stay conditional moves, which are cheap between
+general registers.
 
 A select that stays branchless and is not on an FCmp becomes an integer
 CMOV of the arms' bits, each moved to a general register. An arm that is a
