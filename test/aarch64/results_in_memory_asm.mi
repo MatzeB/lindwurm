@@ -218,10 +218,10 @@ func @sum_nine {
 // 	mov	x0, x1
 // 	blr	x2
 // 	ldp	x1, x2, [sp, #16]
-// 	ldr	x3, [sp, #32]
-// 	ldr	x0, [sp, #80]
 // 	add	x1, x1, x2
-// 	add	x1, x1, x3
+// 	ldr	x2, [sp, #32]
+// 	add	x1, x1, x2
+// 	ldr	x0, [sp, #80]
 // 	add	x0, x1, x0
 // 	ldp	x29, x30, [sp], #96
 // 	ret
@@ -251,15 +251,14 @@ func @sum_wide {
 // 	.cfi_offset w29, -96
 // 	add	x8, sp, #16
 // 	bl	wide
-// 	ldp	x1, x2, [sp, #32]
-// 	ldp	x3, x4, [sp, #48]
-// 	ldp	x5, x0, [sp, #80]
-// 	adds	x1, x1, x3
-// 	adcs	x2, x2, x4
-// 	eor	x1, x1, x5
-// 	eor	x2, x2, x0
-// 	mov	x0, x1
-// 	mov	x1, x2
+// 	ldp	x2, x1, [sp, #32]
+// 	ldp	x4, x3, [sp, #48]
+// 	adds	x2, x2, x4
+// 	adcs	x1, x1, x3
+// 	ldp	x3, x0, [sp, #80]
+// 	eor	x2, x2, x3
+// 	eor	x1, x1, x0
+// 	mov	x0, x2
 // 	ldp	x29, x30, [sp], #96
 // 	ret
 // 	.cfi_endproc
@@ -329,19 +328,19 @@ func @sum_mixed {
 // 	bl	mixed
 // 	ldrsb	x1, [sp, #16]
 // 	ldrsh	x2, [sp, #18]
-// 	ldrsw	x3, [sp, #20]
-// 	ldrb	w4, [sp, #32]
-// 	ldrsw	x5, [sp, #48]
-// 	ldrh	w6, [sp, #52]
-// 	ldrb	w7, [sp, #54]
-// 	ldr	x0, [sp, #56]
 // 	add	x1, x1, x2
-// 	add	x1, x1, x3
-// 	add	x1, x1, x4
-// 	add	x1, x1, x5
-// 	add	x1, x1, x6
-// 	add	x1, x1, x7
+// 	ldrsw	x2, [sp, #20]
+// 	add	x1, x1, x2
+// 	ldrb	w2, [sp, #32]
+// 	add	x1, x1, x2
+// 	ldrsw	x2, [sp, #48]
+// 	add	x1, x1, x2
+// 	ldrh	w2, [sp, #52]
+// 	add	x1, x1, x2
+// 	ldrb	w2, [sp, #54]
+// 	add	x1, x1, x2
 // 	movz	w2, #1000
+// 	ldr	x0, [sp, #56]
 // 	ldr	x3, [sp, #8]
 // 	cmp	x0, x3
 // 	csel	x2, x2, xzr, eq
