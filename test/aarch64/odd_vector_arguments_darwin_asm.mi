@@ -11,6 +11,10 @@ declare void @split_callee(<4 x float>, <4 x float>, <4 x float>, <4 x float>, <
 declare <8 x float> @pass_split(<8 x float>, <3 x i8>) #0
 declare <3 x i8> @lanes(<3 x i8>, <3 x double>, ptr) #0
 declare <3 x float> @widened_block([2 x <3 x float>]) #0
+declare void @block_align_double([8 x double], i64, i64, i64, i64, i64, i64, i64, i64, i64, [2 x <3 x double>], i64, ptr) #0
+declare void @block_align_float([8 x double], i64, i64, i64, i64, i64, i64, i64, i64, i64, [4 x <6 x float>], i64, ptr) #0
+declare void @bytes_on_stack(i64, i64, i64, i64, i64, i64, i64, i64, i8, <3 x i8>, i8, ptr) #0
+declare void @float_singletons([8 x double], i8, [3 x <1 x float>], <1 x float>, ptr) #0
 attributes #0 = { "target-cpu"="neoverse-v2" }
 }
 g = import generic
@@ -143,6 +147,9 @@ func @pass_split {
 // 	stp	q1, q0, [sp]
 // 	mov	v2.16b, v0.16b
 // 	movi	v0.16b, #0
+// 	and	w0, w0, #0xff
+// 	and	w1, w1, #0xff
+// 	and	w2, w2, #0xff
 // 	str	q1, [sp, #32]
 // 	mov	v1.16b, v0.16b
 // 	mov	v7.16b, v2.16b
@@ -172,6 +179,9 @@ func @lanes {
 // 	ins	v0.d[1], v1.d[0]
 // 	str	q0, [x3]
 // 	str	d2, [x3, #16]
+// 	and	w0, w0, #0xff
+// 	and	w1, w1, #0xff
+// 	and	w2, w2, #0xff
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -189,6 +199,122 @@ func @widened_block {
 // _widened_block:
 // 	.cfi_startproc
 // 	fadd	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// ```
+// An array of broken-down vectors on the stack starts at the alignment of
+// its element type, at most 16 (32 for <3 x double> and <6 x float>): after
+// one i64, at 16. Lanes narrower than 32 bits pass as i32, four bytes each
+// on Darwin's stack.
+func @block_align_double {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %f:llvm<[8 x double]>, %a0:llvm<i64>, %a1:llvm<i64>, %a2:llvm<i64>, %a3:llvm<i64>, %a4:llvm<i64>, %a5:llvm<i64>, %a6:llvm<i64>, %a7:llvm<i64>, %one:llvm<i64>, %v:llvm<[2 x <3 x double>]>, %last:llvm<i64>, %p:llvm<ptr>):
+    %e:llvm<<3 x double>> = g.extract_value [indices=(1)] %v
+    %1:state = g.store %e, %p, %0
+    %2:llvm<i64> = g.iconst [32]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store %last, %q, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// _block_align_double:
+// 	.cfi_startproc
+// 	ldp	d0, d1, [sp, #40]
+// 	ins	v0.d[1], v1.d[0]
+// 	ldr	x0, [sp, #72]
+// 	str	q0, [x0]
+// 	ldr	d0, [sp, #56]
+// 	str	d0, [x0, #16]
+// 	ldr	x1, [sp, #64]
+// 	str	x1, [x0, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @block_align_float {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %f:llvm<[8 x double]>, %a0:llvm<i64>, %a1:llvm<i64>, %a2:llvm<i64>, %a3:llvm<i64>, %a4:llvm<i64>, %a5:llvm<i64>, %a6:llvm<i64>, %a7:llvm<i64>, %one:llvm<i64>, %v:llvm<[4 x <6 x float>]>, %last:llvm<i64>, %p:llvm<ptr>):
+    %e:llvm<<6 x float>> = g.extract_value [indices=(3)] %v
+    %1:state = g.store %e, %p, %0
+    %2:llvm<i64> = g.iconst [32]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store %last, %q, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// _block_align_float:
+// 	.cfi_startproc
+// 	ldp	s0, s1, [sp, #88]
+// 	ins	v0.s[1], v1.s[0]
+// 	ldr	s1, [sp, #96]
+// 	ins	v0.s[2], v1.s[0]
+// 	ldr	s1, [sp, #100]
+// 	ins	v0.s[3], v1.s[0]
+// 	ldr	x0, [sp, #120]
+// 	str	q0, [x0]
+// 	ldp	s0, s1, [sp, #104]
+// 	ins	v0.s[1], v1.s[0]
+// 	str	d0, [x0, #16]
+// 	ldr	x1, [sp, #112]
+// 	str	x1, [x0, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @bytes_on_stack {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %a0:llvm<i64>, %a1:llvm<i64>, %a2:llvm<i64>, %a3:llvm<i64>, %a4:llvm<i64>, %a5:llvm<i64>, %a6:llvm<i64>, %a7:llvm<i64>, %one:llvm<i8>, %v:llvm<<3 x i8>>, %last:llvm<i8>, %p:llvm<ptr>):
+    %1:state = g.store %v, %p, %0
+    %2:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store %last, %q, %1
+    %4:llvm<i64> = g.iconst [5]
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store %one, %r, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// _bytes_on_stack:
+// 	.cfi_startproc
+// 	ldr	w0, [sp, #4]
+// 	ldr	x1, [sp, #24]
+// 	strb	w0, [x1]
+// 	ldr	w0, [sp, #8]
+// 	strb	w0, [x1, #1]
+// 	ldr	w0, [sp, #12]
+// 	strb	w0, [x1, #2]
+// 	ldrb	w0, [sp, #16]
+// 	strb	w0, [x1, #4]
+// 	ldrb	w0, [sp]
+// 	strb	w0, [x1, #5]
+// 	ret
+// 	.cfi_endproc
+// ```
+// One float is widened to <2 x float> as well: eight bytes on the stack,
+// alone and in a block, as one double.
+func @float_singletons {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %f:llvm<[8 x double]>, %one:llvm<i8>, %a:llvm<[3 x <1 x float>]>, %b:llvm<<1 x float>>, %p:llvm<ptr>):
+    %e:llvm<<1 x float>> = g.extract_value [indices=(2)] %a
+    %1:state = g.store %e, %p, %0
+    %2:llvm<i64> = g.iconst [4]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store %b, %q, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// _float_singletons:
+// 	.cfi_startproc
+// 	ldr	d0, [sp, #16]
+// 	str	s0, [x1]
+// 	ldr	d0, [sp, #24]
+// 	str	s0, [x1, #4]
 // 	ret
 // 	.cfi_endproc
 // ```

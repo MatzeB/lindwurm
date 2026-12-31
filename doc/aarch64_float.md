@@ -24,17 +24,20 @@ Clang already turns an HFA into an array where the C ABI wants a block.
 
 On the stack a single float takes an eight-byte slot on Linux and four
 bytes at natural alignment on Darwin; a double takes eight bytes. The
-parts of a block are packed by their size, from an eight-byte boundary
-on Linux and from their natural alignment on Darwin.
+parts of a block are packed by their size, from the data layout
+alignment of its array element, at most 16 and on Linux at least 8, as
+llc's MemAlign (CC_AArch64_Custom_Block); an `alignstack` replaces that
+alignment.
 
 A vector that fills a D or Q register, of integer lanes of 8 to 64 bits,
 float, double or address lanes, takes the next V register as D or Q,
 counted with the floats; a homogeneous array of them, as Clang makes of
 `float32x4x2_t` or of an HVA struct, is a block as above. On the stack a
 D vector takes eight bytes at eight, a Q vector sixteen at sixteen, on
-both systems; a block of vectors starts at the alignment of its type. A
+both systems; a block of vectors starts as any block. A
 `<1 x double>`, which selection scalarizes, passes as its double, as in
-llc. Only the low halves of V8 to V15 survive a call, so a Q vector kept
+llc; a `<1 x float>` is widened (below), so it takes eight bytes on the
+stack. Only the low halves of V8 to V15 survive a call, so a Q vector kept
 over one is spilled: the call clobbers the register unit of the high
 half.
 
@@ -47,10 +50,12 @@ extends with zeros, the receiver truncates. A count that widens to D or Q
 (`<3 x float>`, `<6 x i8>`, `<1 x i32>`) takes that register, the extra
 lanes undefined. A wider vector is halved until it fits, each half a part
 of its own, so `<8 x float>` takes two Q registers, or Q7 and a stack slot.
-The rest go lane by lane: `<3 x i8>` in three general registers,
-`<3 x double>` in three D registers, `<3 x i64>` as three one-lane D
-vectors; address lanes pass as their integers, so `<1 x ptr>` takes a D
-register and `<6 x ptr>` six. In an array, a broken-down vector's parts form one block.
+The rest go lane by lane: `<3 x i8>` in three general registers, each
+lane as an i32 (four bytes on Darwin's stack), `<3 x double>` in three D
+registers, `<3 x i64>` as three one-lane D vectors; address lanes pass
+as their integers, so `<1 x ptr>` takes a D register and `<6 x ptr>`
+six. In an array, a broken-down vector's parts form one block, aligned
+by the vector type: `[2 x <3 x double>]` at 16.
 
 Results use V0 to V7 in the same order, counted apart from X0 to X7; a
 result needs memory through X8 only when either bank runs out

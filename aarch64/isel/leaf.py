@@ -583,7 +583,15 @@ def _locations(
                     vector += count
                     continue
                 vector = len(FLOAT_ARGUMENT_REGISTERS)
-                offset = _stack_group(group, offset, regs, darwin, unnamed, stack_align)
+                offset = _stack_group(
+                    group,
+                    offset,
+                    regs,
+                    darwin,
+                    unnamed,
+                    function.data_layout,
+                    stack_align,
+                )
                 continue
             if group.kind is GroupKind.PAIR and not darwin:
                 # Linux starts an i128 at an even register.
@@ -596,7 +604,15 @@ def _locations(
                 # A pair or a block goes to the stack whole and leaves no
                 # register to later arguments.
                 ordinary = len(ARGUMENT_REGISTERS)
-            offset = _stack_group(group, offset, regs, darwin, unnamed, stack_align)
+            offset = _stack_group(
+                group,
+                offset,
+                regs,
+                darwin,
+                unnamed,
+                function.data_layout,
+                stack_align,
+            )
     return regs
 
 
@@ -606,26 +622,26 @@ def _stack_group(
     regs: list[Register | StackBlock],
     darwin: bool,
     unnamed: bool,
+    layout: DataLayout,
     stack_align: int | None = None,
 ) -> int:
     """Place `group` on the stack from `offset` and return the end. A pair
     or block is aligned once; its integer parts take a slot each, its float
-    parts are packed by their size, as LLVM allocates a block of floats
-    or vectors (finishStackBlock), naturally aligned, on Linux to at least
-    8. An `alignstack` of the
-    argument replaces that alignment, at most 16 and on Linux at least 8,
-    as llc's CC_AArch64_Custom_Block; a single value ignores it, as llc."""
+    and vector parts are packed by their size, as LLVM allocates a block
+    of them (finishStackBlock). Such a block starts at the data layout
+    alignment of its array element, or at an `alignstack` of the argument,
+    at most 16 and on Linux at least 8, as llc's CC_AArch64_Custom_Block:
+    a block of `<6 x float>` at 16, of floats at 8 on Linux and 4 on
+    Darwin. A single value ignores `alignstack`, as llc."""
     first = group.parts[0]
     if group.kind is not GroupKind.SINGLE:
         align = group.stack_align
-        if is_register_part(first):
-            # The alignment of the type, at least 8 on Linux: a block of Q
-            # vectors 16, of floats 8 on Linux and their own on Darwin.
-            align = register_part_bits(first) // 8
-            if not darwin:
-                align = max(align, 8)
+        if group.member is not None:
+            align = layout.abi_alignment(group.member)
         if stack_align is not None:
-            align = min(stack_align, 16)
+            align = stack_align
+        if group.member is not None or stack_align is not None:
+            align = min(align, 16)
             if not darwin:
                 align = max(align, 8)
         offset = (offset + align - 1) & -align
