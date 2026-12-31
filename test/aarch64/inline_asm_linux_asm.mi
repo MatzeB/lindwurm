@@ -209,6 +209,7 @@ func @flag {
 // 	cmp x0, x1
 // 	//NO_APP
 // 	cset	w0, eq
+// 	mov	w0, w0
 // 	ret
 // .Lfunc_end6:
 // .size	flag, .Lfunc_end6-flag
