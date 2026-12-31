@@ -1749,9 +1749,12 @@ fn schedule_dependencies(
         .copied()
         .filter(|o| !used.contains(o))
         .collect();
-    // The terminator last; results that leave the block after what has none.
+    // Walking an unread join before the terminator can pull a whole chain of
+    // stores ahead of the computations consuming their inputs.
     roots.sort_by_key(|&o| {
         (
+            cx.opcode(o) == crate::mir::GenericOp::StateJoin.id()
+                && cx.value(cx.operation(o).results()[0]).uses().is_empty(),
             is_terminator(cx, o),
             cx.operation(o)
                 .results()
@@ -1876,6 +1879,48 @@ func @f {{
   ^exit(%e:state):
 }}
 "#).as_str()).unwrap()
+    }
+
+    #[test]
+    fn unread_state_join_does_not_schedule_its_inputs_first() {
+        let mut module = crate::mir_parse::parse_file(
+            r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @f {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %t:state, %load:x.gr64 = x.MOV64rm [(#1)] %s:state, %a:x.gr64
+    %joined:state = g.state_join %t:state, %s:state
+    %left:x.gr64 = x.LEA64r [1(#0)] %a:x.gr64
+    %right:x.gr64 = x.LEA64r [2(#0)] %b:x.gr64
+    %sum:x.gr64 = x.LEA64r [(#0,#1)] %left:x.gr64, %right:x.gr64
+    x.JMP64r %load:x.gr64
+    > ^exit %sum
+  ^exit(%v:x.gr64):
+}
+"#,
+        )
+        .unwrap();
+        let cx = &mut module.contexts[0];
+        let f = &module.functions[0];
+        let block = f.entry(cx).unwrap();
+        let &[load, join, _, _, combine, jump] = cx.block(block).operations() else {
+            panic!("six operations")
+        };
+        schedule_function(
+            cx,
+            f,
+            &Registers::default(),
+            &Registers::default(),
+            true,
+            &[],
+        )
+        .unwrap();
+        let ops = cx.block(block).operations();
+        let position = |op| ops.iter().position(|&o| o == op).unwrap();
+        assert!(position(combine) < position(load));
+        assert!(ops.ends_with(&[join, jump]));
     }
 
     #[test]
