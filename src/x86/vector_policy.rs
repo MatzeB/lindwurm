@@ -5,7 +5,9 @@
 //! are legal, wider
 //! ones split into 128-bit pieces, and those of another width widen their last piece to the next
 //! legal one, as LLVM widens every short x86 vector.
-use super::features::{FeatureAVX512, FeatureBWI, FeatureVLX, Features, TuningPrefer256Bit};
+use super::features::{
+    FeatureAVX512, FeatureBWI, FeatureVBMI, FeatureVLX, Features, TuningPrefer256Bit,
+};
 use super::shuffle_plan::{Plan, plan_shuffle};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -493,6 +495,39 @@ pub fn element_bits(ty: &LlvmType) -> u32 {
         ref other => {
             crate::raise::value_error(format!("Unsupported X86 vector element type: {other}"))
         }
+    }
+}
+
+/// A shuffle of at most 128 bits of byte or word lanes from one or two vectors of 256 bits, with
+/// AVX-512VL's permute of such lanes across YMM registers (`vpermw` and `vpermt2w` with BW,
+/// `vpermb` with VBMI), whose low XMM half is the result: one instruction, where taking the halves
+/// apart costs two more. Dword and qword lanes keep their halves, whose shuffles are as cheap and
+/// need no YMM register.
+pub fn narrowing_permute(result: &LlvmType, source: &LlvmType, features: &Features) -> bool {
+    let (
+        LlvmType::Vector { count: lanes, .. },
+        LlvmType::Vector {
+            count: source_lanes,
+            element,
+            ..
+        },
+    ) = (result, source)
+    else {
+        return false;
+    };
+    if **element == LlvmType::Integer(1)
+        || !(features.contains(FeatureAVX512) && features.contains(FeatureVLX))
+    {
+        return false;
+    }
+    let bits = element_bits(source);
+    if u64::from(bits) * source_lanes != 256 || u64::from(bits) * lanes > 128 {
+        return false;
+    }
+    match bits {
+        8 => features.contains(FeatureVBMI),
+        16 => features.contains(FeatureBWI),
+        _ => false,
     }
 }
 

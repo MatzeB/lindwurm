@@ -3,7 +3,7 @@
 use super::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
 use super::shuffle_plan::{Plan, cost as plan_cost, lane_splat, plan_shuffle, price as plan_price};
 use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
-use super::vector_policy::{X86VectorPolicy, element_bits, lane_only};
+use super::vector_policy::{X86VectorPolicy, element_bits, lane_only, narrowing_permute};
 use super::vector_zmm::{intrinsic_needs, misfit, target_intrinsic_bits, widest_bits};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::masked_memory::{MaskedKind, masked_kind};
@@ -323,7 +323,12 @@ pub(super) fn ymm_operation(
     if name == GenericOp::ShuffleVector {
         return broadcast(cx, operation)
             || shuffle_plans(cx, operation, features, 256).is_some()
-            || column_lanes(cx, operation, 256).is_some();
+            || column_lanes(cx, operation, 256).is_some()
+            || narrowing_permute(
+                &cx.value_type(cx.result(operation)),
+                &cx.value_type(first.expect("a shuffled vector")),
+                features,
+            );
     }
     matches!(name, GenericOp::InsertElement | GenericOp::ExtractElement)
 }

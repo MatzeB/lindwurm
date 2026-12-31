@@ -11,6 +11,7 @@ use crate::x86::features::FeatureAVX2;
 use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR128, CLS_VR256, sub_xmm};
 use crate::x86::shuffle_plan::{lane_splat, plan_shuffle};
+use crate::x86::vector_policy::narrowing_permute;
 
 impl Selector<'_> {
     /// Let operand `index` of a 128-bit instruction read the low half of a 256-bit value.
@@ -370,6 +371,33 @@ impl Selector<'_> {
             {
                 // vextracti128: the upper half, or a copy of the lower one.
                 return Ok(Selected::Value(self.extract_half(block, a, start != 0)?));
+            }
+        }
+        if source_bits == 256
+            && result_bits <= 128
+            && narrowing_permute(
+                &matchers::value_type(self.cx, self.cx.operation(instruction).results()[0]),
+                &ty,
+                &self.policy.features,
+            )
+        {
+            // A permute of the YMM registers whose low half is the result, which x86_combine
+            // reads in place (`vextracti128 $0`).
+            let mut padded: Vec<Option<usize>> = mask
+                .iter()
+                .map(|lane| {
+                    lane.filter(|&l| {
+                        !matchers::is_undef_or_poison(self.cx, if l < lanes { a } else { b })
+                    })
+                })
+                .collect();
+            padded.resize(lanes, None);
+            if let Some(plan) = plan_shuffle(&padded, width, &self.policy.features) {
+                let wide = match self.emit_shuffle(block, instruction, &plan, [a, b])? {
+                    Selected::Value(value) | Selected::Forward(value) => value,
+                    Selected::Nothing => unreachable!("a shuffle has a value"),
+                };
+                return Ok(Selected::Value(self.extract_half(block, wide, false)?));
             }
         }
         if source_bits == 256 && matches!(result_bits, 32 | 64) && !defined.is_empty() {

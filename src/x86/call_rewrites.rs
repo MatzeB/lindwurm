@@ -298,6 +298,14 @@ pub fn has_narrow_masked_moves(features: &Features) -> bool {
 /// allows them without AVX-512. Vector legalization splits a wider vector of a power of two of
 /// such registers into them, and a 256-bit vector into two halves where its graph keeps to XMM
 /// registers. AVX-512BW and VL also keep byte and word accesses.
+///
+/// An odd number of lanes is asked for again widened to the next power of two, the added lanes
+/// masked off, as LLVM widens them. A variable mask takes that wherever the widened access is
+/// legal, as each of its lanes would need a branch. A constant mask takes it only with AVX-512,
+/// which masks with a k register made by one `kmov` of an immediate, and only where some 128-bit
+/// chunk holds two active lanes or more: otherwise each masked piece reads a single lane, which a
+/// scalar load does with less. Without AVX-512 a constant mask keeps its scalar accesses, a vector
+/// mask constant costing more than they do.
 fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
     if !features.contains(FeatureAVX) {
         return false;
@@ -305,6 +313,24 @@ fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
     let LlvmType::Vector { count, element, .. } = &access.ty else {
         return false;
     };
+    if access.widened
+        && let Some(mask) = &access.mask
+    {
+        if !(features.contains(FeatureAVX512) && features.contains(FeatureVLX)) {
+            return false;
+        }
+        let bits = match **element {
+            LlvmType::Integer(bits) => bits as usize,
+            LlvmType::Float => 32,
+            _ => 64,
+        };
+        if mask
+            .chunks((128 / bits).max(1))
+            .all(|chunk| chunk.iter().filter(|&&active| active).count() < 2)
+        {
+            return false;
+        }
+    }
     if let LlvmType::Integer(bits @ (8 | 16)) = **element {
         let size = u64::from(bits) * count;
         return has_narrow_masked_moves(features) && size >= 64 && size & (size - 1) == 0;

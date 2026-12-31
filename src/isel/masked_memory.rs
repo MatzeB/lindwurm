@@ -17,7 +17,9 @@
 //!
 //! Lanes a mask turns off are not accessed: they may lie outside the object. A load's result
 //! takes the pass-through operand there. A target keeps the calls it has instructions for
-//! through its legality hook; a load or store with a mask of all ones becomes the plain vector
+//! through its legality hook. A load or store of an odd number of lanes is first asked for
+//! widened to the next power of two (`widen`), the added lanes masked off, as LLVM's type
+//! legalization widens one. A load or store with a mask of all ones becomes the plain vector
 //! access without asking; under a mask of all zeros a call goes without asking as well.
 //!
 //! (Constant vector lanes are read from integer, pointer and zero constants; others are
@@ -25,8 +27,8 @@
 use super::gather::{form_gather, form_scatter};
 use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
-use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
-use crate::isel::generic_build::{ResultType, build, build_values};
+use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, ValueId};
+use crate::isel::generic_build::{ResultType, build, build_constant, build_poison, build_values};
 use crate::mir::state::{join_states, state_operand, state_result};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -47,6 +49,12 @@ pub struct MaskedAccess {
     pub kind: MaskedKind,
     pub ty: LlvmType,
     pub align: u64,
+    /// Asked for a load or store of an odd number of lanes, widened to the next power of two with
+    /// the added lanes masked off (`widen`).
+    pub widened: bool,
+    /// The lanes of a widened access's constant mask, the added ones off; `None` for a variable
+    /// mask or an access not widened.
+    pub mask: Option<Vec<bool>>,
 }
 
 /// True where the target takes the call as it is.
@@ -618,6 +626,231 @@ fn expand_variable<X>(
     Ok(())
 }
 
+/// The lanes of `value`, or those of `other` after them, as `indices` choose them; `None` is an
+/// undefined lane.
+fn lanes_of<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    value: ValueId,
+    other: ValueId,
+    indices: &[Option<usize>],
+    ty: &LlvmType,
+) -> ValueId {
+    let text: Vec<String> = indices
+        .iter()
+        .map(|index| match index {
+            Some(index) => format!("i32 {index}"),
+            None => "i32 poison".into(),
+        })
+        .collect();
+    let shuffle = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(
+            vector_of(indices.len(), LlvmType::Integer(32)),
+            format!("<{}>", text.join(", ")),
+        ),
+    );
+    cx.build_value(
+        block,
+        GenericOp::ShuffleVector,
+        ty,
+        &[value, other, shuffle],
+        crate::mir::generic::Plain,
+    )
+}
+
+/// The integer a mask is a bitcast of, if any.
+fn integer_mask<X>(cx: &RewriteContext<'_, X>, mask: ValueId) -> Option<ValueId> {
+    if !matchers::matches(cx.context, mask, &[GenericOp::Bitcast]) {
+        return None;
+    }
+    let source = matchers::input_value(cx.context, mask, 0);
+    matches!(cx.value_type(source), LlvmType::Integer(_)).then_some(source)
+}
+
+fn vector_of(count: usize, element: LlvmType) -> LlvmType {
+    LlvmType::Vector {
+        count: count as u64,
+        scalable: false,
+        element: Box::new(element),
+    }
+}
+
+/// Make a load or store of an odd number of lanes one of the next power of two, the added lanes
+/// masked off, where the target takes that, as LLVM's type legalization widens a masked load or
+/// store (`WidenVecRes_MLOAD`): the access stays that of the mask, and a load's lanes come out
+/// through a shuffle that later ones may fold.
+fn widen<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+    lanes: &Lanes,
+    legal: &MaskedMemoryLegality,
+    kind: MaskedKind,
+    known: Option<&[bool]>,
+) -> bool {
+    let LlvmType::Vector {
+        count,
+        scalable: false,
+        element,
+    } = &lanes.ty
+    else {
+        return false;
+    };
+    let count = *count as usize;
+    if !matches!(kind, MaskedKind::Load | MaskedKind::Store) || count.is_power_of_two() {
+        return false;
+    }
+    let total = count.next_power_of_two();
+    let wide = vector_of(total, (**element).clone());
+    let bits = known.map(|known| {
+        let mut bits = known.to_vec();
+        bits.resize(total, false);
+        bits
+    });
+    if !legal(&MaskedAccess {
+        kind,
+        ty: wide.clone(),
+        align: lanes.align as u64,
+        widened: true,
+        mask: bits.clone(),
+    }) {
+        return false;
+    }
+    let block = cx.block_of(call);
+    // Lane `count` is the first of the second operand: false for the mask.
+    let indices: Vec<_> = (0..total).map(|lane| Some(lane.min(count))).collect();
+    let i1 = LlvmType::Integer(1);
+    let wide_mask = vector_of(total, i1.clone());
+    let mask = if let Some(bits) = bits {
+        // A constant of its own, no vector of the odd width (`read_wide`).
+        let text: Vec<String> = bits.iter().map(|bit| format!("i1 {bit}")).collect();
+        build_constant(
+            cx.context,
+            cx.function,
+            &Const::Text(wide_mask.clone(), format!("<{}>", text.join(", "))),
+        )
+    } else if let Some(source) = integer_mask(cx, lanes.mask) {
+        // The bits of an integer, zero-extended: the added lanes are off by themselves, without a
+        // shuffle that would go lane by lane.
+        let extended = cx.build_value(
+            block,
+            GenericOp::Zext,
+            &LlvmType::Integer(total as u32),
+            &[source],
+            crate::mir::generic::Cast::new(),
+        );
+        cx.build_value(
+            block,
+            GenericOp::Bitcast,
+            &wide_mask,
+            &[extended],
+            crate::mir::generic::Cast::new(),
+        )
+    } else {
+        let zero = build_constant(
+            cx.context,
+            cx.function,
+            &Const::Text(vector_of(count, i1), "zeroinitializer".into()),
+        );
+        lanes_of(cx, block, lanes.mask, zero, &indices, &wide_mask)
+    };
+    let stored = kind == MaskedKind::Store;
+    let data = if stored { lanes.stored } else { lanes.passthru }.expect("a store or load");
+    let data = if matchers::matches(cx.context, data, &[GenericOp::Poison, GenericOp::Undef]) {
+        // No vector of the odd width in between (`read_wide`).
+        build_poison(cx.context, cx.function, &wide)
+    } else {
+        let poison = build_poison(cx.context, cx.function, &lanes.ty);
+        lanes_of(cx, block, data, poison, &indices, &wide)
+    };
+    let (name, function_type) = masked_signature(cx, call, &wide, &wide_mask, None);
+    let mut arguments = cx.call_arguments(call);
+    let position = mask_index(cx, call);
+    arguments[position] = mask;
+    let position = if stored { 0 } else { arguments.len() - 1 };
+    arguments[position] = data;
+    arguments.push(matchers::operand_value(
+        cx.context,
+        state_operand(cx.context, call),
+    ));
+    cx.declare_function(&name, &function_type);
+    let mut properties = matchers::generic(cx.context, call).clone();
+    let crate::mir::generic::GenericProps::BuiltinCall(record) = &mut properties else {
+        panic!("a builtin call")
+    };
+    record.callee_name = name.into();
+    record.function_type = Type::Llvm(function_type.mir_text());
+    record.callee_return_attributes = Vec::new();
+    record.callee_argument_attributes = Vec::new();
+    if stored {
+        let outgoing = build_values(
+            cx.context,
+            block,
+            GenericOp::BuiltinCall,
+            [Type::State],
+            &arguments,
+            properties,
+        )[0];
+        finish(cx, call, outgoing, None);
+        return true;
+    }
+    let [value, outgoing] = build_values(
+        cx.context,
+        block,
+        GenericOp::BuiltinCall,
+        [(&wide).result_type(), Type::State],
+        &arguments,
+        properties,
+    )[..] else {
+        unreachable!("a load's value and state")
+    };
+    let poison = build_poison(cx.context, cx.function, &wide);
+    let result = cx.result(call);
+    for use_ in cx.context.value(result).uses().to_vec() {
+        read_wide(cx, use_, value, count);
+    }
+    let narrow = (!cx.context.value(result).uses().is_empty()).then(|| {
+        let indices: Vec<_> = (0..count).map(Some).collect();
+        lanes_of(cx, block, value, poison, &indices, &lanes.ty)
+    });
+    finish(cx, call, outgoing, narrow);
+    true
+}
+
+/// Make a shuffle that reads the `count` lanes of a widened load from its first operand, the
+/// second undefined, read them from `wide`: no vector of the odd width remains between them, which
+/// would keep the graph from wider pieces.
+fn read_wide<X>(cx: &mut RewriteContext<'_, X>, use_: OperandId, wide: ValueId, count: usize) {
+    let OperandOwner::Operation(shuffle) = cx.context.operand(use_).owner else {
+        return;
+    };
+    if cx.context.operand(use_).number() != 0
+        || cx.context.opcode(shuffle) != GenericOp::ShuffleVector.id()
+        || !matchers::matches(
+            cx.context,
+            matchers::operand_value(cx.context, cx.context.operation(shuffle).operands()[1]),
+            &[GenericOp::Poison, GenericOp::Undef],
+        )
+    {
+        return;
+    }
+    let shuffled = cx.result(shuffle);
+    let Some(mask) = matchers::vector_mask(cx.context, shuffled) else {
+        return;
+    };
+    let indices: Vec<_> = mask
+        .into_iter()
+        .map(|lane| lane.filter(|&lane| lane < count))
+        .collect();
+    let block = cx.block_of(shuffle);
+    let poison = build_poison(cx.context, cx.function, &cx.value_type(wide));
+    let ty = cx.value_type(shuffled);
+    let value = lanes_of(cx, block, wide, poison, &indices, &ty);
+    cx.context.replace_uses_with(shuffled, Some(value));
+    cx.context.invalidate_operation(shuffle);
+}
+
 /// Keep target-legal accesses; expand the rest without touching masked lanes.
 fn rewrite_masked_memory<X>(
     cx: &mut RewriteContext<'_, X>,
@@ -642,6 +875,8 @@ fn rewrite_masked_memory<X>(
         kind,
         ty: lanes.ty.clone(),
         align: lanes.align as u64,
+        widened: false,
+        mask: None,
     };
     if !plain
         && kind == MaskedKind::Scatter
@@ -658,6 +893,9 @@ fn rewrite_masked_memory<X>(
     {
         let stored = lanes.stored.expect("a stored value");
         form_scatter(cx, call, lanes.pointer, lanes.align, active, stored).expect("a scatter");
+        return true;
+    }
+    if !plain && widen(cx, call, &lanes, legal, kind, mask.as_deref()) {
         return true;
     }
     if kind != MaskedKind::Scatter && !plain && legal(&access) {
