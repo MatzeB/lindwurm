@@ -243,6 +243,12 @@ See doc/vector_legalization.md and doc/x86_vectors.md.
 - Refine the YMM cost model for mixed widths and AVX alone. Include
   register pressure, counter initialization and folded scalar uses in
   the lane cut for loops.
+- Put a mask of an integer's bits (`bitcast iN to <N x i1>`) into a mask
+  register with `kmov` and shifts also where the masked access splits
+  into pieces or is shorter than 128 bits; only a whole 128-bit piece does
+  so now. `<13 x i16>`, `<7 x i8>` and `<3 x i64>` loads still spread the
+  bits into vector lanes and back: 18, 39 and 20 instructions against 11,
+  10 and 10 in llc (masked loads of odd widths, doc/x86_vectors.md).
 - Generalize generic scatter selection to variable masks and dword indices.
   Fold single-use loaded splats into embedded broadcasts without moving
   loop-invariant loads back into loops.
@@ -543,8 +549,11 @@ See doc/bench.md.
 Reproduce the cases with current IR before taking old counts as priorities.
 See doc/x86_vectors.md, doc/vector_legalization.md and doc/x86_isel.md.
 
-- Reduce sparse index packing in `SetupFastFullPelSearch` and constant
-  addresses in `calc_MAD`. Time wide-index gathers outside ZMM graphs.
+- Close the rest of lencod's distance to llc at `-march=znver4` in
+  `SetupFastFullPelSearch` after the masked word loads widened: about 150
+  more `movl`, spills and reloads than llc and different gathers
+  (doc/benchmark_log.md, 2026-12-31). Reduce sparse index packing there
+  and constant addresses in `calc_MAD`. Time wide-index gathers outside ZMM graphs.
   Isolate expansion and flow costs separately in `DoAssignIteration`.
 - Avoid mask lane conversions for all-mask readers without DQ (pivco).
   Use instruction masks on shorter truncations. Check F-only compress

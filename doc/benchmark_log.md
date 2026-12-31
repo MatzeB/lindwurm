@@ -49,6 +49,42 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — Masked loads and stores of odd widths widened
+
+Main `442beca33` (`7bf11a8be` and `442beca33`) against `b0cce148f`, and
+branch `claude_2_mask_bits` on top for masks of an integer's bits.
+lencod (llvm-test-suite, MultiSource/Applications/JM/lencod) and the
+report's `strided_masked_load_znver4.ll`, its 41 `<13 x i16>` strided word
+reads of `SetupFastFullPelSearch`, which were 120 `vpinsrw`.
+
+| Measure, `-march=znver4` | before | after | llc |
+| --- | ---: | ---: | ---: |
+| `strided_masked_load_znver4.ll`, instructions | 2,964 | 2,802 | 2,510 |
+| lencod executed instructions | 22,739,643,509 | 19,398,935,167 | 17,502,798,224 |
+| `SetupFastFullPelSearch` executed bytes | 45,725,240,767 | 30,007,680,403 | 26,540,580,613 |
+| lencod cycles, median of 7, CPU 12 | 8,703M | 8,210M | 7,538M |
+
+Static lencod: 199,398 to 199,200 instructions (llc 178,216). At
+`-march=haswell` lencod is identical in static and executed instructions
+(22,890,124,191; llc 23,109,589,306). The cycles ran interleaved on a
+machine with other agents' jobs. What is left of the file's distance is
+in `SetupFastFullPelSearch` outside the loads: about 150 more `movl`
+(spills and reloads) and different gathers (TODO.md).
+
+Masks of an integer's bits, `masked_widths_bit_cmp.ll`, instructions of
+the variable `_bit` functions: before the widening, after it, with the
+zero-extended integer mask, llc. The icmp masks were already near llc.
+
+| Function | before | widened | integer mask | llc |
+| --- | ---: | ---: | ---: | ---: |
+| `load_i16_13_bit` | 118 | 119 | 18 | 11 |
+| `store_i16_13_bit` | 99 | 81 | 17 | 11 |
+| `load_i8_31_bit` | 303 | 303 | 22 | 13 |
+| `load_i16_7_bit` | 58 | 58 | 9 | 9 |
+| `load_i8_7_bit` | 55 | 58 | 39 | 10 |
+| `store_i16_3_bit` | 18 | 24 | 22 | 10 |
+| `load_i64_3_bit` | 24 | 24 | 20 | 10 |
+
 ## 2026-12-31 — Latch copies moved to the header before layout
 
 Branch `claude_3_latch_copy` (`2efe97be7`, kept, not landed) on main

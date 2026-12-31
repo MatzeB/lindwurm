@@ -11,6 +11,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @store_expected = private constant [13 x i16] [i16 201, i16 2, i16 3, i16 4, i16 205, i16 6, i16 7, i16 8, i16 209, i16 10, i16 11, i16 12, i16 213]
 @word_mask = private constant [13 x i8] [i8 1, i8 0, i8 0, i8 1, i8 0, i8 0, i8 1, i8 0, i8 0, i8 1, i8 0, i8 0, i8 1]
 @variable_expected = private constant [13 x i16] [i16 1, i16 0, i16 0, i16 4, i16 0, i16 0, i16 7, i16 0, i16 0, i16 10, i16 0, i16 0, i16 13]
+@bits_expected = private constant [13 x i16] [i16 1, i16 0, i16 3, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 0, i16 13]
+@bits_store_expected = private constant [13 x i16] [i16 201, i16 2, i16 203, i16 4, i16 5, i16 6, i16 7, i16 8, i16 9, i16 10, i16 11, i16 12, i16 213]
 @float_data = private constant [5 x float] [float 1.0, float 2.0, float 3.0, float 4.0, float 5.0]
 @float_expected = private constant [5 x float] [float 1.0, float 0.5, float 3.0, float 0.5, float 5.0]
 @byte_data = private constant [7 x i8] [i8 1, i8 2, i8 3, i8 4, i8 5, i8 6, i8 7]
@@ -29,6 +31,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @m_whole = private constant [12 x i8] c"words_whole\00"
 @m_store = private constant [12 x i8] c"words_store\00"
 @m_variable = private constant [15 x i8] c"words_variable\00"
+@m_bits = private constant [11 x i8] c"words_bits\00"
+@m_bits_store = private constant [17 x i8] c"words_bits_store\00"
 @m_floats = private constant [7 x i8] c"floats\00"
 @m_bytes = private constant [6 x i8] c"bytes\00"
 @m_qwords = private constant [13 x i8] c"qwords_store\00"
@@ -39,6 +43,8 @@ declare void @words(ptr, ptr)
 declare void @words_whole(ptr, ptr)
 declare void @words_store(ptr, ptr)
 declare void @words_variable(ptr, ptr, ptr)
+declare void @words_bits(ptr, i64, ptr)
+declare void @words_bits_store(ptr, ptr, i64)
 declare void @floats(ptr, ptr)
 declare void @bytes(ptr, ptr)
 declare void @qwords_store(ptr, ptr)
@@ -83,8 +89,14 @@ define i32 @main() {
   call void @check(ptr @out, ptr @whole_expected, i64 26, ptr @m_whole)
   call void @words_variable(ptr %p1, ptr @word_mask, ptr @out)
   call void @check(ptr @out, ptr @variable_expected, i64 26, ptr @m_variable)
+  ; Lanes 0, 2 and 12; bits above the 13th are ignored.
+  call void @words_bits(ptr %p1, i64 -4091, ptr @out)
+  call void @check(ptr @out, ptr @bits_expected, i64 26, ptr @m_bits)
   call void @words_store(ptr @word_new, ptr %p1)
   call void @check(ptr %p1, ptr @store_expected, i64 26, ptr @m_store)
+  %p1b = call ptr @place(ptr %guard, ptr @word_data, i64 26)
+  call void @words_bits_store(ptr @word_new, ptr %p1b, i64 -4091)
+  call void @check(ptr %p1b, ptr @bits_store_expected, i64 26, ptr @m_bits_store)
   %p2 = call ptr @place(ptr %guard, ptr @float_data, i64 20)
   call void @floats(ptr %p2, ptr @out)
   call void @check(ptr @out, ptr @float_expected, i64 20, ptr @m_floats)

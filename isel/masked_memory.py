@@ -70,7 +70,12 @@ from isel.generic_build import (
     function_of,
 )
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import BranchProperties, BuiltinCallProperties, LLVMValueType
+from isel.generic_ops import (
+    BranchProperties,
+    BuiltinCallProperties,
+    CastProperties,
+    LLVMValueType,
+)
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import declare_function
 from isel.split_block import BlockNames, split_after
@@ -653,6 +658,27 @@ def _widen(
                 [ConstantInt(typ_i1, int(b)) for b in bits],
             ),
         )
+    elif g.matches(lanes.mask, ops.I_BitCast) and isinstance(
+        bits_type := g.value_type(source := g.input_value(lanes.mask, 0)),
+        IntegerType,
+    ):
+        # The bits of an integer, zero-extended: the added lanes are off by
+        # themselves, without a shuffle that would go lane by lane.
+        extended = build_value(
+            block,
+            ops.I_ZExt,
+            IntegerType(wide.num_elements),
+            (source,),
+            CastProperties(),
+        )
+        mask = build_value(
+            block,
+            ops.I_BitCast,
+            VectorType(typ_i1, wide.num_elements),
+            (extended,),
+            CastProperties(),
+        )
+        assert bits_type.bits == count
     else:
         zero = build_constant(function, ConstantAggregateZero(mask_type))
         mask = _lanes_of(block, lanes.mask, zero, indices)

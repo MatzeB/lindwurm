@@ -32,6 +32,23 @@ define void @words_variable(ptr %p, ptr %m, ptr %out) #0 {
   ret void
 }
 
+; A mask of an integer's bits: the widened one its zero extension.
+define void @words_bits(ptr %p, i64 %m, ptr %out) #0 {
+  %t = trunc i64 %m to i13
+  %mask = bitcast i13 %t to <13 x i1>
+  %v = call <13 x i16> @llvm.masked.load.v13i16.p0(ptr align 2 %p, <13 x i1> %mask, <13 x i16> zeroinitializer)
+  store <13 x i16> %v, ptr %out, align 2
+  ret void
+}
+
+define void @words_bits_store(ptr %src, ptr %p, i64 %m) #0 {
+  %t = trunc i64 %m to i13
+  %mask = bitcast i13 %t to <13 x i1>
+  %x = load <13 x i16>, ptr %src, align 2
+  call void @llvm.masked.store.v13i16.p0(<13 x i16> %x, ptr align 2 %p, <13 x i1> %mask)
+  ret void
+}
+
 define void @floats(ptr %p, ptr %out) #0 {
   %v = call <5 x float> @llvm.masked.load.v5f32.p0(ptr align 4 %p, <5 x i1> <i1 true, i1 false, i1 true, i1 false, i1 true>, <5 x float> splat (float 5.000000e-01))
   store <5 x float> %v, ptr %out, align 4

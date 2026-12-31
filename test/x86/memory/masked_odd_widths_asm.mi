@@ -6,6 +6,8 @@ declare void @words(ptr, ptr) #0
 declare void @words_whole(ptr, ptr) #0
 declare void @words_store(ptr, ptr) #0
 declare void @words_variable(ptr, ptr, ptr) #0
+declare void @words_bits(ptr, i64, ptr) #0
+declare void @words_bits_store(ptr, ptr, i64) #0
 declare void @floats(ptr, ptr) #0
 declare void @bytes(ptr, ptr) #0
 declare void @qwords_store(ptr, ptr) #0
@@ -142,6 +144,87 @@ func @words_variable {
 // .Lconst.words_variable.v128.1010100c0b0a09080706050403020100:
 // 	.quad	506097522914230528
 // 	.quad	1157442748145076488
+// ```
+// A mask of an integer's bits: the widened one its zero extension.
+func @words_bits {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>, %out:llvm<ptr>):
+    %t:llvm<i13> = g.trunc %m
+    %mask:llvm<<13 x i1>> = g.bitcast %t
+    %1:llvm<<13 x i16>> = g.constant [constant="<13 x i16> zeroinitializer"]
+    %v:llvm<<13 x i16>>, %2:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=2, is_string=false)), (), ()), callee_name="llvm.masked.load.v13i16.p0", function_type=llvm<"<13 x i16> (ptr, <13 x i1>, <13 x i16>)">] %p, %mask, %1, %0
+    %3:state = g.store [align=2] %v, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// words_bits:
+// 	andl	$8191, %esi
+// 	vmovd	%esi, %xmm0
+// 	vpshufb	.Lconst.words_bits.v128.01010101010101010000000000000000(%rip), %xmm0, %xmm0
+// 	vmovups	.Lconst.words_bits.v128.80402010080402018040201008040201(%rip), %xmm1
+// 	vandps	%xmm1, %xmm0, %xmm0
+// 	vpcmpeqb	%xmm1, %xmm0, %xmm0
+// 	vpmovsxbw	%xmm0, %xmm1
+// 	vpmovw2m	%xmm1, %k1
+// 	vmovdqu16	(%rdi), %xmm1 {%k1} {z}
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpmovsxbw	%xmm0, %xmm0
+// 	vpmovw2m	%xmm0, %k1
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vmovdqu16	16(%rdi), %xmm0 {%k1}
+// 	vmovups	%xmm1, (%rdx)
+// 	vmovsd	%xmm0, 16(%rdx)
+// 	vpextrw	$4, %xmm0, 24(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.words_bits.v128.80402010080402018040201008040201:
+// 	.quad	9241421688590303745
+// 	.quad	9241421688590303745
+// .section	.rodata
+// .Lconst.words_bits.v128.01010101010101010000000000000000:
+// 	.zero	8
+// 	.quad	72340172838076673
+// ```
+func @words_bits_store {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %src:llvm<ptr>, %p:llvm<ptr>, %m:llvm<i64>):
+    %x:llvm<<13 x i16>>, %1:state = g.load [align=2] %src, %0
+    %t:llvm<i13> = g.trunc %m
+    %mask:llvm<<13 x i1>> = g.bitcast %t
+    %2:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=2, is_string=false)), ()), callee_name="llvm.masked.store.v13i16.p0", function_type=llvm<"void (<13 x i16>, ptr, <13 x i1>)">] %x, %p, %mask, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// words_bits_store:
+// 	andl	$8191, %edx
+// 	vmovd	%edx, %xmm0
+// 	vpshufb	.Lconst.words_bits_store.v128.01010101010101010000000000000000(%rip), %xmm0, %xmm0
+// 	vmovups	.Lconst.words_bits_store.v128.80402010080402018040201008040201(%rip), %xmm1
+// 	vandps	%xmm1, %xmm0, %xmm0
+// 	vpcmpeqb	%xmm1, %xmm0, %xmm0
+// 	vpmovsxbw	%xmm0, %xmm1
+// 	vpmovw2m	%xmm1, %k1
+// 	vmovsd	16(%rdi), %xmm1
+// 	vpinsrw	$4, 24(%rdi), %xmm1, %xmm1
+// 	vmovups	(%rdi), %xmm2
+// 	vmovdqu16	%xmm2, (%rsi) {%k1}
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpmovsxbw	%xmm0, %xmm0
+// 	vpmovw2m	%xmm0, %k1
+// 	vmovdqu16	%xmm1, 16(%rsi) {%k1}
+// 	retq
+// .section	.rodata
+// .Lconst.words_bits_store.v128.80402010080402018040201008040201:
+// 	.quad	9241421688590303745
+// 	.quad	9241421688590303745
+// .section	.rodata
+// .Lconst.words_bits_store.v128.01010101010101010000000000000000:
+// 	.zero	8
+// 	.quad	72340172838076673
 // ```
 func @floats {
   attributes nounwind "target-cpu"="znver4"
