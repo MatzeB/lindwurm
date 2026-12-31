@@ -5,6 +5,19 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Byte tilings of masked loads
+
+Compared the port of Python bbbdf8034 with bf520a7d1. The widened masked
+loads of 420074ca1 had kept `xxh64` from reading its stripes with plain loads
+on AVX-512 targets: it takes 191 instructions again after 305 (llc 23.1.5:
+265 for znver4). It is the only function that changes, in 17 of 14,476 files
+of the default, static and znver4 modes; Haswell tuned for znver4 does not
+change. The 34 files of the default and znver4 modes matched Python. All 200
+generated programs of 40 functions each, with holes, swapped bytes, wrong
+shifts and stores between the loads, printed the results of llc; 60 of them
+were compared with Python and are equal. The nine dist compilations used
+272,248,004,189 user instructions against 272,243,336,426 before (+0.002%).
+
 ## Sibling FP selects
 
 Compared the port of Python 20a15e33b with 70d2674ab. A diamond takes the
