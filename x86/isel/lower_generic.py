@@ -26,7 +26,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.atomic_expand import atomic_rmw_rule
 from isel.calls import callee_name, callee_properties
-from isel.contraction import R_NEGATE_FUSED, contract_sum_rule
+from isel.contraction import R_FORM_FMA, R_NEGATE_FUSED, contract_sum_rule
 from isel.divisibility import R_DIVISIBILITY_TEST
 from isel.dynamic_stack import lower_dynamic_allocas
 from isel.exceptions import R_LOWER_RESUME, R_LOWER_TYPE_ID
@@ -65,7 +65,6 @@ from isel.generic_build import (
 )
 from isel.generic_ext_ops import (
     I_FMA,
-    FMAProperties,
     I_AddCarry,
     I_ExtractInteger,
     I_JoinIntegers,
@@ -155,7 +154,7 @@ from llvm_ir.constants import (
 )
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
-from llvm_ir.instructions import FLAG_NINF, FLAG_NNAN, Predicate
+from llvm_ir.instructions import Predicate
 from llvm_ir.types import (
     ArrayType,
     FunctionType,
@@ -257,47 +256,6 @@ def _lower_memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
 R_LOWER_MEMORY_CALL = RewriteRule(
     _lower_memory_call,
     callee_prefixes=("llvm.memcpy.", "llvm.memmove.", "llvm.memset."),
-)
-
-
-def _form_native_fma(_ctx: RewriteContext, operation: Operation) -> bool:
-    call = g.call_properties(operation)
-    if call.bundles:
-        return False
-    signature = call.function_type
-    typ = signature.return_type
-    lane_type = typ.element_type if isinstance(typ, VectorType) else typ
-    if lane_type not in (typ_float, typ_double):
-        return False
-    width = 32 if lane_type is typ_float else 64
-    vector = f"v{typ.num_elements}" if isinstance(typ, VectorType) else ""
-    name = callee_name(operation)
-    if name.rsplit(".", 1)[-1] != f"{vector}f{width}":
-        return False
-    arguments = g.call_arguments(operation)
-    if (
-        len(arguments) != 3
-        or any(g.value_type(argument) != typ for argument in arguments)
-        or signature.variable_arguments
-    ):
-        raise ValueError(f"Invalid floating-point intrinsic {name}")
-    replace_pure(
-        operation,
-        build_value(
-            operation.block,
-            I_FMA,
-            typ,
-            arguments,
-            FMAProperties(flags=call.flags & ~(FLAG_NNAN | FLAG_NINF)),
-        ),
-    )
-    return True
-
-
-R_FORM_FMA = RewriteRule(
-    _form_native_fma,
-    callees=("llvm.fmuladd.f32", "llvm.fmuladd.f64"),
-    callee_prefixes=("llvm.fma.", "llvm.fmuladd.v"),
 )
 
 

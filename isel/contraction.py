@@ -9,6 +9,8 @@ are the latencies of the CPU, if loops matter, and the target's operations
 that a negation may be lowered to already.
 `R_NEGATE_FUSED` takes the sign off the result of a fused operation. A
 target with fused multiply-adds lists both; the types must be legal by then.
+`R_FORM_FMA` makes `I_FMA` of `llvm.fma` and `llvm.fmuladd` of `float` and
+`double`, scalar or vector, for a target that computes them in one rounding.
 
 ## Which products are taken
 
@@ -65,6 +67,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.calls import callee_name
 from isel.generic_build import build_value
 from isel.generic_ext_ops import I_FMA, FMAProperties
 from isel.generic_ops import BinOpProperties, FNegProperties
@@ -355,3 +358,46 @@ def contract_sum_rule(
 
 
 R_NEGATE_FUSED = RewriteRule(_negate_fused, operations=(ops.I_FNeg,))
+
+
+def _form_native_fma(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`llvm.fma` and `llvm.fmuladd` of `float` or `double`, scalar or
+    vector, as `I_FMA`."""
+    call = g.call_properties(operation)
+    if call.bundles:
+        return False
+    signature = call.function_type
+    typ = signature.return_type
+    lane_type = typ.element_type if isinstance(typ, VectorType) else typ
+    if lane_type not in (typ_float, typ_double):
+        return False
+    width = 32 if lane_type is typ_float else 64
+    vector = f"v{typ.num_elements}" if isinstance(typ, VectorType) else ""
+    name = callee_name(operation)
+    if name.rsplit(".", 1)[-1] != f"{vector}f{width}":
+        return False
+    arguments = g.call_arguments(operation)
+    if (
+        len(arguments) != 3
+        or any(g.value_type(argument) != typ for argument in arguments)
+        or signature.variable_arguments
+    ):
+        raise ValueError(f"Invalid floating-point intrinsic {name}")
+    replace_pure(
+        operation,
+        build_value(
+            operation.block,
+            I_FMA,
+            typ,
+            arguments,
+            FMAProperties(flags=call.flags & ~(FLAG_NNAN | FLAG_NINF)),
+        ),
+    )
+    return True
+
+
+R_FORM_FMA = RewriteRule(
+    _form_native_fma,
+    callees=("llvm.fmuladd.f32", "llvm.fmuladd.f64"),
+    callee_prefixes=("llvm.fma.", "llvm.fmuladd.v"),
+)
