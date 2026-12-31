@@ -278,10 +278,10 @@ fn min_max_bound(
         return None;
     }
     let mask = fp_mask(predicate) & 7;
-    if mask == FP_EQUAL {
+    if mask == 0 || mask == FP_EQUAL {
         return Some(false);
     }
-    if mask == FP_LESS | FP_GREATER {
+    if mask == 7 || mask == FP_LESS | FP_GREATER {
         return Some(true);
     }
     if mask & FP_GREATER != 0 {

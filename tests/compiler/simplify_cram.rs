@@ -155,3 +155,36 @@ define {ty} @divide({ty} %x, {ty} %a, {ty} %b, i1 %c) {{
         driver::compile_llvm(input, &Default::default()).unwrap();
     }
 }
+
+#[test]
+fn strict_numeric_bound_decides_all_fcmp_predicates() {
+    // LLVM's predicate numbers are masks for equal, greater, less, unordered.
+    let predicates = [
+        "false", "oeq", "ogt", "oge", "olt", "ole", "one", "ord", "uno", "ueq", "ugt", "uge",
+        "ult", "ule", "une", "true",
+    ];
+    for (ty, suffix) in [("float", "f32"), ("double", "f64")] {
+        for op in ["minnum", "minimumnum", "maxnum", "maximumnum"] {
+            let (bound, outcome) = if op.starts_with("min") {
+                ("-3.0", 4)
+            } else {
+                ("3.0", 2)
+            };
+            for (mask, pred) in predicates.iter().enumerate() {
+                let source = format!(
+                    "declare {ty} @llvm.{op}.{suffix}({ty}, {ty})\n\
+                     define i1 @test({ty} %x) {{\n\
+                       %m = call {ty} @llvm.{op}.{suffix}({ty} %x, {ty} {bound})\n\
+                       %r = fcmp {pred} {ty} %m, 0.0\n\
+                       ret i1 %r\n}}\n"
+                );
+                let result = driver::simplify_test(&source).unwrap().into_utf8().unwrap();
+                let expected = u8::from(mask & outcome != 0);
+                assert!(
+                    result.contains(&format!("g.iconst [{expected}]")),
+                    "{source}{result}"
+                );
+            }
+        }
+    }
+}
