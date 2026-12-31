@@ -11,6 +11,7 @@ use super::context::{
 };
 use super::floating::{FloatClass, Fraction, decode_value, encode_magnitude, float_format};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_analysis::known_bits::{known_bits, num_sign_bits};
 use crate::llvm_ir::DataLayout;
 use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType};
@@ -549,8 +550,34 @@ fn ptrtoaddr_roundtrip(sx: &Sx<'_>, source: ValueId, ty: &LlvmType) -> Option<Si
     None
 }
 
+/// ext.trunc.known: the truncation of `x` loses nothing that the extension would not restore. The
+/// bits above the narrow width are known zero for a zext and copies of the narrow sign bit for a
+/// sext, as if the truncation had its nuw or nsw.
+fn truncation_keeps(
+    sx: &Sx<'_>,
+    name: GenericOp,
+    truncated: ValueId,
+    x: ValueId,
+    ty: &LlvmType,
+) -> bool {
+    let Some(narrow_type) = logical_type(&sx.mir.value(truncated).ty) else {
+        return false;
+    };
+    let (LlvmType::Integer(narrow), LlvmType::Integer(wide)) = (scalar(&narrow_type), scalar(ty))
+    else {
+        return false;
+    };
+    let x = Term::Value(x);
+    if name == GenericOp::Zext {
+        return known_bits(sx, &x, 0)
+            .is_some_and(|known| (*narrow..*wide).all(|bit| known.zero.bit(u64::from(bit))));
+    }
+    num_sign_bits(sx, &x, 0) > wide - narrow
+}
+
 /// casts.md for every cast but bitcast: `cast.constant`, `addrspacecast.nonnull.null`,
-/// `cast.identity`, `cast.cancel`, `ext.trunc.nowrap` and `ptrtoaddr.ptradd.roundtrip`.
+/// `cast.identity`, `cast.cancel`, `ext.trunc.nowrap`, `ext.trunc.known` and
+/// `ptrtoaddr.ptradd.roundtrip`.
 fn simplify_cast(
     sx: &mut Sx<'_>,
     name: GenericOp,
@@ -598,10 +625,12 @@ fn simplify_cast(
                 return Some(Term::Value(x));
             }
         } else if inner_name == Some(GenericOp::Trunc) && required != 0 {
-            // ext.trunc.nowrap: zext (trunc nuw X) -> X, sext (trunc nsw X) -> X
+            // ext.trunc.nowrap: zext (trunc nuw X) -> X, sext (trunc nsw X) -> X;
+            // ext.trunc.known: the same when known bits show the flag would hold.
             let x = sx.operand(inner, 0);
             if logical_type(&sx.mir.value(x).ty).as_ref() == Some(ty)
-                && property_flags(sx, Props::Op(inner)) & required != 0
+                && (property_flags(sx, Props::Op(inner)) & required != 0
+                    || truncation_keeps(sx, name, source, x, ty))
             {
                 return Some(Term::Value(x));
             }

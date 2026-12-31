@@ -506,6 +506,7 @@ BOXED_RECORDS = (
 DEFERRED_FIELDS = {
     ("LoadProperties", "min_object_offset"): ("a64dbcf8a", "Only AArch64 records object offsets."),
     ("StoreProperties", "min_object_offset"): ("a64dbcf8a", "Only AArch64 records object offsets."),
+    ("LoadProperties", "keep_constant"): ("ebaaaf114", "Only AArch64 loads pieces of constant data."),
     # Empty and unprinted on x86.
     **{
         (record, "variadic_types"): ("25bf573b9", "Only AArch64 splits variadic arguments.")

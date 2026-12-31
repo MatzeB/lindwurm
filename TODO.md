@@ -122,6 +122,9 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
   lower bound from LLVM GEPs and memory instructions through generic MIR, aggregates,
   odd memory accesses and wide integers to memory disambiguation. Remove both entries
   from `DEFERRED_FIELDS` in `scripts/generate_generic_mir_tables.py` when porting the field.
+- `ebaaaf114` lets a target load integer pieces of a constant-data copy (`immediate` in the memory
+  policy, `LoadProperties.keep_constant`); x86 stores them all as immediates. Port both in
+  `src/isel/lower_memops.rs` and `src/isel/simplify/load.rs`, and remove the entry from `DEFERRED_FIELDS`.
 - `980ede1a7` shares dynamic stack lowering. For AArch64 add the size_error override and explicit_state option in `src/isel/dynamic_stack.rs`.
 - `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
 
