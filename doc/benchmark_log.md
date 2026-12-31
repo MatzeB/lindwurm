@@ -5,6 +5,23 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Recipes on edge move cycles
+
+Compared the port of Python 83ec867cc with ea2c58273 on 14,476 files:
+
+| Mode | Files changed | Functions | Instructions before | after |
+| --- | ---: | ---: | ---: | ---: |
+| haswell, znver4 tuning | 943 | 1,598 | 1,725,943 | 1,724,217 |
+| default | 920 | 1,575 | 1,501,012 | 1,499,300 |
+| static | 896 | 1,556 | 1,603,624 | 1,602,648 |
+
+In the first mode 948 functions are shorter and 182 longer. One option
+parser grows from 896 to 920 instructions: its constants now follow the
+moves, and equal tails that began with the moves no longer merge. The
+allocation checker accepted every changed file. The nine dist
+compilations used 272,255,027,556 user instructions against
+272,243,402,549 before (+0.004%).
+
 ## Call room with partly kept registers
 
 Compared the port of Python 3f196a556, bc054f7c8, badbb3154 and
