@@ -5,6 +5,19 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Object offset bounds on x86
+
+At 3a833f75c, enabling the AArch64 inbounds GEP proof on Haswell tuned for
+znver4 changed 3 of 22,049 functions (1,500 files, seed 8801). All three
+folded updates of the field at offset 424 across global stores, saving six
+instructions in total. Stack accesses, copies and executable section sizes
+were unchanged. Both files matched Python with the proof enabled and passed
+`--check-regalloc`. We stopped at the sample and left collection off on x86.
+
+The trial set `keep_object_offsets` in `lower_geps` during x86 strength
+reduction and called `record_object_offsets` before returning early for
+functions without loop preparation or with narrow index arithmetic.
+
 ## Dead spill stores before reload folding
 
 From d3c9233cb to 809ad8112, all 14,476 files ran in each mode.

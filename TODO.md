@@ -126,7 +126,7 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
   also needs `rebuild_loop_invariants` (`0033ce905`) and `isel/carrier_extensions.py` (`d2a045313`).
 - `f5b66bed4` lets `isel/cse.py` share local selects (`local_selects`). See `src/isel/cse.rs`.
 - `11dc62b25` orders readers of carried intermediates (`carried_intermediates`) in `scheduler/schedule.py`. See `src/scheduler/normal.rs`.
-- `a64dbcf8a` records `min_object_offset` on loads and stores for AArch64 only. Carry the
+- `a64dbcf8a` needs `min_object_offset` on AArch64 loads and stores. Carry the
   lower bound from LLVM GEPs and memory instructions through generic MIR, aggregates,
   odd memory accesses and wide integers to memory disambiguation. Remove both entries
   from `DEFERRED_FIELDS` in `scripts/generate_generic_mir_tables.py` when porting the field.
