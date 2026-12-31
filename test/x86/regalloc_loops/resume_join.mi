@@ -364,11 +364,11 @@ func @resume_cold scheduled {
 //     %315:x.gr64<sub_32bit>[x.r12] = x.MOV32rr %283:x.gr64<sub_32bit>
 //     %316:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [0]
 //     %317:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %14:x.gr64<sub_32bit>
-//     %318:state, %319:x.gr64[x.rdx] = x.MOV64rm [stack.5] %12:state
-//     %320:state, %321:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.20] %12:state
-//     %322:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %318:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %319:state, %320:x.gr64[x.rdx] = x.MOV64rm [stack.5] %12:state
+//     %321:state, %322:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.20] %12:state
 //     x.JMP_1
-//     > ^mid %301, %317, %16, %18, %20, %22, %25, %28, %31, %315, %314, %322, %316, %319, %321
+//     > ^mid %301, %317, %16, %18, %20, %22, %25, %28, %31, %315, %314, %318, %316, %320, %322
 //   ^exit(%323:state, %324:x.rax, %325:x.rsp, %326:x.rbx, %327:x.rbp, %328:x.r12, %329:x.r13, %330:x.r14, %331:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct

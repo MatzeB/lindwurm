@@ -332,8 +332,8 @@ func @resume_cold scheduled {
 // 	movl	%edx, %r12d
 // 	xorl	%esi, %esi
 // 	movl	%eax, %edi
+// 	xorl	%eax, %eax
 // 	movq	64(%rsp), %rdx
 // 	movl	56(%rsp), %ecx
-// 	xorl	%eax, %eax
 // 	jmp	.LBB0_7
 // ```

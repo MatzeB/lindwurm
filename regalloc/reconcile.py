@@ -355,7 +355,10 @@ def reconcile_edge(
     # register; recreated after the moves instead, it breaks the cycle for
     # the same one instruction a copy costs. With `edge_recipes` every short
     # recipe is recreated where the edge needs it, so that the definition
-    # the copy read need not stay live up to the edge.
+    # the copy read need not stay live up to the edge. They go in front of
+    # the other loads, right behind the moves: edges whose only difference
+    # is such a recipe then end in the same code and share its tail.
+    recreated: list[tuple[Transfer, Register]] = []
     for target_register, transfer in list(moves.items()):
         if (
             _is_rematerializable(transfer.source)
@@ -363,7 +366,8 @@ def reconcile_edge(
             and (ctx.edge_recipes or _on_cycle(moves, holder, target_register))
         ):
             del moves[target_register]
-            loads.append((transfer, target_register))
+            recreated.append((transfer, target_register))
+    loads[:0] = recreated
 
     # These are physical storage identities, not phi/value identities: distinct
     # values can share a slot, and loop arguments overwrite their old instance.
