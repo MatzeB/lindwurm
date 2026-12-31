@@ -101,6 +101,13 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   a 64x64 product shifted right by 51): one instruction each, rare today,
   worth it once 51-bit limb arithmetic reads such halves.
 
+- AArch64 stores of many vector constants stay single STR Q when the
+  scheduler loads all constants first: each holds its V register up to
+  its store, so the pairing step finds no free register for the second
+  of two stores (a function filling an array of 31 or more constants,
+  where llc pairs them). Needs constant loads placed next to their
+  stores; no scheduler change for it now.
+
 - AArch64 memset with an eight-byte tail after Q stores could store the D
   subregister of the same fill, saving a scalar multiply for variable bytes.
 
