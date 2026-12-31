@@ -5,6 +5,14 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Shared fused multiply-add formation
+
+Moving `R_FORM_FMA` into the contraction module (87946e206 to
+d6a56f64d) kept assembly, diagnostics and exit status identical
+for all 14,476 inputs in each of the three modes. The nine-file
+dist count went from 272,157,411,920 to 272,172,908,600 user
+instructions (+0.0057%). The largest increase was 0.012% on 29fc463b.
+
 ## Shared constant pool and target hooks
 
 From 326332869 to 78b0e2757 the shared pool took over floating and
