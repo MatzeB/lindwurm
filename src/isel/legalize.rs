@@ -33,6 +33,11 @@ pub trait ScalarLegalizationPolicy: Sync {
     fn rules(&self) -> Vec<RewriteRule<ScalarLegalizationContext>> {
         scalar_legalization_rules()
     }
+    /// A target that cannot materialize vector constants must keep their loads.
+    fn fold_vector_loads(&self) -> bool {
+        true
+    }
+
     /// Whether the extending load of `memory_bits` to `bits` by `kind` is formed.
     fn extending_load_form(&self, _kind: ExtensionKind, _memory_bits: u32, _bits: u32) -> bool {
         false

@@ -598,7 +598,10 @@ pub fn simplify_legalized_mir(
     let rewrites = rewrites_of(cx.extra.policy.rules());
     let function = cx.function;
     let pool = pool_symbols(cx);
-    let skip = |mir: &Context, operation: OperationId| selection_form(mir, &pool, operation);
+    let fold_vector_loads = cx.extra.policy.fold_vector_loads();
+    let skip = |mir: &Context, operation: OperationId| {
+        selection_form(mir, &pool, fold_vector_loads, operation)
+    };
     let filters = Filters {
         constants: Some(&selectable_constant),
         skip: Some(&skip),
@@ -656,10 +659,24 @@ fn pool_symbols<X>(cx: &RewriteContext<'_, X>) -> Vec<String> {
 /// function's constant pool, legalization's form of a floating-point or vector constant, which
 /// materializing the constant would build again; and the truncation of an extended load by
 /// which its other users read it, so that selection folds the load into the extension.
-fn selection_form(mir: &Context, pool: &[String], operation: OperationId) -> bool {
+fn selection_form(
+    mir: &Context,
+    pool: &[String],
+    fold_vector_loads: bool,
+    operation: OperationId,
+) -> bool {
     use crate::isel::rewrite::matchers;
     let opcode = mir.opcode(operation);
     if opcode == GenericOp::Load.id() {
+        if !fold_vector_loads
+            && let Type::Llvm(text) = mir
+                .value(matchers::result_value(mir, operation))
+                .ty
+                .unconstrained()
+            && matches!(LlvmType::from_mir_text(text), LlvmType::Vector { .. })
+        {
+            return true;
+        }
         let address = matchers::operand_value(mir, mir.operation(operation).operands()[0]);
         return matchers::global_symbol(mir, address)
             .is_some_and(|name| pool.iter().any(|pooled| pooled == name));

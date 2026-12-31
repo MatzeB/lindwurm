@@ -123,7 +123,7 @@ fn unwind_and_exception_notes_are_printed_as_python_does() {
 
 #[test]
 fn loop_call_room_keeps_the_outer_record_in_a_register() {
-    // Python 827fcc289, ahead of the pinned expectations in this file.
+    // Python 827fcc289.
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_cg_test"))
         .args([
             "--run-pass=x86.regalloc.x86_allocate_registers",
