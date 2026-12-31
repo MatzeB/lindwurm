@@ -49,6 +49,22 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2026-12-31 — Two leads closed without a change: rare-edge hoists, reloads after stores
+
+- Edge moves hoisted onto a rarely taken edge (main `9ea12b2cb`,
+  haswell+znver4): of 15,365 hoists (18,981 moves) over the 1,100 files
+  of the x86 corpus and 2,468 hoists in 150 profiled IR files of the bench
+  state, none goes onto an edge block below the `_MIN_SHARE` limit (a
+  third of the other successors); 373 and 76 lie between a third and a
+  half. The 15,320 copies df_analyse_1 runs for an edge it never takes
+  come from a branch without a profile that the static estimate splits
+  evenly.
+- A reload of a stack slot right after the store of a register into it,
+  with no branch, call or write of either between: 43 places executing
+  30,345 reloads of 1.08 T instructions over the default set of 126
+  (DynamoRIO, main `25bf573b9`), none into the stored register; with
+  profiles, 16 places and 6,085 reloads of 1.17 T.
+
 ## 2026-12-31 — FP selects riding on a select's branch
 
 Branch `claude_3_sibling_selects` on main `25bf573b9`, x86
