@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 10201, 10202 and 10203 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 10204
+With default debug verification, seeds 10301, 10302 and 10303 each match on all 100 files
+(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 10304
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,7 +21,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-The allocation checker accepted every file that the last pin with changes in the corpus changed (`168420845`),
+The allocation checker accepted every file that the last pin with changes in the corpus changed (`9ea12b2cb`),
 and every changed function in the Haswell, default and znver4 modes matched Python. See the [benchmark log](doc/benchmark_log.md) for the counts.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
@@ -125,6 +125,9 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `ebaaaf114` lets a target load integer pieces of a constant-data copy (`immediate` in the memory
   policy, `LoadProperties.keep_constant`); x86 stores them all as immediates. Port both in
   `src/isel/lower_memops.rs` and `src/isel/simplify/load.rs`, and remove the entry from `DEFERRED_FIELDS`.
+- `a4b209c50` writes the 32-bit signed quotient by a constant to W; with an X result a following
+  zext reads wrong upper bits. When porting the division, run `test/aarch64/signed_division_word_asm.mi`
+  and compare zext of sdiv and srem by constants with llc.
 - `980ede1a7` shares dynamic stack lowering. For AArch64 add the size_error override and explicit_state option in `src/isel/dynamic_stack.rs`.
 - `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
 

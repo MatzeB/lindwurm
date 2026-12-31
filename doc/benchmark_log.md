@@ -24,6 +24,10 @@ results of llc 23.1.5, in 84,617 instructions against 107,373 before. The
 nine dist compilations used 272,601,659,503 user instructions against
 272,571,435,389 before (+0.011%).
 
+Python 536ac36a7 took the rule out of the shared simplification again. With
+that pin the release compiler is byte-identical to cbf065e24, and none of the
+14,476 files differs from it in the Haswell, default, static and znver4 modes.
+
 ## Volatile vector pieces
 
 Compared the port of Python e20440c31 with fa85191ed. None of the 14,476
