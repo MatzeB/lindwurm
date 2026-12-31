@@ -458,21 +458,6 @@ def test_float_intrinsics(
         )
 
 
-@pytest.mark.parametrize(
-    "source,match",
-    [
-        (
-            "%v = load volatile <4 x double>, ptr %a\n"
-            " %r = extractelement <4 x double> %v, i32 0",
-            "volatile or atomic",
-        ),
-    ],
-)
-def test_unsupported(source: str, match: str) -> None:
-    with pytest.raises(ValueError, match=match):
-        _compile(f"define double @f(ptr %a, i32 %index) {{ {source}\n ret double %r }}")
-
-
 def test_page_boundaries(vector_library: ctypes.CDLL) -> None:
     subprocess.run(
         [

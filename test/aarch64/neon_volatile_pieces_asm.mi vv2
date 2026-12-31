@@ -1,0 +1,2 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Volatile vectors split into volatile pieces.

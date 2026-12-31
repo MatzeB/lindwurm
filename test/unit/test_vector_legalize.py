@@ -220,11 +220,6 @@ def test_division_lanes_remain_in_the_state_chain() -> None:
 @pytest.mark.parametrize(
     "body,match",
     [
-        ("%v = load volatile <4 x double>, ptr %p\n ret void", "volatile or atomic"),
-        (
-            "store volatile <4 x double> zeroinitializer, ptr %p\n ret void",
-            "volatile or atomic",
-        ),
         ("%v = load <vscale x 4 x i32>, ptr %p\n ret void", "scalable"),
     ],
 )
@@ -232,6 +227,25 @@ def test_rejected_memory_forms(body: str, match: str) -> None:
     source, function = _transfer(f"define void @f(ptr %p) {{ {body} }}")
     with pytest.raises(ValueError, match=match):
         _legalize(source, function)
+
+
+def test_volatile_pieces_stay_volatile_and_in_order() -> None:
+    """A volatile vector splits as llc's: each piece volatile, the pieces of
+    the load in one chain of state even where loads may share theirs."""
+    source, function = _transfer("""
+        define void @f(ptr %p, ptr %q) {
+            %v = load volatile <4 x double>, ptr %p
+            store volatile <4 x double> %v, ptr %q
+            ret void
+        }
+    """)
+    assert _legalize(source, function)
+    first, second = _ops(function, ops.I_Load)
+    stores = _ops(function, ops.I_Store)
+    assert len(stores) == 2
+    for op in (first, second, *stores):
+        assert op.props(ops.MemoryAccessProperties).volatile
+    assert _state(second) is first.results[-1] or _state(first) is second.results[-1]
 
 
 def test_packed_lanes_are_accessed_as_an_integer() -> None:

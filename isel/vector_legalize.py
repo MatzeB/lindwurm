@@ -582,15 +582,13 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
     pieces of its vectors; None where it can."""
     name = operation.name
     if name in (ops.I_Load, ops.I_Store):
-        if (
-            operation.props(MemoryAccessProperties).volatile
-            or operation.props(MemoryAccessProperties).ordering is not None
-            or (
-                operation.name is ops.I_Load
-                and operation.props(ops.LoadProperties).elementwise
-            )
+        # A volatile access splits as llc's does: each piece volatile, each
+        # byte accessed once, in order (`_parallel_load()`).
+        if operation.props(MemoryAccessProperties).ordering is not None or (
+            operation.name is ops.I_Load
+            and operation.props(ops.LoadProperties).elementwise
         ):
-            return "Cannot split volatile or atomic vector memory"
+            return "Cannot split atomic vector memory"
         # Packed lanes became integer accesses (`_packed_memory()`).
     elif name in (ops.I_ExtractElement, ops.I_InsertElement):
         if g.int_constant(g.data_inputs(operation)[-1]) is None:
@@ -688,9 +686,18 @@ def _alignment(ctx: Context, operation: Operation, offset: int) -> int:
     return gcd(align, offset)
 
 
+def _parallel_load(ctx: Context, operation: Operation) -> bool:
+    """Whether the pieces of load `operation` take its incoming state each,
+    rather than forming a chain: not for a volatile one."""
+    return ctx.parallel_loads and not (
+        operation.name is ops.I_Load
+        and operation.props(MemoryAccessProperties).volatile
+    )
+
+
 def _load_state(ctx: Context, operation: Operation) -> Value | None:
     previous = ctx.states.get(operation)
-    if previous and not ctx.parallel_loads:
+    if previous and not _parallel_load(ctx, operation):
         return previous[-1]
     return optional_input_state(operation)
 
@@ -2937,7 +2944,7 @@ def _run(ctx: Context, component: list[Operation], arguments: list[Value]) -> bo
         if states:
             assert len(states) == 1
             outputs = ctx.states.get(operation, ())
-            parallel = ctx.parallel_loads and operation.name in (
+            parallel = _parallel_load(ctx, operation) and operation.name in (
                 ops.I_Load,
                 I_Gather,
             )

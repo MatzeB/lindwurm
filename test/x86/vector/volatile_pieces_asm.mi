@@ -1,0 +1,106 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Volatile vectors split into volatile pieces.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @copy32(ptr, ptr)
+declare void @add3(ptr, ptr)
+declare void @copy7(ptr, ptr)
+declare void @copy5x64(ptr, ptr)
+}
+g = import generic
+func @copy32 {
+  ^entry(%0:state, %a:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<32 x i8>>, %1:state = g.load [align=1, volatile=true] %a, %0
+    %2:state = g.store [align=1, volatile=true] %x, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy32:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	16(%rdi), %xmm1
+// 	movups	%xmm0, (%rsi)
+// 	movups	%xmm1, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add3 {
+  ^entry(%0:state, %a:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<3 x i32>>, %1:state = g.load [align=4, volatile=true] %a, %0
+    %y:llvm<<3 x i32>> = g.add %x, %x
+    %2:state = g.store [align=4, volatile=true] %y, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// add3:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movl	8(%rdi), %edi
+// 	movd	%edi, %xmm1
+// 	andps	.Lconst.add3.v128.000000000000000000000000ffffffff(%rip), %xmm1
+// 	pslldq	$8, %xmm1
+// 	andps	.Lconst.add3.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm0
+// 	orps	%xmm1, %xmm0
+// 	paddd	%xmm0, %xmm0
+// 	movsd	%xmm0, (%rsi)
+// 	psrldq	$8, %xmm0
+// 	movd	%xmm0, %eax
+// 	movl	%eax, 8(%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.add3.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// .section	.rodata
+// .Lconst.add3.v128.ffffffff00000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744069414584320
+// ```
+func @copy7 {
+  ^entry(%0:state, %a:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<7 x i8>>, %1:state = g.load [align=1, volatile=true] %a, %0
+    %2:state = g.store [align=1, volatile=true] %x, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy7:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	movzbl	4(%rdi), %eax
+// 	movzbl	5(%rdi), %ecx
+// 	movzbl	6(%rdi), %edi
+// 	movss	%xmm0, (%rsi)
+// 	movb	%al, 4(%rsi)
+// 	movb	%cl, 5(%rsi)
+// 	movb	%dil, 6(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy5x64 {
+  ^entry(%0:state, %a:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<5 x i64>>, %1:state = g.load [align=8, volatile=true] %a, %0
+    %2:state = g.store [align=8, volatile=true] %x, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy5x64:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	16(%rdi), %xmm1
+// 	movsd	32(%rdi), %xmm2
+// 	movups	%xmm0, (%rsi)
+// 	movups	%xmm1, 16(%rsi)
+// 	movsd	%xmm2, 32(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```

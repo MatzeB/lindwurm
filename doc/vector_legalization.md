@@ -304,8 +304,10 @@ Which operations go lane by lane is decided per connected graph
 unroll where the policy says so (`operation_action()`), where one of its
 values has a type that is scalarized, or where it touches a split value and
 has no form for pieces (`_must_unroll()`). An operation without a form for
-lanes, a target intrinsic or a volatile access, must stay whole, and so must
-the vector arguments and results of the function. Everything else is free
+lanes, a target intrinsic or an atomic access, must stay whole, and so must
+the vector arguments and results of the function. A volatile access splits
+as LLVM's does: each piece volatile and each byte accessed once, the pieces
+of a load in one chain of state (`_parallel_load()`). Everything else is free
 to go either way, and goes the cheaper way: as LLVM's DAG combiner turns an
 operation whose operands are built from lanes and whose result is taken
 apart again into scalar operations, an `add` between a division that

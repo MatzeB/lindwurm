@@ -684,7 +684,7 @@ the vector index by its stride in that block, the lanes come from that
 product instead of multiplying each lane again), integer reductions, little-endian vector-to-integer bit
 packing, and lanes at a variable index, through a stack slot. Masked
 memory and gathers are expanded before it. It rejects scalable vectors,
-vector ABI splitting, volatile/atomic splitting, packed-bit memory and
+vector ABI splitting, atomic splitting, packed-bit memory and
 unsupported vector calls. Scalar legalization then
 assigns carriers and legalizes the newly exposed scalar operations; memory
 widths are derived from their MIR types and piece alignment is preserved.
