@@ -487,11 +487,12 @@ def require_vector_features(function: Function | MIFunction, policy: X86Policy) 
 
 
 def narrowing_permute(result: Type, source: Type, features: X86Feature) -> bool:
-    """A shuffle of at most 128 bits from one or two vectors of 256 bits,
-    with AVX-512VL's permute of its lanes across YMM registers (`vpermw`
-    and `vpermt2w` with BW, `vpermb` with VBMI, `vpermt2d` and `vpermt2q`),
-    whose low XMM half is the result: one instruction, where taking the
-    halves apart costs two more."""
+    """A shuffle of at most 128 bits of byte or word lanes from one or two
+    vectors of 256 bits, with AVX-512VL's permute of such lanes across YMM
+    registers (`vpermw` and `vpermt2w` with BW, `vpermb` with VBMI), whose
+    low XMM half is the result: one instruction, where taking the halves
+    apart costs two more. Dword and qword lanes keep their halves, whose
+    shuffles are as cheap and need no YMM register."""
     if not (
         isinstance(result, VectorType)
         and isinstance(source, VectorType)
@@ -503,4 +504,4 @@ def narrowing_permute(result: Type, source: Type, features: X86Feature) -> bool:
     if bits * source.num_elements != 256 or bits * result.num_elements > 128:
         return False
     needed = {8: X86Feature.FeatureVBMI, 16: X86Feature.FeatureBWI}.get(bits)
-    return bits in (8, 16, 32, 64) and (needed is None or needed in features)
+    return needed is not None and needed in features

@@ -188,9 +188,9 @@ words, `<13 x i16>` under every fourth lane read by a shuffle of four, so
 becomes one YMM `vmovdqu16 {z}` and, as the shuffle of at most 128 bits
 from 256 keeps its graph in YMM pieces, one `vpermw` whose low half is
 the result (`narrowing_permute()` in x86/isel/vector.py): with AVX-512VL
-`vpermw`/`vpermt2w` with BW, `vpermb` with VBMI and `vpermt2d`/`vpermt2q`
-cross the halves in one instruction, where taking the halves apart costs
-two more.
+`vpermw`/`vpermt2w` with BW and `vpermb` with VBMI cross the halves in one
+instruction, where taking the halves apart costs two more. Dword and qword
+lanes keep their halves, whose shuffles are as cheap.
 
 Lanes at a variable index go through a stack
 slot (doc/vector_legalization.md, step 4). Vector ABI splitting,
