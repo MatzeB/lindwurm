@@ -1,0 +1,84 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @odd_compare(ptr, ptr, ptr)
+declare i1 @short_any(ptr, ptr)
+}
+g = import generic
+func @odd_compare {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<3 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<3 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %z:llvm<<3 x i1>> = g.icmp [pred=$g.eq] %x, %y
+    %r:llvm<<3 x i16>> = g.sext %z
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// odd_compare:
+// 	.cfi_startproc
+// 	ldp	x3, x4, [x0]
+// 	ldr	x0, [x0, #16]
+// 	ldp	x5, x6, [x1]
+// 	ldr	x1, [x1, #16]
+// 	cmp	x3, x5
+// 	cset	w3, eq
+// 	sbfm	x3, x3, #0, #0
+// 	strh	w3, [x2]
+// 	cmp	x4, x6
+// 	cset	w3, eq
+// 	sbfm	x3, x3, #0, #0
+// 	strh	w3, [x2, #2]
+// 	cmp	x0, x1
+// 	cset	w0, eq
+// 	sbfm	x0, x0, #0, #0
+// 	strh	w0, [x2, #4]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @short_any {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<4 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i8>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %z:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %x, %y
+    %bits:llvm<i4> = g.bitcast %z
+    %4:llvm<i4> = g.iconst [0]
+    %r:llvm<i1> = g.icmp [pred=$g.ne] %bits, %4
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// short_any:
+// 	.cfi_startproc
+// 	ldrb	w2, [x0]
+// 	ldrb	w3, [x0, #1]
+// 	ldrb	w4, [x0, #2]
+// 	ldrb	w0, [x0, #3]
+// 	ldrb	w5, [x1]
+// 	ldrb	w6, [x1, #1]
+// 	ldrb	w7, [x1, #2]
+// 	ldrb	w1, [x1, #3]
+// 	dup	v0.8b, w5
+// 	ins	v0.b[1], w6
+// 	ins	v0.b[2], w7
+// 	ins	v0.b[3], w1
+// 	dup	v1.8b, w2
+// 	ins	v1.b[1], w3
+// 	ins	v1.b[2], w4
+// 	ins	v1.b[3], w0
+// 	cmgt	v0.8b, v0.8b, v1.8b
+// 	movi	v1.8b, #0
+// 	ins	v0.s[1], v1.s[1]
+// 	umaxv	b0, v0.8b
+// 	umov	w0, v0.b[0]
+// 	tst	w0, #0xf
+// 	cset	w0, ne
+// 	ret
+// 	.cfi_endproc
+// ```

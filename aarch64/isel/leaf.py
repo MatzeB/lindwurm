@@ -177,7 +177,7 @@ _AFTER_SPLIT = rewrites_of(*FLOAT_REWRITES)
 def prepare_vectors(function: MIFunction) -> None:
     """Keep store-only literals packed, then split or pad vectors.
 
-    Only native compares with sign-extension readers can remain after
+    Only compares with full-lane sign-extension readers can remain after
     mask lowering. Leave other masks for the normal unsupported-type check
     before breaking their producers into pieces.
     """

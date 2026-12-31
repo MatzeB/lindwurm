@@ -30,7 +30,7 @@ from mir.mifunction import MIFunction
 from ..instruction_lists import VECTOR_ALU
 from .context import Context, _instruction
 from .mask_bits import read_bits
-from .vector_legalize import float_lane, native_integer_vector
+from .vector_legalize import float_lane
 from .vectors import _bits, literal, vector_width
 
 
@@ -38,24 +38,19 @@ class NeonMasks(MaskTarget):
     __slots__ = ()
 
     def compare_width(self, compare: Operation) -> int | None:
+        typ = g.value_type(compare.operands[0].value)
+        if not isinstance(typ, VectorType) or typ.scalable:
+            return None
         if compare.name is I_FCmp:
-            typ = g.value_type(compare.operands[0].value)
-            if isinstance(typ, VectorType) and not typ.scalable:
-                return float_lane(typ) or None
-        if compare.name is I_ICmp:
-            typ = g.value_type(compare.operands[0].value)
-            if isinstance(typ, VectorType) and (
-                native_integer_vector(typ)
-                or (
-                    not typ.scalable
-                    and isinstance(typ.element_type, IntegerType)
-                    and typ.element_type.bits in (8, 16, 32, 64)
-                    and typ.element_type.bits * typ.num_elements > 128
-                    and typ.num_elements in (4, 8, 16)
-                )
-            ):
-                assert isinstance(typ.element_type, IntegerType)
-                return typ.element_type.bits
+            return float_lane(typ) or None
+        # Legalization splits or pads the compare with its mask reader.
+        lane = typ.element_type
+        if (
+            compare.name is I_ICmp
+            and isinstance(lane, IntegerType)
+            and lane.bits in (8, 16, 32, 64)
+        ):
+            return lane.bits
         return None
 
     def read_mask_bits(self, user: Operation, lanes: Value) -> Value:

@@ -1587,8 +1587,11 @@ no register group. The V2 model gives one-register TBL two cycles.
 A shuffle folded after legalization can also need a new pool entry if
 its result no longer fits an immediate.
 
-Use the shared integer mask lowering for native NEON compares. A sign
-extension of a vector comparison reads full-width lanes directly. NEON
+Lower integer masks before splitting or padding the lanes. A sign
+extension of a comparison reads full-width lanes directly. The legalizer
+splits the comparison with this reader and pads short any/all reductions
+with zero for UMAXV or all ones for UMINV. Packed bit readers require
+two, four, eight or sixteen lanes. NEON
 has no MOVMSK. A blend of complementary masks takes BSL, or BIT/BIF
 when an arm dies and the mask has more readers. The tied destination
 keeps the destructive use visible to allocation. Neoverse V2 models both

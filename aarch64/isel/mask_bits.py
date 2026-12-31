@@ -26,8 +26,6 @@ from llvm_ir.types import FunctionType, IntegerType, VectorType
 from mir.mioperation import MIOperationProperties
 from passes.refusal import RefusedInputError
 
-from .vector_legalize import native_integer_vector
-
 
 def _call(
     block: Block, name: str, typ: IntegerType | VectorType, *args: Value
@@ -106,24 +104,19 @@ def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> V
 def read_bits(user: Operation, lanes: Value) -> Value:
     typ = g.value_type(lanes)
     assert isinstance(typ, VectorType)
-    # All bits in a comparison lane agree. Narrow a wide mask to
-    # one register before the usual bit packing or any/all reduction.
-    if (
-        isinstance(typ.element_type, IntegerType)
-        and typ.num_elements in (4, 8, 16)
-        and typ.element_type.bits * typ.num_elements > 128
-    ):
-        typ = VectorType(IntegerType(128 // typ.num_elements), typ.num_elements)
-        lanes = build_value(user.block, I_Trunc, typ, [lanes], CastProperties())
-    if not native_integer_vector(typ) or typ.num_elements < 2:
-        raise RefusedInputError(
-            f"@{function_of(user).name}: unsupported AArch64 mask "
-            f"of {typ.num_elements} lanes"
-        )
-    lane = typ.element_type
-    assert isinstance(lane, IntegerType)
-    block = user.block
     n = typ.num_elements
+    lane = typ.element_type
+    if n not in (2, 4, 8, 16) or not isinstance(lane, IntegerType):
+        raise RefusedInputError(
+            f"@{function_of(user).name}: unsupported AArch64 mask of {n} lanes"
+        )
+    block = user.block
+    # Every bit in a lane agrees. Narrow wide masks to Q. The vector
+    # legalizer pads shorter reductions with the operation's identity.
+    if n * lane.bits > 128:
+        lane = IntegerType(128 // n)
+        typ = VectorType(lane, n)
+        lanes = build_value(block, I_Trunc, typ, [lanes], CastProperties())
     dest = g.value_type(user.results[0])
     assert isinstance(dest, IntegerType)
     if user.name is I_ExtractElement:
