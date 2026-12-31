@@ -1650,8 +1650,11 @@ work. Keep the same NEON feature check as for memory expansion.
 
 A pair of address-space-zero pointers fits in Q. For vector GEPs the
 shared legalizer computes each address, including the sign extension
-of each index and its stride. Other fixed pointer counts use scalar
-lanes as well, including shuffles that repeat a pair into four pointers.
+of each index and its stride. Other even pointer counts split into such
+pairs, as llc takes them as doublewords. Odd counts use scalar lanes,
+since their doublewords split into pairs and a D register that no
+address piece matches, and so do shuffles that repeat a pair into four
+pointers.
 Addresses compare as doublewords (CMEQ, CMHI), any number of them in
 pairs. A select of address
 vectors by a mask becomes one of doublewords between two conversions,
@@ -1819,6 +1822,16 @@ lanes are unused. The low-D variants of widening and narrowing keep
 the same opcodes in assembly. When two S accesses become a pair,
 preserve each register view independently since the other access may
 be a scalar float.
+
+The bytes of a widened piece past its legal vectors are loaded and
+stored in D, S and H registers, the widest that fits and is aligned
+within the piece, then single lanes, as llc's `FindMemType()` takes
+them (`memory_piece()`): `<14 x i8>` is a D, an S and an H access, the
+last doubleword of three a D one. A store of lane 0, of an integer or a
+float of 16, 32 or 64 bits, stores the H, S or D view of its register,
+and a store of the low half of a Q vector its D view, rather than moving
+it out first. A shuffle that only widens a D vector to Q, its upper lanes
+undefined, is the D register.
 
 NEON horizontal sums use ADDV for bytes, halfwords and four words.
 Pairs use ADDP instead. The same distinction applies to integer minima

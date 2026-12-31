@@ -112,8 +112,10 @@ func @store_address_and_null {
 // 	.cfi_startproc
 // 	adrp	x1, :got:a
 // 	ldr	x1, [x1, :got_lo12:a]
-// 	stp	x1, xzr, [x0]
-// 	stp	x1, xzr, [x0, #16]
+// 	dup	v0.2d, x1
+// 	mov	x1, xzr
+// 	ins	v0.d[1], x1
+// 	stp	q0, q0, [x0]
 // 	ret
 // 	.cfi_endproc
 // ```

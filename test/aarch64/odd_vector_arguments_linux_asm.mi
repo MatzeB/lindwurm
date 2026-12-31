@@ -96,8 +96,7 @@ func @widened {
 // widened:
 // 	.cfi_startproc
 // 	dup	v1.2s, v1.s[0]
-// 	umov	w1, v1.s[0]
-// 	str	w1, [x0]
+// 	str	s1, [x0]
 // 	fadd	v0.4s, v0.4s, v0.4s
 // 	ret
 // 	.cfi_endproc
@@ -275,11 +274,13 @@ func @bytes_on_stack {
 // bytes_on_stack:
 // 	.cfi_startproc
 // 	ldr	w0, [sp, #8]
-// 	ldr	x1, [sp, #40]
-// 	strb	w0, [x1]
+// 	dup	v0.8b, w0
 // 	ldr	w0, [sp, #16]
-// 	strb	w0, [x1, #1]
+// 	ins	v0.b[1], w0
 // 	ldr	w0, [sp, #24]
+// 	ins	v0.b[2], w0
+// 	ldr	x1, [sp, #40]
+// 	str	h0, [x1]
 // 	strb	w0, [x1, #2]
 // 	ldrb	w0, [sp, #32]
 // 	strb	w0, [x1, #4]

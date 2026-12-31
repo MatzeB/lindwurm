@@ -23,13 +23,19 @@ func @eight {
 // ```output
 // eight:
 // 	.cfi_startproc
-// 	movz	w2, #4096
-// 	stp	x2, x1, [x0]
-// 	stp	xzr, xzr, [x0, #16]
-// 	stp	xzr, xzr, [x0, #32]
-// 	stp	xzr, xzr, [x0, #48]
+// 	adrp	x2, .Lconst.eight.v128.00000000000000000000000000001000
+// 	ldr	q0, [x2, :lo12:.Lconst.eight.v128.00000000000000000000000000001000]
+// 	ins	v0.d[1], x1
+// 	str	q0, [x0]
+// 	movi	v0.16b, #0
+// 	stp	q0, q0, [x0, #16]
+// 	str	q0, [x0, #48]
 // 	ret
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.eight.v128.00000000000000000000000000001000:
+// 	.quad	4096
+// 	.zero	8
 // ```
 func @scalar {
   ^entry(%0:state):

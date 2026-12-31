@@ -76,6 +76,7 @@ from llvm_ir.types import (
     FunctionType,
     IntegerType,
     PointerType,
+    Type,
     VectorType,
     typ_double,
     typ_float,
@@ -182,6 +183,16 @@ def pointer_pair(typ: VectorType) -> bool:
     return (
         not typ.scalable
         and typ.num_elements == 2
+        and isinstance(typ.element_type, PointerType)
+        and typ.element_type.address_space_id == 0
+    )
+
+
+def _address_lanes(typ: VectorType) -> bool:
+    """Integral addresses in address space zero, an even number of them."""
+    return (
+        not typ.scalable
+        and typ.num_elements % 2 == 0
         and isinstance(typ.element_type, PointerType)
         and typ.element_type.address_space_id == 0
     )
@@ -588,6 +599,11 @@ class NeonPolicy(VectorLegalizationPolicy):
 
     __slots__ = ("short",)
 
+    def memory_piece(self, size: int) -> Type | None:
+        # LDR or STR of a D, S or H register, as llc loads a short vector;
+        # a lane 0 of a float is the register itself.
+        return {8: typ_double, 4: typ_float, 2: IntegerType(16)}.get(size)
+
     def __init__(self, *, short: bool = False) -> None:
         self.short = short
 
@@ -638,6 +654,12 @@ class NeonPolicy(VectorLegalizationPolicy):
                 return TypeAction.LEGAL
             return TypeAction.SPLIT if width % 128 == 0 else TypeAction.WIDEN
         lane = typ.element_type
+        if _address_lanes(typ):
+            # Pairs of addresses, as llc takes them as doublewords. An odd
+            # count stays scalar: doublewords split into a pair and a D
+            # register, which no address piece matches.
+            return TypeAction.SPLIT
+
         if (
             typ.scalable
             or not isinstance(lane, IntegerType)
@@ -654,7 +676,7 @@ class NeonPolicy(VectorLegalizationPolicy):
         if self.type_action(typ, layout) is TypeAction.LEGAL:
             return (typ,)
         lane = typ.element_type
-        bits = float_lane(typ)
+        bits = 64 if _address_lanes(typ) else float_lane(typ)
         if not bits:
             assert isinstance(lane, IntegerType) and lane.bits in (8, 16, 32, 64)
             bits = lane.bits

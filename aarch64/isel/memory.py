@@ -21,9 +21,11 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     FenceProperties,
     I_Alloca,
+    I_ExtractElement,
     I_Global,
     I_Load,
     I_SExt,
+    I_ShuffleVector,
     I_Store,
     I_ZExt,
     LLVMSourceProperties,
@@ -32,7 +34,7 @@ from isel.generic_ops import (
 )
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.instructions import AtomicOrdering
-from llvm_ir.types import ArrayType, StructType, Type
+from llvm_ir.types import ArrayType, StructType, Type, VectorType
 from llvm_transform.stack_protector import DEFAULT_BUFFER_SIZE
 from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from mir.mifunction import (
@@ -201,6 +203,39 @@ def _alloca(ctx: Context, op: Operation) -> Value:
     address = new_mi_operation(STACK_ADDRESS, ctx.entry, props)
     add_mi_operand(address, type_state, frame_setup(ctx.function))
     return address.add_result(RegisterClassResult(r.CLS_GPR64))
+
+
+def _low_half_of(data: Value) -> Value | None:
+    """The Q-register vector whose low half D vector `data` is shuffled
+    from; None otherwise."""
+    if not g.matches(data, I_ShuffleVector):
+        return None
+    vector = g.input_value(data, 0)
+    mask = g.vector_mask(data)
+    if (
+        mask is None
+        or vector_width(vector) != 128
+        or any(k is not None and k != i for i, k in enumerate(mask))
+    ):
+        return None
+    return vector
+
+
+def _low_lane_of(data: Value, bits: int) -> Value | None:
+    """The vector of 64 or 128 bits whose lane 0 `data` is, its lanes `bits`
+    wide (16, 32 or 64); None otherwise."""
+    if bits not in (16, 32, 64) or not g.matches(data, I_ExtractElement):
+        return None
+    vector = g.input_value(data, 0)
+    if g.int_constant(g.input_value(data, 1)) != 0 or vector_width(vector) not in (
+        64,
+        128,
+    ):
+        return None
+    typ = g.value_type(vector)
+    if not isinstance(typ, VectorType) or data_bits(data) != bits:
+        return None
+    return vector
 
 
 def _ordered_transfer(
@@ -553,7 +588,22 @@ def _transfer(
             signed = use.owner.name is I_SExt
     # A store of +0.0 writes WZR or XZR, as llc's.
     zero = not load and g.float_constant_bits(data) == 0
-    if (vector and vector <= 64) or (is_float_value(data) and not zero):
+    lane = (
+        None
+        if load
+        else _low_half_of(data)
+        if vector == 64
+        else None
+        if vector
+        else _low_lane_of(data, bits)
+    )
+    if lane is not None:
+        data = lane
+    if (
+        (vector and vector <= 64)
+        or lane is not None
+        or (is_float_value(data) and not zero)
+    ):
         forms = (FLOAT_LOADS if load else FLOAT_STORES)[bits]
     elif signed:
         forms = SIGNED_LOADS[bits, _width(dest)]
@@ -599,6 +649,18 @@ def _transfer(
         # An indexed address can use the original W index even when
         # its extension was folded into this load.
         ctx.value_map[data] = ctx.value_map[dest]
+    if lane is not None and vector_width(lane) != bits:
+        # The lane is the low H, S or D view of its register, as llc
+        # stores it.
+        read = RegisterClassOperand(
+            r.CLS_FPR64 if vector_width(lane) == 64 else r.CLS_FPR128
+        )
+        read.subregister_index = {
+            16: r.AArch64SubReg.hsub,
+            32: r.AArch64SubReg.ssub,
+            64: r.AArch64SubReg.dsub,
+        }[bits]
+        operand_constraints(selected)[0] = read
     if vector in (16, 32):
         # Keep D as the allocation unit for the whole cast chain. The
         # actual load or store addresses only its low H or S lane.

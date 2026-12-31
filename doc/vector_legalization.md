@@ -737,8 +737,10 @@ code shows in the existing captures and is checked there.
    more lanes than the type, the last one padded to the next legal width,
    and everything that works on pieces works on padded ones. What reads
    or writes bytes keeps to the type's own: a load or store of a padded
-   piece goes in the widest legal vectors that fit and single lanes for
-   the rest (`_load_part()`, `_store_part()`, LLVM's
+   piece goes in the widest legal vectors that fit, then in scalars of 8,
+   4 or 2 bytes where the policy names a type for them
+   (`memory_piece()`, as LLVM's `FindMemType()`; none on x86), and single
+   lanes for the rest (`_load_part()`, `_store_part()`, LLVM's
    `GenWidenVectorLoads()`/`GenWidenVectorStores()`), except into a stack
    slot large enough for the whole piece. A reduction fills the padding
    with its identity (`_identity()`, as `WidenVecOp_VECREDUCE`), a shuffle

@@ -59,16 +59,14 @@ func @odd {
 // ```output
 // odd:
 // 	.cfi_startproc
-// 	ldr	w2, [x0, #8]
 // 	ldr	d0, [x0]
-// 	dup	v0.2d, v0.d[0]
-// 	ins	v0.s[2], w2
+// 	ldr	s1, [x0, #8]
+// 	ins	v0.s[2], v1.s[0]
 // 	movi	v1.4s, #73
 // 	add	v0.4s, v0.4s, v1.4s
-// 	mov	d1, v0.d[0]
-// 	str	d1, [x1]
-// 	umov	w0, v0.s[2]
-// 	str	w0, [x1, #8]
+// 	str	d0, [x1]
+// 	mov	s0, v0.s[2]
+// 	str	s0, [x1, #8]
 // 	ret
 // 	.cfi_endproc
 // ```

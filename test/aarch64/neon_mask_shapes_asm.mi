@@ -56,22 +56,8 @@ func @short_any {
 // ```output
 // short_any:
 // 	.cfi_startproc
-// 	ldrb	w2, [x1, #1]
-// 	ldrb	w3, [x1]
-// 	dup	v0.8b, w3
-// 	ins	v0.b[1], w2
-// 	ldrb	w2, [x1, #2]
-// 	ins	v0.b[2], w2
-// 	ldrb	w1, [x1, #3]
-// 	ins	v0.b[3], w1
-// 	ldrb	w1, [x0, #1]
-// 	ldrb	w2, [x0]
-// 	dup	v1.8b, w2
-// 	ins	v1.b[1], w1
-// 	ldrb	w1, [x0, #2]
-// 	ins	v1.b[2], w1
-// 	ldrb	w0, [x0, #3]
-// 	ins	v1.b[3], w0
+// 	ldr	s0, [x1]
+// 	ldr	s1, [x0]
 // 	cmgt	v0.8b, v0.8b, v1.8b
 // 	movi	v1.8b, #0
 // 	ins	v0.s[1], v1.s[1]

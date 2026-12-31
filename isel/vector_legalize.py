@@ -338,6 +338,13 @@ class VectorLegalizationPolicy:
         (`_transpose()`)."""
         return typ.num_elements
 
+    def memory_piece(self, size: int) -> Type | None:
+        """The scalar type of `size` bytes (8, 4 or 2) as which lanes of a
+        widened piece that no legal vector covers are loaded and stored,
+        put into their place in the piece through a bitcast, as LLVM's
+        `FindMemType()` chooses; None to take them lane by lane."""
+        return None
+
     def target_intrinsic(self, name: str) -> bool:
         """Whether `name` is one of the target's own intrinsics, which
         selection takes as they are: never unrolled, and only on legal
@@ -1041,11 +1048,21 @@ def _shuffle_of(
     )
 
 
-def _sub_parts(ctx: Context, element: Type, lanes: int) -> list[int]:
-    """The lane counts `lanes` lanes of a widened piece are loaded or stored
-    in, so as to touch no byte past them: the widest legal vectors that
-    fit, single lanes for the rest."""
-    counts = []
+def _sub_parts(
+    ctx: Context, element: Type, lanes: int, part_type: VectorType
+) -> list[tuple[int, Type | None]]:
+    """The lane counts `lanes` lanes of a widened piece of type `part_type`
+    are loaded or stored in, so as to touch no byte past them: the widest
+    legal vectors that fit, then, where the policy says so, the widest
+    integers of 8, 4 or 2 bytes (with the integer type), single lanes for
+    the rest."""
+    counts: list[tuple[int, Type | None]] = []
+    size = ctx.layout.store_size(element)
+    bits = ctx.layout.size_in_bits(part_type)
+    whole_bytes = (
+        isinstance(element, IntegerType) or is_floating_point_type(element)
+    ) and 8 * size == ctx.layout.size_in_bits(element)
+    first = 0
     while lanes:
         count = 1 << (lanes.bit_length() - 1)
         while (
@@ -1054,9 +1071,29 @@ def _sub_parts(ctx: Context, element: Type, lanes: int) -> list[int]:
             is not TypeAction.LEGAL
         ):
             count //= 2
-        counts.append(count)
+        carrier = None
+        if count == 1 and whole_bytes:
+            for width in (8, 4, 2):
+                chunk = width // size if width % size == 0 else 0
+                if (
+                    (chunk > 1 or (chunk == 1 and isinstance(element, IntegerType)))
+                    and chunk <= lanes
+                    and (first * size) % width == 0
+                    and bits % (8 * width) == 0
+                    and (scalar := ctx.policy.memory_piece(width)) is not None
+                ):
+                    count, carrier = chunk, scalar
+                    break
+        counts.append((count, carrier))
+        first += count
         lanes -= count
     return counts
+
+
+def _carrier_vector(ctx: Context, part_type: VectorType, carrier: Type) -> VectorType:
+    """`part_type` as a vector of `carrier` lanes."""
+    lanes = ctx.layout.size_in_bits(part_type) // ctx.layout.size_in_bits(carrier)
+    return VectorType(carrier, lanes)
 
 
 def _load_part(
@@ -1098,8 +1135,8 @@ def _load_part(
     width = part_type.num_elements
     result: Value | None = None
     first = 0
-    for count in _sub_parts(ctx, element, lanes):
-        typ = element if count == 1 else VectorType(element, count)
+    for count, carrier in _sub_parts(ctx, element, lanes, part_type):
+        typ = carrier or (element if count == 1 else VectorType(element, count))
         at = offset + first * size
         address = _address(ctx, anchor, base, at)
         piece_state = _load_state(ctx, anchor) if state is None else state
@@ -1116,7 +1153,30 @@ def _load_part(
                 properties,
             )
             _record_split_state(ctx, anchor, outgoing)
-        if count == 1:
+        if carrier is not None:
+            carriers = _carrier_vector(ctx, part_type, carrier)
+            whole = (
+                _constant(anchor, PoisonValue(carriers))
+                if result is None
+                else build_value(
+                    anchor.block, ops.I_BitCast, carriers, [result], CastProperties()
+                )
+            )
+            whole = build_value(
+                anchor.block,
+                ops.I_InsertElement,
+                carriers,
+                [
+                    whole,
+                    loaded,
+                    _integer(anchor, first * size // ctx.layout.store_size(carrier)),
+                ],
+                MIOperationProperties(),
+            )
+            result = build_value(
+                anchor.block, ops.I_BitCast, part_type, [whole], CastProperties()
+            )
+        elif count == 1:
             if result is None:
                 result = _constant(anchor, PoisonValue(part_type))
             result = build_value(
@@ -1176,8 +1236,26 @@ def _store_part(
     else:
         element = part_type.element_type
         first = 0
-        for count in _sub_parts(ctx, element, lanes):
-            if count == 1:
+        size = ctx.layout.store_size(element)
+        for count, carrier in _sub_parts(ctx, element, lanes, part_type):
+            if carrier is not None:
+                carriers = _carrier_vector(ctx, part_type, carrier)
+                whole = build_value(
+                    anchor.block, ops.I_BitCast, carriers, [part], CastProperties()
+                )
+                value = build_value(
+                    anchor.block,
+                    ops.I_ExtractElement,
+                    carrier,
+                    [
+                        whole,
+                        _integer(
+                            anchor, first * size // ctx.layout.store_size(carrier)
+                        ),
+                    ],
+                    MIOperationProperties(),
+                )
+            elif count == 1:
                 value = build_value(
                     anchor.block,
                     ops.I_ExtractElement,
@@ -1190,7 +1268,7 @@ def _store_part(
                 value = _shuffle_of(
                     anchor, part, poison, list(range(first, first + count))
                 )
-            accesses.append((value, first * ctx.layout.store_size(element)))
+            accesses.append((value, first * size))
             first += count
     for value, at in accesses:
         (state,) = build_values(

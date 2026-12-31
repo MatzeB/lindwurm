@@ -164,6 +164,9 @@ def _permutation(
                 g.input_value(rhs, 0),
             )
         half = 64 // bits
+        if all(k == i < half for i, k in defined):
+            # The D register is the low half of a Q one.
+            return low_lane(ctx, lhs, 128, 64, extract=False)
         if all(k == i % half for i, k in defined):
             return _instruction(ctx, LANE_FORMS["dup", 128, 64, 64], lhs, idx=0)
         defined = [(i, k if k < half else k + half) for i, k in defined]

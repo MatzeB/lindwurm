@@ -1,0 +1,250 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Vectors loaded and stored as whole registers and their S, H and D views,
+// and vectors of addresses in pairs of doublewords.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @xor_short(ptr, ptr, ptr)
+declare void @add_fourteen(ptr, ptr)
+declare void @add_three(ptr, ptr)
+declare void @store_low_lane(<4 x i32>, ptr)
+declare void @store_low_half(<8 x i16>, ptr)
+declare void @store_last_of_three(ptr, ptr)
+declare void @address_minimum(ptr, ptr, ptr)
+declare void @address_three(ptr, ptr, ptr)
+declare i64 @mask_tail_reduction(ptr, ptr)
+declare i1 @llvm.vector.reduce.and.v4i1(<4 x i1>)
+}
+g = import generic
+func @xor_short {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<4 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i8>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<4 x i8>> = g.xor %x, %y
+    %4:state = g.store [align=1] %r, %d, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// xor_short:
+// 	.cfi_startproc
+// 	ldr	s0, [x0]
+// 	ldr	s1, [x1]
+// 	eor	v0.8b, v0.8b, v1.8b
+// 	str	s0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_fourteen {
+  ^entry(%0:state, %a:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<14 x i8>>, %1:state = g.load [align=1] %a, %0
+    %r:llvm<<14 x i8>> = g.add %x, %x
+    %2:state = g.store [align=1] %r, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// add_fourteen:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	s1, [x0, #8]
+// 	ins	v0.s[2], v1.s[0]
+// 	ldrh	w0, [x0, #12]
+// 	ins	v0.h[6], w0
+// 	add	v0.16b, v0.16b, v0.16b
+// 	str	d0, [x1]
+// 	mov	s1, v0.s[2]
+// 	str	s1, [x1, #8]
+// 	umov	w0, v0.h[6]
+// 	strh	w0, [x1, #12]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_three {
+  ^entry(%0:state, %a:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<3 x i64>>, %1:state = g.load [align=1] %a, %0
+    %r:llvm<<3 x i64>> = g.add %x, %x
+    %2:state = g.store [align=1] %r, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// add_three:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	add	v0.2d, v0.2d, v0.2d
+// 	ldr	d1, [x0, #16]
+// 	str	q0, [x1]
+// 	add	d1, d1, d1
+// 	str	d1, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_low_lane {
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %d:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %e:llvm<i32> = g.extract_element %x, %1
+    %2:state = g.store [align=4] %e, %d, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_low_lane:
+// 	.cfi_startproc
+// 	str	s0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_low_half {
+  ^entry(%0:state, %x:llvm<<8 x i16>>, %d:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %e:llvm<i16> = g.extract_element %x, %1
+    %2:state = g.store [align=2] %e, %d, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_low_half:
+// 	.cfi_startproc
+// 	str	h0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_last_of_three {
+  ^entry(%0:state, %a:llvm<ptr>, %d:llvm<ptr>):
+    %x:llvm<<3 x i64>>, %1:state = g.load [align=1] %a, %0
+    %r:llvm<<3 x i64>> = g.add %x, %x
+    %2:llvm<i64> = g.iconst [2]
+    %e:llvm<i64> = g.extract_element %r, %2
+    %3:state = g.store [align=8] %e, %d, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// store_last_of_three:
+// 	.cfi_startproc
+// 	ldr	d0, [x0, #16]
+// 	add	d0, d0, d0
+// 	str	d0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @address_minimum {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %d:llvm<ptr>):
+    %i:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
+    %j:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %p:llvm<<4 x ptr>> = g.inttoptr %i
+    %q:llvm<<4 x ptr>> = g.inttoptr %j
+    %m:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %p, %q
+    %s:llvm<<4 x ptr>> = g.select %m, %p, %q
+    %r:llvm<<4 x i64>> = g.ptrtoint %s
+    %4:state = g.store [align=1] %r, %d, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// address_minimum:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x1]
+// 	cmhi	v4.2d, v2.2d, v0.2d
+// 	bsl	v4.16b, v0.16b, v2.16b
+// 	cmhi	v0.2d, v3.2d, v1.2d
+// 	bsl	v0.16b, v1.16b, v3.16b
+// 	stp	q4, q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @address_three {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %d:llvm<ptr>):
+    %i:llvm<<3 x i64>>, %1:state = g.load [align=1] %a, %0
+    %j:llvm<<3 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %p:llvm<<3 x ptr>> = g.inttoptr %i
+    %4:llvm<<3 x ptr>> = g.constant [constant="<3 x ptr> <ptr null, ptr inttoptr (i64 7 to ptr), ptr null>"]
+    %m:llvm<<3 x i1>> = g.icmp [pred=$g.eq] %p, %4
+    %q:llvm<<3 x ptr>> = g.inttoptr %j
+    %s:llvm<<3 x ptr>> = g.select %m, %p, %q
+    %r:llvm<<3 x i64>> = g.ptrtoint %s
+    %5:state = g.store [align=1] %r, %d, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// address_three:
+// 	.cfi_startproc
+// 	ldp	x3, x4, [x0]
+// 	cmp	x3, #0
+// 	cset	w5, eq
+// 	sbfm	x5, x5, #0, #0
+// 	and	x3, x5, x3
+// 	ldp	x6, x7, [x1]
+// 	bic	x6, x6, x5
+// 	orr	x3, x3, x6
+// 	ldr	x0, [x0, #16]
+// 	ldr	x1, [x1, #16]
+// 	str	x3, [x2]
+// 	movz	w3, #7
+// 	cmp	x4, x3
+// 	cset	w3, eq
+// 	sbfm	x3, x3, #0, #0
+// 	and	x4, x3, x4
+// 	bic	x7, x7, x3
+// 	orr	x4, x4, x7
+// 	cmp	x0, #0
+// 	cset	w3, eq
+// 	sbfm	x3, x3, #0, #0
+// 	and	x0, x3, x0
+// 	bic	x1, x1, x3
+// 	orr	x0, x0, x1
+// 	stp	x4, x0, [x2, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mask_tail_reduction {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %m0:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %x, %y
+    %5:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 false>"]
+    %m:llvm<<4 x i1>> = g.or %m0, %5
+    %r0:llvm<i1>, %6:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %m, %4
+    %r:llvm<i64> = g.zext %r0
+    g.return
+    > ^exit %3, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// mask_tail_reduction:
+// 	.cfi_startproc
+// 	ldr	q0, [x0, #16]
+// 	ldr	q1, [x1, #16]
+// 	cmgt	v1.2d, v1.2d, v0.2d
+// 	adrp	x0, .Lconst.mask_tail_reduction.v128.0000000000000000ffffffffffffffff
+// 	ldr	q0, [x0, :lo12:.Lconst.mask_tail_reduction.v128.0000000000000000ffffffffffffffff]
+// 	orr	v1.16b, v1.16b, v0.16b
+// 	xtn	v0.2s, v1.2d
+// 	movi	v1.8b, #255
+// 	zip1	v1.2d, v1.2d, v0.2d
+// 	uminv	s0, v1.4s
+// 	umov	w0, v0.s[0]
+// 	and	x0, x0, #0x1
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_tail_reduction.v128.0000000000000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.zero	8
+// ```

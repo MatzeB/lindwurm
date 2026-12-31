@@ -149,7 +149,6 @@ func @mvector_reduce_fmin3f32 {
 // mvector_reduce_fmin3f32:
 // 	.cfi_startproc
 // 	ldr	d0, [x0]
-// 	dup	v0.2d, v0.d[0]
 // 	ldr	s1, [x0, #8]
 // 	fmov	s2, s1
 // 	ins	v0.s[2], v2.s[0]
