@@ -32,8 +32,9 @@ def test_every_8_bit_divisor_and_dividend() -> None:
         for saturate in (False, True):
             for x in range(256):
                 assert evaluate_unsigned(x, plan, 8, saturate=saturate) == x // d
+    # Powers of two and the most negative divisor too, for vector lanes.
     for d in range(-128, 128):
-        if abs(d) < 2 or is_power_of_two(abs(d)):
+        if abs(d) < 2:
             continue
         plan = signed_division(d, 8)
         for x in range(-128, 128):
@@ -49,8 +50,8 @@ def test_16_bit_divisors_against_every_dividend() -> None:
         plan = unsigned_division(d, 16)
         for x in range(1 << 16):
             assert evaluate_unsigned(x, plan, 16, saturate=True) == x // d
-    for d in [*range(-60, 60), -(1 << 15), (1 << 15) - 1]:
-        if abs(d) < 2 or is_power_of_two(abs(d)):
+    for d in [*range(-60, 60), -(1 << 15), (1 << 15) - 1, 1 << 14, -(1 << 14)]:
+        if abs(d) < 2:
             continue
         plan = signed_division(d, 16)
         for x in range(-(1 << 15), 1 << 15):

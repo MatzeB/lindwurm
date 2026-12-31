@@ -94,10 +94,12 @@ from .vector_legalize import (
     NEON,
     VECTOR_BINARY,
     VECTOR_TRANSFERS,
+    constant_division,
     divide_by_constant,
     float_lane,
     lane_conversion,
     must_unroll,
+    native_integer_vector,
     short_bits,
     stage_cast,
     variable_lane,
@@ -200,7 +202,13 @@ def prepare_vectors(
     split = False
     for block in function:
         for op in list(block):
+            # What a division of a wide vector builds needs splitting.
+            wide = False
+            if constant_division(op):
+                typ = g.value_type(op.results[0])
+                wide = not (isinstance(typ, VectorType) and native_integer_vector(typ))
             if divide_by_constant(op):
+                split |= wide
                 continue
             if variable_lane(op):
                 split = True

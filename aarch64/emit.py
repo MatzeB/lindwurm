@@ -488,7 +488,18 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             )
         if size != bits:
             regs = [f"v{reg[1:]}.{size // bits}{suffix}" for reg in regs]
-        if mnemonic in ("bsl", "bif", "bit", "fmla", "fmls", "sri", "ssra", "usra"):
+        if mnemonic in (
+            "bsl",
+            "bif",
+            "bit",
+            "fmla",
+            "fmls",
+            "mla",
+            "mls",
+            "sri",
+            "ssra",
+            "usra",
+        ):
             # The first input is tied to the destructive destination.
             del regs[1]
         if mnemonic == "orr" and regs[1] == regs[2]:

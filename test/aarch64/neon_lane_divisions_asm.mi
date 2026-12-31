@@ -1,0 +1,388 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Divisions of lanes by different constants, and by 1, -1 or the most
+// negative number in every lane.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i32> @sdiv_lanes(<4 x i32>)
+declare <4 x i32> @udiv_lanes(<4 x i32>)
+declare <8 x i16> @srem_lanes(<8 x i16>)
+declare <16 x i8> @urem_lanes(<16 x i8>)
+declare <16 x i8> @sdiv_smallest_lane(<16 x i8>)
+declare <32 x i8> @srem_smallest(<32 x i8>)
+declare <16 x i16> @sdiv_smallest(<16 x i16>)
+declare <8 x i16> @sdiv_minus_one(<8 x i16>)
+declare <4 x i8> @udiv_short_lanes(<4 x i8>)
+declare <4 x i32> @udiv_powers(<4 x i32>)
+declare <4 x i32> @urem_powers(<4 x i32>)
+}
+g = import generic
+func @sdiv_lanes {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 -3, i32 8, i32 1>"]
+    %q:llvm<<4 x i32>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// sdiv_lanes:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.sdiv_lanes.v128.00000000800000015555555592492493
+// 	ldr	q1, [x0, :lo12:.Lconst.sdiv_lanes.v128.00000000800000015555555592492493]
+// 	smull	v2.2d, v0.2s, v1.2s
+// 	smull2	v1.2d, v0.4s, v1.4s
+// 	uzp2	v2.4s, v2.4s, v1.4s
+// 	adrp	x0, .Lconst.sdiv_lanes.v128.0000000100000001ffffffff00000001
+// 	ldr	q1, [x0, :lo12:.Lconst.sdiv_lanes.v128.0000000100000001ffffffff00000001]
+// 	mla	v2.4s, v0.4s, v1.4s
+// 	adrp	x0, .Lconst.sdiv_lanes.v128.00000000fffffffefffffffffffffffe
+// 	ldr	q0, [x0, :lo12:.Lconst.sdiv_lanes.v128.00000000fffffffefffffffffffffffe]
+// 	sshl	v2.4s, v2.4s, v0.4s
+// 	ushr	v0.4s, v2.4s, #31
+// 	adrp	x0, .Lconst.sdiv_lanes.v128.00000000ffffffffffffffffffffffff
+// 	ldr	q1, [x0, :lo12:.Lconst.sdiv_lanes.v128.00000000ffffffffffffffffffffffff]
+// 	and	v0.16b, v0.16b, v1.16b
+// 	add	v0.4s, v2.4s, v0.4s
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sdiv_lanes.v128.00000000800000015555555592492493:
+// 	.quad	6148914692259128467
+// 	.quad	2147483649
+// .section	.rodata
+// .Lconst.sdiv_lanes.v128.0000000100000001ffffffff00000001:
+// 	.quad	18446744069414584321
+// 	.quad	4294967297
+// .section	.rodata
+// .Lconst.sdiv_lanes.v128.00000000fffffffefffffffffffffffe:
+// 	.quad	18446744073709551614
+// 	.quad	4294967294
+// .section	.rodata
+// .Lconst.sdiv_lanes.v128.00000000ffffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	4294967295
+// ```
+func @udiv_lanes {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 14, i32 8, i32 1>"]
+    %q:llvm<<4 x i32>> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// udiv_lanes:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.udiv_lanes.v128.0000000000000000ffffffff00000000
+// 	ldr	q1, [x0, :lo12:.Lconst.udiv_lanes.v128.0000000000000000ffffffff00000000]
+// 	ushl	v1.4s, v0.4s, v1.4s
+// 	adrp	x0, .Lconst.udiv_lanes.v128.00000000000000000000000000000001
+// 	ldr	q2, [x0, :lo12:.Lconst.udiv_lanes.v128.00000000000000000000000000000001]
+// 	uqadd	v1.4s, v1.4s, v2.4s
+// 	adrp	x0, .Lconst.udiv_lanes.v128.00000000200000009249249349249249
+// 	ldr	q2, [x0, :lo12:.Lconst.udiv_lanes.v128.00000000200000009249249349249249]
+// 	umull	v3.2d, v1.2s, v2.2s
+// 	umull2	v1.2d, v1.4s, v2.4s
+// 	uzp2	v3.4s, v3.4s, v1.4s
+// 	adrp	x0, .Lconst.udiv_lanes.v128.0000000000000000fffffffeffffffff
+// 	ldr	q1, [x0, :lo12:.Lconst.udiv_lanes.v128.0000000000000000fffffffeffffffff]
+// 	ushl	v3.4s, v3.4s, v1.4s
+// 	ins	v3.s[3], v0.s[3]
+// 	mov	v0.16b, v3.16b
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.udiv_lanes.v128.0000000000000000ffffffff00000000:
+// 	.quad	18446744069414584320
+// 	.zero	8
+// .section	.rodata
+// .Lconst.udiv_lanes.v128.00000000000000000000000000000001:
+// 	.quad	1
+// 	.zero	8
+// .section	.rodata
+// .Lconst.udiv_lanes.v128.00000000200000009249249349249249:
+// 	.quad	10540996617843282505
+// 	.quad	536870912
+// .section	.rodata
+// .Lconst.udiv_lanes.v128.0000000000000000fffffffeffffffff:
+// 	.quad	18446744069414584319
+// 	.zero	8
+// ```
+func @srem_lanes {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 3, i16 -1, i16 5, i16 7, i16 -100, i16 2, i16 6, i16 1000>"]
+    %q:llvm<<8 x i16>>, %2:state = g.srem %x, %1, %0
+    g.return
+    > ^exit %2, %q
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+// ```output
+// srem_lanes:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.srem_lanes.v128.83132aab8001eb854925666700005556
+// 	ldr	q1, [x0, :lo12:.Lconst.srem_lanes.v128.83132aab8001eb854925666700005556]
+// 	smull	v2.4s, v0.4h, v1.4h
+// 	smull2	v1.4s, v0.8h, v1.8h
+// 	uzp2	v2.8h, v2.8h, v1.8h
+// 	adrp	x0, .Lconst.srem_lanes.v128.000100000001000000000000ffff0000
+// 	ldr	q1, [x0, :lo12:.Lconst.srem_lanes.v128.000100000001000000000000ffff0000]
+// 	mla	v2.8h, v0.8h, v1.8h
+// 	adrp	x0, .Lconst.srem_lanes.v128.fff700000000fffdffffffff00000000
+// 	ldr	q1, [x0, :lo12:.Lconst.srem_lanes.v128.fff700000000fffdffffffff00000000]
+// 	sshl	v2.8h, v2.8h, v1.8h
+// 	ushr	v1.8h, v2.8h, #15
+// 	adrp	x0, .Lconst.srem_lanes.v128.ffffffffffffffffffffffff0000ffff
+// 	ldr	q3, [x0, :lo12:.Lconst.srem_lanes.v128.ffffffffffffffffffffffff0000ffff]
+// 	and	v1.16b, v1.16b, v3.16b
+// 	add	v2.8h, v2.8h, v1.8h
+// 	adrp	x0, .Lconst.srem_lanes.v128.03e800060002ff9c00070005ffff0003
+// 	ldr	q1, [x0, :lo12:.Lconst.srem_lanes.v128.03e800060002ff9c00070005ffff0003]
+// 	mls	v0.8h, v2.8h, v1.8h
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.srem_lanes.v128.03e800060002ff9c00070005ffff0003:
+// 	.quad	1970350606712835
+// 	.quad	281475002480656284
+// .section	.rodata
+// .Lconst.srem_lanes.v128.83132aab8001eb854925666700005556:
+// 	.quad	5270731531474720086
+// 	.quad	9444939759601445765
+// .section	.rodata
+// .Lconst.srem_lanes.v128.000100000001000000000000ffff0000:
+// 	.quad	4294901760
+// 	.quad	281474976776192
+// .section	.rodata
+// .Lconst.srem_lanes.v128.fff700000000fffdffffffff00000000:
+// 	.quad	18446744069414584320
+// 	.quad	18444210798919221245
+// .section	.rodata
+// .Lconst.srem_lanes.v128.ffffffffffffffffffffffff0000ffff:
+// 	.quad	18446744069414649855
+// 	.quad	18446744073709551615
+// ```
+func @urem_lanes {
+  ^entry(%0:state, %x:llvm<<16 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 3, i8 1, i8 5, i8 7, i8 100, i8 2, i8 6, i8 -1, i8 3, i8 1, i8 5, i8 7, i8 100, i8 2, i8 6, i8 -128>"]
+    %q:llvm<<16 x i8>> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<16 x i8>>):
+}
+// ```output
+// urem_lanes:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.urem_lanes.v128.00000000010000000000000001000000
+// 	ldr	q1, [x0, :lo12:.Lconst.urem_lanes.v128.00000000010000000000000001000000]
+// 	uqadd	v1.16b, v0.16b, v1.16b
+// 	adrp	x0, .Lconst.urem_lanes.v128.02ab802949cd00ab81ab802949cd00ab
+// 	ldr	q2, [x0, :lo12:.Lconst.urem_lanes.v128.02ab802949cd00ab81ab802949cd00ab]
+// 	umull	v3.8h, v1.8b, v2.8b
+// 	umull2	v1.8h, v1.16b, v2.16b
+// 	uzp2	v3.16b, v3.16b, v1.16b
+// 	adrp	x0, .Lconst.urem_lanes.v128.00fe00fcfffe00fff9fe00fcfffe00ff
+// 	ldr	q1, [x0, :lo12:.Lconst.urem_lanes.v128.00fe00fcfffe00fff9fe00fcfffe00ff]
+// 	ushl	v3.16b, v3.16b, v1.16b
+// 	ins	v3.b[1], v0.b[1]
+// 	ins	v3.b[9], v0.b[9]
+// 	adrp	x0, .Lconst.urem_lanes.v128.8006026407050103ff06026407050103
+// 	ldr	q1, [x0, :lo12:.Lconst.urem_lanes.v128.8006026407050103ff06026407050103]
+// 	mls	v0.16b, v3.16b, v1.16b
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.urem_lanes.v128.8006026407050103ff06026407050103:
+// 	.quad	18376377958169641219
+// 	.quad	9225063515352793347
+// .section	.rodata
+// .Lconst.urem_lanes.v128.00000000010000000000000001000000:
+// 	.quad	16777216
+// 	.quad	16777216
+// .section	.rodata
+// .Lconst.urem_lanes.v128.02ab802949cd00ab81ab802949cd00ab:
+// 	.quad	9343702766730412203
+// 	.quad	192388323913564331
+// .section	.rodata
+// .Lconst.urem_lanes.v128.00fe00fcfffe00fff9fe00fcfffe00ff:
+// 	.quad	18013836646155157759
+// 	.quad	71495730711101695
+// ```
+func @sdiv_smallest_lane {
+  ^entry(%0:state, %x:llvm<<16 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 3, i8 -128, i8 5, i8 7, i8 3, i8 -128, i8 5, i8 7, i8 3, i8 -128, i8 5, i8 7, i8 3, i8 -128, i8 5, i8 7>"]
+    %q:llvm<<16 x i8>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<16 x i8>>):
+}
+// ```output
+// sdiv_smallest_lane:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.sdiv_smallest_lane.v128.93677f5693677f5693677f5693677f56
+// 	ldr	q1, [x0, :lo12:.Lconst.sdiv_smallest_lane.v128.93677f5693677f5693677f5693677f56]
+// 	smull	v2.8h, v0.8b, v1.8b
+// 	smull2	v1.8h, v0.16b, v1.16b
+// 	uzp2	v2.16b, v2.16b, v1.16b
+// 	adrp	x0, .Lconst.sdiv_smallest_lane.v128.0100ff000100ff000100ff000100ff00
+// 	ldr	q1, [x0, :lo12:.Lconst.sdiv_smallest_lane.v128.0100ff000100ff000100ff000100ff00]
+// 	mla	v2.16b, v0.16b, v1.16b
+// 	adrp	x0, .Lconst.sdiv_smallest_lane.v128.fefffa00fefffa00fefffa00fefffa00
+// 	ldr	q0, [x0, :lo12:.Lconst.sdiv_smallest_lane.v128.fefffa00fefffa00fefffa00fefffa00]
+// 	sshl	v0.16b, v2.16b, v0.16b
+// 	usra	v0.16b, v0.16b, #7
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sdiv_smallest_lane.v128.93677f5693677f5693677f5693677f56:
+// 	.quad	10621598255993552726
+// 	.quad	10621598255993552726
+// .section	.rodata
+// .Lconst.sdiv_smallest_lane.v128.0100ff000100ff000100ff000100ff00:
+// 	.quad	72337969519853312
+// 	.quad	72337969519853312
+// .section	.rodata
+// .Lconst.sdiv_smallest_lane.v128.fefffa00fefffa00fefffa00fefffa00:
+// 	.quad	18374679886880045568
+// 	.quad	18374679886880045568
+// ```
+func @srem_smallest {
+  ^entry(%0:state, %x:llvm<<32 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<32 x i8>> = g.constant [constant="<32 x i8> <i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128>"]
+    %q:llvm<<32 x i8>> = g.srem %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<32 x i8>>):
+}
+// ```output
+// srem_smallest:
+// 	.cfi_startproc
+// 	movi	v2.16b, #128
+// 	cmeq	v3.16b, v0.16b, v2.16b
+// 	movi	v4.16b, #255
+// 	eor	v3.16b, v3.16b, v4.16b
+// 	and	v0.16b, v0.16b, v3.16b
+// 	cmeq	v2.16b, v1.16b, v2.16b
+// 	eor	v2.16b, v2.16b, v4.16b
+// 	and	v1.16b, v1.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_smallest {
+  ^entry(%0:state, %x:llvm<<16 x i16>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<16 x i16>> = g.constant [constant="<16 x i16> <i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768, i16 -32768>"]
+    %q:llvm<<16 x i16>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<16 x i16>>):
+}
+// ```output
+// sdiv_smallest:
+// 	.cfi_startproc
+// 	movi	v2.8h, #128, lsl #8
+// 	cmeq	v0.8h, v0.8h, v2.8h
+// 	ushr	v0.8h, v0.8h, #15
+// 	cmeq	v1.8h, v1.8h, v2.8h
+// 	ushr	v1.8h, v1.8h, #15
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_minus_one {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 -1, i16 -1, i16 -1, i16 -1, i16 -1, i16 -1, i16 -1, i16 -1>"]
+    %q:llvm<<8 x i16>>, %2:state = g.sdiv %x, %1, %0
+    g.return
+    > ^exit %2, %q
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+// ```output
+// sdiv_minus_one:
+// 	.cfi_startproc
+// 	movi	v1.16b, #0
+// 	sub	v0.8h, v1.8h, v0.8h
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv_short_lanes {
+  ^entry(%0:state, %x:llvm<<4 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i8>> = g.constant [constant="<4 x i8> <i8 3, i8 10, i8 1, i8 4>"]
+    %q:llvm<<4 x i8>> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i8>>):
+}
+// ```output
+// udiv_short_lanes:
+// 	.cfi_startproc
+// 	xtn	v0.8b, v0.8h
+// 	ushll	v0.8h, v0.8b, #0
+// 	adrp	x0, .Lconst.udiv_short_lanes.v64.40000000cccdaaab
+// 	ldr	d1, [x0, :lo12:.Lconst.udiv_short_lanes.v64.40000000cccdaaab]
+// 	umull	v1.4s, v0.4h, v1.4h
+// 	uzp2	v1.8h, v1.8h, v1.8h
+// 	adrp	x0, .Lconst.udiv_short_lanes.v64.00000000fffdffff
+// 	ldr	d2, [x0, :lo12:.Lconst.udiv_short_lanes.v64.00000000fffdffff]
+// 	ushl	v1.4h, v1.4h, v2.4h
+// 	ins	v1.h[2], v0.h[2]
+// 	xtn	v1.8b, v1.8h
+// 	ushll	v0.8h, v1.8b, #0
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.udiv_short_lanes.v64.40000000cccdaaab:
+// 	.quad	4611686021863418539
+// .section	.rodata
+// .Lconst.udiv_short_lanes.v64.00000000fffdffff:
+// 	.quad	4294836223
+// ```
+func @udiv_powers {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 4, i32 8, i32 16>"]
+    %q:llvm<<4 x i32>> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// udiv_powers:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.udiv_powers.v128.fffffffcfffffffdfffffffeffffffff
+// 	ldr	q1, [x0, :lo12:.Lconst.udiv_powers.v128.fffffffcfffffffdfffffffeffffffff]
+// 	ushl	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.udiv_powers.v128.fffffffcfffffffdfffffffeffffffff:
+// 	.quad	18446744069414584319
+// 	.quad	18446744060824649725
+// ```
+func @urem_powers {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 4, i32 8, i32 16>"]
+    %q:llvm<<4 x i32>> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// urem_powers:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.urem_powers.v128.0000000f000000070000000300000001
+// 	ldr	q1, [x0, :lo12:.Lconst.urem_powers.v128.0000000f000000070000000300000001]
+// 	and	v0.16b, v0.16b, v1.16b
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.urem_powers.v128.0000000f000000070000000300000001:
+// 	.quad	12884901889
+// 	.quad	64424509447
+// ```

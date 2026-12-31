@@ -171,8 +171,7 @@ func @srem_24 {
 // 	sshr	v2.4s, v2.4s, #2
 // 	usra	v2.4s, v2.4s, #31
 // 	movi	v1.4s, #24
-// 	mul	v2.4s, v2.4s, v1.4s
-// 	sub	v0.4s, v0.4s, v2.4s
+// 	mls	v0.4s, v2.4s, v1.4s
 // 	ret
 // 	.cfi_endproc
 // .section	.rodata
@@ -192,27 +191,9 @@ func @sdiv_min {
 // ```output
 // sdiv_min:
 // 	.cfi_startproc
-// 	umov	w0, v0.s[0]
-// 	sbfm	w1, w0, #31, #31
-// 	add	w0, w0, w1, lsr #1
-// 	sub	w0, wzr, w0, asr #31
-// 	dup	v1.4s, w0
-// 	umov	w0, v0.s[1]
-// 	sbfm	w1, w0, #31, #31
-// 	add	w0, w0, w1, lsr #1
-// 	sub	w0, wzr, w0, asr #31
-// 	ins	v1.s[1], w0
-// 	umov	w0, v0.s[2]
-// 	sbfm	w1, w0, #31, #31
-// 	add	w0, w0, w1, lsr #1
-// 	sub	w0, wzr, w0, asr #31
-// 	ins	v1.s[2], w0
-// 	umov	w0, v0.s[3]
-// 	sbfm	w1, w0, #31, #31
-// 	add	w0, w0, w1, lsr #1
-// 	sub	w0, wzr, w0, asr #31
-// 	mov	v0.16b, v1.16b
-// 	ins	v0.s[3], w0
+// 	movi	v1.4s, #128, lsl #24
+// 	cmeq	v0.4s, v0.4s, v1.4s
+// 	ushr	v0.4s, v0.4s, #31
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -250,19 +231,13 @@ func @urem_lanes {
 // ```output
 // urem_lanes:
 // 	.cfi_startproc
-// 	umov	w0, v0.s[0]
-// 	and	w0, w0, #0x1
-// 	dup	v1.4s, w0
-// 	umov	w0, v0.s[1]
-// 	and	w0, w0, #0x3
-// 	ins	v1.s[1], w0
-// 	umov	w0, v0.s[2]
-// 	and	w0, w0, #0x7
-// 	ins	v1.s[2], w0
-// 	umov	w0, v0.s[3]
-// 	and	w0, w0, #0xf
-// 	mov	v0.16b, v1.16b
-// 	ins	v0.s[3], w0
+// 	adrp	x0, .Lconst.urem_lanes.v128.0000000f000000070000000300000001
+// 	ldr	q1, [x0, :lo12:.Lconst.urem_lanes.v128.0000000f000000070000000300000001]
+// 	and	v0.16b, v0.16b, v1.16b
 // 	ret
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.urem_lanes.v128.0000000f000000070000000300000001:
+// 	.quad	12884901889
+// 	.quad	64424509447
 // ```

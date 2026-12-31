@@ -27,8 +27,8 @@ fixed registers or not).
   divisor that would otherwise need the increment, and the two never come
   together.
 - `signed_division(d, width)` returns a `SignedDivision` for a signed divisor
-  with `|d| >= 2` that is not a power of two. With `x` signed and `mulhs` the
-  signed high half:
+  with `|d| >= 2`, the most negative one included. With `x` signed and
+  `mulhs` the signed high half:
 
       t = mulhs(x, magic)          (magic is signed)
       t = t + x                    if d > 0 and magic < 0
@@ -36,8 +36,11 @@ fixed registers or not).
       t = t >> shift               (arithmetic)
       q = t + (t >>> (width - 1))  (add one for a negative quotient)
 
-  which truncates towards zero like `sdiv`.
-- Powers of two need no magic: `x >> k` unsigned; signed, add `2^k - 1` to a
+  which truncates towards zero like `sdiv`. Powers of two have plans too,
+  for a vector whose other lanes need them (LLVM's `BuildSDIV`); the
+  tests check them and the most negative divisor exhaustively for 8 and
+  16 bits.
+- Powers of two need no magic otherwise: `x >> k` unsigned; signed, add `2^k - 1` to a
   negative dividend before the arithmetic shift, and negate for a negative
   divisor.
 - `bounded_unsigned_division(d, largest)` returns a `BoundedDivision` for
@@ -194,7 +197,7 @@ def signed_division(d: int, width: int) -> SignedDivision:
     modulus = 1 << width
     assert -(1 << (width - 1)) <= d < 1 << (width - 1)
     ad = abs(d)
-    assert ad >= 2 and not is_power_of_two(ad)
+    assert ad >= 2
     two_n1 = 1 << (width - 1)
     t = two_n1 + (1 if d < 0 else 0)
     anc = t - 1 - t % ad

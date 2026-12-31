@@ -64,9 +64,8 @@ func @srem_minus_seven {
 // 	sub	v2.4s, v2.4s, v0.4s
 // 	sshr	v2.4s, v2.4s, #2
 // 	usra	v2.4s, v2.4s, #31
-// 	movi	v1.4s, #7
-// 	mul	v2.4s, v2.4s, v1.4s
-// 	add	v0.4s, v0.4s, v2.4s
+// 	mvni	v1.4s, #6
+// 	mls	v0.4s, v2.4s, v1.4s
 // 	ret
 // 	.cfi_endproc
 // .section	.rodata
@@ -170,8 +169,7 @@ func @urem_hundred {
 // 	uzp2	v1.16b, v1.16b, v2.16b
 // 	ushr	v1.16b, v1.16b, #4
 // 	movi	v2.16b, #100
-// 	mul	v1.16b, v1.16b, v2.16b
-// 	sub	v0.16b, v0.16b, v1.16b
+// 	mls	v0.16b, v1.16b, v2.16b
 // 	ret
 // 	.cfi_endproc
 // ```

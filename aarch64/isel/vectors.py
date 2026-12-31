@@ -17,6 +17,7 @@ from isel.generic_ops import (
     I_InsertElement,
     I_Load,
     I_LShr,
+    I_Mul,
     I_SExt,
     I_Shl,
     I_ShuffleVector,
@@ -317,7 +318,14 @@ def binary(ctx: Context, op: Operation) -> Value | Forward:
         if mnemonic != "shl":
             rhs = _instruction(ctx, VECTOR_ALU["neg", size, bits], rhs)
         mnemonic = "sshl" if mnemonic == "sshr" else "ushl"
-    elif mnemonic == "add" and size != bits:
+    if mnemonic in ("add", "sub") and size != bits and bits != 64:
+        # A product added in or subtracted is MLA or MLS, as llc folds it.
+        for acc, product in ((lhs, rhs), (rhs, lhs))[: 2 if mnemonic == "add" else 1]:
+            if product.owner.name is I_Mul and len(product.uses) == 1:
+                a, b = g.data_inputs(g.operation(product))
+                form = "mla" if mnemonic == "add" else "mls"
+                return _instruction(ctx, VECTOR_ALU[form, size, bits], acc, a, b)
+    if mnemonic == "add" and size != bits:
         # A right shift added in is USRA or SSRA, as llc folds it.
         for acc, shifted in ((lhs, rhs), (rhs, lhs)):
             if shifted.owner.name not in (I_LShr, I_AShr) or len(shifted.uses) != 1:
@@ -529,6 +537,9 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
             return VECTOR_ALU[kind[0] + "q" + kind[1:], size, bits]
     if name == "llvm.aarch64.neon.addp.v16i8" and size == 128 and bits == 8:
         return VECTOR_ALU["addp", 128, 8]
+    for kind in ("sshl", "ushl"):
+        if name == f"llvm.aarch64.neon.{kind}.v{typ.num_elements}i{bits}":
+            return VECTOR_ALU[kind, size, bits]
     for kind in ("smull", "umull"):
         if name == f"llvm.aarch64.neon.{kind}.v{typ.num_elements}i{bits}":
             return VECTOR_ALU.get((kind, 64, bits // 2))

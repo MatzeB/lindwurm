@@ -1734,7 +1734,9 @@ forwards the register. Different integer widths need a separate lane
 conversion. Keep symbolic addresses out of numeric literal pools.
 
 NEON integer ADD, SUB, AND, ORR and EOR work at both register sizes.
-MUL takes 8-, 16- or 32-bit lanes. Encode a constant splat shift count
+MUL takes 8-, 16- or 32-bit lanes; a product added in or subtracted with
+no other reader is MLA or MLS, as llc folds it. Encode a constant splat
+shift count
 directly where the arrangement permits. USHL and SSHL read the signed
 low byte of each count. A defined right shift therefore needs just NEG
 on the count vector before the shift, since even the widest lane's
@@ -1757,29 +1759,36 @@ unsigned saturating addition and subtraction have native forms up to
 64 bits. LLVM models each of these instructions at two cycles on V2.
 
 NEON has no integer division. A division or remainder of 8, 16 or 32-bit
-lanes by a splat constant stays a vector operation, which legalization
+lanes by a constant vector stays a vector operation, which legalization
 splits or widens into native D and Q pieces like any other; a short
 vector divides its lanes extended to the wider ones it sits in, as llc
 promotes it (`divide_by_constant()`). On a native piece:
 
-- A power of two becomes shifts, LLVM's `BuildSDIVPow2`: USHR or AND for
-  an unsigned one; for a signed one the sign's bias (SSHR of the sign,
-  USHR to the low bits) is added before SSHR, negated for a negative
-  divisor, and a remainder subtracts the rounded quotient's multiple
-  (AND with the negated divisor).
-- Another divisor takes the plans of isel/magic_division.py, the numbers
-  x86 uses, in the sequences of LLVM's `BuildSDIV` and `BuildUDIV`: the
-  high half of the product with the magic number is SMULL or UMULL of the
-  D halves, SMULL2 or UMULL2 for the high one, and UZP2 of the products'
-  odd lanes; then the plan's correction by the dividend, its shift and
-  the sign's bit for a signed division (USRA), or its first shift and a
-  saturating increment (UQADD) for an unsigned one. A remainder subtracts
-  the quotient's multiple.
-- A right shift added in is USRA or SSRA, as llc folds it.
+- A power of two in every lane becomes shifts, LLVM's `BuildSDIVPow2`:
+  USHR or AND for an unsigned one; for a signed one the sign's bias (SSHR
+  of the sign, USHR to the low bits) is added before SSHR, negated for a
+  negative divisor, and a remainder subtracts the rounded quotient's
+  multiple (AND with the negated divisor). 1 or -1 in every lane is the
+  dividend or its negation, and the most negative number a compare: CMEQ
+  and USHR for the quotient, CMEQ and BIC for the remainder.
+- Other divisors, the same in every lane or not, take the plans of
+  isel/magic_division.py, the numbers x86 uses, in the sequences of
+  LLVM's `BuildSDIV` and `BuildUDIV` with a constant per lane: the high
+  half of the product with the magic numbers is SMULL or UMULL of the D
+  halves, SMULL2 or UMULL2 for the high one, and UZP2 of the products'
+  odd lanes. A signed division then adds each lane's factor of the
+  dividend (-1, 0 or 1; 1 and -1 have magic number zero and the dividend
+  as factor; MLA where the factors differ), shifts and adds the sign's
+  bit (USRA); an unsigned one shifts first, adds the saturating increment
+  (UQADD), and shifts after, a power of two being the product's high half
+  with `2^(width-k)`, and takes the dividend's lane where the divisor is
+  1. A remainder subtracts the quotient's multiple (MLS).
+- Shifts by different counts are SSHL or USHL by the negated constants,
+  and a right shift added in is USRA or SSRA, as llc folds them.
 
-Divisions of doublewords, NEON having no product of them, and divisions
-by variables or by different constants per lane go lane by lane through
-the scalar rules, as llc does the first.
+Divisions of doublewords by other than a power of two, NEON having no
+product of them, and divisions by variables go lane by lane through the
+scalar rules, as llc does the first.
 
 Vector legalization can unroll a connected group after scalar intrinsic
 expansion has run. Apply the integer rules again after splitting, including

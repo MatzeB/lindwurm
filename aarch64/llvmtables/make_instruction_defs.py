@@ -276,6 +276,8 @@ OPCODES = (
             "SQADD",
             "SQSUB",
             "MUL",
+            "MLA",
+            "MLS",
             "NEG",
             "USHL",
             "SSHL",
@@ -287,7 +289,7 @@ OPCODES = (
         )
         for size in (64, 128)
         for bits in (8, 16, 32, 64)
-        if bits != 64 or op not in ("MUL", "SMAX", "SMIN", "UMAX", "UMIN")
+        if bits != 64 or op not in ("MUL", "MLA", "MLS", "SMAX", "SMIN", "UMAX", "UMIN")
     ),
     *(
         f"{op}v{size // bits}i{bits}_shift"
