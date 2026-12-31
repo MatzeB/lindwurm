@@ -1,0 +1,136 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Extensions of truncated right shifts as UBFX and SBFX.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @byte(i64)
+declare i32 @byte_to_word(i64)
+declare i32 @half_of_word(i32)
+declare i64 @signed_byte(i64)
+declare i32 @signed_from_ashr(i32)
+declare i64 @word_to_double(i32)
+declare i64 @shared(i64, ptr)
+}
+g = import generic
+func @byte {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8]
+    %s:llvm<i64> = g.lshr %x, %1
+    %t:llvm<i8> = g.trunc %s
+    %z:llvm<i64> = g.zext %t
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// byte:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #8, #15
+// 	ret
+// 	.cfi_endproc
+// ```
+func @byte_to_word {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [40]
+    %s:llvm<i64> = g.lshr %x, %1
+    %t:llvm<i8> = g.trunc %s
+    %z:llvm<i32> = g.zext %t
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// byte_to_word:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #40, #47
+// 	ret
+// 	.cfi_endproc
+// ```
+func @half_of_word {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [7]
+    %s:llvm<i32> = g.lshr %x, %1
+    %t:llvm<i16> = g.trunc %s
+    %z:llvm<i32> = g.zext %t
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// half_of_word:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #7, #22
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_byte {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [20]
+    %s:llvm<i64> = g.lshr %x, %1
+    %t:llvm<i8> = g.trunc %s
+    %e:llvm<i64> = g.sext %t
+    g.return
+    > ^exit %0, %e
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// signed_byte:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #20, #27
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_from_ashr {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [3]
+    %s:llvm<i32> = g.ashr %x, %1
+    %t:llvm<i16> = g.trunc %s
+    %e:llvm<i32> = g.sext %t
+    g.return
+    > ^exit %0, %e
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// signed_from_ashr:
+// 	.cfi_startproc
+// 	sbfm	w0, w0, #3, #18
+// 	ret
+// 	.cfi_endproc
+// ```
+func @word_to_double {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [4]
+    %s:llvm<i32> = g.lshr %x, %1
+    %t:llvm<i8> = g.trunc %s
+    %z:llvm<i64> = g.zext %t
+    g.return
+    > ^exit %0, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// word_to_double:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #4, #11
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shared {
+  ^entry(%0:state, %x:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %s:llvm<i64> = g.lshr %x, %1
+    %2:state = g.store %s, %p, %0
+    %t:llvm<i8> = g.trunc %s
+    %z:llvm<i64> = g.zext %t
+    g.return
+    > ^exit %2, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #8, #63
+// 	str	x0, [x1]
+// 	and	x0, x0, #0xff
+// 	ret
+// 	.cfi_endproc
+// ```

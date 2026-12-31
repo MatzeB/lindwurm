@@ -39,8 +39,7 @@ func @zext_one_bit_left {
 // ```output
 // zext_one_bit_left:
 // 	.cfi_startproc
-// 	ubfm	x0, x0, #2, #63
-// 	and	x0, x0, #0x1fffffffffffffff
+// 	ubfm	x0, x0, #2, #62
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -74,8 +73,7 @@ func @sext_too_few {
 // ```output
 // sext_too_few:
 // 	.cfi_startproc
-// 	sbfm	x0, x0, #31, #63
-// 	sbfm	x0, x0, #0, #31
+// 	sbfm	x0, x0, #31, #62
 // 	ret
 // 	.cfi_endproc
 // ```

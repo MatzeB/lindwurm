@@ -549,6 +549,11 @@ mask such a zext becomes through known bits; strength reduction writes
 `(n >> 3) << 3` as `zext (trunc (lshr n, 3) to i61)`. The rule is
 AArch64's own: in the shared simplification it removed masks x86 shared
 between several readers.
+An extension of a single-use truncation of a single-use right shift by a
+constant is UBFX or SBFX of the shifted value, as llc's, when the field
+lies inside it (`_shifted_field()`): UBFX in either size clears what
+lies above, SBFX fills only its own register, so a W field does not give
+an X sign extension.
 
 Before CMP, CCMP or a zero branch, a byte or halfword load already
 clears the upper bits of W. For equality and unsigned comparisons,

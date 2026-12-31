@@ -393,12 +393,42 @@ def _extend(ctx: Context, source: Value, bits: int, width: int, signed: bool) ->
     that takes the result as a selected value asks `_holds_extension()`."""
     if _holds_extension(ctx, source, bits, width, signed):
         return source
+    if (field := _shifted_field(source, bits, width, signed)) is not None:
+        value, start = field
+        x = _width(value) == 64
+        if signed:
+            name = I_SBFMXri if x else I_SBFMWri
+        else:
+            name = I_UBFMXri if x else I_UBFMWri
+        return _instruction(ctx, name, value, immr=start, imms=start + bits - 1)
     if signed:
         name = I_SBFMWri if width == 32 else I_SBFMXri
         return _instruction(ctx, name, source, immr=0, imms=bits - 1)
     imm = encode_logical((1 << bits) - 1, width)
     assert imm is not None
     return _instruction(ctx, I_ANDWri if width == 32 else I_ANDXri, source, imm=imm)
+
+
+def _shifted_field(
+    source: Value, bits: int, width: int, signed: bool
+) -> tuple[Value, int] | None:
+    """A truncation of a shift right by a constant, read by nothing else:
+    its extension is one UBFX or SBFX of the field, as llc's. The field
+    must lie inside the shifted value. UBFX in either size clears what lies
+    above the field; SBFX fills only its own register, so a W field does
+    not give an X sign extension."""
+    if source.owner.name is not I_Trunc or len(source.uses) != 1:
+        return None
+    (shifted,) = g.data_inputs(g.operation(source))
+    if shifted.owner.name not in (I_LShr, I_AShr) or len(shifted.uses) != 1:
+        return None
+    value, amount = g.data_inputs(g.operation(shifted))
+    start = g.int_constant(amount)
+    if start is None or start < 0 or start + bits > _bits(value):
+        return None
+    if signed and _width(value) < width:
+        return None
+    return value, start
 
 
 def _clears_high_bits(ctx: Context, value: Value) -> bool:
