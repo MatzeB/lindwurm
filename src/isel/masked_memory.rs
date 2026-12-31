@@ -55,6 +55,10 @@ pub struct MaskedAccess {
     /// The lanes of a widened access's constant mask, the added ones off; `None` for a variable
     /// mask or an access not widened.
     pub mask: Option<Vec<bool>>,
+    /// For a widened load with a constant mask, the bytes of the largest complete tiling its active
+    /// lanes take part in, as the combine of `loaded_bytes` reads one once they are expanded; 0 for
+    /// none.
+    pub byte_tiling: usize,
 }
 
 /// True where the target takes the call as it is.
@@ -396,6 +400,18 @@ pub fn constant_mask<X>(cx: &RewriteContext<'_, X>, mask: ValueId) -> Option<Vec
         .collect()
 }
 
+/// The pointer and active lanes of a masked load with a constant mask, None for any other operation.
+pub fn constant_masked_load<X>(
+    cx: &RewriteContext<'_, X>,
+    operation: OperationId,
+) -> Option<(ValueId, Vec<bool>)> {
+    if masked_kind(cx, operation) != Some(MaskedKind::Load) {
+        return None;
+    }
+    let parts = masked_parts(cx, operation).expect("a masked access");
+    Some((parts.pointer, constant_mask(cx, parts.mask)?))
+}
+
 /// Expand masked load or store `call`, whose mask is constant (`<N x i1>` or integer lanes),
 /// into accesses of its active lanes, as for a target that does not keep it.
 pub fn expand_constant_masked<X>(
@@ -708,12 +724,22 @@ fn widen<X>(
         bits.resize(total, false);
         bits
     });
+    let byte_tiling = if bits.is_some() && kind == MaskedKind::Load {
+        // Asked under the default proofs, whichever the target chooses.
+        let chosen = std::mem::take(&mut cx.disambiguation);
+        let tiling = super::loaded_bytes::masked_load_tiling(cx, call, 64);
+        cx.disambiguation = chosen;
+        tiling
+    } else {
+        0
+    };
     if !legal(&MaskedAccess {
         kind,
         ty: wide.clone(),
         align: lanes.align as u64,
         widened: true,
         mask: bits.clone(),
+        byte_tiling,
     }) {
         return false;
     }
@@ -877,6 +903,7 @@ fn rewrite_masked_memory<X>(
         align: lanes.align as u64,
         widened: false,
         mask: None,
+        byte_tiling: 0,
     };
     if !plain
         && kind == MaskedKind::Scatter

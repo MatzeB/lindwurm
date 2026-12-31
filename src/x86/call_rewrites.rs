@@ -25,6 +25,9 @@ use crate::isel::rewrite::{
 };
 use crate::mir::{Context, GenericOp, LlvmType, MIFunction, Module, Type};
 
+/// The widest load the loaded-bytes combine of vector legalization makes.
+pub const COMBINED_LOAD_BYTES: usize = 32;
+
 /// Whether `sqrtss`/`sqrtsd` compute the square root of the type: SSE2, always present on
 /// x86-64 (`X86TTIImpl::haveFastSqrt`).
 pub fn x86_fast_sqrt(ty: &LlvmType) -> bool {
@@ -305,7 +308,9 @@ pub fn has_narrow_masked_moves(features: &Features) -> bool {
 /// which masks with a k register made by one `kmov` of an immediate, and only where some 128-bit
 /// chunk holds two active lanes or more: otherwise each masked piece reads a single lane, which a
 /// scalar load does with less. Without AVX-512 a constant mask keeps its scalar accesses, a vector
-/// mask constant costing more than they do.
+/// mask constant costing more than they do. Nor does a constant mask whose active lanes complete a
+/// byte tiling that the loaded-bytes combine of vector legalization reads as one plain load
+/// (`byte_tiling`, up to `COMBINED_LOAD_BYTES`).
 fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
     if !features.contains(FeatureAVX) {
         return false;
@@ -317,6 +322,9 @@ fn legal_masked_load_store(features: &Features, access: &MaskedAccess) -> bool {
         && let Some(mask) = &access.mask
     {
         if !(features.contains(FeatureAVX512) && features.contains(FeatureVLX)) {
+            return false;
+        }
+        if (1..=COMBINED_LOAD_BYTES).contains(&access.byte_tiling) {
             return false;
         }
         let bits = match **element {

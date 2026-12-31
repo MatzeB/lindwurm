@@ -351,7 +351,10 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     let mut changed = apply_rewrites(&rewrites_of(rules), &mut cx, true)?;
     super::compress_expand::require_compress_expand(&cx, &policy)?;
     super::scatter_intrinsics::require_scatters(&cx, &policy)?;
-    changed |= crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
+    changed |= crate::isel::loaded_bytes::combine_loaded_bytes(
+        &mut cx,
+        super::call_rewrites::COMBINED_LOAD_BYTES,
+    );
     let mut product_widths = if policy.features.contains(FeatureSSE41) {
         vec![16, 32]
     } else {

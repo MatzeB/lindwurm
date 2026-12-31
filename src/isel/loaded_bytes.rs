@@ -10,6 +10,11 @@
 //! wait for its outgoing state. Shared computations remain valid. The load combine rejects unknown
 //! bytes, holes and permutations. For [`byte_columns`] the same query stops at a byte vector,
 //! allowing permutations and zeroes without moving a load.
+//!
+//! [`masked_load_tiling`] asks, before masked accesses expand, whether the active lanes of a masked
+//! load with a constant mask would complete such a tiling once they are loads, so that the target
+//! can keep them scalar for this combine rather than widen the access.
+use super::masked_memory::constant_masked_load;
 use super::memory_disambiguate::{
     address_difference, load_unchanged_at, memory_address, unordered_load,
 };
@@ -86,6 +91,8 @@ fn merge(first: Bytes, second: Bytes) -> Bytes {
 
 struct Trace<'a> {
     source_type: Option<&'a LlvmType>,
+    /// Also read the active lanes of masked loads with constant masks.
+    masked: bool,
     /// Cache insertion order for byte columns. Load combining never fills this.
     order: Vec<ValueId>,
     block: Option<BlockId>,
@@ -99,6 +106,7 @@ impl<'a> Trace<'a> {
         Self {
             block,
             source_type,
+            masked: false,
             order: Vec::new(),
             remaining: 512,
             depth: 0,
@@ -155,6 +163,16 @@ impl<'a> Trace<'a> {
                     .map(|byte| Some((value, lane * size + byte)))
                     .collect(),
             );
+        }
+        if self.source_type.is_none()
+            && self.masked
+            && let Some((_, active)) = constant_masked_load(cx, operation)
+        {
+            return active[lane].then(|| {
+                (0..size)
+                    .map(|byte| Some((value, lane * size + byte)))
+                    .collect()
+            });
         }
         let is = |op: GenericOp| cx.context.opcode(operation) == op.id();
         let inputs = matchers::data_inputs(cx.context, operation);
@@ -261,11 +279,18 @@ pub(crate) fn byte_columns<X>(
     Some((source, chain, mask))
 }
 
-/// The bytes of the operation's result, where it is a vector OR or an OR reduction.
-fn bytes<X>(cx: &RewriteContext<'_, X>, operation: OperationId, max_bytes: usize) -> Bytes {
+/// The bytes of the operation's result, where it is a vector OR or an OR reduction; `masked` as in
+/// [`Trace`].
+fn bytes<X>(
+    cx: &RewriteContext<'_, X>,
+    operation: OperationId,
+    max_bytes: usize,
+    masked: bool,
+) -> Bytes {
     let &result = cx.context.operation(operation).results().first()?;
     let (lanes, size) = shape(cx, result)?;
     let mut trace = Trace::new(cx.context.operation(operation).block, None);
+    trace.masked = masked;
     let ty = cx.value_type(result);
     let vector = matches!(ty, LlvmType::Vector { .. });
     if cx.context.opcode(operation) == GenericOp::Or.id() && vector {
@@ -310,18 +335,12 @@ fn pointer<X>(cx: &RewriteContext<'_, X>, load: OperationId) -> ValueId {
     matchers::data_inputs(cx.context, load)[0]
 }
 
-fn gcd(mut a: u64, mut b: u64) -> u64 {
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
-}
-
-fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes: usize) -> bool {
-    let Some(sources) = bytes(cx, operation, max_bytes) else {
-        return false;
-    };
-    let Some(loaded) = sources
+/// The loads of the bytes and the offset in each; none where a byte is a known zero.
+fn loaded_bytes<X>(
+    cx: &RewriteContext<'_, X>,
+    sources: Vec<Byte>,
+) -> Option<Vec<(OperationId, usize)>> {
+    sources
         .into_iter()
         .map(|byte| {
             let (value, offset) = byte?;
@@ -330,35 +349,122 @@ fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes:
                 offset,
             ))
         })
-        .collect::<Option<Vec<_>>>()
-    else {
+        .collect()
+}
+
+/// Whether the bytes, in order, are those of consecutive addresses, all read in `block`.
+fn contiguous<X>(
+    cx: &RewriteContext<'_, X>,
+    loaded: &[(OperationId, usize)],
+    block: Option<BlockId>,
+    masked: bool,
+) -> bool {
+    let address = |load: OperationId| {
+        let pointer = if cx.context.opcode(load) == GenericOp::Load.id() {
+            pointer(cx, load)
+        } else if masked {
+            constant_masked_load(cx, load)?.0
+        } else {
+            return None;
+        };
+        memory_address(cx, pointer)
+    };
+    let (first, offset) = loaded[0];
+    let Some(start) = address(first) else {
+        return false;
+    };
+    loaded.iter().enumerate().all(|(number, &(load, byte))| {
+        cx.context.operation(load).block == block
+            && address(load)
+                .and_then(|address| address_difference(cx, &start, &address))
+                .is_some_and(|distance| {
+                    distance + BigInt::from(byte) == BigInt::from(offset + number)
+                })
+    })
+}
+
+/// The size of the largest complete tiling, as [`combine_loaded_bytes`] replaces one, that reads
+/// the active lanes of `call`, a masked load with a constant mask, together with ordinary loads and
+/// other such masked loads of its block; 0 for none. The combine sees the tiling once the masked
+/// loads are expanded into loads of their lanes; only it proves that the bytes are unchanged.
+pub(crate) fn masked_load_tiling<X>(
+    cx: &RewriteContext<'_, X>,
+    call: OperationId,
+    max_bytes: usize,
+) -> usize {
+    /// The operations through which to look for the OR or OR reduction that combines bytes.
+    const STEPS: [GenericOp; 7] = [
+        GenericOp::Or,
+        GenericOp::Zext,
+        GenericOp::Trunc,
+        GenericOp::Shl,
+        GenericOp::ShuffleVector,
+        GenericOp::InsertElement,
+        GenericOp::ExtractElement,
+    ];
+    if !cx.layout.little_endian() || constant_masked_load(cx, call).is_none() {
+        return 0;
+    }
+    let block = cx.context.operation(call).block;
+    let loaded_value = cx.result(call);
+    let mut pending = vec![loaded_value];
+    let mut seen: HashSet<OperationId> = HashSet::default();
+    let mut best = 0;
+    while seen.len() < 64
+        && let Some(value) = pending.pop()
+    {
+        for &use_ in cx.context.value(value).uses() {
+            let OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
+                continue;
+            };
+            if cx.context.operation(user).block != block || !seen.insert(user) {
+                continue;
+            }
+            let opcode = cx.context.opcode(user);
+            let reduction = opcode == GenericOp::BuiltinCall.id()
+                && matchers::builtin_record(cx.context, user)
+                    .is_some_and(|record| record.callee_name.starts_with("llvm.vector.reduce.or."));
+            if !reduction && !STEPS.iter().any(|step| step.id() == opcode) {
+                continue;
+            }
+            if (reduction || opcode == GenericOp::Or.id())
+                && let Some(sources) = bytes(cx, user, max_bytes, true)
+                && sources.len() > best
+                && sources.iter().flatten().any(|byte| byte.0 == loaded_value)
+                && let Some(loaded) = loaded_bytes(cx, sources)
+                && contiguous(cx, &loaded, block, true)
+            {
+                best = loaded.len();
+            }
+            if !reduction {
+                pending.push(cx.result(user));
+            }
+        }
+    }
+    best
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+fn combine<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId, max_bytes: usize) -> bool {
+    let Some(sources) = bytes(cx, operation, max_bytes, false) else {
+        return false;
+    };
+    let Some(loaded) = loaded_bytes(cx, sources) else {
         return false;
     };
     let Some(&(first, offset)) = loaded.first() else {
         return false;
     };
-    let Some(start) = memory_address(cx, pointer(cx, first)) else {
+    if !contiguous(cx, &loaded, cx.context.operation(operation).block, false) {
         return false;
-    };
-    for (number, &(load, byte)) in loaded.iter().enumerate() {
-        let Some(address) = memory_address(cx, pointer(cx, load)) else {
-            return false;
-        };
-        let Some(distance) = address_difference(cx, &start, &address) else {
-            return false;
-        };
-        if distance + BigInt::from(byte) != BigInt::from(offset + number) {
-            return false;
-        }
     }
     let loads: HashSet<OperationId> = loaded.iter().map(|&(load, _)| load).collect();
-    let home = cx.context.operation(operation).block;
-    if loads
-        .iter()
-        .any(|&load| cx.context.operation(load).block != home)
-    {
-        return false;
-    }
     let Some(last) = last_reader(cx, &loaded, &loads) else {
         return false;
     };
