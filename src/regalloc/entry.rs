@@ -849,6 +849,10 @@ pub(super) fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor)
                             register,
                             &next_uses.lookahead(argument),
                         ))
+                    || (!loop_entry
+                        && carried.is_none()
+                        && !experiment(&env.ctx, "join-skips-memory")
+                        && memory_cheaper(env.cx, &env.ctx, block, argument))
             }
         };
         if demote {
@@ -2687,6 +2691,57 @@ fn join_keeps_slot(cx: &Context, ctx: &RegAllocContext, block: BlockId, argument
     }
     let (need, downstream) = slot_needed_after(cx, ctx, block, argument, leader);
     unfilled + downstream < need
+}
+
+/// Whether an ordinary join argument costs less in memory than in a register: in a register, every
+/// edge that brings it only in its slot reloads it; in memory, every edge that does not bring it
+/// there stores it, and every read loads it, as often as the reading block runs. A single edge
+/// with a register should not decide for a join whose other edges have the value spilled and whose
+/// read is rare (xz's lzma_decode).
+fn memory_cheaper(cx: &Context, ctx: &RegAllocContext, block: BlockId, argument: ValueId) -> bool {
+    let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+    let leader = leader_of(argument);
+    let number = cx.value(argument).number();
+    let (mut reloads, mut stores) = (0.0, 0.0);
+    // Static counts as well: a value read in several places reloads at each, which frequencies
+    // near zero or tied cannot tell from one edge reload.
+    let (mut reloading, mut storing) = (0usize, 0usize);
+    for &edge in cx.block(block).incoming() {
+        let source = cx.edge(edge).source;
+        if !ctx.allocated_blocks.contains(&source) {
+            return false;
+        }
+        let incoming = origin(ctx, value_of_operand(cx, cx.edge(edge).operands()[number]));
+        if is_arbitrary(cx, incoming) || is_rematerializable(cx, incoming) {
+            continue;
+        }
+        let weight = edge_weight(cx, ctx, edge);
+        let exit_state = &ctx.exit_states[&source];
+        if exit_state.in_memory.contains(&incoming) && leader_of(incoming) == leader {
+            if !exit_state.register.contains_key(&incoming) {
+                reloads += weight;
+                reloading += 1;
+            }
+        } else {
+            // A value in neither register nor slot is loaded either way.
+            stores += store_weight(cx, edge, weight);
+            storing += 1;
+        }
+    }
+    let uses = cx.value(argument).uses();
+    if reloads <= stores || reloading < storing + uses.len() {
+        return false;
+    }
+    let mut reads = 0.0;
+    for &use_ in uses {
+        reads += match cx.operand(use_).owner {
+            OperandOwner::Operation(operation) => {
+                weight(ctx, cx.operation(operation).block.expect("a placed reader"))
+            }
+            OperandOwner::Edge(edge) => edge_weight(cx, ctx, edge),
+        };
+    }
+    reloads > stores + reads
 }
 
 /// What a store on `edge` costs, by frequency. A block with only its jump, as critical edge

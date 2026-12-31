@@ -128,6 +128,9 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `a4b209c50` writes the 32-bit signed quotient by a constant to W; with an X result a following
   zext reads wrong upper bits. When porting the division, run `test/aarch64/signed_division_word_asm.mi`
   and compare zext of sdiv and srem by constants with llc.
+- `3f18137be` lets join arguments spare the registers later arguments arrive in (`spare_join_arrivals`,
+  `_awaited_units()` in `regalloc/entry.py`, experiment `join-takes-arrivals`). It stays off on x86 and
+  goes into `argument_register()` of `src/regalloc/entry.rs`.
 - `980ede1a7` shares dynamic stack lowering. For AArch64 add the size_error override and explicit_state option in `src/isel/dynamic_stack.rs`.
 - `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
 

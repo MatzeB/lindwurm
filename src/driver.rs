@@ -556,6 +556,7 @@ pub fn parse_driver_options(
                     "call-exchange",
                     "join-drops-slot",
                     "join-slot-whole-chain",
+                    "join-skips-memory",
                     "dispatch-keeps-rare-reads",
                     "dispatch-counts-any-read",
                     "dispatch-keeps-recipes",
