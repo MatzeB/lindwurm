@@ -137,6 +137,7 @@ OPCODES = (
     "MOVID",
     "FCSELSrrr",
     "FCSELDrrr",
+    "DUPi64",
     *(f"XTNv{64 // bits}i{bits}" for bits in (8, 16, 32)),
     *(
         f"{op}v{64 // bits}i{bits}_shift"

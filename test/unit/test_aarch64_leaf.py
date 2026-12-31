@@ -819,6 +819,16 @@ def test_vector_group_refusal(
 declare {result} @{intrinsic}({args})""")
 
 
+def test_wide_compare_keeps_its_mask_reader() -> None:
+    with pytest.raises(RefusedInputError, match=r"load type <8 x i64>"):
+        compile_leaf("""define i8 @packed(ptr %p) {
+  %a = load <8 x i64>, ptr %p
+  %c = icmp ne <8 x i64> %a, zeroinitializer
+  %r = bitcast <8 x i1> %c to i8
+  ret i8 %r
+}""")
+
+
 def test_odd_mask_not_packed_with_padding() -> None:
     with pytest.raises(RefusedInputError, match=r"load type <3 x i32>"):
         compile_leaf("""define i3 @packed(ptr %p) {

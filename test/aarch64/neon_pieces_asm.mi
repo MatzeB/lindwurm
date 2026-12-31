@@ -1,0 +1,99 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @extend(ptr, ptr)
+declare void @narrow(ptr, ptr)
+declare void @odd(ptr, ptr)
+declare void @large(ptr, ptr)
+}
+g = import generic
+func @extend {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<4 x i8>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>> = g.zext %x
+    %2:state = g.store [align=1] %y, %b, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// extend:
+// 	.cfi_startproc
+// 	ldrb	w2, [x0]
+// 	ldrb	w3, [x0, #1]
+// 	ldrb	w4, [x0, #2]
+// 	ldrb	w0, [x0, #3]
+// 	stp	w2, w3, [x1]
+// 	stp	w4, w0, [x1, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @narrow {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i8>> = g.trunc %x
+    %2:state = g.store [align=1] %y, %b, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// narrow:
+// 	.cfi_startproc
+// 	ldp	w2, w3, [x0]
+// 	ldp	w4, w0, [x0, #8]
+// 	strb	w2, [x1]
+// 	strb	w3, [x1, #1]
+// 	strb	w4, [x1, #2]
+// 	strb	w0, [x1, #3]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @odd {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<3 x i32>>, %1:state = g.load [align=1] %a, %0
+    %2:llvm<<3 x i32>> = g.constant [constant="<3 x i32> <i32 73, i32 73, i32 73>"]
+    %y:llvm<<3 x i32>> = g.add %x, %2
+    %3:state = g.store [align=1] %y, %b, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// odd:
+// 	.cfi_startproc
+// 	ldr	w2, [x0, #8]
+// 	ldr	d0, [x0]
+// 	dup	v0.2d, v0.d[0]
+// 	ins	v0.s[2], w2
+// 	movi	v1.4s, #73
+// 	add	v0.4s, v0.4s, v1.4s
+// 	mov	d1, v0.d[0]
+// 	str	d1, [x1]
+// 	umov	w0, v0.s[2]
+// 	str	w0, [x1, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @large {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %a, %0
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 73, i32 73, i32 73, i32 73, i32 73, i32 73, i32 73, i32 73>"]
+    %y:llvm<<8 x i32>> = g.add %x, %2
+    %3:state = g.store [align=1] %y, %b, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// large:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	movi	v2.4s, #73
+// 	add	v0.4s, v0.4s, v2.4s
+// 	add	v1.4s, v1.4s, v2.4s
+// 	stp	q0, q1, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -82,9 +82,21 @@ def _permutation(
     missing lane may take any value, including on either side of EXT."""
     lhs, rhs = (v.value for v in op.operands[:2])
     count = len(mask)
-    if vector_width(lhs) != size:
-        raise RefusedInputError("unsupported AArch64 resizing shuffle")
     defined = [(i, k) for i, k in enumerate(mask) if k is not None]
+    if vector_width(lhs) != size:
+        # The shared legalizer pads a D register into Q with undefined
+        # lanes, or reads either complete half of Q. Use one lane move.
+        if size == 128:
+            half = count // 2
+            if all(k == i % half for i, k in defined):
+                return _instruction(ctx, LANE_FORMS["dup", 128, 64, 64], lhs, idx=0)
+        else:
+            for index in (0, 1):
+                if all(k == index * count + i for i, k in defined):
+                    return _instruction(
+                        ctx, LANE_FORMS["mov", 64, 64, 128], lhs, idx=index
+                    )
+        raise RefusedInputError("unsupported AArch64 resizing shuffle")
     i, k = defined[0]
     start = (k - i) % (2 * count)
     if all(k == (start + i) % (2 * count) for i, k in defined):

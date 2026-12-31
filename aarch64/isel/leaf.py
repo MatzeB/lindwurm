@@ -31,6 +31,7 @@ from isel.legalize import (
     ScalarLegalizationPolicy,
 )
 from isel.pool_entries import R_POOL_FLOAT_CONSTANTS
+from isel.vector_legalize import legalize_vectors
 from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, CXX_FAST_TLS, FAST, C
@@ -42,6 +43,7 @@ from llvm_ir.types import (
     FunctionType,
     IntegerType,
     PointerType,
+    VectorType,
     typ_float,
     typ_void,
 )
@@ -69,7 +71,7 @@ from .floats import R_STORE_FLOAT_BITS, float_immediate
 from .lanes import shuffle_mask
 from .masks import mask_compare
 from .matchers import float_class, is_float_value
-from .vector_legalize import VECTOR_BINARY, VECTOR_TRANSFERS
+from .vector_legalize import NEON, VECTOR_BINARY, VECTOR_TRANSFERS
 from .vectors import native_cast, pack_short_store, vector_builtin, vector_width
 
 
@@ -140,6 +142,50 @@ def _width(
     )
 
 
+def prepare_vectors(function: MIFunction) -> None:
+    """Keep store-only literals packed, then split or pad integer vectors.
+
+    Only native compares with sign-extension readers can remain after
+    mask lowering. Leave other masks for the normal unsupported-type check
+    before breaking their producers into pieces.
+    """
+    policy = function.policy
+    assert isinstance(policy, AArch64Policy)
+    if not policy.neon or fast_tls(function):
+        return
+    split = False
+    for block in function:
+        for op in block:
+            for result in op.results:
+                if not isinstance(result.type, LLVMValueType):
+                    continue
+                typ = result.type.llvm_type
+                if not isinstance(typ, VectorType):
+                    continue
+                if vector_width(result) or shuffle_mask(result):
+                    continue
+                if (
+                    typ.scalable
+                    or not isinstance(typ.element_type, IntegerType)
+                    or typ.element_type.bits not in (1, 8, 16, 32, 64)
+                ):
+                    return
+                if typ.element_type.bits == 1:
+                    if not mask_compare(op):
+                        return
+                    continue
+                if op.name is I_Constant:
+                    pack_short_store(function, op)
+                    if op.name is not I_Constant:
+                        continue
+                split = True
+    if split:
+        try:
+            legalize_vectors(function, NEON)
+        except ValueError as e:
+            raise RefusedInputError(f"@{function.name}: {e}") from e
+
+
 def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
     """Return whether selection needs the FP bank. Before wide
     integer lowering, allow its inputs."""
@@ -162,8 +208,6 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
             if op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
                 # Each direct output has its own constraint.
                 continue
-            if wide and neon and op.name is I_Constant:
-                pack_short_store(function, op)
             if neon and (
                 mask_compare(op)
                 or (op.name is I_Constant and shuffle_mask(op.results[0]))

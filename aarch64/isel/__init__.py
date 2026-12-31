@@ -184,6 +184,7 @@ from .leaf import (
     is_float_value,
     leaf_convention,
     only_without_code,
+    prepare_vectors,
     value_class,
 )
 from .masks import blend, compare, lower_masks
@@ -542,6 +543,7 @@ def _check_lse(function: MIFunction, op: Operation) -> None:
 def check_aarch64_leaf(function: MIFunction) -> None:
     GenericPhase.VECTOR_PIECES.enter(function)
     lower_masks(function)
+    prepare_vectors(function)
     _, has_vectors = _check_leaf(function, before_legalization=True)
     if has_vectors:
         for block in function.blocks:

@@ -171,6 +171,7 @@ from .gen.instructions import (
     I_CRC32Hrr,
     I_CRC32Wrr,
     I_CRC32Xrr,
+    I_DUPi64,
     I_DUPv2i32gpr,
     I_DUPv2i32lane,
     I_DUPv2i32lane_D,
@@ -1163,6 +1164,7 @@ VECTOR_FORMS = {name: form for form, name in VECTOR_ALU.items()}
 # Operation, vector bits, lane bits, and for DUP the source width
 # (zero for a general register). A D lane never needs a full Q input.
 LANE_FORMS = {
+    ("mov", 64, 64, 128): I_DUPi64,
     ("ins", 64, 8, 0): I_INSvi8gpr_D,
     ("umov", 64, 8, 0): I_UMOVvi8_D,
     ("dup", 64, 8, 0): I_DUPv8i8gpr,

@@ -73,6 +73,4 @@ def test_tail_padding() -> None:
         VectorType(IntegerType(8), 16),
         VectorType(IntegerType(8), 8),
     )
-    assert (
-        NEON.type_action(VectorType(IntegerType(1), 16), layout) is TypeAction.SCALARIZE
-    )
+    assert NEON.type_action(VectorType(IntegerType(1), 16), layout) is TypeAction.LEGAL

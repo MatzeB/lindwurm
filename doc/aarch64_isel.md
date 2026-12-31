@@ -1512,6 +1512,13 @@ to the shared legalizer described in [vector legalization](vector_legalization.m
 An integer piece uses one Q or D register. Take whole Q pieces first and
 use D for a remaining eight bytes or less. Widening a tail adds lanes
 only in registers. Memory still covers exactly the original range.
+Split or pad after mask lowering, so comparisons already have their
+register readers. Leave unsupported masks intact for the type check.
+A DUP of the low D lane can fill the unused half of Q. Reading either
+half back into D takes a lane move with two cycles of latency in LLVM's
+Neoverse V2 model. A short constant used only by stores can instead stay
+packed in a general register.
+
 Argument promotion is a separate ABI decision. In particular, LLVM
 passes a four-byte vector of four i8 lanes in D as four halfwords.
 

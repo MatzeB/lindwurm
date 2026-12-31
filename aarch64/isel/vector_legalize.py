@@ -9,13 +9,16 @@ before asking the shared pass to split a graph.
 from __future__ import annotations
 
 from ir.ir import Operation, OperationName
+from isel import matchers as g
 from isel.generic_ops import (
     I_Add,
     I_And,
     I_AShr,
     I_BitCast,
+    I_BuiltinCall,
     I_ExtractElement,
     I_Freeze,
+    I_ICmp,
     I_InsertElement,
     I_IntToPtr,
     I_Load,
@@ -24,11 +27,14 @@ from isel.generic_ops import (
     I_Or,
     I_PtrToAddr,
     I_PtrToInt,
+    I_SExt,
     I_Shl,
     I_ShuffleVector,
     I_Store,
     I_Sub,
+    I_Trunc,
     I_Xor,
+    I_ZExt,
 )
 from isel.vector_legalize import (
     OperationAction,
@@ -92,7 +98,9 @@ class NeonPolicy(VectorLegalizationPolicy):
     __slots__ = ()
 
     def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
-        if pointer_pair(typ):
+        if pointer_pair(typ) or (
+            not typ.scalable and typ.element_type == IntegerType(1)
+        ):
             return TypeAction.LEGAL
         lane = typ.element_type
         if (
@@ -108,6 +116,8 @@ class NeonPolicy(VectorLegalizationPolicy):
         return TypeAction.WIDEN
 
     def pieces(self, typ: VectorType, layout: DataLayout) -> tuple[VectorType, ...]:
+        if self.type_action(typ, layout) is TypeAction.LEGAL:
+            return (typ,)
         lane = typ.element_type
         assert isinstance(lane, IntegerType) and lane.bits in (8, 16, 32, 64)
         lanes = 128 // lane.bits
@@ -120,6 +130,21 @@ class NeonPolicy(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
+        if operation.name in (I_SExt, I_ZExt, I_Trunc):
+            src = g.value_type(operation.operands[0].value)
+            dst = g.value_type(operation.results[0])
+            if (
+                isinstance(src, VectorType)
+                and isinstance(dst, VectorType)
+                and (
+                    src.element_type == IntegerType(1)
+                    or (native_integer_vector(src) and native_integer_vector(dst))
+                )
+            ):
+                return OperationAction.LEGAL
+            return OperationAction.UNROLL
+        if operation.name in (I_ICmp, I_BuiltinCall):
+            return OperationAction.LEGAL
         if operation.name in VECTOR_TRANSFERS or operation.name in VECTOR_BINARY:
             return OperationAction.LEGAL
         return OperationAction.UNROLL
