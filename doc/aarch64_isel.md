@@ -1124,6 +1124,10 @@ private global, ADRP and the low twelve bits in the load. The entries
 the final code still reads follow the function, in the sections x86 uses
 for its pool.
 
+Placement shares page addresses. After scheduling, `share_aarch64_literals`
+shares unordered reads of the same entry with the same base inside a block.
+Every call ends that reuse because no Q register survives an ordinary call.
+
 ## Darwin sections
 
 An explicit Mach-O section can name a function or a global (see

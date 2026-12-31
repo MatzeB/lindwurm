@@ -129,7 +129,7 @@ from .isel.vectors import FLOAT_INTRINSICS
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
 from .pairs import neighbour_key, pair_aarch64_accesses, place_aarch64_updates
-from .placement import aarch64_place_operations
+from .placement import aarch64_place_operations, share_aarch64_literals
 from .policy import AArch64Policy, aarch64_protect_stack
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
 from .strength_reduction import aarch64_strength_reduce
@@ -813,6 +813,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             keywords=_schedule_keywords,
             full_after=True,
         ),
+        Stage(share_aarch64_literals, StageContext.mir),
         Stage(reuse_aarch64_flags, StageContext.mir),
         Stage(
             aarch64_allocate_registers,
