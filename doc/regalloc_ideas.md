@@ -989,6 +989,14 @@ consulted at all, and the block frequencies say the exchange edge between its
 phases is far colder than it is at run time. That is a question of which values
 stay resident in the loop, not of this rule.
 
+Placing the entries of such a cycle together, one register per value at all
+of them, does not help: only the cycle's header is placed as a loop entry, and
+the other resumption labels are ordinary joins whose predecessors are all
+allocated by then. In xz's `lzma_decode` the values move between registers
+inside the cycle, and the cold switch arms copy into what the hotter edges
+bring, as they should; keeping the arriving registers at the header changed
+nothing.
+
 ## Dispatches: a value few handlers read stays out, now the default
 
 CPython's `_PyEval_EvalFrameDefault` and `sre_ucs1_match` end every handler in
