@@ -27,6 +27,16 @@ use num_bigint::BigInt;
 pub trait MaskTarget {
     /// The lane width of the mask a vector `icmp`/`fcmp` makes, none if it has no packed form.
     fn compare_width<X>(&self, cx: &RewriteContext<'_, X>, compare: OperationId) -> Option<u32>;
+    /// Lower a scalar bitcast, extract or reduction from the all-ones or zero lanes.
+    /// None keeps the shared sign-bit path. The caller replaces the reader and threads state.
+    fn read_mask_bits<X>(
+        &self,
+        _cx: &mut RewriteContext<'_, X>,
+        _user: OperationId,
+        _lanes: ValueId,
+    ) -> Option<ValueId> {
+        None
+    }
     /// The intrinsic returning an `i32` with the sign bit of each lane of a 128-bit mask of
     /// `width`-bit lanes, and the vector type it takes.
     fn movmsk(&self, width: u32) -> Option<(&'static str, LlvmType)>;
@@ -1511,6 +1521,7 @@ fn read<X, T: MaskTarget>(
             }
             replacement
         }
+        _ if let Some(handled) = target.read_mask_bits(cx, user, state.new[&value]) => handled,
         GenericOp::ExtractElement => {
             // The lane's sign bit from the mask's sign bits, which every extract of the mask shares.
             let vector = cx.value_type(value);
