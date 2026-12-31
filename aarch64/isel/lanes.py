@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
-from isel.generic_ops import I_ExtractElement, I_InsertElement, I_ShuffleVector
+from isel.generic_ops import I_ExtractElement, I_InsertElement, I_ShuffleVector, I_Trunc
 from isel.isel import Forward
 from llvm_ir.types import IntegerType, VectorType
 from passes.refusal import RefusedInputError
@@ -13,7 +13,7 @@ from ..gen.instructions import I_FMOVXDr
 from ..instruction_lists import LANE_FORMS, VECTOR_ALU
 from .context import Context, _instruction
 from .vector_legalize import pointer_pair
-from .vectors import vector_width
+from .vectors import native_cast, vector_width
 
 
 def shuffle_mask(value: Value) -> bool:
@@ -87,6 +87,16 @@ def _permutation(
         # The shared legalizer pads a D register into Q with undefined
         # lanes, or reads either complete half of Q. Use one lane move.
         if size == 128:
+            if all(k == i for i, k in defined) and all(
+                g.matches(v, I_Trunc) and native_cast(g.operation(v))
+                for v in (lhs, rhs)
+            ):
+                return _instruction(
+                    ctx,
+                    VECTOR_ALU["uzp1", 128, bits],
+                    g.input_value(lhs, 0),
+                    g.input_value(rhs, 0),
+                )
             half = count // 2
             if all(k == i % half for i, k in defined):
                 return _instruction(ctx, LANE_FORMS["dup", 128, 64, 64], lhs, idx=0)

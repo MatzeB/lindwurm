@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from ir.ir import Operation, OperationName
 from isel import matchers as g
+from isel.generic_build import build_value
 from isel.generic_ops import (
+    CastProperties,
     I_Add,
     I_And,
     I_AShr,
@@ -43,6 +45,7 @@ from isel.vector_legalize import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, VectorType
+from mir.mioperation import MIOperationName
 
 VECTOR_BINARY: dict[OperationName, str] = {
     I_Add: "add",
@@ -92,6 +95,45 @@ def pointer_pair(typ: VectorType) -> bool:
     )
 
 
+def _whole_cast(src: VectorType, dst: VectorType) -> bool:
+    """Every step of this cast consumes or produces whole D registers."""
+    a, b = src.element_type, dst.element_type
+    return (
+        isinstance(a, IntegerType)
+        and a.bits in (8, 16, 32, 64)
+        and isinstance(b, IntegerType)
+        and b.bits in (8, 16, 32, 64)
+        and min(a.bits, b.bits) * src.num_elements % 64 == 0
+    )
+
+
+def stage_cast(op: Operation) -> None:
+    """Make one doubling or halving per cast. The shared splitter then
+    takes a D half of each Q or joins two narrowed halves with a shuffle."""
+    name = op.name
+    if name not in (I_SExt, I_ZExt, I_Trunc):
+        return
+    assert isinstance(name, MIOperationName)
+    value = op.operands[0].value
+    src = g.value_type(value)
+    dst = g.value_type(op.results[0])
+    if (
+        not isinstance(src, VectorType)
+        or not isinstance(dst, VectorType)
+        or not _whole_cast(src, dst)
+    ):
+        return
+    assert isinstance(src.element_type, IntegerType) and isinstance(
+        dst.element_type, IntegerType
+    )
+    bits, end = src.element_type.bits, dst.element_type.bits
+    while max(bits, end) > 2 * min(bits, end):
+        bits = bits // 2 if name is I_Trunc else bits * 2
+        typ = VectorType(IntegerType(bits), src.num_elements)
+        value = build_value(op.block, name, typ, [value], CastProperties())
+    op.operands[0].set(value)
+
+
 class NeonPolicy(VectorLegalizationPolicy):
     """Use independent Q pieces and the smallest register for a tail."""
 
@@ -130,16 +172,19 @@ class NeonPolicy(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
+        if operation.name is I_Mul:
+            # A truncation no longer forces its whole component to lanes.
+            # NEON still has no multiply for 64-bit integer lanes.
+            typ = g.value_type(operation.results[0])
+            if isinstance(typ, VectorType) and typ.element_type == IntegerType(64):
+                return OperationAction.UNROLL
         if operation.name in (I_SExt, I_ZExt, I_Trunc):
             src = g.value_type(operation.operands[0].value)
             dst = g.value_type(operation.results[0])
             if (
                 isinstance(src, VectorType)
                 and isinstance(dst, VectorType)
-                and (
-                    src.element_type == IntegerType(1)
-                    or (native_integer_vector(src) and native_integer_vector(dst))
-                )
+                and (src.element_type == IntegerType(1) or _whole_cast(src, dst))
             ):
                 return OperationAction.LEGAL
             return OperationAction.UNROLL

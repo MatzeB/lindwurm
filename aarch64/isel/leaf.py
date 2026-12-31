@@ -71,7 +71,7 @@ from .floats import R_STORE_FLOAT_BITS, float_immediate
 from .lanes import shuffle_mask
 from .masks import mask_compare
 from .matchers import float_class, is_float_value
-from .vector_legalize import NEON, VECTOR_BINARY, VECTOR_TRANSFERS
+from .vector_legalize import NEON, VECTOR_BINARY, VECTOR_TRANSFERS, stage_cast
 from .vectors import native_cast, pack_short_store, vector_builtin, vector_width
 
 
@@ -180,6 +180,9 @@ def prepare_vectors(function: MIFunction) -> None:
                         continue
                 split = True
     if split:
+        for block in function:
+            for op in list(block):
+                stage_cast(op)
         try:
             legalize_vectors(function, NEON)
         except ValueError as e:

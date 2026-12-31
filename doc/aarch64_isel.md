@@ -1579,7 +1579,12 @@ the compare and the blend as two-cycle operations.
 
 Widen from D to Q with SSHLL or USHLL by zero, and take the low bits
 of Q lanes with XTN. These operate on the same number of lanes at
-twice or half the element width. The V2 latency is two cycles each.
+twice or half the element width. For wider conversions with whole D
+registers on the narrow side, build one cast per doubling or halving
+before splitting. An extension can read the low D subregister or use
+SSHLL2 or USHLL2 on the high half. UZP1 takes the low bits from two
+Q inputs when their truncated results are concatenated. LLVM models
+all these operations with two cycles of latency on Neoverse V2.
 
 NEON horizontal sums use ADDV for bytes, halfwords and four words.
 Pairs use ADDP instead. The same distinction applies to integer minima

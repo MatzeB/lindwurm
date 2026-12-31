@@ -17,6 +17,7 @@ from isel.generic_ops import (
     I_LShr,
     I_SExt,
     I_Shl,
+    I_ShuffleVector,
     I_Store,
     I_Trunc,
     I_ZExt,
@@ -36,10 +37,16 @@ from llvm_ir.constants import (
 from llvm_ir.types import IntegerType, VectorType
 from mir.arbitrary import ARBITRARY_STATE
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName, MIOperationProperties
+from mir.mioperation import (
+    MIOperationName,
+    MIOperationProperties,
+    RegisterClassOperand,
+    operand_constraints,
+)
 from mir.mistate import type_state
 from passes.refusal import RefusedInputError
 
+from ..gen import registers as r
 from ..gen.instructions import I_MOVID, I_FMOVDi
 from ..instruction_lists import VECTOR_ALU, VECTOR_MOVE
 from ..operands import encode_fp_immediate
@@ -274,4 +281,17 @@ def cast_lanes(ctx: Context, op: Operation) -> Value:
     if op.name is I_Trunc:
         return _instruction(ctx, VECTOR_ALU["xtn", 64, bits], source)
     form = "sshll" if op.name is I_SExt else "ushll"
+    if g.matches(source, I_ShuffleVector):
+        whole = g.input_value(source, 0)
+        mask = g.vector_mask(source)
+        if vector_width(whole) == 128 and mask is not None:
+            n = len(mask)
+            if mask == tuple(range(n, 2 * n)):
+                return _instruction(ctx, VECTOR_ALU[form, 128, bits], whole, imm=0)
+            if mask == tuple(range(n)):
+                result = _instruction(ctx, VECTOR_ALU[form, 64, bits], whole, imm=0)
+                read = RegisterClassOperand(r.CLS_FPR128)
+                read.subregister_index = r.AArch64SubReg.dsub
+                operand_constraints(g.operation(result))[0] = read
+                return result
     return _instruction(ctx, VECTOR_ALU[form, 64, bits], source, imm=0)

@@ -140,8 +140,9 @@ OPCODES = (
     "DUPi64",
     *(f"XTNv{64 // bits}i{bits}" for bits in (8, 16, 32)),
     *(
-        f"{op}v{64 // bits}i{bits}_shift"
+        f"{op}v{size // bits}i{bits}_shift"
         for op in ("SSHLL", "USHLL")
+        for size in (64, 128)
         for bits in (8, 16, 32)
     ),
     *(f"{op}v{n}i8" for op in ("NOT", "BSL", "BIF", "BIT") for n in (8, 16)),
