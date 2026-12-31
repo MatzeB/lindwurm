@@ -1294,7 +1294,8 @@ attributes stay with the argument they belong to.
   implicit `sret`, and `split_aarch64_boundaries()` makes it one store and
   one load of the whole value, which `split_aggregates()` takes apart.
 - Aggregates and i128 among the unnamed arguments of a variadic call are
-  refused.
+  split as named ones; the call keeps their types in `variadic_types`
+  (doc/aarch64_float.md).
 
 ## Integer stack arguments
 

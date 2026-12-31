@@ -1,0 +1,157 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "arm64-apple-macosx14"
+target datalayout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @sink(i32, ...)
+declare void @pass_all(<4 x float>, <2 x i32>, [4 x float], [2 x double], [2 x <4 x float>], [2 x i64], i128, <8 x float>, <4 x i8>) #0
+declare <4 x float> @read_q(ptr) #0
+declare <2 x i32> @read_d(ptr) #0
+declare i128 @read_i128(ptr) #0
+declare <8 x float> @read_split(ptr) #0
+declare <4 x i8> @read_promoted(ptr) #0
+attributes #0 = { "target-cpu"="neoverse-v2" }
+}
+g = import generic
+func @pass_all {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %q:llvm<<4 x float>>, %d:llvm<<2 x i32>>, %h:llvm<[4 x float]>, %hd:llvm<[2 x double]>, %v:llvm<[2 x <4 x float>]>, %p:llvm<[2 x i64]>, %i:llvm<i128>, %e:llvm<<8 x float>>, %b:llvm<<4 x i8>>):
+    %sink:llvm<ptr> = g.global [@sink]
+    %1:llvm<i32> = g.iconst [1]
+    %2:state = g.call [function_type=llvm<"void (i32, ...)">] %sink, %1, %q, %d, %h, %hd, %v, %p, %i, %e, %b, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _pass_all:
+// 	.cfi_startproc
+// 	sub	sp, sp, #192
+// 	stp	x29, x30, [sp, #176]
+// 	add	x29, sp, #176
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	movz	w4, #1
+// 	str	q0, [sp]
+// 	str	d1, [sp, #16]
+// 	stp	s2, s3, [sp, #24]
+// 	stp	s4, s5, [sp, #32]
+// 	stp	d6, d7, [sp, #40]
+// 	ldr	q0, [sp, #192]
+// 	stur	q0, [sp, #56]
+// 	ldr	q0, [sp, #208]
+// 	stur	q0, [sp, #72]
+// 	stp	x0, x1, [sp, #88]
+// 	stp	x2, x3, [sp, #112]
+// 	ldr	q0, [sp, #224]
+// 	str	q0, [sp, #128]
+// 	ldr	q0, [sp, #240]
+// 	str	q0, [sp, #144]
+// 	ldr	d0, [sp, #256]
+// 	xtn	v0.8b, v0.8h
+// 	ushll	v0.8h, v0.8b, #0
+// 	str	d0, [sp, #160]
+// 	mov	w0, w4
+// 	bl	_sink
+// 	ldp	x29, x30, [sp, #176]
+// 	add	sp, sp, #192
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_q {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %v:llvm<<4 x float>>, %1:state = g.va_arg %ap, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// _read_q:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	add	x1, x1, #15
+// 	and	x1, x1, #0xfffffffffffffff0
+// 	ldr	q0, [x1], #16
+// 	str	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_d {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %v:llvm<<2 x i32>>, %1:state = g.va_arg %ap, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<<2 x i32>>):
+}
+// ```output
+// _read_d:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	ldr	d0, [x1], #8
+// 	str	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_i128 {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %v:llvm<i128>, %1:state = g.va_arg %ap, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// _read_i128:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	add	x1, x1, #15
+// 	and	x1, x1, #0xfffffffffffffff0
+// 	add	x2, x1, #16
+// 	ldp	x1, x3, [x1]
+// 	str	x2, [x0]
+// 	mov	x0, x1
+// 	mov	x1, x3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_split {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %v:llvm<<8 x float>>, %1:state = g.va_arg %ap, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// _read_split:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	add	x1, x1, #15
+// 	and	x1, x1, #0xfffffffffffffff0
+// 	add	x2, x1, #32
+// 	ldp	q0, q1, [x1]
+// 	str	x2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @read_promoted {
+  attributes "target-cpu"="neoverse-v2"
+  ^entry(%0:state, %ap:llvm<ptr>):
+    %v:llvm<<4 x i8>>, %1:state = g.va_arg %ap, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<<4 x i8>>):
+}
+// ```output
+// _read_promoted:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// 	ldr	d0, [x1], #8
+// 	str	x1, [x0]
+// 	xtn	v0.8b, v0.8h
+// 	ushll	v0.8h, v0.8b, #0
+// 	ret
+// 	.cfi_endproc
+// ```

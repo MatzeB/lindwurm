@@ -568,6 +568,21 @@ def aarch64_vector_type(rng: random.Random) -> Type:
     return struct([single, *(rng.choice(pool) for _ in range(rng.randint(1, 3)))])
 
 
+def aarch64_variadic_vector_type(rng: random.Random) -> Type:
+    """A variadic argument of the vector mode: a D or Q vector, an array of
+    one to four floats, doubles or such vectors (an HFA or HVA as Clang
+    passes it), an i128 or a [2 x i64]."""
+    element = rng.choice(COMMON_ELEMENTS)
+    single = vector(rng.choice((64, 128)) // element.bits, element)
+    kind = rng.random()
+    if kind < 0.35:
+        return single
+    if kind < 0.8:
+        member = rng.choice((single, FLOAT, DOUBLE))
+        return array(rng.randint(1, 4), member)
+    return rng.choice((integer(128), array(2, integer(64))))
+
+
 def aarch64_type(
     rng: random.Random, *, floating: bool = False, vectors: bool = False
 ) -> Type:
@@ -632,6 +647,8 @@ def make_aarch64_case(rng: random.Random, number: int, cpu: str) -> Case:
     if floating and convention == "ccc" and rng.random() < 0.3:
         for index in range(rng.randint(1, 12)):
             typ = rng.choice((integer(32), integer(64), DOUBLE, DOUBLE, POINTER))
+            if vectors and rng.random() < 0.5:
+                typ = aarch64_variadic_vector_type(rng)
             argument = make_argument(rng, f"v{index}", typ)
             argument.variadic, argument.in_memory = True, False
             arguments.append(argument)
@@ -906,31 +923,102 @@ declare void @llvm.va_end.p0(ptr)
 CLOBBERED = ("rbx", "r12", "r13", "r14", "r15")
 
 
+def _aapcs_fp_member(typ: Type) -> bool:
+    return typ.kind == "float" or (
+        typ.kind == "vector" and len(typ.members) * typ.members[0].bits in (64, 128)
+    )
+
+
+def _aapcs_bytes(typ: Type) -> tuple[int, int]:
+    """Size and alignment in memory of the types aapcs_va_arg() reads."""
+    if typ.kind in ("array", "struct"):
+        size, align = _aapcs_bytes(typ.members[0])
+        return size * len(typ.members), align
+    if typ.kind == "vector":
+        size = len(typ.members) * typ.members[0].bits // 8
+        return size, size
+    size = typ.bits // 8
+    return size, size
+
+
+def _aapcs_fp_member(typ: Type) -> bool:
+    return typ.kind == "float" or (
+        typ.kind == "vector" and len(typ.members) * typ.members[0].bits in (64, 128)
+    )
+
+
+def _aapcs_bytes(typ: Type) -> tuple[int, int]:
+    """Size and alignment in memory of the types aapcs_va_arg() reads."""
+    if typ.kind == "array":
+        size, align = _aapcs_bytes(typ.members[0])
+        return size * len(typ.members), align
+    if typ.kind == "vector":
+        size = len(typ.members) * typ.members[0].bits // 8
+        return size, size
+    size = typ.bits // 8
+    return size, size
+
+
 def aapcs_va_arg(w: Writer, va_list: str, typ: Type) -> str:
-    """The next variadic `typ`, a scalar of at most eight bytes, read from
-    an AAPCS64 va_list as Clang reads it: from the general or the FP/SIMD
-    register save area while its offset is negative, else from the stack.
-    LLVM's own va_arg takes the list for a pointer."""
-    floating = typ.kind == "float"
+    """The next variadic `typ` read from an AAPCS64 va_list as Clang reads
+    it (EmitAAPCSVAArg): from the general or the FP/SIMD register save area
+    while the registers it needs fit, else from the stack. A scalar, an
+    i128 or a [2 x i64] takes general registers, an i128 from an even one;
+    a float, a D or Q vector or an array of up to four of one of those
+    takes FP/SIMD registers, sixteen bytes apart in the save area. On the
+    stack it starts at sixteen when its type is that aligned and takes a
+    multiple of eight bytes. LLVM's own va_arg takes the list for a
+    pointer."""
+    members = list(typ.members) if typ.kind == "array" else [typ]
+    floating = _aapcs_fp_member(members[0])
+    size, align = _aapcs_bytes(typ)
+    if floating:
+        registers, step = len(members), 16
+    else:
+        registers, step = (size + 7) // 8, 8
     # __stack, __gr_top, __vr_top, __gr_offs, __vr_offs
     top = w.value(f"getelementptr i8, ptr {va_list}, i64 {16 if floating else 8}")
     offs = w.value(f"getelementptr i8, ptr {va_list}, i64 {28 if floating else 24}")
     offset = w.value(f"load i32, ptr {offs}")
     in_area = w.value(f"icmp slt i32 {offset}, 0")
-    after = w.value(f"add i32 {offset}, {16 if floating else 8}")
+    offset_in = offset
+    if not floating and align > 8:
+        rounded = w.value(f"add i32 {offset}, 15")
+        offset_in = w.value(f"and i32 {rounded}, -16")
+    after = w.value(f"add i32 {offset_in}, {registers * step}")
     fits = w.value(f"icmp sle i32 {after}, 0")
     from_area = w.value(f"and i1 {in_area}, {fits}")
     kept = w.value(f"select i1 {in_area}, i32 {after}, i32 {offset}")
     w.emit(f"store i32 {kept}, ptr {offs}")
     base = w.value(f"load ptr, ptr {top}")
-    wide = w.value(f"sext i32 {offset} to i64")
+    wide = w.value(f"sext i32 {offset_in} to i64")
     saved = w.value(f"getelementptr i8, ptr {base}, i64 {wide}")
-    stack = w.value(f"load ptr, ptr {va_list}")
-    following = w.value(f"getelementptr i8, ptr {stack}, i64 8")
-    address = w.value(f"select i1 {from_area}, ptr {saved}, ptr {stack}")
-    next_stack = w.value(f"select i1 {from_area}, ptr {stack}, ptr {following}")
+    cursor = w.value(f"load ptr, ptr {va_list}")
+    stack = cursor
+    if align > 8:
+        # Only a read from the stack aligns the cursor.
+        address = w.value(f"ptrtoint ptr {cursor} to i64")
+        up = w.value(f"add i64 {address}, 15")
+        down = w.value(f"and i64 {up}, -16")
+        stack = w.value(f"inttoptr i64 {down} to ptr")
+    slot = max(8, (size + 7) // 8 * 8)
+    following = w.value(f"getelementptr i8, ptr {stack}, i64 {slot}")
+    next_stack = w.value(f"select i1 {from_area}, ptr {cursor}, ptr {following}")
     w.emit(f"store ptr {next_stack}, ptr {va_list}")
-    return w.value(f"load {typ.text}, ptr {address}")
+    if not floating or typ.kind != "array":
+        address = w.value(f"select i1 {from_area}, ptr {saved}, ptr {stack}")
+        return w.value(f"load {typ.text}, ptr {address}")
+    member_size, _ = _aapcs_bytes(members[0])
+    whole = "poison"
+    for index, member in enumerate(members):
+        in_registers = w.value(f"getelementptr i8, ptr {saved}, i64 {16 * index}")
+        in_stack = w.value(f"getelementptr i8, ptr {stack}, i64 {member_size * index}")
+        address = w.value(f"select i1 {from_area}, ptr {in_registers}, ptr {in_stack}")
+        loaded = w.value(f"load {member.text}, ptr {address}")
+        whole = w.value(
+            f"insertvalue {typ.text} {whole}, {member.text} {loaded}, {index}"
+        )
+    return whole
 
 
 def definition_parameters(case: Case) -> str:

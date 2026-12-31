@@ -64,8 +64,14 @@ call result take their register from the same assignment
 (`call_result_registers()`).
 
 Unnamed arguments of a variadic call follow the same rules on Linux, so
-a double for `printf` goes in a V register. Darwin puts every unnamed
-argument on the stack in an eight-byte slot.
+a double for `printf` goes in a V register, and a vector, a block or an
+i128 is placed as a named one. Darwin puts every unnamed argument on the
+stack: a scalar in an eight-byte slot, a D vector in eight bytes, a Q
+vector and an i128 in sixteen at sixteen, and a block from eight bytes,
+its parts packed by their size whatever its type
+(CC_AArch64_Custom_Stack_Block), so a `[2 x <4 x float>]` may start at
+56. A call whose unnamed arguments are split keeps their LLVM types in
+`CallProperties.variadic_types`, as the parts no longer show them.
 
 A Linux variadic definition saves all eight Q registers when it calls
 `va_start` (doc/aarch64_isel.md, "Integer stack arguments"). The offset
@@ -74,7 +80,13 @@ the save itself does not depend on the signature. Clang expands `va_arg`
 for Linux in IR, reading these areas with ordinary loads. The `va_arg`
 instruction, on Darwin and on Linux, reads the stack area as llc does:
 of a double its eight-byte slot into D, of a half or float that double
-rounded with FCVT, since C passes them as doubles.
+rounded with FCVT, since C passes them as doubles. Clang emits it on
+Darwin for D and Q vectors and i128 too: `split_aarch64_boundaries()`
+expands such a `va_arg` into loads of the cursor and the parts (a D part
+eight bytes, a Q part or an i128 sixteen after aligning the cursor to
+sixteen), as llc reads them, and a promoted or split vector likewise
+part by part. llc fails on a `va_arg` of a widened or lane by lane
+vector or an aggregate, which Clang expands itself; those are refused.
 
 ## Memory
 
@@ -256,8 +268,6 @@ in float, as llc promotes it there, is added.
   has no loads, stores or truncations of them.
 - A one-lane or widened vector at a boundary goes through a lane copy
   (DUP, UMOV) where llc reads the register as it is.
-- Variadic vector and aggregate arguments are refused on both systems,
-  and `va_arg` of a vector.
 
 ## NEON float transfers
 

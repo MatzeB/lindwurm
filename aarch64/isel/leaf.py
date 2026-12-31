@@ -632,18 +632,23 @@ def _stack_group(
     alignment of its array element, or at an `alignstack` of the argument,
     at most 16 and on Linux at least 8, as llc's CC_AArch64_Custom_Block:
     a block of `<6 x float>` at 16, of floats at 8 on Linux and 4 on
-    Darwin. A single value ignores `alignstack`, as llc."""
+    Darwin. An unnamed block on Darwin starts at 8 whatever its type, as
+    llc's CC_AArch64_Custom_Stack_Block. A single value ignores
+    `alignstack`, as llc."""
     first = group.parts[0]
     if group.kind is not GroupKind.SINGLE:
         align = group.stack_align
-        if group.member is not None:
-            align = layout.abi_alignment(group.member)
-        if stack_align is not None:
-            align = stack_align
-        if group.member is not None or stack_align is not None:
-            align = min(align, 16)
-            if not darwin:
-                align = max(align, 8)
+        if unnamed and group.member is not None:
+            align = 8
+        else:
+            if group.member is not None:
+                align = layout.abi_alignment(group.member)
+            if stack_align is not None:
+                align = stack_align
+            if group.member is not None or stack_align is not None:
+                align = min(align, 16)
+                if not darwin:
+                    align = max(align, 8)
         offset = (offset + align - 1) & -align
     if group.kind is not GroupKind.SINGLE and is_register_part(first):
         size = register_part_bits(first) // 8
@@ -699,8 +704,11 @@ def _call_types(function: MIFunction, call: Operation) -> tuple[LLVMType, ...]:
     """The types of a call's LLVM arguments: its parameters', whose parts
     are its first operands behind the pointer to a result in memory
     (aarch64/isel/boundary.py), then those of the operands a variadic call
-    passes beyond them."""
-    parameters = tuple(g.call_properties(call).function_type.parameter_types)
+    passes beyond them, or the types it kept of those it split."""
+    props = g.call_properties(call)
+    parameters = tuple(props.function_type.parameter_types)
+    if props.variadic_types:
+        return parameters + props.variadic_types
     passed = _hidden(function, call) + sum(
         len(abi_parts(function.name, t)) for t in parameters
     )

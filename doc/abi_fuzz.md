@@ -106,7 +106,12 @@ register (one to 32 lanes): a third of the arguments and results are a
 vector, a homogeneous aggregate of one to four of them (arrays and
 structs), a struct of five, or a struct mixing one with floats, integers
 or a pointer; some values the caller keeps across the call are Q
-vectors. Variadic vectors are left out.
+vectors. Half of its variadic arguments are D or Q vectors, arrays of one
+to four floats, doubles or such vectors (HFAs and HVAs as Clang passes
+them), i128 or `[2 x i64]`, which `aapcs_va_arg()` reads as Clang does:
+FP/SIMD registers sixteen bytes apart in the save area, an i128 from an
+even general register, sixteen aligned bytes on the stack for a type so
+aligned. Variadic vectors that fill no register are left out.
 
 Each AArch64 case also checks plain boolean transfers between separately
 compiled modules. The producer truncates a word with nonzero upper bits to
@@ -138,6 +143,7 @@ argument legalization. preserve_none is not stable between versions of LLVM
 ## What it does not cover
 
 - Unwinding through a frame, only invokes that return.
-- Values a variadic callee reads beyond the scalars `va_arg` gives.
+- Variadic structs and vectors that fill no register, and llc's own
+  `va_arg` of a vector (Darwin), which only the .mi tests check.
 - Swift, GHC, Windows and the other conventions we refuse.
 - Darwin, whose narrow results differ, and which QEMU does not run.

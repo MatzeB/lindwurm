@@ -57,6 +57,7 @@ def build_call_properties(
         "callee_return_attributes",
         "bundles",
         "range",
+        "variadic_types",
     ):
         if key in values and values[key] is not None:
             values[key] = tuple(values[key])

@@ -24,7 +24,9 @@ entry and exit take one argument for each register, calls one operand and
 one result. An `insertvalue` chain or a join of limbs rebuilds the whole
 value where it arrives, `extractvalue`, truncations and shifts take it apart
 where it leaves, and the passes after connect the parts to their leaves.
-A call keeps its LLVM function type, from which its locations follow.
+A call keeps its LLVM function type, from which its locations follow; a
+variadic call whose unnamed arguments are split keeps their types in
+`variadic_types`.
 
 A result in more than X0 through X7, or V0 through V7, returns in memory
 (`returns_in_memory()`),
@@ -60,11 +62,15 @@ from isel.generic_ops import (
     BinOpProperties,
     BranchProperties,
     CastProperties,
+    GetElementPtrProperties,
+    I_Add,
     I_Alloca,
+    I_And,
     I_Br,
     I_Call,
     I_ExtractElement,
     I_ExtractValue,
+    I_GetElementPtr,
     I_InsertElement,
     I_InsertValue,
     I_IntToPtr,
@@ -75,6 +81,7 @@ from isel.generic_ops import (
     I_ShuffleVector,
     I_Store,
     I_Trunc,
+    I_VAArg,
     I_ZExt,
     IndicesProperties,
     LLVMValueType,
@@ -102,7 +109,7 @@ from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.critical_edges import split_edges
 from mir.mifunction import MIFunction, inherit_value_name, is_landing_pad
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import type_state
+from mir.mistate import input_state, state_result, type_state
 from passes.refusal import RefusedInputError
 
 _I32 = IntegerType(32)
@@ -634,10 +641,10 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
     ) + len(tuple(props.function_type.parameter_types))
     if not any(_splits(g.value_type(v)) for v in (*arguments, *data)):
         return
+    variadic = props.variadic_types
     if any(_splits(g.value_type(v)) for v in arguments[fixed:]):
-        raise RefusedInputError(
-            f"@{function.name}: unsupported AArch64 variadic argument in parts"
-        )
+        # Their types no longer follow from the operands: keep them.
+        variadic = tuple(g.value_type(v) for v in arguments[fixed:])
     block = call.block
     assert isinstance(call.name, MIOperationName)
     flat = [part for v in arguments for part in _take_apart(block, v, layout)]
@@ -647,7 +654,7 @@ def _split_call(function: MIFunction, call: Operation, layout: DataLayout) -> No
         block,
         call.name,
         (*target, *flat, *rest),
-        replace(props, num_arguments=len(flat)),
+        replace(props, num_arguments=len(flat), variadic_types=variadic),
     )
     # Rebuilding a result can insert poison in the entry block. Keep just
     # the old terminator there until the replacement is complete.
@@ -817,6 +824,96 @@ def _prepare_pads(function: MIFunction) -> None:
         build(continuation, I_Br, (), BranchProperties())
 
 
+def _va_arg_parts(name: str, typ: Type) -> list[Type] | None:
+    """The parts `va_arg` reads for `typ` where it is no scalar: a D or Q
+    vector, an i128 or a vector that is promoted or split, as llc reads
+    them; None for the rest. llc fails on a widened or lane by lane vector
+    and on an aggregate, which Clang expands itself."""
+    breakdown = vector_breakdown(typ)
+    if vector_part_bits(typ) or typ == _I128:
+        return abi_parts(name, typ)
+    if breakdown is not None and breakdown[0] in (Breakdown.PROMOTE, Breakdown.SPLIT):
+        return abi_parts(name, typ)
+    return None
+
+
+def _address(block: Block, base: Value, offset: int) -> Value:
+    function = function_of(block)
+    return build_value(
+        block,
+        I_GetElementPtr,
+        PointerType(0),
+        (base, build_iconst(function, _I64, offset)),
+        GetElementPtrProperties(source_element_type=IntegerType(8)),
+    )
+
+
+def _expand_va_arg(function: MIFunction, op: Operation, layout: DataLayout) -> None:
+    """Read a `va_arg` of a vector or an i128 from the stack cursor in the
+    first word of the list, as llc on Linux and Darwin: each part takes
+    eight bytes, a Q part or an i128 sixteen at sixteen, the cursor
+    aligned first; the cursor moves past them. The parts are put together
+    as where an argument arrives."""
+    (value,) = [r for r in op.results if r.type is not type_state]
+    typ = g.value_type(value)
+    parts = _va_arg_parts(function.name, typ)
+    if parts is None:
+        return
+    block = op.block
+    list_pointer, state = op.operands[0].value, input_state(op)
+    cursor, state = build_values(
+        block,
+        I_Load,
+        (LLVMValueType(PointerType(0)), type_state),
+        (list_pointer, state),
+        LoadProperties(align=8),
+    )
+    if typ == _I128 or any(register_part_bits(p) == 128 for p in parts):
+        address = build_value(block, I_PtrToInt, _I64, (cursor,), CastProperties())
+        address = build_value(
+            block,
+            I_Add,
+            _I64,
+            (address, build_iconst(function, _I64, 15)),
+            BinOpProperties(),
+        )
+        address = build_value(
+            block,
+            I_And,
+            _I64,
+            (address, build_iconst(function, _I64, -16)),
+            BinOpProperties(),
+        )
+        cursor = build_value(
+            block, I_IntToPtr, PointerType(0), (address,), CastProperties()
+        )
+    loaded = []
+    offset = 0
+    for part in parts:
+        size = 16 if is_register_part(part) and register_part_bits(part) == 128 else 8
+        part_value, state = build_values(
+            block,
+            I_Load,
+            (LLVMValueType(part), type_state),
+            (_address(block, cursor, offset), state),
+            LoadProperties(align=size),
+        )
+        loaded.append(part_value)
+        offset += size
+    (state,) = build_values(
+        block,
+        I_Store,
+        (type_state,),
+        (_address(block, cursor, offset), list_pointer, state),
+        StoreProperties(align=8),
+    )
+    whole = _put_together(block, typ, loaded, layout)
+    inherit_value_name(value, whole)
+    replace_uses_with(value, whole)
+    replace_uses_with(state_result(op), state)
+    invalidate_operation(op)
+
+
 def split_aarch64_boundaries(function: MIFunction) -> None:
     """Give the entry, the exit and the calls of `function` one value for
     each register or stack slot of a value AAPCS64 passes in several; a
@@ -843,3 +940,5 @@ def split_aarch64_boundaries(function: MIFunction) -> None:
         for operation in list(block.operations):
             if operation.name in (I_Call, I_Invoke):
                 _split_call(function, operation, layout)
+            elif operation.name is I_VAArg:
+                _expand_va_arg(function, operation, layout)

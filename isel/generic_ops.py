@@ -320,6 +320,17 @@ class CallProperties(MIOperationProperties):
     callee_argument_attributes: tuple[tuple[Attribute, ...], ...] = ()
     bundles: tuple[OperandBundle, ...] = ()
     forwards_variadic_arguments: bool = False
+    # The completion of `function_type`, which knows only the named
+    # parameters: the LLVM types of the unnamed arguments of a variadic
+    # call once a target has split them into parts, so that its operands
+    # no longer show them. AArch64's boundary split sets it
+    # (aarch64/isel/boundary.py), its call locations read it
+    # (`_call_types()` in aarch64/isel/leaf.py). Empty means that the
+    # operands beyond the named parts are the unnamed arguments, one each,
+    # not that nothing is variadic. A rewrite that clones a call keeps it
+    # with the operands; one that changes the unnamed operands must set or
+    # drop it.
+    variadic_types: tuple[LLVMType, ...] = ()
     runtime_call: bool = False
     nonnull: bool = False
     range: tuple[int, ...] | None = None
