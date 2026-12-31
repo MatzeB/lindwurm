@@ -7,7 +7,9 @@ from isel import matchers as g
 from isel.generic_ops import I_FPExt, I_FPTrunc, I_SIToFP, I_UIToFP
 from llvm_ir.types import VectorType
 
-from ..instruction_lists import VECTOR_ALU
+from ..gen.instructions import I_CSINVWr, I_FCSELDrrr
+from ..instruction_lists import LANE_FORMS, VECTOR_ALU
+from .conditions import condition_flags
 from .context import Context, _instruction
 from .vector_legalize import FP_CONVERSIONS
 from .vectors import vector_width
@@ -36,3 +38,15 @@ def convert(ctx: Context, op: Operation) -> Value:
     if dst < src:
         return _instruction(ctx, VECTOR_ALU["xtn", 64, 32], value)
     return value
+
+
+def select_vector(ctx: Context, op: Operation) -> Value:
+    """Select a whole D by its bit pattern, or broadcast the scalar
+    condition to a Q mask for a destructive bitwise select."""
+    test, lhs, rhs = g.data_inputs(op)
+    flags, cond = condition_flags(ctx, test, op.block)
+    if vector_width(lhs) == 64:
+        return _instruction(ctx, I_FCSELDrrr, lhs, rhs, flags, cond=cond)
+    bits = _instruction(ctx, I_CSINVWr, None, None, flags, cond=cond ^ 1)
+    mask = _instruction(ctx, LANE_FORMS["dup", 128, 32, 0], bits)
+    return _instruction(ctx, VECTOR_ALU["bsl", 128, 8], mask, lhs, rhs)

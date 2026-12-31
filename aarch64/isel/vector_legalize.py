@@ -21,6 +21,7 @@ from isel.generic_ops import (
     I_BuiltinCall,
     I_ExtractElement,
     I_FAdd,
+    I_FCmp,
     I_FDiv,
     I_FMul,
     I_FNeg,
@@ -39,6 +40,7 @@ from isel.generic_ops import (
     I_Or,
     I_PtrToAddr,
     I_PtrToInt,
+    I_Select,
     I_SExt,
     I_Shl,
     I_ShuffleVector,
@@ -343,6 +345,8 @@ class NeonPolicy(VectorLegalizationPolicy):
             return OperationAction.LEGAL
         if operation.name in FLOAT_VECTOR_OPS or operation.name in (
             I_ICmp,
+            I_FCmp,
+            I_Select,
             I_BuiltinCall,
         ):
             return OperationAction.LEGAL

@@ -232,7 +232,7 @@ from .memory import (
 from .overflow import OVERFLOW_BIT
 from .reductions import reduction
 from .tail_calls import find_tail_calls
-from .vector_fp import convert
+from .vector_fp import convert, select_vector
 from .vector_legalize import (
     FLOAT_VECTOR_OPS,
     FP_CONVERSIONS,
@@ -944,6 +944,8 @@ def aarch64_select_instructions(
                 selected_value = fused or binary(ctx, op)
             elif op.name in FP_CONVERSIONS and vector_width(value):
                 selected_value = convert(ctx, op)
+            elif op.name is I_Select and vector_width(value):
+                selected_value = select_vector(ctx, op)
             elif native_cast(op):
                 selected_value = cast_lanes(ctx, op)
             elif op.name is I_SExt and vector_width(value):

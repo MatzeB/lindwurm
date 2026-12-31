@@ -265,3 +265,18 @@ floats and FCVTN narrows two doubles. Extend a 32-bit integer before
 converting it to double. For a non-saturating double to i32 conversion,
 narrow the i64 result with XTN. Every defined result fits. Keep i64 to
 float scalar so that a double intermediate cannot round twice.
+
+## Vector comparisons and selects
+
+A vector comparison produces an integer mask with the width of the FP
+lanes. FCMEQ, FCMGT and FCMGE give ordered predicates. Reverse the
+operands for less-than and complement the opposite ordered predicate
+for the unordered relations. Combine the two strict greater-than masks
+for ordered inequality. Making one comparison inclusive also accepts
+equal operands, giving the ordered test. Both comparisons still reject
+NaNs. Integer mask readers and blends then work as for ICmp.
+
+For a scalar test of two vector arms, take NZCV and the condition from
+the same reader as a scalar select. FCSEL copies the selected D bit for
+bit. For Q, CSINV makes a word of all zeros or ones. DUP broadcasts
+that word and BSL selects all 128 bits.

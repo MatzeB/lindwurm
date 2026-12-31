@@ -11,6 +11,7 @@ from isel.generic_ops import (
     I_And,
     I_Constant,
     I_ExtractElement,
+    I_FCmp,
     I_ICmp,
     I_Or,
     I_SExt,
@@ -26,14 +27,18 @@ from mir.mifunction import MIFunction
 from ..instruction_lists import VECTOR_ALU
 from .context import Context, _instruction
 from .mask_bits import read_bits
-from .vector_legalize import native_integer_vector
-from .vectors import _bits, vector_width
+from .vector_legalize import float_lane, native_integer_vector
+from .vectors import _bits, literal, vector_width
 
 
 class NeonMasks(MaskTarget):
     __slots__ = ()
 
     def compare_width(self, compare: Operation) -> int | None:
+        if compare.name is I_FCmp:
+            typ = g.value_type(compare.operands[0].value)
+            if isinstance(typ, VectorType) and not typ.scalable:
+                return float_lane(typ) or None
         if compare.name is I_ICmp:
             typ = g.value_type(compare.operands[0].value)
             if isinstance(typ, VectorType) and native_integer_vector(typ):
@@ -53,7 +58,7 @@ _MASKS = NeonMasks()
 
 def lower_masks(function: MIFunction) -> None:
     if any(
-        op.name is I_ICmp and _MASKS.compare_width(op)
+        op.name in (I_ICmp, I_FCmp) and _MASKS.compare_width(op)
         for block in function
         for op in block
     ):
@@ -66,23 +71,29 @@ def lower_masks(function: MIFunction) -> None:
                     continue
                 value = op.operands[0].value
                 if (
-                    not g.matches(value, I_ICmp)
+                    not g.matches(value, I_ICmp, I_FCmp)
                     or g.int_constant(op.operands[1].value) is None
                 ):
                     continue
                 test = g.operation(value)
-                if _MASKS.compare_width(test) is not None:
-                    typ = g.value_type(test.operands[0].value)
+                if width := _MASKS.compare_width(test):
+                    typ = _mask_type(test, width)
                     lanes = build_value(block, I_SExt, typ, [value], CastProperties())
                     replace_pure(op, read_bits(op, lanes))
+
+
+def _mask_type(test: Operation, width: int) -> VectorType:
+    typ = g.value_type(test.operands[0].value)
+    assert isinstance(typ, VectorType)
+    return VectorType(IntegerType(width), typ.num_elements)
 
 
 def mask_compare(op: Operation) -> bool:
     """An i1 vector has no register of its own. Every reader must
     consume the whole integer mask from a single comparison."""
-    if op.name is not I_ICmp or _MASKS.compare_width(op) is None:
+    if op.name not in (I_ICmp, I_FCmp) or not (width := _MASKS.compare_width(op)):
         return False
-    typ = g.value_type(op.operands[0].value)
+    typ = _mask_type(op, width)
     return all(
         isinstance(use, OpOperand)
         and use.owner.name is I_SExt
@@ -108,10 +119,53 @@ def compare(ctx: Context, op: Operation) -> Value:
     assert width is not None
     size = vector_width(lhs)
     pred = test.props(CompareProperties).pred
+    if test.name is I_FCmp:
+        return _float_mask(ctx, lhs, rhs, pred, size, width)
     if pred not in _COMPARE:
         lhs, rhs, pred = rhs, lhs, swapped(pred)
     result = _instruction(ctx, VECTOR_ALU[_COMPARE[pred], size, width], lhs, rhs)
     if pred is Predicate.NE:
+        return _instruction(ctx, VECTOR_ALU["not", size, 8], result)
+    return result
+
+
+_UNORDERED = {
+    Predicate.UNE: Predicate.OEQ,
+    Predicate.UEQ: Predicate.ONE,
+    Predicate.ULT: Predicate.OGE,
+    Predicate.ULE: Predicate.OGT,
+    Predicate.UGT: Predicate.OLE,
+    Predicate.UGE: Predicate.OLT,
+    Predicate.UNO: Predicate.ORD,
+}
+
+
+def _float_mask(
+    ctx: Context, lhs: Value, rhs: Value, pred: Predicate, size: int, bits: int
+) -> Value:
+    """NEON gives ordered masks. Complement the opposite ordered
+    predicate for an unordered relation, including pairs with NaNs."""
+    if pred in (Predicate.FCMP_FALSE, Predicate.FCMP_TRUE):
+        return literal(ctx, (1 << size) - 1 if pred is Predicate.FCMP_TRUE else 0, size)
+    ordered = _UNORDERED.get(pred, pred)
+    if ordered in (Predicate.ORD, Predicate.ONE):
+        # Ordered means a >= b or b > a. For ordered inequality
+        # exclude equality from the first comparison as well.
+        first = "fcmge" if ordered is Predicate.ORD else "fcmgt"
+        a = _instruction(ctx, VECTOR_ALU[first, size, bits], lhs, rhs)
+        b = _instruction(ctx, VECTOR_ALU["fcmgt", size, bits], rhs, lhs)
+        result = _instruction(ctx, VECTOR_ALU["orr", size, 8], a, b)
+    else:
+        if ordered in (Predicate.OLT, Predicate.OLE):
+            lhs, rhs = rhs, lhs
+        if ordered is Predicate.OEQ:
+            name = "fcmeq"
+        elif ordered in (Predicate.OGE, Predicate.OLE):
+            name = "fcmge"
+        else:
+            name = "fcmgt"
+        result = _instruction(ctx, VECTOR_ALU[name, size, bits], lhs, rhs)
+    if ordered is not pred:
         return _instruction(ctx, VECTOR_ALU["not", size, 8], result)
     return result
 

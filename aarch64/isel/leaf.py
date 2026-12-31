@@ -16,11 +16,13 @@ from isel.generic_ops import (
     I_AtomicCmpXchg,
     I_BuiltinCall,
     I_Constant,
+    I_FCmp,
     I_ICmp,
     I_InlineAsmCall,
     I_InlineAsmCallBr,
     I_Load,
     I_PoisonValue,
+    I_Select,
     I_SExt,
     I_UndefValue,
     LegalizedScalarType,
@@ -269,12 +271,18 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                     (
                         lane_conversion(op)
                         or op.name in VECTOR_TRANSFERS
+                        or (
+                            op.name is I_Select
+                            and not isinstance(
+                                g.value_type(op.operands[0].value), VectorType
+                            )
+                        )
                         or op.name in VECTOR_BINARY
                         or op.name in FLOAT_VECTOR_OPS
                         or vector_builtin(op) is not None
                         or (
                             op.name is I_SExt
-                            and op.operands[0].value.owner.name is I_ICmp
+                            and op.operands[0].value.owner.name in (I_ICmp, I_FCmp)
                         )
                         or op.name in (I_Constant, I_UndefValue, I_PoisonValue)
                     )
