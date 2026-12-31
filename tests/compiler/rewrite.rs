@@ -589,3 +589,54 @@ fn truncated_sign_extension_in_array_indices() {
         assert!(body.contains(instruction), "{function}: {body}");
     }
 }
+
+#[test]
+fn split_fused_operation() {
+    use llparse::isel::{contraction::rule_form_fma, rewrite::matchers as g};
+    use llparse::mir::generic::GenericProps;
+
+    fn fused(cx: &Cx<'_>) -> Vec<OperationId> {
+        cx.blocks()
+            .into_iter()
+            .flat_map(|b| cx.context.block(b).operations().iter().copied())
+            .filter(|&op| cx.context.opcode(op) == GenericOp::Fma.id())
+            .collect()
+    }
+
+    let mut module = module_from(
+        r#"
+declare <4 x double> @llvm.fma.v4f64(<4 x double>, <4 x double>, <4 x double>)
+define void @f(ptr %p, ptr %q, ptr %r) {
+  %x = load <4 x double>, ptr %p
+  %y = load <4 x double>, ptr %q
+  %z = load <4 x double>, ptr %r
+  %v = call contract <4 x double> @llvm.fma.v4f64(<4 x double> %x, <4 x double> %y, <4 x double> %z)
+  store <4 x double> %v, ptr %r
+  ret void
+}
+"#,
+    );
+    // Model a target that contracts before splitting.
+    let props = with_context(&mut module, |cx| {
+        assert!(apply_rewrites(&rewrites_of(vec![rule_form_fma()]), cx, false).unwrap());
+        let ops = fused(cx);
+        assert_eq!(ops.len(), 1);
+        let props = g::generic(cx.context, ops[0]);
+        assert!(matches!(props, GenericProps::FMA(fma) if fma.flags.0 != 0));
+        props.clone()
+    });
+    assert!(llparse::x86::vector_legalize::legalize_x86_vectors(&mut module, 0).unwrap());
+    with_context(&mut module, |cx| {
+        let pieces = fused(cx);
+        assert_eq!(pieces.len(), 2);
+        for op in pieces {
+            assert_eq!(g::generic(cx.context, op), &props);
+            let args = g::data_inputs(cx.context, op);
+            assert_eq!(args.len(), 3);
+            for arg in args {
+                assert_eq!(cx.value_type(arg), LlvmType::from_mir_text("<2 x double>"));
+            }
+        }
+    });
+    assert!(module.verify().is_empty(), "{:?}", module.verify());
+}

@@ -157,7 +157,7 @@ pub fn is_constant(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool 
     super::vector_components::is_constant_operation(cx.context.opcode(operation))
 }
 
-const LANEWISE: [GenericOp; 37] = [
+const LANEWISE: [GenericOp; 38] = [
     GenericOp::Add,
     GenericOp::Sub,
     GenericOp::Mul,
@@ -177,6 +177,7 @@ const LANEWISE: [GenericOp; 37] = [
     GenericOp::Fdiv,
     GenericOp::Frem,
     GenericOp::Fneg,
+    GenericOp::Fma,
     GenericOp::Freeze,
     GenericOp::Icmp,
     GenericOp::Fcmp,
