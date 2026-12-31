@@ -169,6 +169,16 @@ after the boundaries were split, and split their own i128 values
 (`split_aarch64_call()`). A call in return position becomes a tail call
 where llc keeps a frame for the i128 conversions.
 
+## Copysign
+
+`llvm.copysign` is selected as llc selects it, in the Q registers whose
+low lanes hold the values (`low_lane()` of aarch64/isel/vectors.py, a
+copy only where allocation separates them): a mask of all bits but the
+sign, MVNI for half and float, an all-ones MOVI negated as doubles for
+double, and BIF, which inserts the bits of the sign's register where the
+mask is clear. Where the magnitude is a constant or read again and the
+sign is not, BIT inserts the magnitude into the sign's register instead.
+
 ## Half
 
 With FP16, which both default CPUs have (Neoverse V2, Apple A14), `half`
@@ -196,8 +206,10 @@ in float, as llc promotes it there, is added.
   in registers the call leaves alone, D8 to D15, and stores carried sums
   instead, where llc rebuilds the constants with an FMOV each and keeps the
   sums (`sums_call` in test/aarch64/float_pressure_asm.mi).
-- `llvm.copysign` and `llvm.is.fpclass` are refused: llc selects BIF with
-  a NEON mask for the first.
+- `llvm.is.fpclass` is refused.
+- copysign of a value that is read again copies it into another register
+  for its Q view, where llc reads the register as it is (`cboth` in
+  test/aarch64/float_copysign_asm.mi).
 - llc calls `sincos` once for a `sin` and a `cos` of the same value.
 - Without FP16, `half` is refused; llc computes it in float there.
 

@@ -66,12 +66,20 @@ from isel.legalize import ScalarLegalizationContext
 from isel.rewrite import RewriteRule
 from llvm_ir.types import IntegerType, Type, typ_double, typ_float, typ_half
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
-from mir.mioperation import MIOperationName
+from mir.mioperation import (
+    MIOperationName,
+    RegisterClassOperand,
+    RegisterClassResult,
+    operand_constraints,
+)
 
 from ..constants import materialize
 from ..gen import instructions
+from ..gen import registers as r
 from ..gen.instructions import (
     I_MOVID,
+    I_BIFv16i8,
+    I_BITv16i8,
     I_CSELWr,
     I_CSELXr,
     I_FCVTDHr,
@@ -81,17 +89,23 @@ from ..gen.instructions import (
     I_FCVTSDr,
     I_FCVTSHr,
     I_FMOVDXr,
+    I_FMOVHr,
     I_FMOVHWr,
     I_FMOVSWr,
     I_FMOVWHr,
     I_FMOVWSr,
     I_FMOVXDr,
+    I_FNEGv2f64,
+    I_MOVIv2d_ns,
+    I_MVNIv4i32,
+    I_MVNIv8i16,
     I_SUBSWrs,
     I_SUBSXrs,
 )
 from ..operands import encode_fp_immediate
 from .context import Context, _compare_imm, _extend, _flags, _instruction, _materialize
 from .matchers import _bits, _width, data_bits, float_letter, is_float_value
+from .vectors import low_lane
 
 
 def float_immediate(typ: Type, bits: int) -> bool:
@@ -313,6 +327,71 @@ def float_intrinsic(op: Operation) -> MIOperationName | None:
         return None
     stem, form, _ = _INTRINSICS[parts[1]]
     return _named(stem, args[0], form)
+
+
+def is_copysign(op: Operation) -> bool:
+    """`llvm.copysign` of half, float or double."""
+    name = op.props(BuiltinCallProperties).callee_name
+    parts = name.split(".")
+    args = g.call_arguments(op)
+    return (
+        len(parts) == 3
+        and parts[:2] == ["llvm", "copysign"]
+        and parts[2] in _FLOAT_SUFFIXES
+        and not g.call_properties(op).bundles
+        and len(args) == 2
+        and all(g.value_type(arg) is _FLOAT_SUFFIXES[parts[2]] for arg in args)
+    )
+
+
+def _quad(ctx: Context, value: Value, bits: int) -> Value:
+    """`value` in the low lane of a Q register: a copy only if allocation
+    separates them; a half through its S view."""
+    if bits == 16:
+        value = _instruction(ctx, I_FMOVHr, value)
+        typ = value.type
+        assert isinstance(typ, RegisterClassResult)
+        typ.register_class = r.CLS_FPR32
+        typ.subregister_index = r.AArch64SubReg.hsub
+        bits = 32
+    return low_lane(ctx, value, 128, bits, extract=False)
+
+
+def float_copysign(ctx: Context, op: Operation) -> Value:
+    """The magnitude of the first argument with the sign of the second, as
+    llc: BIF inserts the sign bit of the second into the first, through a
+    mask of all bits but the sign, MVNI for half and float and an all-ones
+    MOVI negated as doubles for double, in Q registers; or BIT, the
+    reverse, into the register of the sign."""
+    magnitude, sign = g.call_arguments(op)
+    bits = data_bits(magnitude)
+    if bits == 64:
+        ones = _instruction(ctx, I_MOVIv2d_ns, imm8=255)
+        mask = _instruction(ctx, I_FNEGv2f64, ones)
+    elif bits == 32:
+        mask = _instruction(ctx, I_MVNIv4i32, imm8=0x80, shift=24)
+    else:
+        mask = _instruction(ctx, I_MVNIv8i16, imm8=0x80, shift=8)
+    # BIT writes into the register of the sign instead where the
+    # magnitude lives on, as a constant or for other readers.
+    if len(sign.uses) == 1 and (
+        len(magnitude.uses) > 1 or g.float_constant_bits(magnitude) is not None
+    ):
+        whole = _instruction(
+            ctx, I_BITv16i8, _quad(ctx, sign, bits), _quad(ctx, magnitude, bits), mask
+        )
+    else:
+        whole = _instruction(
+            ctx, I_BIFv16i8, _quad(ctx, magnitude, bits), _quad(ctx, sign, bits), mask
+        )
+    if bits != 16:
+        return low_lane(ctx, whole, 128, bits, extract=True)
+    single = low_lane(ctx, whole, 128, 32, extract=True)
+    result = _instruction(ctx, I_FMOVHr, single)
+    read = RegisterClassOperand(r.CLS_FPR32)
+    read.subregister_index = r.AArch64SubReg.hsub
+    operand_constraints(g.operation(result))[0] = read
+    return result
 
 
 def _to_float(signed: bool, width: int, result: Value) -> MIOperationName:

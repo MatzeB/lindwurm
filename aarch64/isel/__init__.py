@@ -193,6 +193,7 @@ from .floats import (
     float_intrinsic,
     float_negate,
     float_zero,
+    is_copysign,
     is_float_bitcast,
     rounding_conversion,
     saturating_conversion,
@@ -444,6 +445,7 @@ def _check_operation(
             return
         if (
             float_intrinsic(op) is not None
+            or is_copysign(op)
             or saturating_conversion(op) is not None
             or rounding_conversion(op) is not None
         ):

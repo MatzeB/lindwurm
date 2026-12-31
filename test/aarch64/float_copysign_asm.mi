@@ -1,0 +1,143 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare float @cf(float, float)
+declare double @cd(double, double)
+declare half @ch(half, half)
+declare double @cconst(double)
+declare float @cmixed(float, double)
+declare float @llvm.copysign.f32(float, float)
+declare double @llvm.copysign.f64(double, double)
+declare half @llvm.copysign.f16(half, half)
+declare double @cboth(double, double)
+declare half @chconst(half)
+}
+g = import generic
+// copysign as llc: BIF of the sign into the magnitude through a mask of all
+// bits but the sign, in Q registers; BIT into the sign where the magnitude
+// is a constant or read again.
+func @cf {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.copysign.f32", function_type=llvm<"float (float, float)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// cf:
+// 	.cfi_startproc
+// 	mvni	v2.4s, #128, lsl #24
+// 	bif	v0.16b, v1.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cd {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.copysign.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// cd:
+// 	.cfi_startproc
+// 	movi	v2.2d, #0xffffffffffffffff
+// 	fneg	v2.2d, v2.2d
+// 	bif	v0.16b, v1.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ch {
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>):
+    %1:state = g.arbitrary_state
+    %r:llvm<half>, %2:state = g.builtin_call [callee_name="llvm.copysign.f16", function_type=llvm<"half (half, half)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// ch:
+// 	.cfi_startproc
+// 	mvni	v2.8h, #128, lsl #8
+// 	bif	v0.16b, v1.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cconst {
+  ^entry(%0:state, %a:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<double> = g.fconst [0x1p+1]
+    %r:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.copysign.f64", function_type=llvm<"double (double, double)">] %2, %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// cconst:
+// 	.cfi_startproc
+// 	fmov	d1, #2.00000000
+// 	movi	v2.2d, #0xffffffffffffffff
+// 	fneg	v2.2d, v2.2d
+// 	bit	v0.16b, v1.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cmixed {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %t:llvm<float> = g.fptrunc %b
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.copysign.f32", function_type=llvm<"float (float, float)">] %a, %t, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// cmixed:
+// 	.cfi_startproc
+// 	fcvt	s1, d1
+// 	mvni	v2.4s, #128, lsl #24
+// 	bif	v0.16b, v1.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @cboth {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.copysign.f64", function_type=llvm<"double (double, double)">] %a, %b, %1
+    %s:llvm<double> = g.fadd %r, %a
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// cboth:
+// 	.cfi_startproc
+// 	fmov	d2, d0
+// 	movi	v3.2d, #0xffffffffffffffff
+// 	fneg	v3.2d, v3.2d
+// 	bit	v1.16b, v2.16b, v3.16b
+// 	fadd	d0, d1, d0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @chconst {
+  ^entry(%0:state, %b:llvm<half>):
+    %1:state = g.arbitrary_state
+    %2:llvm<half> = g.fconst [0x1p+0]
+    %r:llvm<half>, %3:state = g.builtin_call [callee_name="llvm.copysign.f16", function_type=llvm<"half (half, half)">] %2, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<half>):
+}
+// ```output
+// chconst:
+// 	.cfi_startproc
+// 	fmov	h1, #1.00000000
+// 	mvni	v2.8h, #128, lsl #8
+// 	bit	v0.16b, v1.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
