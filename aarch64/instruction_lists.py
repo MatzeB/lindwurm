@@ -536,6 +536,16 @@ from .gen.instructions import (
     I_SMINVv8i8v,
     I_SMINVv8i16v,
     I_SMINVv16i8v,
+    I_SMOVvi8to32,
+    I_SMOVvi8to32_D,
+    I_SMOVvi8to64,
+    I_SMOVvi8to64_D,
+    I_SMOVvi16to32,
+    I_SMOVvi16to32_D,
+    I_SMOVvi16to64,
+    I_SMOVvi16to64_D,
+    I_SMOVvi32to64,
+    I_SMOVvi32to64_D,
     I_SMULHrr,
     I_SMULLv2i32_v2i64,
     I_SMULLv4i16_v4i32,
@@ -1666,7 +1676,22 @@ LANE_FORMS = {
     ("dup", 128, 64, 64): I_DUPv2i64lane_D,
     ("dup", 128, 64, 128): I_DUPv2i64lane,
 }
+# SMOV: lane `bits` of a D or Q register sign-extended into W or X, keyed
+# like LANE_FORMS with the result width last.
+SMOV_FORMS = {
+    (64, 8, 32): I_SMOVvi8to32_D,
+    (64, 8, 64): I_SMOVvi8to64_D,
+    (64, 16, 32): I_SMOVvi16to32_D,
+    (64, 16, 64): I_SMOVvi16to64_D,
+    (64, 32, 64): I_SMOVvi32to64_D,
+    (128, 8, 32): I_SMOVvi8to32,
+    (128, 8, 64): I_SMOVvi8to64,
+    (128, 16, 32): I_SMOVvi16to32,
+    (128, 16, 64): I_SMOVvi16to64,
+    (128, 32, 64): I_SMOVvi32to64,
+}
 LANE_OPERATIONS = {name: form for form, name in LANE_FORMS.items()}
+SMOV_OPERATIONS = {name: form for form, name in SMOV_FORMS.items()}
 
 
 # Immediate moves keyed by opcode. Selection uses the reverse map.

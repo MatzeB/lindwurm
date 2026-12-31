@@ -84,6 +84,7 @@ from .instruction_lists import (
     LANE_OPERATIONS,
     POST_INDEXED,
     REDUCTION_FORMS,
+    SMOV_OPERATIONS,
     TLS_LENGTHS,
     VECTOR_FORMS,
     VECTOR_IMMEDIATES,
@@ -418,6 +419,14 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             if shift:
                 suffix = f", {kind} #{shift}"
         return f"{mnemonic}\tv{_destination(op)[1:]}.{shape}, #{immediate}{suffix}"
+    if isinstance(name, MIOperationName) and name in SMOV_OPERATIONS:
+        _, lane, _ = SMOV_OPERATIONS[name]
+        elem = {8: "b", 16: "h", 32: "s"}[lane]
+        idx = cast(_Lane, op.props(name.properties_type)).idx
+        rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))
+        assert rd is not None
+        source = _input(op, 0).asmname
+        return f"smov\t{rd.asmname}, v{source[1:]}.{elem}[{idx}]"
     if isinstance(name, MIOperationName) and name in LANE_OPERATIONS:
         mnemonic, size, lane, source_width = LANE_OPERATIONS[name]
         elem = {8: "b", 16: "h", 32: "s", 64: "d"}[lane]

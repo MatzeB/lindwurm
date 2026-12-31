@@ -115,6 +115,9 @@ ATOMIC_OPCODES = (*_ORDERED, *_LSE)
 
 PREFETCH_OPCODES = ("PRFMui", "PRFUMi", "PRFMroW", "PRFMroX")
 
+# SMOV: a lane sign-extended into W or X, as LLVM names the forms.
+_SMOV_FORMS = ((8, 32), (8, 64), (16, 32), (16, 64), (32, 64))
+
 _HORIZONTAL = tuple(
     f"{op}Vv{size // bits}i{bits}v"
     for op in ("ADD", "SMIN", "SMAX", "UMIN", "UMAX")
@@ -324,6 +327,7 @@ OPCODES = (
         for kind in ("gpr", "lane")
     ),
     *(f"UMOVvi{lane}" for lane in (8, 16, 32, 64)),
+    *(f"SMOVvi{lane}to{width}" for lane, width in _SMOV_FORMS),
     *(f"INSvi{lane}gpr" for lane in (8, 16, 32, 64)),
     *PREFETCH_OPCODES,
     *_MEMORY_OPCODES,
@@ -758,7 +762,7 @@ from aarch64.gen import registers as r
     for name in OPCODES:
         write_instruction(name, data, flags, layouts)
         if (
-            name.startswith(("UMOVvi", "INSvi", "XTNv"))
+            name.startswith(("UMOVvi", "SMOVvi", "INSvi", "XTNv"))
             or name.endswith(("lane", "_indexed"))
             or name == "DUPi32"
             or name in _LOW_EXTENDS

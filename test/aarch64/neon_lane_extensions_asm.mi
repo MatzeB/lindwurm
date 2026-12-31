@@ -1,0 +1,385 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Lanes extended into W and X.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @sext_v16i8_i32(<16 x i8>)
+declare i64 @sext_v16i8_i64(<16 x i8>)
+declare i32 @zext_v16i8_i32(<16 x i8>)
+declare i64 @zext_v16i8_i64(<16 x i8>)
+declare i32 @sext_v8i8_i32(<8 x i8>)
+declare i64 @sext_v8i8_i64(<8 x i8>)
+declare i32 @zext_v8i8_i32(<8 x i8>)
+declare i64 @zext_v8i8_i64(<8 x i8>)
+declare i32 @sext_v8i16_i32(<8 x i16>)
+declare i64 @sext_v8i16_i64(<8 x i16>)
+declare i32 @zext_v8i16_i32(<8 x i16>)
+declare i64 @zext_v8i16_i64(<8 x i16>)
+declare i32 @sext_v4i16_i32(<4 x i16>)
+declare i64 @sext_v4i16_i64(<4 x i16>)
+declare i32 @zext_v4i16_i32(<4 x i16>)
+declare i64 @zext_v4i16_i64(<4 x i16>)
+declare i64 @sext_v4i32_i64(<4 x i32>)
+declare i64 @zext_v4i32_i64(<4 x i32>)
+declare i64 @sext_v2i32_i64(<2 x i32>)
+declare i64 @zext_v2i32_i64(<2 x i32>)
+declare i64 @sext_chain(<8 x i16>)
+declare i64 @two_readers(<8 x i16>, ptr)
+}
+g = import generic
+func @sext_v16i8_i32 {
+  ^entry(%0:state, %v:llvm<<16 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i32> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sext_v16i8_i32:
+// 	.cfi_startproc
+// 	smov	w0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v16i8_i64 {
+  ^entry(%0:state, %v:llvm<<16 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i64> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_v16i8_i64:
+// 	.cfi_startproc
+// 	smov	x0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v16i8_i32 {
+  ^entry(%0:state, %v:llvm<<16 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i32> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// zext_v16i8_i32:
+// 	.cfi_startproc
+// 	umov	w0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v16i8_i64 {
+  ^entry(%0:state, %v:llvm<<16 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i64> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_v16i8_i64:
+// 	.cfi_startproc
+// 	umov	w0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v8i8_i32 {
+  ^entry(%0:state, %v:llvm<<8 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i32> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sext_v8i8_i32:
+// 	.cfi_startproc
+// 	smov	w0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v8i8_i64 {
+  ^entry(%0:state, %v:llvm<<8 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i64> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_v8i8_i64:
+// 	.cfi_startproc
+// 	smov	x0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v8i8_i32 {
+  ^entry(%0:state, %v:llvm<<8 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i32> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// zext_v8i8_i32:
+// 	.cfi_startproc
+// 	umov	w0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v8i8_i64 {
+  ^entry(%0:state, %v:llvm<<8 x i8>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i8> = g.extract_element %v, %1
+    %r:llvm<i64> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_v8i8_i64:
+// 	.cfi_startproc
+// 	umov	w0, v0.b[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v8i16_i32 {
+  ^entry(%0:state, %v:llvm<<8 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i32> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sext_v8i16_i32:
+// 	.cfi_startproc
+// 	smov	w0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v8i16_i64 {
+  ^entry(%0:state, %v:llvm<<8 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i64> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_v8i16_i64:
+// 	.cfi_startproc
+// 	smov	x0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v8i16_i32 {
+  ^entry(%0:state, %v:llvm<<8 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i32> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// zext_v8i16_i32:
+// 	.cfi_startproc
+// 	umov	w0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v8i16_i64 {
+  ^entry(%0:state, %v:llvm<<8 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i64> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_v8i16_i64:
+// 	.cfi_startproc
+// 	umov	w0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v4i16_i32 {
+  ^entry(%0:state, %v:llvm<<4 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i32> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sext_v4i16_i32:
+// 	.cfi_startproc
+// 	smov	w0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v4i16_i64 {
+  ^entry(%0:state, %v:llvm<<4 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i64> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_v4i16_i64:
+// 	.cfi_startproc
+// 	smov	x0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v4i16_i32 {
+  ^entry(%0:state, %v:llvm<<4 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i32> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// zext_v4i16_i32:
+// 	.cfi_startproc
+// 	umov	w0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v4i16_i64 {
+  ^entry(%0:state, %v:llvm<<4 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %r:llvm<i64> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_v4i16_i64:
+// 	.cfi_startproc
+// 	umov	w0, v0.h[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v4i32_i64 {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i32> = g.extract_element %v, %1
+    %r:llvm<i64> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_v4i32_i64:
+// 	.cfi_startproc
+// 	smov	x0, v0.s[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v4i32_i64 {
+  ^entry(%0:state, %v:llvm<<4 x i32>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i32> = g.extract_element %v, %1
+    %r:llvm<i64> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_v4i32_i64:
+// 	.cfi_startproc
+// 	umov	w0, v0.s[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_v2i32_i64 {
+  ^entry(%0:state, %v:llvm<<2 x i32>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i32> = g.extract_element %v, %1
+    %r:llvm<i64> = g.sext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_v2i32_i64:
+// 	.cfi_startproc
+// 	smov	x0, v0.s[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zext_v2i32_i64 {
+  ^entry(%0:state, %v:llvm<<2 x i32>>):
+    %1:llvm<i64> = g.iconst [1]
+    %e:llvm<i32> = g.extract_element %v, %1
+    %r:llvm<i64> = g.zext %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// zext_v2i32_i64:
+// 	.cfi_startproc
+// 	umov	w0, v0.s[1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sext_chain {
+  ^entry(%0:state, %v:llvm<<8 x i16>>):
+    %1:llvm<i64> = g.iconst [7]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %a:llvm<i32> = g.sext %e
+    %b:llvm<i64> = g.sext %a
+    g.return
+    > ^exit %0, %b
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sext_chain:
+// 	.cfi_startproc
+// 	smov	x0, v0.h[7]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_readers {
+  ^entry(%0:state, %v:llvm<<8 x i16>>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [3]
+    %e:llvm<i16> = g.extract_element %v, %1
+    %2:state = g.store %e, %p, %0
+    %r:llvm<i64> = g.sext %e
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// two_readers:
+// 	.cfi_startproc
+// 	umov	w1, v0.h[3]
+// 	strh	w1, [x0]
+// 	sbfm	x0, x1, #0, #15
+// 	ret
+// 	.cfi_endproc
+// ```

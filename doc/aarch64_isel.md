@@ -1734,7 +1734,11 @@ half, which has no independent owner. This lets a D value keep its
 register over a call. Use DUP for a lane splat, directly from the scalar
 when the shuffle reads a lane just inserted. The LLVM Neoverse V2
 scheduling model gives DUP from a lane two cycles, DUP from a general
-register three and INS from a general register five.
+register three and INS from a general register five. UMOV clears the
+register above the lane, so a zero extension of the lane costs nothing; a
+sign extension to W or X is SMOV instead of UMOV (`sign_extended_lane()`,
+as llc), also through further sign extensions when each value has one
+reader.
 
 A pair of address-space-zero pointers uses the same Q layout as two
 64-bit integers. Each conversion between those two representations

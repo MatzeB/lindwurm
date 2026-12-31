@@ -6,13 +6,19 @@ from collections import Counter
 
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
-from isel.generic_ops import I_ExtractElement, I_InsertElement, I_ShuffleVector, I_Trunc
+from isel.generic_ops import (
+    I_ExtractElement,
+    I_InsertElement,
+    I_SExt,
+    I_ShuffleVector,
+    I_Trunc,
+)
 from isel.isel import Forward
 from llvm_ir.types import IntegerType, VectorType
 from passes.refusal import RefusedInputError
 
 from ..gen.instructions import I_FMOVXDr
-from ..instruction_lists import LANE_FORMS, VECTOR_ALU
+from ..instruction_lists import LANE_FORMS, SMOV_FORMS, VECTOR_ALU
 from .context import Context, _instruction
 from .vector_legalize import float_lane, pointer_pair
 from .vectors import float_splat, literal, low_lane, native_cast, vector_width
@@ -50,6 +56,29 @@ def _dup(ctx: Context, size: int, bits: int, source: Value) -> Value:
     if bits == size:
         return _instruction(ctx, I_FMOVXDr, source)
     return _instruction(ctx, LANE_FORMS["dup", size, bits, 0], source)
+
+
+def sign_extended_lane(ctx: Context, source: Value, width: int) -> Value | None:
+    """SMOV for the sign extension of `source` to `width` bits where it is
+    an integer lane taken out of a vector, as llc: also through further
+    sign extensions, each value read only by the next. The extraction and
+    the extensions between are left without readers."""
+    while g.matches(source, I_SExt) and len(source.uses) == 1:
+        (source,) = g.data_inputs(g.operation(source))
+    if not g.matches(source, I_ExtractElement) or len(source.uses) != 1:
+        return None
+    op = g.operation(source)
+    vector = op.operands[0].value
+    typ = g.value_type(vector)
+    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+        return None
+    bits = typ.element_type.bits
+    form = SMOV_FORMS.get((vector_width(vector), bits, width))
+    if form is None or bits != g.integer_bits(source):
+        return None
+    if g.int_constant(op.operands[-1].value) is None:
+        return None
+    return _instruction(ctx, form, vector, idx=_index(op, vector))
 
 
 def element(ctx: Context, op: Operation) -> Value | Forward:

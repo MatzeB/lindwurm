@@ -179,6 +179,7 @@ from .floats import (
     rounding_conversion,
     saturating_conversion,
 )
+from .lanes import sign_extended_lane
 from .matchers import (
     _bits,
     _extended,
@@ -538,6 +539,8 @@ def _cast(ctx: Context, op: Operation) -> Value | Forward:
     if vector_width(dest):
         # Pointer pairs and v2i64 have identical lanes.
         return Forward(source)
+    if op.name is I_SExt and (lane := sign_extended_lane(ctx, source, _width(dest))):
+        return lane
     if op.name is I_ZExt and _clears_high_bits(ctx, source):
         return Forward(source)
     if op.name in (I_Trunc, I_PtrToAddr, I_PtrToInt):
