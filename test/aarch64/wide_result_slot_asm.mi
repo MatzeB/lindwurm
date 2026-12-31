@@ -1,0 +1,41 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// A call's result in memory of a type aligned beyond 16 bytes.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare { <32 x i64>, ptr } @wide_result(i64)
+declare i64 @lane_of_wide_result(i64)
+}
+g = import generic
+func @lane_of_wide_result {
+  ^entry(%0:state, %x:llvm<i64>):
+    %wide_result:llvm<ptr> = g.global [@wide_result]
+    %r:llvm<{ <32 x i64>, ptr }>, %1:state = g.call [function_type=llvm<"{ <32 x i64>, ptr } (i64)">] %wide_result, %x, %0
+    %v:llvm<<32 x i64>> = g.extract_value [indices=(0)] %r
+    %2:llvm<i32> = g.iconst [31]
+    %e:llvm<i64> = g.extract_element %v, %2
+    %p:llvm<ptr> = g.extract_value [indices=(1)] %r
+    %q:llvm<i64> = g.ptrtoint %p
+    %s:llvm<i64> = g.add %e, %q
+    g.return
+    > ^exit %1, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// lane_of_wide_result:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	sub	sp, sp, #512
+// 	add	x8, sp, #0
+// 	bl	wide_result
+// 	ldp	x1, x0, [sp, #248]
+// 	add	x0, x1, x0
+// 	add	sp, sp, #512
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```

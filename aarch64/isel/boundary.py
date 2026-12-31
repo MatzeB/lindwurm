@@ -45,6 +45,7 @@ from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import matchers as g
 from isel.aggregates import leaves
+from isel.dynamic_stack import STACK_ALIGNMENT
 from isel.exceptions import R_LOWER_RESUME, R_LOWER_TYPE_ID
 from isel.generic_build import (
     build,
@@ -720,7 +721,10 @@ def _demote_call(function: MIFunction, call: Operation, layout: DataLayout) -> N
     result = props.function_type.return_type
     if not returns_in_memory(function.name, result):
         return
-    align = layout.abi_alignment(result)
+    # At most the stack's alignment, so that the slot stays one of the
+    # frame: allocation runs after over-aligned allocas are lowered, and
+    # nothing that reads or writes the result needs more on AArch64.
+    align = min(layout.abi_alignment(result), STACK_ALIGNMENT)
     slot = build_value(
         function.entry(),
         I_Alloca,

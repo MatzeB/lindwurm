@@ -1293,6 +1293,10 @@ attributes stay with the argument they belong to.
   returns nothing, and the caller loads it back behind the call. It is an
   implicit `sret`, and `split_aarch64_boundaries()` makes it one store and
   one load of the whole value, which `split_aggregates()` takes apart.
+  The slot is aligned to at most the stack's 16 bytes, so that a type
+  aligned further, such as `<32 x i64>`, does not make it an over-aligned
+  alloca after those are lowered; AArch64 loads and stores of the result
+  need no more.
 - Aggregates and i128 among the unnamed arguments of a variadic call are
   split as named ones; the call keeps their types in `variadic_types`
   (doc/aarch64_float.md).
