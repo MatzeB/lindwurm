@@ -61,7 +61,8 @@ allocated function or a spill slot.
   (`SlotConstant`) puts the results of the original operations there whose
   register holds that number (`ValueFlowHooks.register_constant`), as far
   as the store reaches. A transfer of only the low
-  bits of a register (x86's `movl`, `xchgl` and 4-byte slots, the `bits` of
+  bits of a register (x86's `movl`, `xchgl` and 4-byte slots, AArch64's
+  32-bit `mov` (`ORRWrs` from the zero register), the `bits` of
   `Move`, `SlotStore` and `SlotLoad`) passes on a value as it is where the
   value is that narrow (`ValueFlowHooks.value_bits`), and otherwise as
   truncated: only an operand reading no more bits
@@ -74,7 +75,8 @@ allocated function or a spill slot.
   original moves of the same width and opcode from the same value, since
   it computes what they do: `hoist_edge_moves` drops a successor's
   original `movl` for an edge's equal copy hoisted in front of the branch
-  (cjpeg's `GetCode` under `call-exchange`), and the readers of the
+  (cjpeg's `GetCode` under `call-exchange`; on AArch64 two equal
+  `mov w23, w25`, one of them original), and the readers of the
   original's whole register then read the copy.
 - Anything else the allocator inserted is a rematerialization when an
   original operation with the same name and properties, no register operands

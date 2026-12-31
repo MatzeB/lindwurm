@@ -159,11 +159,42 @@ def _transfer(op: Operation) -> Transfer | None:
         == 0
         and assigned_register(op.operands[0].value) is r.R_XZR
     ):
-        return Move(((1, 0),))
+        # A 32-bit copy keeps the low half alone. As a narrow move it also
+        # stands for an original copy of the same value, which
+        # `hoist_edge_moves` may merge with an inserted one.
+        return Move(((1, 0),), 32 if op.name is i.I_ORRWrs else None)
     return None
 
 
-VALUE_FLOW = ValueFlowHooks(classify=_transfer)
+def _value_bits(value: Value) -> int | None:
+    """How many low bits of its register `value` is; None for all."""
+    constraint = value.type
+    if (
+        isinstance(constraint, (RegisterClassResult, FixedRegisterResult))
+        and constraint.subregister_index == r.AArch64SubReg.sub_32
+    ):
+        return 32
+    return None
+
+
+def _operand_bits(operation: Operation, index: int) -> int | None:
+    """How many low bits of its register operand `index` reads; None for
+    all."""
+    constraint = operand_constraints(operation)[index]
+    if (
+        isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))
+        and constraint.subregister_index == r.AArch64SubReg.sub_32
+        and not (
+            isinstance(constraint, RegisterClassOperand) and constraint.outer_class
+        )
+    ):
+        return 32
+    return None
+
+
+VALUE_FLOW = ValueFlowHooks(
+    classify=_transfer, value_bits=_value_bits, operand_bits=_operand_bits
+)
 
 
 def _rematerialize(before: Operation, value: Value) -> Value:

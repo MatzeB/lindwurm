@@ -1,18 +1,26 @@
 """The value flow check of AArch64 allocation (regalloc/check.py): a load of
 an incoming stack argument the allocator recreates is that argument, and
-only that one."""
+only that one; an inserted 32-bit copy stands for an original one of the
+same value."""
 
 from __future__ import annotations
 
+from copy import copy
 from io import StringIO
 
 from aarch64.driver import AARCH64_DRIVER, AArch64Options
+from aarch64.gen import instructions as i
 from aarch64.regalloc import VALUE_FLOW, aarch64_allocate_registers
 from aarch64.stack import STACK_LOAD, StackProperties
 from ir.ir import Operation
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from mir.mioperation import (
+    MIOperationProperties,
+    add_mi_operand,
+    operand_constraints,
+)
 from mir.mistack import StackObject
 from mir.mistate import input_state, state_result
 from mir.targets import resolve_target
@@ -49,9 +57,9 @@ y:
 """
 
 
-def _allocated() -> tuple[MIFunction, ValueFlowSnapshot]:
+def _allocated(source: str = SOURCE) -> tuple[MIFunction, ValueFlowSnapshot]:
     """`@f` after allocation, and its value flow before."""
-    module = parse(StringIO(SOURCE), resolve_target=resolve_target)
+    module = parse(StringIO(source), resolve_target=resolve_target)
     assert module is not None
     scheduled: list[MIFunction] = []
     run_ctx = PassRunContext(stop_after=pass_name(schedule_function))
@@ -142,3 +150,41 @@ def test_reload_without_store_is_reported() -> None:
     errors = check_value_flow(function, snapshot, VALUE_FLOW)
     assert errors
     assert "no store to the slot on the path" in "\n".join(errors)
+
+
+# %z is an original 32-bit copy of %a, read whole by the add and the return.
+ZEXT = """target triple = "aarch64-unknown-linux-gnu"
+declare void @g(i64)
+define i64 @f(i32 %a, i64 %b) nounwind {
+  %z = zext i32 %a to i64
+  %s = add i64 %z, %b
+  call void @g(i64 %s)
+  ret i64 %z
+}
+"""
+
+
+def test_inserted_narrow_copy_stands_for_the_original() -> None:
+    """hoist_edge_moves merges equal copies on the edges of a branch into
+    one: an inserted `mov w23, w25` may then feed the readers of an
+    original `mov w23, w25` (mafft's Fgetlag). Both compute the same."""
+    function, snapshot = _allocated(ZEXT)
+    (original,) = (
+        op
+        for op in _operations(function)
+        if op.name is i.I_ORRWrs and op in snapshot.operation_names
+    )
+    block = original.block
+    props = copy(original.props(MIOperationProperties))
+    props.operand_constraints = []
+    inserted = Operation(original.name, block, props)
+    for constraint, operand in zip(
+        operand_constraints(original), original.operands, strict=True
+    ):
+        assert constraint is not None
+        add_mi_operand(inserted, constraint, operand.value)
+    result = inserted.add_result(original.results[0].type)
+    block.operations.insert(block.operations.index(original), inserted)
+    replace_uses_with(original.results[0], result)
+    invalidate_operation(original)
+    assert check_value_flow(function, snapshot, VALUE_FLOW) == []
