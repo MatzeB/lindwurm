@@ -5,6 +5,28 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Odd masked loads and stores
+
+Compared the port of Python 420074ca1 with 96b74a171 on 14,476 files.
+Haswell with znver4 tuning does not change. The files whose own target
+has AVX-512 change with their attributes kept, as do files retargeted to
+znver4:
+
+| Mode | Files changed | Functions | Instructions saved |
+| --- | ---: | ---: | ---: |
+| default | 151 | 210 | 523 |
+| static | 151 | 210 | 499 |
+| znver4 | 173 | 236 | 638 |
+
+Every changed function in the default and znver4 modes matched Python,
+and the allocation checker accepted every changed file. `xxh64` grows
+from 191 to 305 instructions: its tail takes masked loads instead of
+scalar ones (llc 23.1.5: 265). The generated comparison had 7,200
+functions with odd widths and constant, sparse, compared, passed and
+integer masks on five targets, all equal to Python. The nine dist
+compilations used 272,262,692,961 user instructions against
+272,293,481,280 before (−0.01%).
+
 ## Recipes on edge move cycles
 
 Compared the port of Python 83ec867cc with ea2c58273 on 14,476 files:

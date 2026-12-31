@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,063 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
+All 1,064 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,157 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,159 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 9401, 9402 and 9403 each match on all 100 files
-(299 distinct files from the local corpus of 14,476), as do all 50 files of seed 9404
+With default debug verification, seeds 9501, 9502 and 9503 each match on all 100 files
+(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 9504
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,8 +21,8 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-The allocation checker accepted every file that the last pin changed, and every changed function in the Haswell mode
-matched Python. See the [benchmark log](doc/benchmark_log.md) for the counts.
+The allocation checker accepted every file that the last pin changed, and every changed function in the default mode
+and on znver4 matched Python. See the [benchmark log](doc/benchmark_log.md) for the counts.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -147,6 +147,8 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
   Port the ordering in `regalloc/operation.rs` and the `until_read` option of
   `_try_preserve` in `regalloc/calls.rs`. Run the ABI fuzzer at `073708ca4` or
   later for narrow arguments with dirty upper bits and indirect tail calls.
+- `25bf573b9` records the split arguments of variadic calls (`variadic_types`), `b0cce148f` hoists edge moves again
+  after frame lowering. The table generator leaves the field out until AArch64 calls are ported.
 - `d925121b8` passes a dialect to the MIR parser, printer, symbol lookup, verifier and register diagnostics. Rust spells x86 directly in `mir_parse`, `mir_print`, `isel` and `x86`.
 - `56ade9816` adds the AArch64 operation alias to `ir/print.py`. Extend Rust's operation name formatting for the new dialect.
 - `08f9df72d` puts generic MIR phases on pipeline stages. Rust uses `src/isel/phases.rs` and stage names in `src/driver.rs`.
