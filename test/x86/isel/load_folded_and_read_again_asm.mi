@@ -1,0 +1,85 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The branch's comparison folds the load; the select in the arm compares
+// again, into a mask, and loads again. Both reads come before the store,
+// which on its way through the state order once saw only the second one.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @fcmp_again_in_arm(ptr, double, double, double) nounwind
+declare double @only_the_branch(ptr, double, double) nounwind
+}
+g = import generic
+func @fcmp_again_in_arm {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<double>, %a:llvm<double>, %b:llvm<double>):
+    %x:llvm<double>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %p, %1
+    %3:llvm<double> = g.fconst [0x1p+1]
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %x, %3
+    %f:llvm<i1> = g.freeze %c
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^then %2
+    > ^end %2
+  ^then(%4:state):
+    %s:llvm<double> = g.select %c, %v, %a
+    %m:llvm<double> = g.fmul %s, %b
+    g.return
+    > ^exit %4, %m
+  ^end(%5:state):
+    g.return
+    > ^exit %5, %a
+  ^exit(%6:state, %7:llvm<double>):
+}
+// ```output
+// fcmp_again_in_arm:
+// 	movsd	.Lconst.fcmp_again_in_arm.f64.4000000000000000(%rip), %xmm3
+// 	ucomisd	(%rdi), %xmm3
+// 	movsd	(%rdi), %xmm4
+// 	movsd	%xmm0, (%rdi)
+// 	ja	.LBB0_2
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// .LBB0_2:
+// 	cmpsd	$1, %xmm3, %xmm4
+// 	andps	%xmm4, %xmm0
+// 	andnps	%xmm1, %xmm4
+// 	orps	%xmm4, %xmm0
+// 	mulsd	%xmm2, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.fcmp_again_in_arm.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @only_the_branch {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<double>, %a:llvm<double>):
+    %x:llvm<double>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %p, %1
+    %3:llvm<double> = g.fconst [0x1p+1]
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %x, %3
+    %f:llvm<i1> = g.freeze %c
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^then %2
+    > ^end %2
+  ^then(%4:state):
+    g.return
+    > ^exit %4, %v
+  ^end(%5:state):
+    g.return
+    > ^exit %5, %a
+  ^exit(%6:state, %7:llvm<double>):
+}
+// ```output
+// only_the_branch:
+// 	movsd	.Lconst.only_the_branch.f64.4000000000000000(%rip), %xmm2
+// 	ucomisd	(%rdi), %xmm2
+// 	movsd	%xmm0, (%rdi)
+// 	ja	.LBB1_2
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// .LBB1_2:
+// 	retq
+// .section	.rodata
+// .Lconst.only_the_branch.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```

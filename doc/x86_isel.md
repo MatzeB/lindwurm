@@ -1252,6 +1252,13 @@ comparison whose result was returned or stored loaded first and compared
 registers; llc's sqlite3 executes 144M more ALU instructions with a memory
 operand than ours did, `add mem, reg` alone 89.6M against 0.95M.
 
+Another reader of a comparison, in another block or as the mask of an FP
+select, may select its operands again after a branch's comparison folded
+the load. The load then gets an instruction of its own as well, and
+`_isel_load()` joins the states of the two, so that a later store follows
+both reads. A comparison with a folded load that was only tried, and whose
+flags nobody reads, goes at the end of selection (`_drop_unread_folds()`).
+
 Folding instructions: either operand of `add`, `and`, `or` and `xor`, which
 commute -- an add that reads its left operand from memory is an `add`, not a
 LEA -- and the right operand of `sub` and the SSE arithmetic; the divisor

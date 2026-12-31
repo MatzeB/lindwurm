@@ -12,6 +12,7 @@ from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
+    TERMINATOR,
     Block,
     BlockEdge,
     BlockEdgeOperand,
@@ -209,6 +210,7 @@ from x86.division import (
 from x86.isel.abi_phases import ABIPlan
 from x86.isel.legalize import EXTENDING_LOAD_FORMS, prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
+from x86.traits import MAY_STORE
 
 from .. import vex
 from ..callee_saves import PUSH_ORDER
@@ -8518,6 +8520,65 @@ def _fold_loop_exit_address(ctx: X86ISel, load: Operation, pointer: Value) -> bo
 
 
 def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
+    """Select a load of its own for `llvm_load`: its state and its value.
+
+    An instruction may have folded the load before. Its only reader was a
+    comparison, say, whose flags a branch takes, and another reader of the
+    comparison, in another block or as the mask of an FP select, reads the
+    operands again. Both instructions then read the memory, and what comes
+    after the load comes after both, also where it is selected already. A
+    load without a place among the effects needs none of that; it folds
+    across blocks."""
+    folded = ctx.state_map.get(llvm_load)
+    state, value = _select_load(ctx, llvm_load)
+    if isinstance(folded, Value) and not _is_independent_load(ctx, llvm_load):
+        owner = folded.owner
+        assert isinstance(owner, Operation) and not owner.has_trait(MAY_STORE)
+        ctx.folded_again.append(owner)
+        readers = list(folded.uses)
+        both = join_states(isel_parent(ctx, llvm_load), (folded, state))
+        for reader in readers:
+            reader.set(both)
+        isel_map_state(ctx, llvm_load, both)
+        state = both
+    return state, value
+
+
+def _drop_unread_folds(ctx: X86ISel) -> None:
+    """Take the instructions of `ctx.folded_again` whose result nothing
+    needs out of the state order, so that they go as dead code: a selection
+    may try a comparison with the load folded and take another form in the
+    end. The join of the states would keep them."""
+    for operation in ctx.folded_again:
+        if _result_unread(operation):
+            replace_uses_with(state_result(operation), input_state(operation))
+
+
+def _result_unread(operation: Operation) -> bool:
+    """Whether the data results of `operation` reach no effect and no other
+    block, directly or through operations without effects."""
+    pending = [operation]
+    seen = {operation}
+    while pending:
+        for result in pending.pop().results:
+            if result.type is type_state:
+                continue
+            for use in result.uses:
+                if not isinstance(use, OpOperand):
+                    return False
+                reader = use.owner
+                if (
+                    reader.has_trait(TERMINATOR)
+                    or optional_input_state(reader) is not None
+                ):
+                    return False
+                if reader not in seen:
+                    seen.add(reader)
+                    pending.append(reader)
+    return True
+
+
+def _select_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[0].value
     source_type = g.value_type(llvm_load.results[0])
     access = llvm_load.props(generic_ops.LoadProperties)
@@ -9729,6 +9790,7 @@ def _select_function(ctx: X86ISel) -> MIFunction:
                 state_operand.set(state_value)
             break
 
+    _drop_unread_folds(ctx)
     _isel_inline_asm.pass_asm_goto_results(ctx)
     dynamic_stack.thread_stack_pointer(ctx, ctx.stack_accesses, R_RSP)
     _order_outgoing_stack_arguments(ctx.stack_argument_starts)
