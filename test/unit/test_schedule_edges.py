@@ -14,6 +14,7 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
+from mir.mistate import join_states, type_state
 from mir.registers import Register, RegisterClass
 from scheduler.schedule import schedule_function
 
@@ -92,3 +93,30 @@ def test_terminator_placement_preserves_live_through_dependency_order() -> None:
 
     assert source.operations == [definition, user, jump]
     assert body.operations == [consumer, terminator]
+
+
+def test_unread_state_join_does_not_schedule_its_inputs_first() -> None:
+    function, source, exit_block = _function()
+    load = _op(source, "load", ControlFlowShape.NONE)
+    value = load.add_result(RegisterClassResult(CLS))
+    state = load.add_result(type_state)
+    join = join_states(source, [state, source.add_argument(type_state)])
+    # The returned computation needs more registers than the load. Walking
+    # the unused join first would keep the load live throughout it.
+    left = _op(source, "left", ControlFlowShape.NONE)
+    right = _op(source, "right", ControlFlowShape.NONE)
+    combine = _op(source, "combine", ControlFlowShape.NONE)
+    for operand in (left, right):
+        add_mi_operand(
+            combine,
+            RegisterClassOperand(CLS),
+            operand.add_result(RegisterClassResult(CLS)),
+        )
+    terminator = _op(source, "exit", ControlFlowShape.EXIT)
+    add_mi_operand(terminator, RegisterClassOperand(CLS), value)
+    source.add_successor(exit_block, (combine.add_result(RegisterClassResult(CLS)),))
+
+    schedule_function(function)
+
+    assert source.operations.index(combine) < source.operations.index(load)
+    assert source.operations[-2:] == [join.owner, terminator]

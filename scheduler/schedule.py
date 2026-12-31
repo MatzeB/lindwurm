@@ -52,7 +52,7 @@ from mir.mioperation import (
     clone_scalar_properties,
     operand_constraints,
 )
-from mir.mistate import AntiDependencyType, StateType, type_state
+from mir.mistate import STATE_JOIN, AntiDependencyType, StateType, type_state
 from mir.registers import Register
 from mir.traits import UNSCHEDULED
 from passes.analysis import AnalysisManager
@@ -1492,10 +1492,13 @@ def _schedule_dependencies(
 
     used = {definition for local in before.values() for definition in local}
     roots = [operation for operation in operations if operation not in used]
-    # The terminator last; results that leave the block after what has none.
+    # Visit the terminator before unread state joins. Such a join emits
+    # nothing, but walking it first can pull an entire chain of stores
+    # ahead of the computations that consume their inputs.
     order = sorted(
         roots,
         key=lambda operation: (
+            operation.name is STATE_JOIN and not operation.results[0].uses,
             operation.has_trait(TERMINATOR),
             any(_holds_register(result, registers) for result in operation.results),
             index[operation],

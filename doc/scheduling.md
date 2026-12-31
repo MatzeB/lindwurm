@@ -106,9 +106,12 @@ back.
    nothing in the block depends on, emits each operation after its
    dependencies (postorder). Roots come in libfirm's order: the terminator
    last, and operations whose results leave the block after those without
-   any. In our IR the terminator reads the edge values, so nearly everything
-   is reached from it and the walk is mostly the terminator's operand order,
-   applied recursively.
+   any. One exception is an unread state join. The walk visits it after
+   the terminator so its dependencies cannot bring a chain of memory
+   accesses forward and keep their inputs live. The terminator itself
+   still ends the scheduled block. The terminator reads the edge values,
+   so nearly everything is reached from it and the walk is mostly the
+   terminator's operand order, applied recursively.
 
 libfirm sorts the roots by height first. Its heights count the distance to a
 user in the block, so a root, which has none, always has height 0, and the
