@@ -5,6 +5,19 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Volatile vector pieces
+
+Compared the port of Python e20440c31 with fa85191ed. None of the 14,476
+files changes in the Haswell, default, static and znver4 modes; none had been
+refused for a volatile vector. Of 10,000 generated functions with vectors at
+the edge of an accessible page (haswell with znver4 tuning, znver4,
+sandybridge, x86-64), the old compiler refused 2,470 and the new one none.
+The 100 programs printed the results of llc 23.1.5, and the 33 compared with
+Python are equal. That comparison also showed that Rust folded a lane
+extract into atomic stores, which Python does not. The nine dist
+compilations used 272,566,442,671 user instructions against 272,573,044,505
+before (−0.002%).
+
 ## Repeated copies
 
 Compared the port of Python 9ea12b2cb with c8010141c. Late combining drops a
