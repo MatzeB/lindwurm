@@ -356,11 +356,7 @@ impl Reconciler<'_, '_> {
         if self.parked.contains_key(&value) || is_rematerializable(self.env.cx, value) {
             return;
         }
-        if self.source.in_memory.contains(&value)
-            && !self
-                .written_slots
-                .contains(&self.env.ctx.spill_infos[&value])
-        {
+        if self.in_own_slot(value) {
             self.parked.insert(value, self.env.ctx.spill_infos[&value]);
             return;
         }
@@ -460,18 +456,31 @@ impl Reconciler<'_, '_> {
     /// writes either. Final loads run after the permutation, so their destinations can be borrowed
     /// until then.
     fn cycle_register(&self, transfer: &Transfer) -> Option<Register> {
-        let Type::Class(target_type) = &self.env.cx.value(transfer.target).ty else {
+        // A fixed target, such as a returned value, can wait in any register a copy of its source
+        // may use, where parking it would store it: a value already in its slot, or one recreated,
+        // costs one restore after the moves, a register two copies.
+        if !matches!(self.env.cx.value(transfer.target).ty, Type::Class(_))
+            && (is_rematerializable(self.env.cx, transfer.source)
+                || self.in_own_slot(transfer.source))
+        {
             return None;
-        };
+        }
         let mut busy = self.blocked_registers().union(&self.arrived_units);
         for (register, _) in self.moves.iter() {
             busy.insert(&register.units());
         }
         let busy = self.env.ctx.unallocatable_units.union(&busy);
-        target_type
-            .class
+        self.scratch_class(transfer)
             .members()
             .find(|&register| !clobbered(&busy, register))
+    }
+
+    /// Whether the slot of `value` holds it and no store of this edge overwrites it.
+    fn in_own_slot(&self, value: ValueId) -> bool {
+        self.source.in_memory.contains(&value)
+            && !self
+                .written_slots
+                .contains(&self.env.ctx.spill_infos[&value])
     }
 
     /// Free a register source, then restore its transfer after the moves.
@@ -833,9 +842,15 @@ fn reconcile_edge(
         if ready.is_empty() {
             // Prefer ordinary copies through a free register. A target swap can decode to several
             // dependent micro-operations (x86 XCHG), whereas register copies may be eliminated by
-            // register renaming.
+            // register renaming. A fixed target, such as a returned value, keeps the swap where the
+            // target has one: a free register for it costs three copies.
             let target_register = r.moves.keys().next().expect("a move");
             let transfer = r.moves.get(&target_register).cloned().unwrap();
+            if !matches!(r.env.cx.value(transfer.target).ty, Type::Class(_))
+                && r.swap_into(target_register)
+            {
+                continue;
+            }
             if let Some(scratch) = r.cycle_register(&transfer) {
                 let copy = emit_move(r.env, at, source.representative(transfer.source), scratch);
                 r.copied.insert(copy, scratch);
