@@ -79,6 +79,28 @@ seven CPython workloads:
   9.3M and stores by 18.0M; the moved blocks put a loop's alignment padding
   on a hot fall-through path, 127.7M executed nops.
 
+Cycles, x86 haswell+znver4, base 5ad17fe92 against the change (1abf77208,
+the same code on its base), `--remeasure-perf -r 7` interleaved; linpack and
+oourafft, untimed in the list, by `perf stat`, ten interleaved rounds on one
+CPU. Ratios, change to base:
+
+| workload | PGO+ThinLTO | plain |
+|---|---:|---:|
+| zstd decompress | 0.980 | 1.002 |
+| zstd ref | 1.000 | 1.000 |
+| xz normal | 1.000 | 1.004 |
+| CPython pickle | 0.990 | 1.021 |
+| CPython json_dumps | 0.994 | 1.001 |
+| CPython go | 0.998 | 0.999 |
+| linpack | 0.997 | 1.000 |
+| oourafft | (same code) | 0.999 |
+
+- zstd decompress (PGO) and pickle (both modes) execute the same number
+  of instructions on both sides: their changes in cycles are layout.
+- pickle plain +2.1%, reproduced in a dry run before the window (1.022).
+- xz normal plain +0.4%: the alignment padding in lzma_mf_bt4_find above,
+  94M more executed instructions.
+
 ## 2026-12-31 — Join arguments spare later arrivals, AArch64 only
 
 Static counts on the AArch64 samples, main 484e894df against the change
