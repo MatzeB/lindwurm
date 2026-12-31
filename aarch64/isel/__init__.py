@@ -104,6 +104,7 @@ from isel.phases import GenericPhase
 from isel.returns_twice import arrival_call
 from isel.rewrite import Rewrites
 from isel.wide_integers import MAX_WIDE_BITS
+from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_double, typ_void
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, arbitrary_state, new_arbitrary
 from mir.definition_order import definition_order
@@ -418,7 +419,11 @@ def _check_operation(
                 )
             return
         if is_float_value(data):
-            if access.ordering is not None:
+            if access.ordering not in (
+                None,
+                AtomicOrdering.UNORDERED,
+                AtomicOrdering.MONOTONIC,
+            ):
                 raise RefusedInputError(
                     f"@{function.name}: unsupported AArch64 atomic float {op.name.name}"
                 )

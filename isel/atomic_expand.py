@@ -37,6 +37,12 @@ result back (isel/half_bits.py), and the operand is converted once, in
 front of the loop. A floating-point `xchg` needs no loop: it is the `xchg`
 of the bits, as LLVM's `shouldCastAtomicRMWIInIR()` has it. Vector operations, and types
 the target has no compare-exchange of, are left to raise in selection.
+
+`integer_atomic_float_rule()` makes the rule that turns an atomic load or
+store of a floating-point type among those it is given into one of the
+integer of its width and a bitcast (for unordered and monotonic ones only
+where the target asks), as LLVM's `shouldCastAtomicLoadInIR()`
+and `shouldCastAtomicStoreInIR()` have it.
 """
 
 from __future__ import annotations
@@ -67,7 +73,9 @@ from isel.generic_ops import (
     IndicesProperties,
     LLVMValueType,
     LoadProperties,
+    MemoryAccessProperties,
     SelectProperties,
+    StoreProperties,
 )
 from isel.half_bits import HALF_TYPES, from_float, to_float
 from isel.rewrite import RewriteContext, RewriteRule
@@ -85,7 +93,7 @@ from llvm_ir.types import (
 )
 from mir.mifunction import set_successor_probabilities
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import state_operand, state_result, type_state
+from mir.mistate import input_state, state_operand, state_result, type_state
 
 # Whether the target selects `atomicrmw <operation>` of a type, the old
 # value read or not.
@@ -368,4 +376,60 @@ def atomic_rmw_rule(
             load_bits=load_bits,
         ),
         operations=(ops.I_AtomicRMW,),
+    )
+
+
+def _integer_atomic_float(
+    types: frozenset[Type], relaxed: bool, _ctx: RewriteContext, operation: Operation
+) -> bool:
+    """An atomic load or store of a type of `types` as one of the integer
+    of its width and a bitcast; unordered and monotonic ones only if
+    `relaxed`."""
+    ordering = operation.props(MemoryAccessProperties).ordering
+    if ordering is None or (
+        not relaxed and ordering in (AtomicOrdering.UNORDERED, AtomicOrdering.MONOTONIC)
+    ):
+        return False
+    load = operation.name is ops.I_Load
+    inputs = g.data_inputs(operation)
+    typ = g.value_type(operation.results[0] if load else inputs[0])
+    if typ not in types:
+        return False
+    carrier = _FLOAT_BITS[typ]
+    block = operation.block
+    state = input_state(operation)
+    if load:
+        bits, outgoing = build_values(
+            block,
+            ops.I_Load,
+            (carrier, type_state),
+            (*inputs, state),
+            operation.props(LoadProperties),
+        )
+        value = build_value(block, ops.I_BitCast, typ, (bits,), CastProperties())
+        replace_uses_with(operation.results[0], value)
+    else:
+        source, address = inputs
+        bits = build_value(block, ops.I_BitCast, carrier, (source,), CastProperties())
+        (outgoing,) = build_values(
+            block,
+            ops.I_Store,
+            (type_state,),
+            (bits, address, state),
+            operation.props(StoreProperties),
+        )
+    replace_uses_with(operation.results[-1], outgoing)
+    invalidate_operation(operation)
+    return True
+
+
+def integer_atomic_float_rule(
+    types: frozenset[Type], *, relaxed: bool = True
+) -> RewriteRule:
+    """The rule for atomic loads and stores of floating-point `types`; for
+    unordered and monotonic ones too if `relaxed`, where the target's plain
+    floating-point accesses are not atomic."""
+    return RewriteRule(
+        partial(_integer_atomic_float, types, relaxed),
+        operations=(ops.I_Load, ops.I_Store),
     )

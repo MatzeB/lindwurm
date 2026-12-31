@@ -21,7 +21,7 @@ from dataclasses import replace
 from ir.ir import Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import matchers as g
-from isel.atomic_expand import atomic_rmw_rule
+from isel.atomic_expand import atomic_rmw_rule, integer_atomic_float_rule
 from isel.extensions import Extension, ExtensionKind
 from isel.generic_build import build_value
 from isel.generic_ops import (
@@ -38,7 +38,16 @@ from isel.generic_ops import (
 from isel.legalize import R_LEGALIZE_LOAD, ScalarLegalizationContext
 from isel.rewrite import RewriteContext, RewriteRule
 from llvm_ir.instructions import AtomicOrdering, Predicate
-from llvm_ir.types import IntegerType, PointerType, Type, typ_i1
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    Type,
+    typ_bfloat,
+    typ_double,
+    typ_float,
+    typ_half,
+    typ_i1,
+)
 from mir.mioperation import MIOperationName
 
 from ..gen import instructions
@@ -220,5 +229,11 @@ R_DECLARE_ACQUIRING_LOAD = RewriteRule(_acquiring_load, operations=(I_Load,))
 
 ATOMIC_REWRITES = (
     atomic_rmw_rule(native_atomic_rmw, frozenset(_SIZES), load_bits=64),
+    # Ordered float accesses are those of their bits, through a W or X
+    # register, as llc's; an unordered or monotonic one is a plain access
+    # of its H, S or D register, which is single-copy atomic.
+    integer_atomic_float_rule(
+        frozenset((typ_half, typ_bfloat, typ_float, typ_double)), relaxed=False
+    ),
     RewriteRule(_cmpxchg_success, operations=(I_AtomicCmpXchg,)),
 )

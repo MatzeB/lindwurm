@@ -24,7 +24,7 @@ from ir.ir import Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.atomic_expand import atomic_rmw_rule
+from isel.atomic_expand import atomic_rmw_rule, integer_atomic_float_rule
 from isel.calls import callee_name, callee_properties
 from isel.contraction import R_FORM_FMA, R_NEGATE_FUSED, contract_sum_rule
 from isel.divisibility import R_DIVISIBILITY_TEST
@@ -78,9 +78,6 @@ from isel.generic_ops import (
     CompareProperties,
     GetElementPtrProperties,
     IndicesProperties,
-    LoadProperties,
-    MemoryAccessProperties,
-    StoreProperties,
 )
 from isel.generic_rewrite import (
     FREE_WIDTH_REWRITES,
@@ -1025,47 +1022,8 @@ def _float_logic(_ctx: RewriteContext, operation: Operation) -> bool:
 R_FLOAT_LOGIC = RewriteRule(_float_logic, operations=(ops.I_BitCast,))
 
 
-def _integer_atomic_float(_ctx: RewriteContext, operation: Operation) -> bool:
-    """Order atomic float accesses as bitwise integer accesses of the same width."""
-    properties = operation.props(MemoryAccessProperties)
-    if properties.ordering is None:
-        return False
-    load = operation.name is ops.I_Load
-    inputs = g.data_inputs(operation)
-    typ = g.value_type(operation.results[0] if load else inputs[0])
-    if typ is not typ_float and typ is not typ_double:
-        return False
-    carrier = IntegerType(32 if typ is typ_float else 64)
-    block = operation.block
-    state = input_state(operation)
-    if load:
-        bits, outgoing = build_values(
-            block,
-            ops.I_Load,
-            (carrier, type_state),
-            (*inputs, state),
-            operation.props(LoadProperties),
-        )
-        value = build_value(block, ops.I_BitCast, typ, (bits,), CastProperties())
-        replace_uses_with(operation.results[0], value)
-    else:
-        source, address = inputs
-        bits = build_value(block, ops.I_BitCast, carrier, (source,), CastProperties())
-        (outgoing,) = build_values(
-            block,
-            ops.I_Store,
-            (type_state,),
-            (bits, address, state),
-            operation.props(StoreProperties),
-        )
-    replace_uses_with(operation.results[-1], outgoing)
-    invalidate_operation(operation)
-    return True
-
-
-R_INTEGER_ATOMIC_FLOAT = RewriteRule(
-    _integer_atomic_float, operations=(ops.I_Load, ops.I_Store)
-)
+# x86 has no atomic access of a half or bfloat yet.
+R_INTEGER_ATOMIC_FLOAT = integer_atomic_float_rule(frozenset((typ_float, typ_double)))
 
 
 # The largest value below one half, by lane width: added with the sign of

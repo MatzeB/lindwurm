@@ -840,7 +840,11 @@ sequentially consistent store is STLR, or STLUR with a nine-bit offset
 under RCPC-IMMO. An acquire fence is DMB ISHLD, every other fence DMB ISH,
 and one within a single thread makes no code. Each takes and gives the
 state, so that nothing merges or moves them; an atomic access needs its
-natural alignment, as LLVM calls the library otherwise.
+natural alignment, as LLVM calls the library otherwise. An unordered or
+monotonic access of a half, float or double is a plain one of its H, S
+or D register; an ordered one is that of its bits through a W or X
+register (`integer_atomic_float_rule()` of isel/atomic_expand.py, which
+x86 shares), as llc's `shouldCastAtomicLoadInIR()` has it.
 
 An `atomicrmw` of 8 to 64 bits is one LSE instruction: SWP, LDADD, LDSET,
 LDEOR and the signed and unsigned LDSMAX, LDSMIN, LDUMAX and LDUMIN; `sub`

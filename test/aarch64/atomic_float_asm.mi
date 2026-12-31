@@ -1,0 +1,158 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Atomic loads and stores of half, float and double.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @store_float_seq_cst(ptr, float)
+declare void @store_double_monotonic(ptr, double)
+declare void @store_double_release(ptr, double)
+declare float @load_float_acquire(ptr)
+declare double @load_double_seq_cst(ptr)
+declare float @load_float_monotonic(ptr)
+declare float @exchange_float(ptr, float)
+declare double @add_double(ptr, double)
+declare half @load_half(ptr)
+}
+g = import generic
+func @store_float_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<float>):
+    %1:state = g.store [align=4, ordering=$g.ordering.sequentially_consistent] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_float_seq_cst:
+// 	.cfi_startproc
+// 	fmov	w1, s0
+// 	stlr	w1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_double_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<double>):
+    %1:state = g.store [align=8, ordering=$g.ordering.monotonic] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_double_monotonic:
+// 	.cfi_startproc
+// 	str	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @store_double_release {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<double>):
+    %1:state = g.store [align=8, ordering=$g.ordering.release] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_double_release:
+// 	.cfi_startproc
+// 	fmov	x1, d0
+// 	stlr	x1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_float_acquire {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<float>, %1:state = g.load [align=4, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// load_float_acquire:
+// 	.cfi_startproc
+// 	ldapr	w0, [x0]
+// 	fmov	s0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_double_seq_cst {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<double>, %1:state = g.load [align=8, ordering=$g.ordering.sequentially_consistent] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// load_double_seq_cst:
+// 	.cfi_startproc
+// 	ldar	x0, [x0]
+// 	fmov	d0, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_float_monotonic {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<float>, %1:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// load_float_monotonic:
+// 	.cfi_startproc
+// 	ldr	s0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @exchange_float {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<float>):
+    %o:llvm<float>, %1:state = g.atomic_rmw [align=4, operation="xchg", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %o
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// exchange_float:
+// 	.cfi_startproc
+// 	fmov	w1, s0
+// 	swpal	w1, w1, [x0]
+// 	fmov	s0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @add_double {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<double>):
+    %o:llvm<double>, %1:state = g.atomic_rmw [align=8, operation="fadd", ordering=$g.ordering.sequentially_consistent] %p, %v, %0
+    g.return
+    > ^exit %1, %o
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// add_double:
+// 	.cfi_startproc
+// 	ldr	x1, [x0]
+// .LBB7_1:
+// 	fmov	d1, x1
+// 	mov	x3, x1
+// 	fadd	d1, d1, d0
+// 	fmov	x2, d1
+// 	casal	x1, x2, [x0]
+// 	cmp	x1, x3
+// 	b.ne	.LBB7_1
+// 	fmov	d0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @load_half {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<half>, %1:state = g.load [align=2, ordering=$g.ordering.acquire] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// load_half:
+// 	.cfi_startproc
+// 	ldaprh	w0, [x0]
+// 	fmov	h0, w0
+// 	ret
+// 	.cfi_endproc
+// ```
