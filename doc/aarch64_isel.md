@@ -1524,6 +1524,45 @@ Clang. A forced object format must agree with the triple. Refuse
 `-trap-unreachable`, `-stack-size-section`, `-stack-usage-file`,
 `-use-ctors` and `-align-loops` until their effects are implemented.
 
+## Latencies
+
+`instruction_latency()` of aarch64/latency.py gives a pass that compares
+dependence chains the cycles from an operation's inputs to its results,
+from LLVM's Neoverse V2 model (AArch64SchedNeoverseV2.td), as
+x86/latency.py does for x86. The table is built once at import from the
+model's opcode families:
+
+- Integer: 1 for ALU operations, moves, conditional selects and compares;
+  2 for MADD, MSUB, the long multiply-adds, CRC32 and an extended
+  register; 3 for SMULH, UMULH and EXTR; SDIV and UDIV 12 on W, 20 on X.
+- Loads: 4 into general registers, 5 for LDPSW, 6 into H, S, D and Q.
+  Atomic read-modify-writes are not in the model and count as loads.
+- Scalar floating point: 2 for FADD, FSUB, FABS, FNEG, minimum and
+  maximum, FCSEL, FCMP, FCCMP and FMOV; 3 for FMUL, FNMUL, FCVT, FRINT,
+  the conversions to and from integers and FMOV from W or X (2 to them);
+  4 for FMADD and its relatives; FDIV 7, 10 and 15 and FSQRT 7, 9 and 16
+  for H, S and D.
+- NEON: 2 by default, the scalar FCMEQ, FCMGE and FCMGT of D included; 3 for
+  FMUL, FCVTL and FCVTN of two lanes, 4 for MUL, FMLA and FMLS; FDIV and
+  FSQRT 10, of two doubles 15 and 16; across-lane reductions 3 of four
+  lanes, 5 of eight, 6 of sixteen; DUP from a general register 3, INS
+  from one 5.
+- Pseudos by their expansion: a MOVi32imm or MOVi64imm one cycle per
+  instruction, MOVaddr and a local-exec TLS address 2, an initial-exec
+  TLS address or a guard load an ADRP plus their loads, stack loads as
+  loads.
+
+Three operand rules of the model are kept: a shifted register operand
+costs nothing without shift, and for arithmetic also with LSL by at most
+4, otherwise 2; EXTR of one register twice is a rotate of 1; a zero MOVZ,
+MOVI or MOVID is an idiom of 0. Stores, branches and prefetches have no
+result a chain waits for and take 1.
+
+Not modelled: the read advances of the model, by which an FMA's
+accumulator, an MADD's addend and a CRC32 operand may arrive later than
+its other inputs; the extra cycle of H and Q loads with a register
+index; move elimination of register copies.
+
 ## Fixed vectors
 
 `aarch64/isel/vector_legalize.py` supplies the type and operation choices
