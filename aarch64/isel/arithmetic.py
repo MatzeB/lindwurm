@@ -594,6 +594,24 @@ def _bit_test(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, shift, mask, _shift_count(index, width))
 
 
+def _low_field(value: Value) -> tuple[Value, int] | None:
+    """An AND of a low mask read by nothing else: its source and the
+    mask's width."""
+    if not g.matches(value, I_And) or len(value.uses) != 1:
+        return None
+    source, mask = g.data_inputs(g.operation(value))
+    number = g.int_constant(mask)
+    if number is None:
+        source, mask = mask, source
+        number = g.int_constant(mask)
+    if number is None or g.int_constant(source) is not None:
+        return None
+    number &= (1 << _bits(value)) - 1
+    if not number or number & (number + 1):
+        return None
+    return source, number.bit_length()
+
+
 def _shift(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
@@ -616,6 +634,11 @@ def _shift(ctx: Context, op: Operation) -> Value:
     else:
         name = I_UBFMWri if width == 32 else I_UBFMXri
     if op.name is I_Shl:
+        if (field := _low_field(lhs)) is not None and field[1] and n:
+            # UBFIZ: the masked low field moved up, as llc's.
+            source, size = field
+            size = min(size, width - n)
+            return _instruction(ctx, name, source, immr=(-n) % width, imms=size - 1)
         return _lsl(ctx, lhs, width, n)
     if len(lhs.uses) == 1 and n < bits and (pair := left_shift(lhs)):
         source, left = pair

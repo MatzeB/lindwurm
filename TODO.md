@@ -96,6 +96,11 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   4 that the first store used to absorb. This cost 1,168 bytes across
   80 functions in the L2 survey at ce0c8656b.
 
+- AArch64 halves of an i128 shift by a constant are UBFM and a shifted
+  ORR where llc writes one EXTR (`lshr i128 %x, 13`, or the high half of
+  a 64x64 product shifted right by 51): one instruction each, rare today,
+  worth it once 51-bit limb arithmetic reads such halves.
+
 - AArch64 memset with an eight-byte tail after Q stores could store the D
   subregister of the same fill, saving a scalar multiply for variable bytes.
 

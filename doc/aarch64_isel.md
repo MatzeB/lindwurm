@@ -554,6 +554,8 @@ constant is UBFX or SBFX of the shifted value, as llc's, when the field
 lies inside it (`_shifted_field()`): UBFX in either size clears what
 lies above, SBFX fills only its own register, so a W field does not give
 an X sign extension.
+A single-use AND with a low mask followed by a left shift is UBFIZ, as
+llc's, the field cut at the register width (`_low_field()`).
 
 Before CMP, CCMP or a zero branch, a byte or halfword load already
 clears the upper bits of W. For equality and unsigned comparisons,

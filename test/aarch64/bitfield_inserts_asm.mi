@@ -1,0 +1,83 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Shifted low masks as UBFIZ.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @ubfiz(i32)
+declare i64 @ubfiz_cut(i64)
+declare i8 @ubfiz_narrow(i8)
+declare i32 @ubfiz_shared(i32, ptr)
+}
+g = import generic
+func @ubfiz {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [15]
+    %m:llvm<i32> = g.and %x, %1
+    %2:llvm<i32> = g.iconst [3]
+    %s:llvm<i32> = g.shl [flags=("nuw", "nsw")] %m, %2
+    %z:llvm<i64> = g.zext [flags=("nneg")] %s
+    g.return
+    > ^exit %0, %z
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ubfiz:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #29, #3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ubfiz_cut {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [65535]
+    %m:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [56]
+    %s:llvm<i64> = g.shl %m, %2
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ubfiz_cut:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #8, #7
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ubfiz_narrow {
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i8> = g.iconst [7]
+    %m:llvm<i8> = g.and %x, %1
+    %2:llvm<i8> = g.iconst [2]
+    %s:llvm<i8> = g.shl %m, %2
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// ubfiz_narrow:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #30, #2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ubfiz_shared {
+  ^entry(%0:state, %x:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [15]
+    %m:llvm<i32> = g.and %x, %1
+    %2:state = g.store %m, %p, %0
+    %3:llvm<i32> = g.iconst [3]
+    %s:llvm<i32> = g.shl %m, %3
+    g.return
+    > ^exit %2, %s
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// ubfiz_shared:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xf
+// 	str	w0, [x1]
+// 	ubfm	w0, w0, #29, #28
+// 	ret
+// 	.cfi_endproc
+// ```
