@@ -1,0 +1,99 @@
+// Only the second return reads the value saved in second.
+// In bypass, the loop needs a stack copy of the load across _setjmp.
+// The entry-to-exit edge passes it in a register with no reload in sight.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @_setjmp(ptr) returns_twice
+declare i64 @visit(i64)
+declare i64 @bypass(i64, ptr, ptr, i64, i64, i64, i64, i64, i64)
+declare void @hop() noreturn
+declare i64 @second(ptr, i64)
+}
+g = import generic
+func @second {
+  ^entry(%0:state, %buf:llvm<ptr>, %value:llvm<i64>):
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %1:llvm<i32> = g.iconst [0]
+    %hop:llvm<ptr> = g.global [@hop]
+    %r:llvm<i32>, %2:state = g.invoke [attributes=(Attribute(name="returns_twice", argument=null, is_string=false)), function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %_setjmp, %buf, %0
+    > ^entry.arrival %2, %r
+    > ^dispatch %2
+  ^entry.arrival(%3:state, %4:llvm<i32>) abnormal_entry:
+    %first:llvm<i1> = g.icmp [pred=$g.eq] %4, %1
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %first
+    > ^jump %3
+    > ^again %3
+  ^jump(%5:state):
+    %6:state = g.invoke [function_type=llvm<"void ()">, probabilities=(0x7fffffff, 0x00000001)] %hop, %5
+    > ^jump.resume %6
+    > ^dispatch %6
+  ^jump.resume(%7:state):
+    g.unreachable %7
+  ^again(%8:state):
+    g.return
+    > ^exit %8, %value
+  ^dispatch(%9:state) abnormal_entry:
+    %10:llvm<i32> = g.arbitrary [state]
+    g.abnormal_dispatch
+    > ^entry.arrival %9, %10
+  ^exit(%11:state, %12:llvm<i64>):
+}
+func @bypass {
+  ^entry(%0:state, %1:llvm<i64>, %2:llvm<ptr>, %3:llvm<ptr>, %4:llvm<i64>, %5:llvm<i64>, %6:llvm<i64>, %7:llvm<i64>, %8:llvm<i64>, %9:llvm<i64>):
+    %10:llvm<i64>, %11:state = g.load [align=8] %2, %0
+    %12:llvm<i64> = g.iconst [0]
+    %13:llvm<i1> = g.icmp [pred=$g.sgt] %1, %12
+    %14:llvm<i64> = g.iconst [3]
+    %_setjmp:llvm<ptr> = g.global [@_setjmp]
+    %15:llvm<i1> = g.iconst [1]
+    %visit:llvm<ptr> = g.global [@visit]
+    %16:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x50000000, 0x30000000)] %13
+    > ^.preheader %11
+    > ^bb2 %11, %12
+  ^.loopexit(%17:state):
+    g.br
+    > ^bb2 %17, %39
+  ^bb2(%18:state, %19:llvm<i64>):
+    %20:llvm<i64> = g.mul %10, %14
+    %21:llvm<i64> = g.or %20, %1
+    %22:llvm<i64> = g.or %21, %19
+    g.return
+    > ^exit %18, %22
+  ^.preheader(%23:state):
+    g.br
+    > ^bb4 %23, %12, %12
+  ^bb4(%24:state, %25:llvm<i64>, %26:llvm<i64>):
+    %27:llvm<i64> = g.xor %25, %8
+    %28:llvm<i64> = g.or %9, %27
+    %29:llvm<i64> = g.or %26, %7
+    %30:llvm<i32>, %31:state = g.invoke [function_type=llvm<"i32 (ptr)">, probabilities=(0x7fffffff, 0x00000001)] %_setjmp, %3, %24
+    > ^bb4.arrival %31
+    > ^dispatch %31
+  ^bb4.arrival(%32:state) abnormal_entry:
+    g.br [probabilities=(0x30000000, 0x50000000)] %15
+    > ^bb6 %32, %28
+    > ^bb5 %32
+  ^bb5(%33:state):
+    %34:llvm<i64> = g.or %16, %9
+    %35:llvm<i64>, %36:state = g.invoke [function_type=llvm<"i64 (i64)">, probabilities=(0x7fffffff, 0x00000001)] %visit, %10, %33
+    > ^bb5.resume %36
+    > ^dispatch %36
+  ^bb5.resume(%37:state):
+    g.br
+    > ^bb6 %37, %34
+  ^bb6(%38:state, %39:llvm<i64>):
+    %40:llvm<i64>, %41:state = g.invoke [function_type=llvm<"i64 (i64)">, probabilities=(0x7fffffff, 0x00000001)] %visit, %29, %38
+    > ^bb6.resume %41
+    > ^dispatch %41
+  ^bb6.resume(%42:state):
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %40, %12
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^.loopexit %42
+    > ^bb4 %42, %27, %29
+  ^dispatch(%43:state) abnormal_entry:
+    g.abnormal_dispatch
+    > ^bb4.arrival %43
+  ^exit(%44:state, %45:llvm<i64>):
+}

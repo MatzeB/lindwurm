@@ -1213,3 +1213,22 @@ fn naked_functions_observe_only_transfer_and_emission_stops() {
         .unwrap();
     assert!(body.starts_with("n:\n\t#APP\n\tnop\n"), "{body}");
 }
+
+#[test]
+fn setjmp_keeps_the_second_return_spill_but_drops_the_bypass_store() {
+    let mut options = Options::default();
+    options.selection.start_after = Some(driver::resolve_stage("llvm2mir").unwrap().into());
+    options.selection.policy.check_regalloc = true;
+    let asm = driver::run_mir(include_str!("../fixtures/setjmp_stores.mi"), &options)
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    let (second, bypass) = asm.split_once("bypass:\n").unwrap();
+    let (save, arrival) = second.split_once("callq\t_setjmp").unwrap();
+    assert!(save.contains("pushq\t%rsi\n"), "{save}");
+    assert!(arrival.contains("movq\t(%rsp), %rax\n"), "{arrival}");
+    // Both edges used to store the loaded value. Only the loop reads the slot.
+    let spill = "movq\t%r12, 16(%rsp)\n";
+    assert_eq!(bypass.matches(spill).count(), 1, "{bypass}");
+    assert!(bypass.find(spill).unwrap() < bypass.find("callq\t_setjmp").unwrap());
+}
