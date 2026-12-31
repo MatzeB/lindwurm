@@ -88,22 +88,28 @@ fn shared_flags(c: &Context, total: OperationId, product: OperationId) -> Flags 
     Flags(flags(c, total) & flags(c, product) & !(FLAG_NNAN | FLAG_NINF))
 }
 
+/// Half precision is enabled for scalars only, on targets with native half FMA.
+fn fused_type(ty: &LlvmType, scalar_half: bool) -> bool {
+    let lane = match ty {
+        LlvmType::Vector { element, .. } => element.as_ref(),
+        _ => ty,
+    };
+    matches!(lane, LlvmType::Float | LlvmType::Double) || (scalar_half && *ty == LlvmType::Half)
+}
+
 fn contract_sum(
     cx: Cx<'_, '_>,
     total: OperationId,
     latencies: Option<FloatLatencies>,
     negations: &[OpId],
+    scalar_half: bool,
 ) -> bool {
     let f = flags(cx.context, total);
     if f & FLAG_CONTRACT == 0 {
         return false;
     }
     let ty = cx.value_type(cx.result(total));
-    let lane = match &ty {
-        LlvmType::Vector { element, .. } => element.as_ref(),
-        _ => &ty,
-    };
-    if !matches!(lane, LlvmType::Float | LlvmType::Double) {
+    if !fused_type(&ty, scalar_half) {
         return false;
     }
     let inputs = g::data_inputs(cx.context, total);
@@ -246,7 +252,11 @@ fn negate_fused(cx: Cx<'_, '_>, negation: OperationId) -> bool {
     true
 }
 
-pub fn rules(latencies: Option<[u32; 3]>, lowered: OpId) -> [RewriteRule<GenericExtra>; 2] {
+pub fn rules(
+    latencies: Option<[u32; 3]>,
+    lowered: OpId,
+    scalar_half: bool,
+) -> [RewriteRule<GenericExtra>; 2] {
     let latencies = latencies.map(|[add, multiply, fused]| FloatLatencies {
         add,
         multiply,
@@ -255,7 +265,13 @@ pub fn rules(latencies: Option<[u32; 3]>, lowered: OpId) -> [RewriteRule<Generic
     [
         RewriteRule::new("R_NEGATE_FUSED", negate_fused).on_operations(&[GenericOp::Fneg]),
         RewriteRule::new("contract_sum", move |cx, op| {
-            contract_sum(cx, op, latencies, &[GenericOp::Fneg.id(), lowered])
+            contract_sum(
+                cx,
+                op,
+                latencies,
+                &[GenericOp::Fneg.id(), lowered],
+                scalar_half,
+            )
         })
         .on_operations(&[GenericOp::Fadd, GenericOp::Fsub]),
     ]
@@ -264,7 +280,11 @@ pub fn rules(latencies: Option<[u32; 3]>, lowered: OpId) -> [RewriteRule<Generic
 /// A native fused multiply-add of `llvm.fma` and `llvm.fmuladd` of floats or doubles, or of
 /// vectors of them: one `g.fma`, whose signs the negations of its operands then fold into
 /// (Python's `_form_native_fma`).
-fn form_native_fma<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId) -> bool {
+fn form_native_fma<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    scalar_half: bool,
+) -> bool {
     let view = g::call_view(cx.context, operation).expect("a call");
     if !view.bundles.is_empty() {
         return false;
@@ -280,11 +300,15 @@ fn form_native_fma<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId) ->
     else {
         return false;
     };
+    if !fused_type(&ty, scalar_half) {
+        return false;
+    }
     let (lane, vector) = match &*ty {
         LlvmType::Vector { count, element, .. } => (&**element, format!("v{count}")),
         other => (other, String::new()),
     };
     let width = match lane {
+        LlvmType::Half => 16,
         LlvmType::Float => 32,
         LlvmType::Double => 64,
         _ => return false,
@@ -314,7 +338,13 @@ fn form_native_fma<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId) ->
 }
 
 pub fn rule_form_fma<X: 'static>() -> RewriteRule<X> {
-    RewriteRule::new("R_FORM_FMA", form_native_fma)
+    RewriteRule::new("R_FORM_FMA", |cx, op| form_native_fma(cx, op, false))
         .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64"])
+        .on_callee_prefixes(&["llvm.fma.", "llvm.fmuladd.v"])
+}
+
+pub fn rule_form_fma_half<X: 'static>() -> RewriteRule<X> {
+    RewriteRule::new("R_FORM_FMA_HALF", |cx, op| form_native_fma(cx, op, true))
+        .on_callees(&["llvm.fmuladd.f16", "llvm.fmuladd.f32", "llvm.fmuladd.f64"])
         .on_callee_prefixes(&["llvm.fma.", "llvm.fmuladd.v"])
 }

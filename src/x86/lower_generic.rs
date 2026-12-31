@@ -1744,6 +1744,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rules.extend(crate::isel::contraction::rules(
             policy.float_latencies,
             X86Op::FloatNeg.id(),
+            false,
         ));
     }
     rules.push(rule_lower_constant());

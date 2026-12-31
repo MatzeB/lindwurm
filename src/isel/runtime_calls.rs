@@ -309,6 +309,7 @@ pub(crate) fn lower_i128_conversion<X>(
         return None;
     }
     let suffix = match float_type {
+        LlvmType::Half => "hf",
         LlvmType::Float => "sf",
         LlvmType::Double => "df",
         LlvmType::X86Fp80 => "xf",
