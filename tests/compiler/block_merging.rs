@@ -142,3 +142,27 @@ fn tails_need_equal_states() {
         0
     );
 }
+
+/// A terminator's result is available on its outgoing edges only.
+#[test]
+fn equal_products_of_an_asm_goto_output_stay_after_the_branch() {
+    let source = r#"target triple = "x86_64-unknown-linux-gnu"
+define i64 @scale(i64 %x) {
+entry:
+  %y = callbr i64 asm "testq $0,$0; js ${2:l}", "=r,0,!i,~{flags}"(i64 %x)
+       to label %normal [label %negative]
+normal:
+  %a = mul i64 %y, 12345
+  ret i64 %a
+negative:
+  %b = mul i64 %y, 12345
+  %c = add i64 %b, 7
+  ret i64 %c
+}
+"#;
+    let assembly = llparse::driver::compile_llvm(source, &Default::default())
+        .unwrap()
+        .to_text();
+    let (_, after) = assembly.split_once("testq").unwrap();
+    assert!(after.contains("imulq"), "{assembly}");
+}

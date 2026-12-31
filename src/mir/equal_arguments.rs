@@ -14,11 +14,13 @@
 //!
 //! Only arguments in a register class take part, each with a leader in the same class and of
 //! the same bits. An argument that some edge passes an uncommitted `arbitrary` value is left
-//! alone: it is undefined on that edge.
+//! alone because it is undefined on that edge. Keep a terminator result
+//! behind its block argument too. Otherwise placement can hoist its
+//! readers before the terminator that produces it.
 use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dfs::postorder;
-use crate::ir::{BlockId, ValueId};
+use crate::ir::{BlockId, Trait, ValueId, ValueProducer};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, Type};
 
@@ -47,7 +49,10 @@ fn takes_part(cx: &Context, argument: ValueId, block: BlockId) -> bool {
             .block(block)
             .incoming()
             .iter()
-            .any(|&edge| is_arbitrary(cx, edge_value(cx, edge, position)))
+            .any(|&edge| {
+                let value = edge_value(cx, edge, position);
+                is_arbitrary(cx, value) || matches!(cx.value(value).owner, ValueProducer::Operation(op) if cx.has_trait(op, &Trait::Terminator))
+            })
 }
 
 /// The block arguments of `function` that hold what another value holds wherever they are read,
