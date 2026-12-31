@@ -221,10 +221,11 @@ from .memory import (
 from .overflow import OVERFLOW_BIT
 from .reductions import reduction
 from .tail_calls import find_tail_calls
-from .vector_legalize import VECTOR_BINARY, short_bits
+from .vector_legalize import FLOAT_VECTOR_OPS, VECTOR_BINARY, short_bits
 from .vectors import (
     binary,
     cast_lanes,
+    float_arithmetic,
     native_cast,
     pool_vector,
     vector_builtin,
@@ -874,6 +875,8 @@ def aarch64_select_instructions(
                 value
             ):
                 selected_value = vector_constant(ctx, value)
+            elif op.name in FLOAT_VECTOR_OPS and vector_width(value):
+                selected_value = float_arithmetic(ctx, op)
             elif op.name in VECTOR_BINARY and vector_width(value):
                 fused = blend(ctx, op)
                 selected_value = fused or binary(ctx, op)

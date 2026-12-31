@@ -74,6 +74,7 @@ from .lanes import shuffle_mask
 from .masks import mask_compare
 from .matchers import float_class, is_float_value
 from .vector_legalize import (
+    FLOAT_VECTOR_OPS,
     NEON,
     VECTOR_BINARY,
     VECTOR_TRANSFERS,
@@ -235,6 +236,7 @@ def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:
                     (
                         op.name in VECTOR_TRANSFERS
                         or op.name in VECTOR_BINARY
+                        or op.name in FLOAT_VECTOR_OPS
                         or vector_builtin(op) is not None
                         or (
                             op.name is I_SExt

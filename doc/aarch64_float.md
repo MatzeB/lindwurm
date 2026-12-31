@@ -129,3 +129,11 @@ and emission count no instruction. Otherwise a scalar FMOV suffices
 because the remaining lanes of a widened result are undefined. An insert
 that preserves other lanes uses INS with the destination tied to its old
 value. A broadcast reads the lane directly with DUP.
+
+## NEON arithmetic
+
+Select FADD, FSUB, FMUL, FDIV, FNEG, FABS and FSQRT on two or four
+floats or two doubles. Use the scalar contraction rules on vector IR
+before selection. For a fused operation the first machine input is
+the accumulator, tied to the destination of FMLA or FMLS. Allocation
+copies it if it must survive. Negate a negative addend separately.

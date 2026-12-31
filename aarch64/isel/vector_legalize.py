@@ -11,6 +11,7 @@ from __future__ import annotations
 from ir.ir import Operation, OperationName, Value
 from isel import matchers as g
 from isel.generic_build import build_value
+from isel.generic_ext_ops import I_FMA
 from isel.generic_ops import (
     CastProperties,
     I_Add,
@@ -19,7 +20,12 @@ from isel.generic_ops import (
     I_BitCast,
     I_BuiltinCall,
     I_ExtractElement,
+    I_FAdd,
+    I_FDiv,
+    I_FMul,
+    I_FNeg,
     I_Freeze,
+    I_FSub,
     I_ICmp,
     I_InsertElement,
     I_IntToPtr,
@@ -58,6 +64,14 @@ VECTOR_BINARY: dict[OperationName, str] = {
     I_Shl: "shl",
     I_LShr: "ushr",
     I_AShr: "sshr",
+}
+FLOAT_VECTOR_OPS: dict[OperationName, str] = {
+    I_FAdd: "fadd",
+    I_FSub: "fsub",
+    I_FDiv: "fdiv",
+    I_FMul: "fmul",
+    I_FNeg: "fneg",
+    I_FMA: "fmla",
 }
 VECTOR_TRANSFERS = frozenset(
     (

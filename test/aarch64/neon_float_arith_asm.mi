@@ -1,0 +1,111 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x float> @llvm.fma.v4f32(<4 x float>, <4 x float>, <4 x float>)
+declare <2 x double> @llvm.sqrt.v2f64(<2 x double>)
+declare <2 x double> @llvm.fabs.v2f64(<2 x double>)
+declare void @arith(ptr, ptr, ptr)
+declare void @sqrt(ptr)
+declare void @contract(ptr, ptr)
+declare void @separate(ptr, ptr)
+}
+g = import generic
+func @arith {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %r:llvm<ptr>):
+    %a:llvm<<4 x float>>, %1:state = g.load %p, %0
+    %b:llvm<<4 x float>>, %2:state = g.load %q, %0
+    %c:llvm<<4 x float>>, %3:state = g.load %r, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:state = g.arbitrary_state
+    %d:llvm<<4 x float>> = g.fneg %a
+    %e:llvm<<4 x float>>, %6:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %d, %b, %c, %5
+    %f:llvm<<4 x float>> = g.fsub %e, %c
+    %g:llvm<<4 x float>> = g.fdiv %f, %b
+    %7:state = g.store %g, %p, %4
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// arith:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	ldr	q2, [x2]
+// 	mov	v3.16b, v2.16b
+// 	fmls	v3.4s, v0.4s, v1.4s
+// 	fsub	v3.4s, v3.4s, v2.4s
+// 	fdiv	v3.4s, v3.4s, v1.4s
+// 	str	q3, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sqrt {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<2 x double>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %b:llvm<<2 x double>>, %3:state = g.builtin_call [callee_name="llvm.fabs.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %a, %2
+    %c:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.sqrt.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %b, %2
+    %5:state = g.store %c, %p, %1
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// sqrt:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	fabs	v0.2d, v0.2d
+// 	fsqrt	v0.2d, v0.2d
+// 	str	q0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @contract {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<2 x float>>, %1:state = g.load %p, %0
+    %b:llvm<<2 x float>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<2 x float>> = g.fmul [flags=("contract")] %a, %b
+    %d:llvm<<2 x float>> = g.fadd [flags=("contract")] %c, %a
+    %4:state = g.store %d, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// contract:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	fmla	v0.2s, v0.2s, v1.2s
+// 	str	d0, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @separate {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<2 x float>>, %1:state = g.load %p, %0
+    %b:llvm<<2 x float>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<2 x float>> = g.fmul %a, %b
+    %d:llvm<<2 x float>> = g.fadd %c, %a
+    %e:llvm<<2 x float>> = g.fneg %d
+    %4:state = g.store %e, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// separate:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	fmul	v1.2s, v0.2s, v1.2s
+// 	fadd	v1.2s, v1.2s, v0.2s
+// 	fneg	v1.2s, v1.2s
+// 	str	d1, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

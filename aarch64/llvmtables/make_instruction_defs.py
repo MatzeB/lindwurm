@@ -139,6 +139,21 @@ OPCODES = (
     "MOVID",
     "FCSELSrrr",
     "FCSELDrrr",
+    *(
+        f"{op}v{shape}"
+        for op in (
+            "FADD",
+            "FSUB",
+            "FMUL",
+            "FDIV",
+            "FNEG",
+            "FABS",
+            "FSQRT",
+            "FMLA",
+            "FMLS",
+        )
+        for shape in ("2f32", "4f32", "2f64")
+    ),
     "DUPi32",
     "DUPi64",
     "INSvi32lane",

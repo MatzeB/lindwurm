@@ -7,6 +7,7 @@ from __future__ import annotations
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_build import build_constant
+from isel.generic_ext_ops import I_FMA, FMAProperties
 from isel.generic_ops import (
     BuiltinCallProperties,
     I_AShr,
@@ -52,6 +53,7 @@ from ..instruction_lists import LOW_CASTS, VECTOR_ALU, VECTOR_MOVE
 from ..operands import encode_fp_immediate
 from .context import Context, _instruction
 from .vector_legalize import (
+    FLOAT_VECTOR_OPS,
     VECTOR_BINARY,
     float_lane,
     native_integer_vector,
@@ -246,8 +248,29 @@ def binary(ctx: Context, op: Operation) -> Value | Forward:
     return _instruction(ctx, VECTOR_ALU[mnemonic, size, bits], lhs, rhs)
 
 
+def float_arithmetic(ctx: Context, op: Operation) -> Value:
+    """FMLA and FMLS read and overwrite the accumulator. The instruction's
+    tie lets allocation preserve the addend when another reader needs it."""
+    value = op.results[0]
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    size, bits = vector_width(value), float_lane(typ)
+    if bits == size:
+        raise RefusedInputError("unsupported AArch64 one-lane float arithmetic")
+    form = FLOAT_VECTOR_OPS[op.name]
+    inputs = g.data_inputs(op)
+    if op.name is I_FMA:
+        a, b, c = inputs
+        props = op.props(FMAProperties)
+        if props.negate_addend:
+            c = _instruction(ctx, VECTOR_ALU["fneg", size, bits], c)
+        form = "fmls" if props.negate_product else "fmla"
+        inputs = [c, a, b]
+    return _instruction(ctx, VECTOR_ALU[form, size, bits], *inputs)
+
+
 def vector_builtin(op: Operation) -> MIOperationName | None:
-    """A single REV, ABS or min/max on native integer lanes."""
+    """A single instruction on native lanes."""
     if op.name is not I_BuiltinCall or not op.results:
         return None
     result = op.results[0]
@@ -256,10 +279,15 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
         return None
     typ = g.value_type(result)
     assert isinstance(typ, VectorType)
+    name = op.props(BuiltinCallProperties).callee_name
+    if lane := float_lane(typ):
+        for intrinsic, mnemonic in (("fabs", "fabs"), ("sqrt", "fsqrt")):
+            if name == f"llvm.{intrinsic}.v{typ.num_elements}f{lane}":
+                return VECTOR_ALU.get((mnemonic, size, lane))
+        return None
     if not isinstance(typ.element_type, IntegerType):
         return None
     bits = typ.element_type.bits
-    name = op.props(BuiltinCallProperties).callee_name
     if name == "llvm.aarch64.neon.addp.v16i8" and size == 128 and bits == 8:
         return VECTOR_ALU["addp", 128, 8]
     kind = name.split(".")[1] if name.startswith("llvm.") else ""
