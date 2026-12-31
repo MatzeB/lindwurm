@@ -29,6 +29,7 @@ fn main() {
     // virtual environment, caches, tests and build products.
     for path in [
         "scripts/generate_x86_tables.py",
+        "scripts/tablegen.py",
         "flake.lock",
         "flake.nix",
         "build/gen",
@@ -90,6 +91,7 @@ fn main() {
 
     let mut hash = Fnv::new();
     hash.file(&root.join("scripts/generate_x86_tables.py"));
+    hash.file(&root.join("scripts/tablegen.py"));
     hash.file(&root.join("flake.lock"));
     hash.tree(&root.join("python"), &root.join("python"));
     let store = dump.canonicalize().unwrap_or_else(|_| dump.clone());

@@ -13,47 +13,22 @@ superclasses, so there is no intermediate file.
 from __future__ import annotations
 
 import argparse
-import json
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tablegen import (
+    OperandPool, Record, closure, constraints, def_name, instruction_flags, is_a,
+    layouts_in_order, load, register_class_of, rust_str, rust_units,
+)
+
 ROOT = Path(__file__).resolve().parent.parent
 GEN = ROOT / "build/x86_tables"
-
-Record = dict
-
-
-def def_name(value) -> str:
-    """A reference to a record: a plain name, or `{"def": name, ...}`."""
-    return value["def"] if isinstance(value, dict) else value
-
-
-def load(dump: Path) -> dict[str, Record]:
-    with open(dump / "x86.json", encoding="utf-8") as stream:
-        data = json.load(stream)
-    return {k: v for k, v in data.items() if isinstance(v, dict)}
-
-
-def is_a(record: Record, name: str) -> bool:
-    return name in record.get("!superclasses", ())
-
 
 def write(name: str, text: str) -> None:
     GEN.mkdir(parents=True, exist_ok=True)
     (GEN / name).write_text(text, encoding="utf-8")
-
-
-def closure(name, implies, cache):
-    """Everything `name` implies, transitively, without itself."""
-    result = cache.get(name)
-    if result is None:
-        result = set()
-        for implied in implies[name]:
-            result.add(implied)
-            result |= closure(implied, implies, cache)
-        cache[name] = result
-    return result
 
 
 def features(data: dict[str, Record]) -> str:
@@ -282,11 +257,6 @@ def check_registers_against_python(model: RegisterModel, repo: Path) -> None:
           f"{len(model.unit_names)} units", file=sys.stderr)
 
 
-def rust_units(units: int, limbs: int) -> str:
-    parts = [f"{(units >> (64 * i)) & (2**64 - 1):#x}" for i in range(limbs)]
-    return "RegisterUnits([" + ", ".join(parts) + "])"
-
-
 def registers(model: RegisterModel) -> str:
     limbs = (len(model.unit_names) + 63) // 64
     index = {r.name: i for i, r in enumerate(model.registers)}
@@ -347,10 +317,6 @@ def py_str(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace('"', '\\"') + '"'
 
 
-def rust_str(s: str) -> str:
-    return '"' + s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace('"', '\\"') + '"'
-
-
 # TableGen operand type -> (kind, bits, address kind); the Python repository's OPERAND_TYPES.
 def operand_types():
     mem = lambda bits, kind="plain": ("address", bits, kind)  # noqa: E731
@@ -382,23 +348,6 @@ OPERAND_TYPES = operand_types()
 VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem", "vx32xmem", "vx64xmem", "vy32xmem",
                "vy64xmem", "vz32mem", "vz64mem")
 
-import re  # noqa: E402
-
-SAME_CONSTRAINT = re.compile(r"\$(?P<src>[a-zA-Z_][a-zA-Z0-9_]*) = \$(?P<dst>[a-zA-Z_][a-zA-Z0-9_]*)")
-EARLY_CLOBBER = re.compile(r"@earlyclobber \$(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)")
-
-
-def register_class_of(data, value):
-    """A RegisterOperand (GR32orGR64) stands for its register class."""
-    if is_a(value, "RegisterOperand"):
-        regclass = value.get("RegClass")
-        if isinstance(regclass, dict):
-            inner = data.get(regclass.get("def", ""), {})
-            if is_a(inner, "RegisterClass"):
-                return inner
-    return value
-
-
 def instruction_operands(data, instance, omitted=None):
     """The operands and results of an instruction in Python's order (`operands_results`) as
     (key, spec) pairs, with the reasons it is unsupported. A spec is a tuple:
@@ -406,20 +355,7 @@ def instruction_operands(data, instance, omitted=None):
     ("imm", name, bits), ("address", name, bits, kind), ("br", name, bits),
     ("call", name), ("cc", name); a constraint is ("reg", name) or ("cls", name)."""
     result: list = []
-    unsupported: list[str] = []
-    same: dict[str, str] = {}
-    early: list[str] = []
-    constraints = instance.get("Constraints")
-    if constraints:
-        for constraint in constraints.split(","):
-            constraint = constraint.strip()
-            if (m := SAME_CONSTRAINT.match(constraint)) is not None:
-                same[m.group("dst")] = m.group("src")
-                same[m.group("src")] = m.group("dst")
-            elif (m := EARLY_CLOBBER.match(constraint)) is not None:
-                early.append(m.group("name"))
-            else:
-                unsupported.append(f"unsupported constraint '{constraint}'")
+    same, early, unsupported = constraints(instance)
     in_args = instance["InOperandList"]["args"]
     vsib = any(arg.get("def") in VSIB_MEMORY for arg, _ in in_args)
     for name in early:
@@ -615,11 +551,9 @@ def load_python_adjustments(repo: Path, dump: Path, data: dict[str, Record]):
     """Apply the Python repository's adjustments of the dump (its `adjust`, `model_evex_like_vex`,
     `model_zmm_like_ymm`)."""
     sys.path.insert(0, str(repo))
-    from llvmtables import instruction_flags  # noqa: PLC0415
     from x86.llvmtables import make_instruction_defs  # noqa: PLC0415
 
-    with open(dump / "X86GenInstrInfo.inc", encoding="utf-8") as stream:
-        flags = instruction_flags.parse(stream.readlines())
+    flags = instruction_flags(dump / "X86GenInstrInfo.inc")
     make_instruction_defs.adjust(data, flags)
     make_instruction_defs.model_evex_like_vex(data)
     make_instruction_defs.model_zmm_like_ymm(data)
@@ -883,8 +817,7 @@ def rust_spec(spec) -> str:
 
 
 def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> str:
-    pool: list = []
-    starts: dict[tuple, int] = {}
+    pool = OperandPool()
     out = [
         "// @generated by scripts/generate_x86_tables.py instructions from LLVM's X86.td; do not edit.",
         "use crate::x86::instructions::{\n    AddressKind, ControlFlow, InstructionInfo, Opcode, OperandSpec, PropField, PropKind, spec,\n    traits,\n};",
@@ -894,16 +827,11 @@ def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> 
         "",
     ]
     rows = []
-    layouts: dict[tuple, int] = {}
     layout_of = lambda inst: inst["_layout"] if "_layout" in inst else instruction_properties(inst)  # noqa: E731
-    for i, (name, instance, operands, flow, traits) in enumerate(supported):
-        layouts.setdefault(layout_of(instance), len(layouts))
+    layouts = layouts_in_order(layout_of(row[1]) for row in supported)
     for i, (name, instance, operands, flow, traits) in enumerate(supported):
         key = tuple(spec for _, spec in operands)
-        start = starts.get(key)
-        if start is None:
-            start = starts[key] = len(pool)
-            pool.extend(key)
+        start = pool.intern(key)
         assert len(key) < 256
         asm = instance["AsmString"]
         predicates = [p["def"] for p in instance.get("Predicates", ())]
@@ -937,9 +865,9 @@ def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> 
     out.append("pub static INSTRUCTIONS: [InstructionInfo; INSTRUCTION_COUNT] = [")
     out += rows
     out.append("];\n")
-    out.append(f"/// Operand lists, shared between the instructions that have the same one ({len(pool)} specs).")
-    out.append(f"pub static OPERAND_POOL: [OperandSpec; {len(pool)}] = [")
-    out += [f"    {rust_spec(s)}," for s in pool]
+    out.append(f"/// Operand lists, shared between the instructions that have the same one ({len(pool.specs)} specs).")
+    out.append(f"pub static OPERAND_POOL: [OperandSpec; {len(pool.specs)}] = [")
+    out += [f"    {rust_spec(s)}," for s in pool.specs]
     out.append("];\n")
     out.append("/// Instructions the backend does not model, with the reason.")
     out.append("pub const UNSUPPORTED: &[(&str, &str)] = &[")
@@ -1363,7 +1291,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=GEN, help="where the tables are written (build.rs: OUT_DIR)")
     args = parser.parse_args()
     GEN = args.out
-    data = load(args.dump)
+    data = load(args.dump / "x86.json")
     for table in args.tables:
         if table == "features":
             write("features.rs", features(data))
