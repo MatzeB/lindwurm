@@ -28,16 +28,18 @@ from isel.expand import (
     expand_odd_reversal,
     expand_shift_saturating,
     expand_three_way_compare,
+    float_class_test,
 )
 from isel.generic_build import (
     build_constant,
+    build_fconst,
     build_iconst,
     build_poison,
     build_value,
     function_of,
 )
 from isel.generic_ext_ops import I_PtrAdd
-from isel.generic_ops import BinOpProperties, CastProperties
+from isel.generic_ops import BinOpProperties, CastProperties, CompareProperties
 from isel.generic_rewrite import (
     R_ABS,
     R_GEP,
@@ -88,6 +90,7 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     PtrAddConstantExpr,
 )
+from llvm_ir.float_format import FORMATS
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_half
 from llvm_transform.memset_pattern import expand_memset_pattern
@@ -570,6 +573,73 @@ def _half_call(_ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+# Class masks of `llvm.is.fpclass` that are one compare, as llc selects
+# them: NaN, not NaN, zero (denormals are never flushed here, the function
+# attributes that would ask for it are refused), one infinity.
+_NAN, _NOT_NAN, _ZERO, _NEGATIVE_INFINITY, _POSITIVE_INFINITY = 3, 1020, 96, 4, 512
+# Finite and not finite: one compare of the magnitude with infinity.
+_FINITE, _NOT_FINITE = 504, 519
+_CLASS_TESTS = {
+    f"llvm.is.fpclass.{suffix}": typ
+    for suffix, typ in (("f16", typ_half), ("f32", typ_float), ("f64", typ_double))
+}
+
+
+def _class_test(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """`llvm.is.fpclass` of half, float or double: FCMP where the mask is
+    one compare, as llc; finite or not as one integer compare of the
+    magnitude; else the integer tests of `float_class_test()`."""
+    source, mask_value = g.call_arguments(op)
+    typ = _CLASS_TESTS[callee_name(op)]
+    mask = g.int_constant(mask_value)
+    if mask is None or g.value_type(source) is not typ or g.call_properties(op).bundles:
+        return False
+    block = op.block
+    fmt = FORMATS[typ]
+    infinity = ((1 << (fmt.bits - fmt.fraction_bits - 1)) - 1) << fmt.fraction_bits
+    compares = {
+        _NAN: (Predicate.UNO, None),
+        _NOT_NAN: (Predicate.ORD, None),
+        _ZERO: (Predicate.OEQ, 0),
+        _NEGATIVE_INFINITY: (Predicate.OEQ, infinity | 1 << (fmt.bits - 1)),
+        _POSITIVE_INFINITY: (Predicate.OEQ, infinity),
+    }
+    if mask in compares:
+        pred, bits = compares[mask]
+        other = source if bits is None else build_fconst(function_of(block), typ, bits)
+        result = build_value(
+            block,
+            ops.I_FCmp,
+            IntegerType(1),
+            (source, other),
+            CompareProperties(pred=pred),
+        )
+    elif mask in (_FINITE, _NOT_FINITE):
+        integer = IntegerType(fmt.bits)
+        function = function_of(block)
+        pattern = build_value(
+            block, ops.I_BitCast, integer, (source,), CastProperties()
+        )
+        magnitude = build_value(
+            block,
+            ops.I_And,
+            integer,
+            (pattern, build_iconst(function, integer, (1 << (fmt.bits - 1)) - 1)),
+            BinOpProperties(),
+        )
+        result = build_value(
+            block,
+            ops.I_ICmp,
+            IntegerType(1),
+            (magnitude, build_iconst(function, integer, infinity)),
+            CompareProperties(pred=Predicate.ULT if mask == _FINITE else Predicate.UGE),
+        )
+    else:
+        result = float_class_test(block, typ, source, mask)
+    replace_pure(op, result)
+    return True
+
+
 def _runtime_function(_ctx: GenericRewriteContext, op: Operation) -> bool:
     """`ldexp` and the `powi` helpers (isel/runtime_calls.py)."""
     if (call := lower_runtime_function(op)) is None:
@@ -653,6 +723,7 @@ _INTRINSICS = rewrites_of(
     ),
     RewriteRule(_runtime_function, callees=tuple(RUNTIME_FUNCTIONS)),
     RewriteRule(_half_call, callees=tuple(_HALF_RUNTIME)),
+    RewriteRule(_class_test, callees=tuple(_CLASS_TESTS)),
     RewriteRule(
         partial(_expand, expand=expand_three_way_compare),
         callee_prefixes=("llvm.scmp.", "llvm.ucmp."),

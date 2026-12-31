@@ -1,0 +1,338 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i1 @m612(double)
+declare i1 @m3(double)
+declare i1 @m516(double)
+declare i1 @m96(double)
+declare i1 @m264(double)
+declare i1 @m144(double)
+declare i1 @m504(double)
+declare i1 @m1020(double)
+declare i1 @m519(double)
+declare i1 @m4(double)
+declare i1 @m512(double)
+declare i1 @m32(double)
+declare i1 @m64(double)
+declare i1 @f612(float)
+declare i1 @h3(half)
+declare i1 @h612(half)
+declare i1 @llvm.is.fpclass.f64(double, i32 immarg)
+declare i1 @llvm.is.fpclass.f32(float, i32 immarg)
+declare i1 @llvm.is.fpclass.f16(half, i32 immarg)
+}
+g = import generic
+// llvm.is.fpclass: one FCMP where the mask is a compare (NaN, not NaN, zero,
+// one infinity), finite or not as one compare of the magnitude, the other
+// masks as integer tests of the bits.
+func @m612 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [612]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m612:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	and	x0, x0, #0x7fffffffffffffff
+// 	movz	x1, #32752, lsl #48
+// 	cmp	x0, x1
+// 	ccmp	x0, #0, #4, ne
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m3 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [3]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m3:
+// 	.cfi_startproc
+// 	fcmp	d0, d0
+// 	cset	w0, vs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m516 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [516]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m516:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	and	x0, x0, #0x7fffffffffffffff
+// 	movz	x1, #32752, lsl #48
+// 	cmp	x0, x1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m96 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [96]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m96:
+// 	.cfi_startproc
+// 	fcmp	d0, #0.0
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m264 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [264]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m264:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	and	x0, x0, #0x7fffffffffffffff
+// 	movz	x1, #65520, lsl #48
+// 	add	x0, x0, x1
+// 	movz	x1, #32736, lsl #48
+// 	cmp	x0, x1
+// 	cset	w0, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m144 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [144]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m144:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	and	x0, x0, #0x7fffffffffffffff
+// 	sub	x0, x0, #1
+// 	movn	x1, #65520, lsl #48
+// 	cmp	x0, x1
+// 	cset	w0, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m504 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [504]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m504:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	and	x0, x0, #0x7fffffffffffffff
+// 	movz	x1, #32752, lsl #48
+// 	cmp	x0, x1
+// 	cset	w0, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m1020 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [1020]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m1020:
+// 	.cfi_startproc
+// 	fcmp	d0, d0
+// 	cset	w0, vc
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m519 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [519]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m519:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	and	x0, x0, #0x7fffffffffffffff
+// 	movz	x1, #32752, lsl #48
+// 	cmp	x0, x1
+// 	cset	w0, hs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m4 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [4]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m4:
+// 	.cfi_startproc
+// 	movz	x0, #65520, lsl #48
+// 	fmov	d1, x0
+// 	fcmp	d0, d1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m512 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [512]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m512:
+// 	.cfi_startproc
+// 	movz	x0, #32752, lsl #48
+// 	fmov	d1, x0
+// 	fcmp	d0, d1
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m32 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [32]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m32:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	tst	x0, #0x7fffffffffffffff
+// 	ccmp	x0, #0, #0, eq
+// 	cset	w0, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @m64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [64]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// m64:
+// 	.cfi_startproc
+// 	fmov	x0, d0
+// 	tst	x0, #0x7fffffffffffffff
+// 	ccmp	x0, #0, #8, eq
+// 	cset	w0, ge
+// 	ret
+// 	.cfi_endproc
+// ```
+func @f612 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [612]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f32", function_type=llvm<"i1 (float, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// f612:
+// 	.cfi_startproc
+// 	fmov	w0, s0
+// 	and	w0, w0, #0x7fffffff
+// 	movz	w1, #32640, lsl #16
+// 	cmp	w0, w1
+// 	ccmp	w0, #0, #4, ne
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```
+func @h3 {
+  ^entry(%0:state, %x:llvm<half>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [3]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f16", function_type=llvm<"i1 (half, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// h3:
+// 	.cfi_startproc
+// 	fcmp	h0, h0
+// 	cset	w0, vs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @h612 {
+  ^entry(%0:state, %x:llvm<half>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [612]
+    %r:llvm<i1>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.is.fpclass.f16", function_type=llvm<"i1 (half, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// h612:
+// 	.cfi_startproc
+// 	fmov	w0, h0
+// 	and	w0, w0, #0x7fff
+// 	movz	w1, #31744
+// 	cmp	w0, w1
+// 	ccmp	w0, #0, #4, ne
+// 	cset	w0, eq
+// 	ret
+// 	.cfi_endproc
+// ```

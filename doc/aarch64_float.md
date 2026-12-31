@@ -179,6 +179,16 @@ double, and BIF, which inserts the bits of the sign's register where the
 mask is clear. Where the magnitude is a constant or read again and the
 sign is not, BIT inserts the magnitude into the sign's register instead.
 
+## Class tests
+
+`llvm.is.fpclass` of half, float and double is one FCMP where its mask is
+a compare, as in llc: NaN is unordered with itself, not NaN ordered, zero
+equal to 0.0 (no function here flushes denormals: the attributes that ask
+for it are refused), one infinity equal to it. Finite and not finite are
+one unsigned compare of the magnitude, the bits without the sign, with
+those of infinity. Other masks take the integer tests of
+`float_class_test()` (isel/expand.py), shared with x86.
+
 ## Half
 
 With FP16, which both default CPUs have (Neoverse V2, Apple A14), `half`
@@ -206,7 +216,9 @@ in float, as llc promotes it there, is added.
   in registers the call leaves alone, D8 to D15, and stores carried sums
   instead, where llc rebuilds the constants with an FMOV each and keeps the
   sums (`sums_call` in test/aarch64/float_pressure_asm.mi).
-- `llvm.is.fpclass` is refused.
+- `llvm.is.fpclass` tests finite or not with an AND and a compare of the
+  magnitude, where llc extracts the exponent with UBFX and compares it
+  with an immediate, one instruction less.
 - copysign of a value that is read again copies it into another register
   for its Q view, where llc reads the register as it is (`cboth` in
   test/aarch64/float_copysign_asm.mi).
