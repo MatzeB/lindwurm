@@ -69,7 +69,13 @@ from ..gen.instructions import (
     I_LDRDui,
     I_LDRQui,
 )
-from ..instruction_lists import LANE_FORMS, LOW_CASTS, VECTOR_ALU, VECTOR_MOVE
+from ..instruction_lists import (
+    LANE_FORMS,
+    LOW_CASTS,
+    VECTOR_ALU,
+    VECTOR_FORMS,
+    VECTOR_MOVE,
+)
 from ..operands import PageReference, encode_fp_immediate
 from .context import Context, _inputs, _instruction, _result
 from .vector_legalize import (
@@ -311,6 +317,20 @@ def binary(ctx: Context, op: Operation) -> Value | Forward:
         if mnemonic != "shl":
             rhs = _instruction(ctx, VECTOR_ALU["neg", size, bits], rhs)
         mnemonic = "sshl" if mnemonic == "sshr" else "ushl"
+    elif mnemonic == "add" and size != bits:
+        # A right shift added in is USRA or SSRA, as llc folds it.
+        for acc, shifted in ((lhs, rhs), (rhs, lhs)):
+            if shifted.owner.name not in (I_LShr, I_AShr) or len(shifted.uses) != 1:
+                continue
+            source, amount = g.data_inputs(g.operation(shifted))
+            if amount.owner.name is not I_Constant:
+                continue
+            count = _splat(_bits(ctx.source, amount), size, bits)
+            if count is not None and 0 < count < bits:
+                form = "usra" if shifted.owner.name is I_LShr else "ssra"
+                return _instruction(
+                    ctx, VECTOR_ALU[form, size, bits], acc, source, imm=count - 1
+                )
     elif mnemonic == "mul" and bits == 64:
         raise RefusedInputError("unsupported AArch64 multiply of 64-bit lanes")
     return _instruction(ctx, VECTOR_ALU[mnemonic, size, bits], lhs, rhs)
@@ -509,6 +529,9 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
             return VECTOR_ALU[kind[0] + "q" + kind[1:], size, bits]
     if name == "llvm.aarch64.neon.addp.v16i8" and size == 128 and bits == 8:
         return VECTOR_ALU["addp", 128, 8]
+    for kind in ("smull", "umull"):
+        if name == f"llvm.aarch64.neon.{kind}.v{typ.num_elements}i{bits}":
+            return VECTOR_ALU.get((kind, 64, bits // 2))
     kind = name.split(".")[1] if name.startswith("llvm.") else ""
     if name != f"llvm.{kind}.v{typ.num_elements}i{bits}":
         return None
@@ -521,6 +544,47 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
     if kind in ("abs", "smin", "smax", "umin", "umax"):
         return VECTOR_ALU.get((kind, size, bits))
     return None
+
+
+def _half_of_q(value: Value) -> tuple[Value, bool] | None:
+    """The Q register a shuffle takes the low or high half of, and whether
+    it is the high one."""
+    if not g.matches(value, I_ShuffleVector):
+        return None
+    whole = g.input_value(value, 0)
+    mask = g.vector_mask(value)
+    if vector_width(whole) != 128 or mask is None:
+        return None
+    n = len(mask)
+    if mask == tuple(range(n)):
+        return whole, False
+    if mask == tuple(range(n, 2 * n)):
+        return whole, True
+    return None
+
+
+def widening_product(
+    ctx: Context, op: Operation, instruction: MIOperationName
+) -> Value | None:
+    """SMULL or UMULL of the halves of two Q registers, reading the low ones
+    as their D subregisters and the high ones with SMULL2 or UMULL2, as
+    llc folds the halves; None where an operand is no such half."""
+    mnemonic, _, bits = VECTOR_FORMS[instruction]
+    if mnemonic not in ("smull", "umull"):
+        return None
+    halves = [_half_of_q(arg) for arg in g.call_arguments(op)]
+    if None in halves or len({h[1] for h in halves if h is not None}) != 1:
+        return None
+    wholes = [h[0] for h in halves if h is not None]
+    if halves[0] is not None and halves[0][1]:
+        return _instruction(ctx, VECTOR_ALU[mnemonic, 128, bits], *wholes)
+    result = _instruction(ctx, instruction, *wholes)
+    constraints = operand_constraints(g.operation(result))
+    for index in range(2):
+        read = RegisterClassOperand(r.CLS_FPR128)
+        read.subregister_index = r.AArch64SubReg.dsub
+        constraints[index] = read
+    return result
 
 
 def lane_byte_order(op: Operation) -> MIOperationName | None:

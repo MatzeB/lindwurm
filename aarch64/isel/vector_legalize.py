@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from ir.ir import Operation, OperationName, Value
 from isel import matchers as g
-from isel.generic_build import build_splat, build_value, function_of
+from isel.call_state import UNORDERED_ATTRIBUTES
+from isel.generic_build import build_constant, build_splat, build_value, function_of
 from isel.generic_ext_ops import I_FMA
 from isel.generic_ops import (
     BinOpProperties,
@@ -62,16 +63,24 @@ from isel.generic_ops import (
     I_ZExt,
     LLVMValueType,
 )
+from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.rewrite_utils import replace_pure
 from isel.vector_legalize import (
     OperationAction,
     TypeAction,
     VectorLegalizationPolicy,
 )
-from llvm_ir.constants import ConstantInt, ConstantVector
+from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue, UndefValue
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
-from mir.mioperation import MIOperationName
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    VectorType,
+    typ_double,
+    typ_float,
+)
+from mir.mioperation import MIOperationName, MIOperationProperties
 
 VECTOR_BINARY: dict[OperationName, str] = {
     I_Add: "add",
@@ -236,82 +245,237 @@ _DIVISIONS = frozenset((I_SDiv, I_UDiv, I_SRem, I_URem))
 
 
 def _splat_divisor(value: Value) -> int | None:
+    """The lane of a constant splat, undefined lanes (those of a widened
+    vector's padding) taking any value."""
     payload = g.payload(value) if g.matches(value, I_Constant) else None
     if isinstance(payload, ConstantVector):
         lanes = {
-            c.value if isinstance(c, ConstantInt) else None for c in payload.operands
+            c.value if isinstance(c, ConstantInt) else None
+            for c in payload.operands
+            if not isinstance(c, (UndefValue, PoisonValue))
         }
         if len(lanes) == 1 and None not in lanes:
             return lanes.pop()
     return None
 
 
-def divide_by_power_of_two(op: Operation) -> bool:
-    """A division or remainder of integer lanes by a splat power of two as
-    shifts, as LLVM's `BuildSDIVPow2` does: the sign's bias added below
-    the shift for a signed one (`cmlt`, `usra`, `sshr`), the remainder
-    what the shifted-out bits leave. Other divisors go lane by lane."""
+def _divisor(op: Operation) -> int | None:
+    """The splat divisor of a division of 8, 16 or 32-bit lanes that
+    `divide_by_constant()` rewrites, as a signed or unsigned number of the
+    lanes' width; None for any other operation. NEON has no product of
+    doublewords, so only a power of two divides them here; others stay
+    scalar, as in llc."""
     if op.name not in _DIVISIONS:
+        return None
+    typ = g.value_type(op.results[0])
+    if not isinstance(typ, VectorType) or typ.scalable:
+        return None
+    lane = typ.element_type
+    if not isinstance(lane, IntegerType) or lane.bits not in (8, 16, 32, 64):
+        return None
+    divisor = _splat_divisor(op.operands[1].value)
+    if divisor is None:
+        return None
+    bits = lane.bits
+    divisor &= (1 << bits) - 1
+    if op.name in (I_SDiv, I_SRem):
+        if divisor >= 1 << (bits - 1):
+            divisor -= 1 << bits
+        # INT_MIN, 1 and -1 are left to the scalar lanes.
+        if not 2 <= abs(divisor) < 1 << (bits - 1):
+            return None
+    elif divisor < 2:
+        return None
+    if bits == 64 and not is_power_of_two(abs(divisor)):
+        return None
+    return divisor
+
+
+def constant_division(op: Operation) -> bool:
+    """A division whose native pieces `divide_by_constant()` rewrites, so
+    that legalization splits or widens it rather than going lane by lane."""
+    return _divisor(op) is not None
+
+
+def _binary(op: Operation, name: MIOperationName, a: Value, b: Value) -> Value:
+    typ = g.value_type(a)
+    return build_value(op.block, name, typ, [a, b], BinOpProperties())
+
+
+def _splat(op: Operation, typ: VectorType, value: int) -> Value:
+    return build_splat(function_of(op), typ, value)
+
+
+def _shuffle(
+    op: Operation, typ: VectorType, a: Value, b: Value, lanes: list[int]
+) -> Value:
+    function = function_of(op)
+    indices = ConstantVector(
+        VectorType(IntegerType(32), len(lanes)),
+        [ConstantInt(IntegerType(32), lane) for lane in lanes],
+    )
+    return build_value(
+        op.block,
+        I_ShuffleVector,
+        typ,
+        [a, b, build_constant(function, indices)],
+        MIOperationProperties(),
+    )
+
+
+def _widening_product(op: Operation, x: Value, magic: Value, *, signed: bool) -> Value:
+    """`llvm.aarch64.neon.smull` or `umull` of two D vectors."""
+    typ = g.value_type(x)
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    wide = VectorType(IntegerType(2 * typ.element_type.bits), typ.num_elements)
+    name = f"llvm.aarch64.neon.{'s' if signed else 'u'}mull.v{wide.num_elements}i"
+    name += str(wide.element_type.bits)  # ty: ignore[unresolved-attribute]
+    return build_value(
+        op.block,
+        I_BuiltinCall,
+        wide,
+        [x, magic],
+        BuiltinCallProperties(
+            function_type=FunctionType(wide, (typ, typ), False),
+            callee_name=name,
+            num_arguments=2,
+            attributes=UNORDERED_ATTRIBUTES,
+        ),
+    )
+
+
+def _multiply_high(op: Operation, x: Value, magic: int, *, signed: bool) -> Value:
+    """The high half of each lane's product with `magic`, as llc forms it:
+    SMULL or UMULL of the D halves (SMULL2 for the high one), and UZP2 of
+    the odd lanes of the products."""
+    typ = g.value_type(x)
+    assert isinstance(typ, VectorType)
+    n = typ.num_elements
+    lanes = list(range(1, 2 * n, 2))
+    lane = typ.element_type
+    assert isinstance(lane, IntegerType)
+    if n * lane.bits == 64:
+        product = _widening_product(op, x, _splat(op, typ, magic), signed=signed)
+        parts = _bitcast(op, product, VectorType(typ.element_type, 2 * n))
+        return _shuffle(op, typ, parts, parts, lanes[:n])
+    half = VectorType(typ.element_type, n // 2)
+    # Halves of a Q splat, so that the high product is SMULL2 of two Q
+    # registers.
+    factor = _splat(op, typ, magic)
+    pieces = []
+    for first in (0, n // 2):
+        indices = list(range(first, first + n // 2))
+        piece = _shuffle(op, half, x, x, indices)
+        piece_factor = _shuffle(op, half, factor, factor, indices)
+        product = _widening_product(op, piece, piece_factor, signed=signed)
+        pieces.append(_bitcast(op, product, typ))
+    return _shuffle(op, typ, pieces[0], pieces[1], lanes)
+
+
+def _bitcast(op: Operation, value: Value, typ: VectorType) -> Value:
+    return build_value(op.block, I_BitCast, typ, [value], CastProperties())
+
+
+def divide_by_constant(op: Operation) -> bool:
+    """A division or remainder of native integer lanes by a splat constant,
+    after LLVM's `BuildSDIVPow2`, `BuildSDIV` and `BuildUDIV` with the
+    numbers of isel/magic_division.py. A power of two is shifts: the sign's
+    bias added below the shift for a signed one (`cmlt`, `usra`, `sshr`),
+    the remainder what the shifted-out bits leave. Another divisor is the
+    high half of a product (`_multiply_high()`), the plan's corrections and
+    shifts, and the remainder `x - q * d`."""
+    divisor = _divisor(op)
+    if divisor is None:
         return False
     typ = g.value_type(op.results[0])
-    if not isinstance(typ, VectorType) or not native_integer_vector(typ):
-        return False
+    assert isinstance(typ, VectorType)
     lane = typ.element_type
     assert isinstance(lane, IntegerType)
     bits = lane.bits
-    divisor = _splat_divisor(op.operands[1].value)
     signed = op.name in (I_SDiv, I_SRem)
-    if divisor is None:
+    if _short_bits(typ):
+        # Lanes of a short vector sit in wider ones already: divide them
+        # extended, as llc promotes them, and keep the low halves.
+        wide = VectorType(IntegerType(2 * bits), typ.num_elements)
+        extend = I_SExt if signed else I_ZExt
+        x = build_value(
+            op.block, extend, wide, [op.operands[0].value], CastProperties()
+        )
+        assert isinstance(op.name, MIOperationName)
+        division = build_value(
+            op.block,
+            op.name,
+            wide,
+            [x, _splat(op, wide, divisor)],
+            op.props(BinOpProperties),
+        )
+        replace_pure(
+            op, build_value(op.block, I_Trunc, typ, [division], CastProperties())
+        )
+        divide_by_constant(g.operation(division))
+        return True
+    if not native_integer_vector(typ):
         return False
-    divisor &= (1 << bits) - 1
-    if (
-        divisor < 2
-        or divisor & (divisor - 1)
-        or (signed and divisor >= 1 << (bits - 1))
-    ):
-        return False
-    shift = divisor.bit_length() - 1
-    block = op.block
-    function = function_of(block)
+    magnitude = abs(divisor)
     x = op.operands[0].value
-    if not signed:
-        if op.name is I_UDiv:
-            amount = build_splat(function, typ, shift)
-            result = build_value(block, I_LShr, typ, [x, amount], BinOpProperties())
+    if is_power_of_two(magnitude):
+        shift = magnitude.bit_length() - 1
+        if not signed:
+            if op.name is I_UDiv:
+                result = _binary(op, I_LShr, x, _splat(op, typ, shift))
+            else:
+                result = _binary(op, I_And, x, _splat(op, typ, magnitude - 1))
+            replace_pure(op, result)
+            return True
+        sign = _binary(op, I_AShr, x, _splat(op, typ, bits - 1))
+        bias = _binary(op, I_LShr, sign, _splat(op, typ, bits - shift))
+        biased = _binary(op, I_Add, x, bias)
+        if op.name is I_SDiv:
+            result = _binary(op, I_AShr, biased, _splat(op, typ, shift))
+            if divisor < 0:
+                result = _binary(op, I_Sub, _splat(op, typ, 0), result)
         else:
-            mask = build_splat(function, typ, divisor - 1)
-            result = build_value(block, I_And, typ, [x, mask], BinOpProperties())
+            rounded = _binary(op, I_And, biased, _splat(op, typ, -magnitude))
+            result = _binary(op, I_Sub, x, rounded)
         replace_pure(op, result)
         return True
-    sign = build_value(
-        block, I_AShr, typ, [x, build_splat(function, typ, bits - 1)], BinOpProperties()
-    )
-    bias = build_value(
-        block,
-        I_LShr,
-        typ,
-        [sign, build_splat(function, typ, bits - shift)],
-        BinOpProperties(),
-    )
-    biased = build_value(block, I_Add, typ, [x, bias], BinOpProperties())
-    if op.name is I_SDiv:
-        result = build_value(
-            block,
-            I_AShr,
-            typ,
-            [biased, build_splat(function, typ, shift)],
-            BinOpProperties(),
-        )
+    if signed:
+        splan = signed_division(divisor, bits)
+        q = _multiply_high(op, x, splan.magic, signed=True)
+        if divisor > 0 and splan.magic < 0:
+            q = _binary(op, I_Add, q, x)
+        elif divisor < 0 and splan.magic > 0:
+            q = _binary(op, I_Sub, q, x)
+        if splan.shift:
+            q = _binary(op, I_AShr, q, _splat(op, typ, splan.shift))
+        q = _binary(op, I_Add, q, _binary(op, I_LShr, q, _splat(op, typ, bits - 1)))
     else:
-        rounded = build_value(
-            block,
-            I_And,
-            typ,
-            [biased, build_splat(function, typ, -divisor)],
-            BinOpProperties(),
-        )
-        result = build_value(block, I_Sub, typ, [x, rounded], BinOpProperties())
-    replace_pure(op, result)
+        uplan = unsigned_division(divisor, bits)
+        dividend = x
+        if uplan.pre_shift:
+            dividend = _binary(op, I_LShr, x, _splat(op, typ, uplan.pre_shift))
+        if uplan.increment:
+            # x + 1, saturating at the largest dividend, which the magic
+            # number divides as well (UQADD).
+            dividend = build_value(
+                op.block,
+                I_BuiltinCall,
+                typ,
+                [dividend, _splat(op, typ, 1)],
+                BuiltinCallProperties(
+                    function_type=FunctionType(typ, (typ, typ), False),
+                    callee_name=f"llvm.uadd.sat.v{typ.num_elements}i{bits}",
+                    num_arguments=2,
+                    attributes=UNORDERED_ATTRIBUTES,
+                ),
+            )
+        q = _multiply_high(op, dividend, uplan.magic, signed=False)
+        if uplan.shift:
+            q = _binary(op, I_LShr, q, _splat(op, typ, uplan.shift))
+    if op.name in (I_SRem, I_URem):
+        product = _binary(op, I_Mul, q, _splat(op, typ, magnitude))
+        q = _binary(op, I_Add if divisor < 0 else I_Sub, x, product)
+    replace_pure(op, q)
     return True
 
 
@@ -327,6 +491,8 @@ def variable_lane(op: Operation) -> bool:
 def must_unroll(op: Operation) -> bool:
     """Operations that need scalar lanes even at a legal register width:
     NEON has no integer division and no product of doublewords."""
+    if constant_division(op):
+        return False
     if op.name is I_Mul or op.name in _DIVISIONS:
         typ = g.value_type(op.results[0])
         return isinstance(typ, VectorType) and (
@@ -526,6 +692,8 @@ class NeonPolicy(VectorLegalizationPolicy):
             return OperationAction.STACK
         if doubleword_minmax(operation):
             return OperationAction.EXPAND
+        if constant_division(operation):
+            return OperationAction.LEGAL
         if must_unroll(operation):
             return OperationAction.UNROLL
         if lane_conversion(operation):

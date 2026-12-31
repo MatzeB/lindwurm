@@ -1749,14 +1749,30 @@ lowering, so selection can use CMGT or CMHI and a blend. Signed and
 unsigned saturating addition and subtraction have native forms up to
 64 bits. LLVM models each of these instructions at two cycles on V2.
 
-NEON has no integer division. A division or remainder by a splat power
-of two becomes shifts before splitting, LLVM's `BuildSDIVPow2`: USHR or
-AND for an unsigned one; for a signed one the sign's bias (SSHR of the
-sign, USHR to the low bits) is added before SSHR, and a remainder
-subtracts the rounded quotient's multiple (AND with the negated divisor).
-Every other division of lanes, at any width, goes lane by lane through
-the scalar rules, which use the magic number of a constant divisor. llc
-multiplies on vectors instead (SMULL, SMULL2, UZP2, MLS); that is left.
+NEON has no integer division. A division or remainder of 8, 16 or 32-bit
+lanes by a splat constant stays a vector operation, which legalization
+splits or widens into native D and Q pieces like any other; a short
+vector divides its lanes extended to the wider ones it sits in, as llc
+promotes it (`divide_by_constant()`). On a native piece:
+
+- A power of two becomes shifts, LLVM's `BuildSDIVPow2`: USHR or AND for
+  an unsigned one; for a signed one the sign's bias (SSHR of the sign,
+  USHR to the low bits) is added before SSHR, negated for a negative
+  divisor, and a remainder subtracts the rounded quotient's multiple
+  (AND with the negated divisor).
+- Another divisor takes the plans of isel/magic_division.py, the numbers
+  x86 uses, in the sequences of LLVM's `BuildSDIV` and `BuildUDIV`: the
+  high half of the product with the magic number is SMULL or UMULL of the
+  D halves, SMULL2 or UMULL2 for the high one, and UZP2 of the products'
+  odd lanes; then the plan's correction by the dividend, its shift and
+  the sign's bit for a signed division (USRA), or its first shift and a
+  saturating increment (UQADD) for an unsigned one. A remainder subtracts
+  the quotient's multiple.
+- A right shift added in is USRA or SSRA, as llc folds it.
+
+Divisions of doublewords, NEON having no product of them, and divisions
+by variables or by different constants per lane go lane by lane through
+the scalar rules, as llc does the first.
 
 Vector legalization can unroll a connected group after scalar intrinsic
 expansion has run. Apply the integer rules again after splitting, including

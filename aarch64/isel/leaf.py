@@ -94,7 +94,7 @@ from .vector_legalize import (
     NEON,
     VECTOR_BINARY,
     VECTOR_TRANSFERS,
-    divide_by_power_of_two,
+    divide_by_constant,
     float_lane,
     lane_conversion,
     must_unroll,
@@ -200,7 +200,7 @@ def prepare_vectors(
     split = False
     for block in function:
         for op in list(block):
-            if divide_by_power_of_two(op):
+            if divide_by_constant(op):
                 continue
             if variable_lane(op):
                 split = True
@@ -269,6 +269,10 @@ def prepare_vectors(
             legalize_vectors(function, NEON)
         except ValueError as e:
             raise RefusedInputError(f"@{function.name}: {e}") from e
+        # Divisions by constants were split into native pieces.
+        for block in function:
+            for op in list(block):
+                divide_by_constant(op)
         # Unrolling can leave new scalar integer intrinsics. A second
         # reader of a wide product may also need only one piece, so retry
         # contraction on the pieces whose only reader is a sum.

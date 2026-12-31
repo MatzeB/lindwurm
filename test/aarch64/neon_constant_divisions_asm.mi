@@ -1,0 +1,310 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+// Divisions of lanes by constants other than powers of two: the high
+// half of SMULL or UMULL products, then the corrections of the plan.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <4 x i32> @sdiv_seven(<4 x i32>)
+declare <4 x i32> @srem_minus_seven(<4 x i32>)
+declare <4 x i32> @udiv_seven(<4 x i32>)
+declare <2 x i32> @udiv_fourteen(<2 x i32>)
+declare <8 x i16> @udiv_ten(<8 x i16>)
+declare <16 x i8> @urem_hundred(<16 x i8>)
+declare <4 x i32> @sdiv_minus_four(<4 x i32>)
+declare <8 x i32> @udiv_three_wide(<8 x i32>)
+declare <3 x i32> @sdiv_five_odd(<3 x i32>)
+declare <4 x i8> @sdiv_seven_short(<4 x i8>)
+declare <2 x i64> @sdiv_seven_doublewords(<2 x i64>)
+}
+g = import generic
+func @sdiv_seven {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
+    %q:llvm<<4 x i32>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// sdiv_seven:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.sdiv_seven.v128.92492493924924939249249392492493
+// 	ldr	q1, [x0, :lo12:.Lconst.sdiv_seven.v128.92492493924924939249249392492493]
+// 	smull	v2.2d, v0.2s, v1.2s
+// 	smull2	v1.2d, v0.4s, v1.4s
+// 	uzp2	v2.4s, v2.4s, v1.4s
+// 	add	v2.4s, v2.4s, v0.4s
+// 	sshr	v0.4s, v2.4s, #2
+// 	usra	v0.4s, v0.4s, #31
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sdiv_seven.v128.92492493924924939249249392492493:
+// 	.quad	10540996619070416019
+// 	.quad	10540996619070416019
+// ```
+func @srem_minus_seven {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
+    %r:llvm<<4 x i32>> = g.srem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// srem_minus_seven:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.srem_minus_seven.v128.6db6db6d6db6db6d6db6db6d6db6db6d
+// 	ldr	q1, [x0, :lo12:.Lconst.srem_minus_seven.v128.6db6db6d6db6db6d6db6db6d6db6db6d]
+// 	smull	v2.2d, v0.2s, v1.2s
+// 	smull2	v1.2d, v0.4s, v1.4s
+// 	uzp2	v2.4s, v2.4s, v1.4s
+// 	sub	v2.4s, v2.4s, v0.4s
+// 	sshr	v2.4s, v2.4s, #2
+// 	usra	v2.4s, v2.4s, #31
+// 	movi	v1.4s, #7
+// 	mul	v2.4s, v2.4s, v1.4s
+// 	add	v0.4s, v0.4s, v2.4s
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.srem_minus_seven.v128.6db6db6d6db6db6d6db6db6d6db6db6d:
+// 	.quad	7905747458934102893
+// 	.quad	7905747458934102893
+// ```
+func @udiv_seven {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
+    %q:llvm<<4 x i32>> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// udiv_seven:
+// 	.cfi_startproc
+// 	movi	v1.4s, #1
+// 	uqadd	v0.4s, v0.4s, v1.4s
+// 	adrp	x0, .Lconst.udiv_seven.v128.49249249492492494924924949249249
+// 	ldr	q1, [x0, :lo12:.Lconst.udiv_seven.v128.49249249492492494924924949249249]
+// 	umull	v2.2d, v0.2s, v1.2s
+// 	umull2	v0.2d, v0.4s, v1.4s
+// 	uzp2	v2.4s, v2.4s, v0.4s
+// 	ushr	v0.4s, v2.4s, #1
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.udiv_seven.v128.49249249492492494924924949249249:
+// 	.quad	5270498307387724361
+// 	.quad	5270498307387724361
+// ```
+func @udiv_fourteen {
+  ^entry(%0:state, %x:llvm<<2 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 14, i32 14>"]
+    %q:llvm<<2 x i32>> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<2 x i32>>):
+}
+// ```output
+// udiv_fourteen:
+// 	.cfi_startproc
+// 	ushr	v0.2s, v0.2s, #1
+// 	adrp	x0, .Lconst.udiv_fourteen.v64.9249249392492493
+// 	ldr	d1, [x0, :lo12:.Lconst.udiv_fourteen.v64.9249249392492493]
+// 	umull	v0.2d, v0.2s, v1.2s
+// 	uzp2	v0.4s, v0.4s, v0.4s
+// 	ushr	v0.2s, v0.2s, #2
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.udiv_fourteen.v64.9249249392492493:
+// 	.quad	10540996619070416019
+// ```
+func @udiv_ten {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 10, i16 10, i16 10, i16 10, i16 10, i16 10, i16 10, i16 10>"]
+    %q:llvm<<8 x i16>> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<8 x i16>>):
+}
+// ```output
+// udiv_ten:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.udiv_ten.v128.cccdcccdcccdcccdcccdcccdcccdcccd
+// 	ldr	q1, [x0, :lo12:.Lconst.udiv_ten.v128.cccdcccdcccdcccdcccdcccdcccdcccd]
+// 	umull	v2.4s, v0.4h, v1.4h
+// 	umull2	v0.4s, v0.8h, v1.8h
+// 	uzp2	v2.8h, v2.8h, v0.8h
+// 	ushr	v0.8h, v2.8h, #3
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.udiv_ten.v128.cccdcccdcccdcccdcccdcccdcccdcccd:
+// 	.quad	14757676738239384781
+// 	.quad	14757676738239384781
+// ```
+func @urem_hundred {
+  ^entry(%0:state, %x:llvm<<16 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100>"]
+    %r:llvm<<16 x i8>> = g.urem %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<16 x i8>>):
+}
+// ```output
+// urem_hundred:
+// 	.cfi_startproc
+// 	mov	d1, v0.d[0]
+// 	movi	v2.8b, #41
+// 	umull	v1.8h, v1.8b, v2.8b
+// 	mov	d3, v0.d[1]
+// 	umull	v2.8h, v3.8b, v2.8b
+// 	uzp2	v1.16b, v1.16b, v2.16b
+// 	ushr	v1.16b, v1.16b, #4
+// 	movi	v2.16b, #100
+// 	mul	v1.16b, v1.16b, v2.16b
+// 	sub	v0.16b, v0.16b, v1.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sdiv_minus_four {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -4, i32 -4, i32 -4, i32 -4>"]
+    %q:llvm<<4 x i32>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// sdiv_minus_four:
+// 	.cfi_startproc
+// 	sshr	v1.4s, v0.4s, #31
+// 	usra	v0.4s, v1.4s, #30
+// 	sshr	v0.4s, v0.4s, #2
+// 	movi	v1.16b, #0
+// 	sub	v0.4s, v1.4s, v0.4s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @udiv_three_wide {
+  ^entry(%0:state, %x:llvm<<8 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %q:llvm<<8 x i32>> = g.udiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<8 x i32>>):
+}
+// ```output
+// udiv_three_wide:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.udiv_three_wide.v128.aaaaaaabaaaaaaabaaaaaaabaaaaaaab
+// 	ldr	q2, [x0, :lo12:.Lconst.udiv_three_wide.v128.aaaaaaabaaaaaaabaaaaaaabaaaaaaab]
+// 	umull	v3.2d, v0.2s, v2.2s
+// 	umull2	v0.2d, v0.4s, v2.4s
+// 	uzp2	v3.4s, v3.4s, v0.4s
+// 	ushr	v0.4s, v3.4s, #1
+// 	umull	v3.2d, v1.2s, v2.2s
+// 	umull2	v1.2d, v1.4s, v2.4s
+// 	uzp2	v3.4s, v3.4s, v1.4s
+// 	ushr	v1.4s, v3.4s, #1
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.udiv_three_wide.v128.aaaaaaabaaaaaaabaaaaaaabaaaaaaab:
+// 	.quad	12297829386768001707
+// 	.quad	12297829386768001707
+// ```
+func @sdiv_five_odd {
+  ^entry(%0:state, %x:llvm<<3 x i32>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<3 x i32>> = g.constant [constant="<3 x i32> <i32 5, i32 5, i32 5>"]
+    %q:llvm<<3 x i32>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<3 x i32>>):
+}
+// ```output
+// sdiv_five_odd:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.sdiv_five_odd.v128.66666667666666676666666766666667
+// 	ldr	q1, [x0, :lo12:.Lconst.sdiv_five_odd.v128.66666667666666676666666766666667]
+// 	smull	v2.2d, v0.2s, v1.2s
+// 	smull2	v0.2d, v0.4s, v1.4s
+// 	uzp2	v2.4s, v2.4s, v0.4s
+// 	sshr	v0.4s, v2.4s, #1
+// 	usra	v0.4s, v0.4s, #31
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sdiv_five_odd.v128.66666667666666676666666766666667:
+// 	.quad	7378697633778787943
+// 	.quad	7378697633778787943
+// ```
+func @sdiv_seven_short {
+  ^entry(%0:state, %x:llvm<<4 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<4 x i8>> = g.constant [constant="<4 x i8> <i8 7, i8 7, i8 7, i8 7>"]
+    %q:llvm<<4 x i8>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<4 x i8>>):
+}
+// ```output
+// sdiv_seven_short:
+// 	.cfi_startproc
+// 	xtn	v0.8b, v0.8h
+// 	sshll	v0.8h, v0.8b, #0
+// 	adrp	x0, .Lconst.sdiv_seven_short.v64.4925492549254925
+// 	ldr	d1, [x0, :lo12:.Lconst.sdiv_seven_short.v64.4925492549254925]
+// 	smull	v0.4s, v0.4h, v1.4h
+// 	uzp2	v0.8h, v0.8h, v0.8h
+// 	sshr	v0.4h, v0.4h, #1
+// 	usra	v0.4h, v0.4h, #15
+// 	xtn	v0.8b, v0.8h
+// 	ushll	v0.8h, v0.8b, #0
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sdiv_seven_short.v64.4925492549254925:
+// 	.quad	5270699363396831525
+// ```
+func @sdiv_seven_doublewords {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 7, i64 7>"]
+    %q:llvm<<2 x i64>> = g.sdiv %x, %2, %1
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<<2 x i64>>):
+}
+// ```output
+// sdiv_seven_doublewords:
+// 	.cfi_startproc
+// 	umov	x0, v0.d[0]
+// 	movz	x1, #18725
+// 	movk	x1, #9362, lsl #16
+// 	movk	x1, #37449, lsl #32
+// 	movk	x1, #18724, lsl #48
+// 	smulh	x0, x0, x1
+// 	sbfm	x2, x0, #1, #63
+// 	add	x2, x2, x0, lsr #63
+// 	dup	v1.2d, x2
+// 	umov	x0, v0.d[1]
+// 	smulh	x0, x0, x1
+// 	sbfm	x1, x0, #1, #63
+// 	add	x1, x1, x0, lsr #63
+// 	mov	v0.16b, v1.16b
+// 	ins	v0.d[1], x1
+// 	ret
+// 	.cfi_endproc
+// ```

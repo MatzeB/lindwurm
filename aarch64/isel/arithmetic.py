@@ -199,6 +199,7 @@ from .vectors import (
     vector_builtin,
     vector_funnel,
     vector_width,
+    widening_product,
 )
 
 
@@ -640,6 +641,8 @@ def _builtin(ctx: Context, op: Operation) -> Value | Forward:
     if bits := funnel_width(op):
         return vector_funnel(ctx, op, bits)
     if instruction := vector_builtin(op):
+        if (product := widening_product(ctx, op, instruction)) is not None:
+            return product
         # ABS chooses the wrapping result for INT_MIN even where the
         # intrinsic permits poison. Its second argument is an immarg.
         args = g.call_arguments(op)

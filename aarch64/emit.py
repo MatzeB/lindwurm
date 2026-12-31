@@ -469,11 +469,17 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         if mnemonic in ("fcvtl", "fcvtn"):
             dst, src = ("2d", "2s") if mnemonic == "fcvtl" else ("2s", "2d")
             return f"{mnemonic}\tv{regs[0][1:]}.{dst}, v{regs[1][1:]}.{src}"
-        if mnemonic in ("xtn", "sshll", "ushll"):
+        if mnemonic in ("xtn", "sshll", "ushll", "smull", "umull"):
             narrow = f"{size // bits}{suffix}"
             wide = f"{64 // bits}{ {8: 'h', 16: 's', 32: 'd'}[bits] }"
             if mnemonic == "xtn":
                 return f"xtn\tv{regs[0][1:]}.{narrow}, v{regs[1][1:]}.{wide}"
+            if mnemonic in ("smull", "umull"):
+                high = "2" if size == 128 else ""
+                return (
+                    f"{mnemonic}{high}\tv{regs[0][1:]}.{wide}, "
+                    f"v{regs[1][1:]}.{narrow}, v{regs[2][1:]}.{narrow}"
+                )
             if size == 128:
                 mnemonic += "2"
             count = cast(_VectorShift, op.properties).imm
@@ -482,7 +488,7 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             )
         if size != bits:
             regs = [f"v{reg[1:]}.{size // bits}{suffix}" for reg in regs]
-        if mnemonic in ("bsl", "bif", "bit", "fmla", "fmls", "sri"):
+        if mnemonic in ("bsl", "bif", "bit", "fmla", "fmls", "sri", "ssra", "usra"):
             # The first input is tied to the destructive destination.
             del regs[1]
         if mnemonic == "orr" and regs[1] == regs[2]:
@@ -491,7 +497,7 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             regs[1] = "{" + regs[1] + "}"
         if mnemonic == "ext":
             regs.append(f"#{cast(_VectorShift, op.properties).imm}")
-        if mnemonic in ("shl", "sshr", "ushr", "sri"):
+        if mnemonic in ("shl", "sshr", "ushr", "sri", "ssra", "usra"):
             count = cast(_VectorShift, op.props(name.properties_type)).imm
             regs.append(f"#{count + (mnemonic != 'shl')}")
         return f"{mnemonic}\t{', '.join(regs)}"

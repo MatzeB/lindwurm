@@ -30,8 +30,7 @@ func @sdiv_32 {
 // sdiv_32:
 // 	.cfi_startproc
 // 	sshr	v1.4s, v0.4s, #31
-// 	ushr	v1.4s, v1.4s, #27
-// 	add	v0.4s, v0.4s, v1.4s
+// 	usra	v0.4s, v1.4s, #27
 // 	sshr	v0.4s, v0.4s, #5
 // 	ret
 // 	.cfi_endproc
@@ -49,8 +48,7 @@ func @sdiv_2 {
 // sdiv_2:
 // 	.cfi_startproc
 // 	sshr	v1.2s, v0.2s, #31
-// 	ushr	v1.2s, v1.2s, #31
-// 	add	v0.2s, v0.2s, v1.2s
+// 	usra	v0.2s, v1.2s, #31
 // 	sshr	v0.2s, v0.2s, #1
 // 	ret
 // 	.cfi_endproc
@@ -68,11 +66,11 @@ func @srem_8 {
 // srem_8:
 // 	.cfi_startproc
 // 	sshr	v1.8h, v0.8h, #15
-// 	ushr	v1.8h, v1.8h, #13
-// 	add	v1.8h, v0.8h, v1.8h
-// 	mvni	v2.8h, #7
-// 	and	v1.16b, v1.16b, v2.16b
-// 	sub	v0.8h, v0.8h, v1.8h
+// 	mov	v2.16b, v0.16b
+// 	usra	v2.8h, v1.8h, #13
+// 	mvni	v1.8h, #7
+// 	and	v2.16b, v2.16b, v1.16b
+// 	sub	v0.8h, v0.8h, v2.8h
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -89,8 +87,7 @@ func @sdiv_64_bytes {
 // sdiv_64_bytes:
 // 	.cfi_startproc
 // 	sshr	v1.16b, v0.16b, #7
-// 	ushr	v1.16b, v1.16b, #2
-// 	add	v0.16b, v0.16b, v1.16b
+// 	usra	v0.16b, v1.16b, #2
 // 	sshr	v0.16b, v0.16b, #6
 // 	ret
 // 	.cfi_endproc
@@ -108,12 +105,12 @@ func @srem_4_doublewords {
 // srem_4_doublewords:
 // 	.cfi_startproc
 // 	sshr	v1.2d, v0.2d, #63
-// 	ushr	v1.2d, v1.2d, #62
-// 	add	v1.2d, v0.2d, v1.2d
+// 	mov	v2.16b, v0.16b
+// 	usra	v2.2d, v1.2d, #62
 // 	adrp	x0, .Lconst.srem_4_doublewords.v128.fffffffffffffffcfffffffffffffffc
-// 	ldr	q2, [x0, :lo12:.Lconst.srem_4_doublewords.v128.fffffffffffffffcfffffffffffffffc]
-// 	and	v1.16b, v1.16b, v2.16b
-// 	sub	v0.2d, v0.2d, v1.2d
+// 	ldr	q1, [x0, :lo12:.Lconst.srem_4_doublewords.v128.fffffffffffffffcfffffffffffffffc]
+// 	and	v2.16b, v2.16b, v1.16b
+// 	sub	v0.2d, v0.2d, v2.2d
 // 	ret
 // 	.cfi_endproc
 // .section	.rodata
@@ -166,36 +163,22 @@ func @srem_24 {
 // ```output
 // srem_24:
 // 	.cfi_startproc
-// 	umov	w0, v0.s[0]
-// 	movz	w1, #43691
-// 	movk	w1, #10922, lsl #16
-// 	smaddl	x2, w0, w1, xzr
-// 	sbfm	x3, x2, #34, #63
-// 	add	x3, x3, x2, lsr #63
-// 	movz	w2, #24
-// 	msub	w3, w3, w2, w0
-// 	dup	v1.4s, w3
-// 	umov	w0, v0.s[1]
-// 	smaddl	x3, w0, w1, xzr
-// 	sbfm	x4, x3, #34, #63
-// 	add	x4, x4, x3, lsr #63
-// 	msub	w4, w4, w2, w0
-// 	ins	v1.s[1], w4
-// 	umov	w0, v0.s[2]
-// 	smaddl	x3, w0, w1, xzr
-// 	sbfm	x4, x3, #34, #63
-// 	add	x4, x4, x3, lsr #63
-// 	msub	w4, w4, w2, w0
-// 	ins	v1.s[2], w4
-// 	umov	w0, v0.s[3]
-// 	smaddl	x1, w0, w1, xzr
-// 	sbfm	x3, x1, #34, #63
-// 	add	x3, x3, x1, lsr #63
-// 	msub	w3, w3, w2, w0
-// 	mov	v0.16b, v1.16b
-// 	ins	v0.s[3], w3
+// 	adrp	x0, .Lconst.srem_24.v128.2aaaaaab2aaaaaab2aaaaaab2aaaaaab
+// 	ldr	q1, [x0, :lo12:.Lconst.srem_24.v128.2aaaaaab2aaaaaab2aaaaaab2aaaaaab]
+// 	smull	v2.2d, v0.2s, v1.2s
+// 	smull2	v1.2d, v0.4s, v1.4s
+// 	uzp2	v2.4s, v2.4s, v1.4s
+// 	sshr	v2.4s, v2.4s, #2
+// 	usra	v2.4s, v2.4s, #31
+// 	movi	v1.4s, #24
+// 	mul	v2.4s, v2.4s, v1.4s
+// 	sub	v0.4s, v0.4s, v2.4s
 // 	ret
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.srem_24.v128.2aaaaaab2aaaaaab2aaaaaab2aaaaaab:
+// 	.quad	3074457347765742251
+// 	.quad	3074457347765742251
 // ```
 func @sdiv_min {
   ^entry(%0:state, %x:llvm<<4 x i32>>):
