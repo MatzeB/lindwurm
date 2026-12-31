@@ -673,7 +673,9 @@ fn reconcile_edge(
     // A recipe on a cycle of register moves would go through a scratch register. Recreated after
     // the moves instead, it breaks the cycle for the same one instruction a copy costs.
     // With `edge_recipes` every short recipe is recreated where the edge needs it, so that the
-    // definition the copy read need not stay live up to the edge.
+    // definition the copy read need not stay live up to the edge. They go in front of the other
+    // loads, right behind the moves: edges whose only difference is such a recipe then end in the
+    // same code and share its tail.
     let recipes: Vec<_> = r
         .moves
         .iter()
@@ -682,12 +684,14 @@ fn reconcile_edge(
         })
         .map(|(&register, _)| register)
         .collect();
+    let mut recreated = Vec::new();
     for register in recipes {
         if r.env.ctx.edge_recipes || r.on_cycle(register) {
             let transfer = r.moves.remove(&register).expect("a pending move");
-            r.loads.push((transfer, register));
+            recreated.push((transfer, register));
         }
     }
+    r.loads.splice(0..0, recreated);
 
     // These are physical storage identities, not phi/value identities: distinct values can share
     // a slot, and loop arguments overwrite their old instance.
