@@ -143,8 +143,7 @@ func @blenduno2f64 {
 // 	fcmge	v2.2d, v0.2d, v1.2d
 // 	fcmgt	v3.2d, v1.2d, v0.2d
 // 	orr	v2.16b, v2.16b, v3.16b
-// 	not	v2.16b, v2.16b
-// 	bsl	v2.16b, v0.16b, v1.16b
+// 	bsl	v2.16b, v1.16b, v0.16b
 // 	str	q2, [x2]
 // 	ret
 // 	.cfi_endproc

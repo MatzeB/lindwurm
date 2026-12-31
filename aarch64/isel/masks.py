@@ -14,12 +14,15 @@ from isel.generic_ops import (
     I_FCmp,
     I_ICmp,
     I_Or,
+    I_Select,
     I_SExt,
     I_Xor,
 )
 from isel.rewrite_utils import replace_pure
+from isel.simplify.floating import fp_matches
 from isel.simplify.predicates import swapped
 from isel.vector_masks import MaskTarget, lower_vector_masks
+from llvm_ir.float_format import FloatClass, FloatValue
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, VectorType
 from mir.mifunction import MIFunction
@@ -65,12 +68,53 @@ class NeonMasks(MaskTarget):
 _MASKS = NeonMasks()
 
 
+def _not_nan(value: FloatValue) -> bool:
+    return value.float_class is not FloatClass.NAN
+
+
+def _prepare_float_mask(test: Operation) -> None:
+    """Expose a self-compare before constants enter the pool. If only
+    blends read an unordered comparison, reverse their arms together
+    before mask lowering splits them into logic on integer lanes."""
+    props = test.props(CompareProperties)
+    if props.pred in (Predicate.ORD, Predicate.UNO):
+        lhs, rhs = test.operands
+        if lhs.value is not rhs.value:
+            if fp_matches(rhs.value, _not_nan):
+                rhs.set(lhs.value)
+            elif fp_matches(lhs.value, _not_nan):
+                lhs.set(rhs.value)
+        if lhs.value is rhs.value:
+            props.pred = Predicate.OEQ if props.pred is Predicate.ORD else Predicate.UNE
+    ordered = _UNORDERED.get(props.pred)
+    if ordered is None:
+        return
+    selects = []
+    for use in test.results[0].uses:
+        if (
+            not isinstance(use, OpOperand)
+            or use.owner.name is not I_Select
+            or use.number != 0
+        ):
+            return
+        selects.append(use.owner)
+    props.pred = ordered
+    for user in selects:
+        _, a, b = user.operands
+        first = a.value
+        a.set(b.value)
+        b.set(first)
+
+
 def lower_masks(function: MIFunction) -> None:
-    if any(
-        op.name in (I_ICmp, I_FCmp) and _MASKS.compare_width(op)
-        for block in function
-        for op in block
-    ):
+    found = False
+    for block in function:
+        for op in block:
+            if op.name in (I_ICmp, I_FCmp) and _MASKS.compare_width(op):
+                found = True
+                if op.name is I_FCmp:
+                    _prepare_float_mask(op)
+    if found:
         lower_vector_masks(function, _MASKS)
         # The shared pass leaves a compare used only by extracts for
         # lane-wise legalization. NEON can read its lanes directly.

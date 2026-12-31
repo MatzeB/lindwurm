@@ -1,0 +1,105 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @self(ptr, ptr, ptr)
+declare void @against_zero(ptr, ptr)
+declare void @mixed_nan(ptr, ptr)
+declare void @reverse(ptr, ptr, ptr)
+}
+g = import generic
+func @self {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load %a, %0
+    %y:llvm<<4 x float>>, %2:state = g.load %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.uno] %x, %x
+    %v:llvm<<4 x float>> = g.select [probabilities=(0x00000800, 0x7ffff800)] %c, %y, %x
+    %4:state = g.store %v, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// self:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	fcmeq	v2.4s, v0.4s, v0.4s
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	str	q2, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @against_zero {
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load %a, %0
+    %2:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ord] %x, %2
+    %v:llvm<<2 x i64>> = g.sext %c
+    %3:state = g.store %v, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// against_zero:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	fcmeq	v0.2d, v0.2d, v0.2d
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed_nan {
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load %a, %0
+    %2:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 0.000000e+00, double 0x7FF8000000000000>"]
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.uno] %x, %2
+    %v:llvm<<2 x i64>> = g.sext %c
+    %3:state = g.store %v, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// mixed_nan:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	adrp	x0, .Lconst.mixed_nan.v128.7ff80000000000000000000000000000
+// 	ldr	q1, [x0, :lo12:.Lconst.mixed_nan.v128.7ff80000000000000000000000000000]
+// 	fcmge	v2.2d, v0.2d, v1.2d
+// 	fcmgt	v1.2d, v1.2d, v0.2d
+// 	orr	v2.16b, v2.16b, v1.16b
+// 	not	v2.16b, v2.16b
+// 	str	q2, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mixed_nan.v128.7ff80000000000000000000000000000:
+// 	.zero	8
+// 	.quad	9221120237041090560
+// ```
+func @reverse {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x float>>, %1:state = g.load %a, %0
+    %y:llvm<<2 x float>>, %2:state = g.load %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<2 x i1>> = g.fcmp [pred=$g.ugt] %x, %y
+    %v:llvm<<2 x float>> = g.select %c, %x, %y
+    %4:state = g.store %v, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// reverse:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	fcmge	v2.2s, v1.2s, v0.2s
+// 	bsl	v2.8b, v1.8b, v0.8b
+// 	str	d2, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```

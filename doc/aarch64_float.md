@@ -291,3 +291,10 @@ width.
 A wide comparison mask of four, eight or sixteen lanes fits in Q after
 truncating each lane to 32, 16 or 8 bits respectively. Every bit in a
 lane agrees, so both bit packing and any/all can use that narrower mask.
+
+For ORD or UNO with two identical inputs, FCMEQ of the input with
+itself tests whether the lane is a number. The same holds when the
+other input is a constant with no NaNs. Reverse the true and false
+arms of an unordered comparison before lowering it if every use is
+a select condition. Other readers, including a bitcast of the mask,
+still need the original polarity.
