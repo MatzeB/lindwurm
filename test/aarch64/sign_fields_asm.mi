@@ -1,0 +1,140 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --verify-each --check-regalloc --reparse-after=all
+// Sign extensions shifted left as SBFIZ, and where LSL or the address mode stays.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @word(i32)
+declare i64 @half(i16)
+declare i64 @past_top(i32)
+declare i64 @shared(i32, ptr)
+declare i64 @loaded(ptr)
+declare i64 @index(ptr, i32)
+declare i64 @other_scale(ptr, i32)
+}
+g = import generic
+// A sign extension read only by a left shift: SBFIZ.
+func @word {
+  ^entry(%0:state, %a:llvm<i32>):
+    %e:llvm<i64> = g.sext %a
+    %1:llvm<i64> = g.iconst [3]
+    %r:llvm<i64> = g.shl %e, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// word:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #61, #31
+// 	ret
+// 	.cfi_endproc
+// ```
+// Of a halfword.
+func @half {
+  ^entry(%0:state, %a:llvm<i16>):
+    %e:llvm<i64> = g.sext %a
+    %1:llvm<i64> = g.iconst [5]
+    %r:llvm<i64> = g.shl %e, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// half:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #59, #15
+// 	ret
+// 	.cfi_endproc
+// ```
+// No bit of the extension is left: LSL of the narrow value.
+func @past_top {
+  ^entry(%0:state, %a:llvm<i32>):
+    %e:llvm<i64> = g.sext %a
+    %1:llvm<i64> = g.iconst [40]
+    %r:llvm<i64> = g.shl %e, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// past_top:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #24, #23
+// 	ret
+// 	.cfi_endproc
+// ```
+// The extension has another reader: it stays, and so does LSL.
+func @shared {
+  ^entry(%0:state, %a:llvm<i32>, %p:llvm<ptr>):
+    %e:llvm<i64> = g.sext %a
+    %1:state = g.store %e, %p, %0
+    %2:llvm<i64> = g.iconst [3]
+    %r:llvm<i64> = g.shl %e, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	sbfm	x0, x0, #0, #31
+// 	str	x0, [x1]
+// 	ubfm	x0, x0, #61, #60
+// 	ret
+// 	.cfi_endproc
+// ```
+// A loaded word is sign-extended by LDRSW: LSL.
+func @loaded {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i32>, %1:state = g.load %p, %0
+    %e:llvm<i64> = g.sext %v
+    %2:llvm<i64> = g.iconst [3]
+    %r:llvm<i64> = g.shl %e, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// loaded:
+// 	.cfi_startproc
+// 	ldrsw	x0, [x0]
+// 	ubfm	x0, x0, #61, #60
+// 	ret
+// 	.cfi_endproc
+// ```
+// The address mode takes an index scaled by the access: no SBFIZ.
+func @index {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i32>):
+    %e:llvm<i64> = g.sext %i
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %e
+    %v:llvm<i64>, %1:state = g.load %q, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// index:
+// 	.cfi_startproc
+// 	ldr	x0, [x0, w1, sxtw #3]
+// 	ret
+// 	.cfi_endproc
+// ```
+// A GEP scale the access does not take: SBFIZ of the index.
+func @other_scale {
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i32>):
+    %e:llvm<i64> = g.sext %i
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %e
+    %v:llvm<i32>, %1:state = g.load %q, %0
+    %w:llvm<i64> = g.sext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// other_scale:
+// 	.cfi_startproc
+// 	sbfm	x1, x1, #61, #31
+// 	ldrsw	x0, [x0, x1]
+// 	ret
+// 	.cfi_endproc
+// ```

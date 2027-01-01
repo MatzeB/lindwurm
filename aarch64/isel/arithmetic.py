@@ -24,6 +24,7 @@ from isel.generic_ops import (
     I_Constant,
     I_ICmp,
     I_IntToPtr,
+    I_Load,
     I_LShr,
     I_Mul,
     I_Or,
@@ -838,6 +839,46 @@ def _low_field(value: Value) -> tuple[Value, int] | None:
     return source, number.bit_length()
 
 
+def _shift_left(ctx: Context, value: Value, width: int, n: int) -> Value:
+    """`value` shifted left by `n`: UBFIZ of a masked low field, SBFIZ of
+    a sign extension read by nothing else, as llc's; LSL of the extended
+    value itself where no bit of the extension is left."""
+    if not n:
+        return _lsl(ctx, value, width, n)
+    if (field := _low_field(value)) is not None and field[1]:
+        source, size = field
+        size = min(size, width - n)
+        name = I_UBFMWri if width == 32 else I_UBFMXri
+        return _instruction(ctx, name, source, immr=(-n) % width, imms=size - 1)
+    if (extended := _dying_sign_extension(ctx, value, width)) is not None:
+        source, size = extended
+        if width - n <= size:
+            return _lsl(ctx, source, width, n)
+        name = I_SBFMWri if width == 32 else I_SBFMXri
+        return _instruction(ctx, name, source, immr=(-n) % width, imms=size - 1)
+    return _lsl(ctx, value, width, n)
+
+
+def _dying_sign_extension(
+    ctx: Context, value: Value, width: int
+) -> tuple[Value, int] | None:
+    """A sign extension read by nothing else that takes an instruction of
+    its own: its source and the source's width. One the carrier already
+    holds, or a load gives as LDRSW, costs nothing, and SBFIZ would only
+    replace LSL."""
+    if not g.matches(value, I_SExt) or len(value.uses) != 1:
+        return None
+    (source,) = g.data_inputs(g.operation(value))
+    if g.matches(source, I_Load):
+        return None
+    bits = g.integer_bits(source)
+    if bits >= width or _holds_extension(ctx, source, bits, width, True):
+        return None
+    if sign_extended_lane(ctx, source, width) is not None:
+        return None
+    return source, bits
+
+
 def _shift(ctx: Context, op: Operation) -> Value:
     lhs, rhs = g.data_inputs(op)
     width = _width(lhs)
@@ -860,12 +901,7 @@ def _shift(ctx: Context, op: Operation) -> Value:
     else:
         name = I_UBFMWri if width == 32 else I_UBFMXri
     if op.name is I_Shl:
-        if (field := _low_field(lhs)) is not None and field[1] and n:
-            # UBFIZ: the masked low field moved up, as llc's.
-            source, size = field
-            size = min(size, width - n)
-            return _instruction(ctx, name, source, immr=(-n) % width, imms=size - 1)
-        return _lsl(ctx, lhs, width, n)
+        return _shift_left(ctx, lhs, width, n)
     if len(lhs.uses) == 1 and n < bits and (pair := left_shift(lhs)):
         source, left = pair
         # A wrapped rotation inserts the field above zero low bits.
@@ -1056,7 +1092,7 @@ def _multiply(ctx: Context, op: Operation) -> Value:
     width = _width(op.results[0])
     if shifted := left_shift(op.results[0]):
         source, amount = shifted
-        return _lsl(ctx, source, width, amount)
+        return _shift_left(ctx, source, width, amount)
     lhs, rhs = g.data_inputs(op)
     if g.int_constant(lhs) is not None:
         lhs, rhs = rhs, lhs

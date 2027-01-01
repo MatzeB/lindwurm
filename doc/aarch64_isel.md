@@ -557,7 +557,14 @@ fills bits 32 to 63, which the free zero extension of a W result takes
 as clear: a sign extension to W takes an X value's field only below bit
 32, and a W field gives no sign extension to X.
 A single-use AND with a low mask followed by a left shift is UBFIZ, as
-llc's, the field cut at the register width (`_low_field()`).
+llc's, the field cut at the register width (`_low_field()`). A sign
+extension read only by a left shift, or by a multiplication by a power of
+two, is SBFIZ (`_shift_left()`), unless it costs nothing already: the
+carrier holds it, or a load gives it as LDRSW, where SBFIZ would only
+replace LSL. A sign extension with other readers stays, and so does an
+index the address mode takes with its extension (`[x, w, sxtw #3]`),
+which is selected before. Where the shift leaves no bit of the
+extension, LSL of the narrow value does, as llc's.
 
 A bit field inserted into another value is BFM, printed as llc's BFXIL
 or BFI (`_bit_field_insert()`): `k | v`, where `v` holds exactly one run
