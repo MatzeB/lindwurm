@@ -233,125 +233,118 @@ func @two_switches {
 // 	ubfm	w0, w1, #31, #30
 // 	bl	g
 // 	mov	w19, w0
-// 	b	.LBB0_13
+// 	b	.LBB0_14
 // .LBB0_4:
 // 	add	w0, w1, w1, lsl #2
 // 	bl	g
 // 	movz	w1, #11
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_5:
 // 	ubfm	w0, w1, #29, #28
 // 	bl	g
 // 	movz	w1, #22
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_6:
 // 	ubfm	w0, w1, #30, #29
 // 	bl	g
 // 	movz	w1, #33
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_7:
 // 	ubfm	w0, w1, #29, #28
 // 	sub	w0, w0, w1
 // 	bl	g
 // 	movz	w1, #44
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_8:
 // 	add	w0, w1, w1, lsl #1
 // 	bl	g
 // 	movz	w1, #55
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_9:
 // 	add	w1, w1, w1, lsl #1
 // 	ubfm	w0, w1, #31, #30
 // 	bl	g
 // 	movz	w1, #66
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_10:
 // 	ubfm	w0, w1, #31, #30
 // 	bl	g
 // 	movz	w1, #77
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_11:
 // 	add	w0, w1, w1, lsl #2
 // 	bl	g
 // 	movz	w1, #88
-// 	eor	w19, w0, w1
 // 	b	.LBB0_13
 // .LBB0_12:
 // 	ubfm	w0, w1, #29, #28
 // 	bl	g
 // 	movz	w1, #99
-// 	eor	w19, w0, w1
 // .LBB0_13:
+// 	eor	w19, w0, w1
+// .LBB0_14:
 // 	mov	w0, w19
 // 	bl	g
 // 	add	w0, w0, w19
 // 	ldr	x1, [sp, #32]
 // 	br	x1
-// .LBB0_14:
+// .LBB0_15:
 // 	add	w0, w0, w0, lsl #1
 // 	bl	g
 // 	sub	w0, w0, #117
-// .LBB0_15:
+// .LBB0_16:
 // 	ldr	x19, [sp, #16]
 // 	ldp	x29, x30, [sp], #48
-// .LBB0_16:
-// 	ret
 // .LBB0_17:
+// 	ret
+// .LBB0_18:
 // 	add	w0, w0, w0, lsl #1
 // 	bl	g
-// 	b	.LBB0_15
-// .LBB0_18:
+// 	b	.LBB0_16
+// .LBB0_19:
 // 	ubfm	w0, w0, #29, #28
 // 	bl	g
 // 	sub	w0, w0, #13
-// 	b	.LBB0_15
-// .LBB0_19:
+// 	b	.LBB0_16
+// .LBB0_20:
 // 	ubfm	w0, w0, #30, #29
 // 	bl	g
 // 	sub	w0, w0, #26
-// 	b	.LBB0_15
-// .LBB0_20:
+// 	b	.LBB0_16
+// .LBB0_21:
 // 	add	w0, w0, w0, lsl #3
 // 	bl	g
 // 	sub	w0, w0, #39
-// 	b	.LBB0_15
-// .LBB0_21:
+// 	b	.LBB0_16
+// .LBB0_22:
 // 	add	w0, w0, w0, lsl #2
 // 	bl	g
 // 	sub	w0, w0, #52
-// 	b	.LBB0_15
-// .LBB0_22:
+// 	b	.LBB0_16
+// .LBB0_23:
 // 	add	w0, w0, w0, lsl #2
 // 	ubfm	w0, w0, #31, #30
 // 	bl	g
 // 	sub	w0, w0, #65
-// 	b	.LBB0_15
-// .LBB0_23:
+// 	b	.LBB0_16
+// .LBB0_24:
 // 	add	w0, w0, w0, lsl #1
 // 	ubfm	w0, w0, #31, #30
 // 	bl	g
 // 	sub	w0, w0, #78
-// 	b	.LBB0_15
-// .LBB0_24:
+// 	b	.LBB0_16
+// .LBB0_25:
 // 	add	w1, w0, w0, lsl #2
 // 	add	w0, w0, w1, lsl #1
 // 	bl	g
 // 	sub	w0, w0, #91
-// 	b	.LBB0_15
-// .LBB0_25:
+// 	b	.LBB0_16
+// .LBB0_26:
 // 	ubfm	w1, w0, #29, #28
 // 	sub	w0, w1, w0
 // 	bl	g
 // 	sub	w0, w0, #104
-// 	b	.LBB0_15
+// 	b	.LBB0_16
 // 	.cfi_endproc
 // .section	.rodata
 // 	.p2align	2, 0x0
@@ -368,7 +361,6 @@ func @two_switches {
 // 	.word	.LBB0_12-.LJTI0_0_anchor
 // 	.p2align	2, 0x0
 // .LJTI0_1:
-// 	.word	.LBB0_17-.LJTI0_1_anchor
 // 	.word	.LBB0_18-.LJTI0_1_anchor
 // 	.word	.LBB0_19-.LJTI0_1_anchor
 // 	.word	.LBB0_20-.LJTI0_1_anchor
@@ -377,5 +369,6 @@ func @two_switches {
 // 	.word	.LBB0_23-.LJTI0_1_anchor
 // 	.word	.LBB0_24-.LJTI0_1_anchor
 // 	.word	.LBB0_25-.LJTI0_1_anchor
-// 	.word	.LBB0_14-.LJTI0_1_anchor
+// 	.word	.LBB0_26-.LJTI0_1_anchor
+// 	.word	.LBB0_15-.LJTI0_1_anchor
 // ```

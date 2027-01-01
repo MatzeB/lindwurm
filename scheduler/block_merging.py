@@ -149,6 +149,11 @@ class CommonTails:
     state_after: Callable[[object, Sequence[Operation]], object]
     # Appends a jump to a block without a terminator.
     make_jump: Callable[[Block], object]
+    # Nonzero: outside loops, tails of at least this many instructions
+    # that end in an unconditional jump are shared at any frequency, since
+    # the blocks that give theirs up only jump somewhere else; tails that
+    # end otherwise, by rare blocks. Conditional tails keep `minimum`.
+    short_tails: int = 0
 
 
 _SHAPES = frozenset(
@@ -672,10 +677,12 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
     # Replacing a lone jump with a jump to a shared copy leaves the
     # original blocks eligible to share another copy in the next round.
     minimum = max(2, tails.minimum)
+    short = max(2, tails.short_tails) if tails.short_tails else minimum
+    lowest = min(minimum, short)
     groups: dict[tuple[object, ...], list[Block]] = {}
     for block in function.blocks:
         if _ends_alike(block, entry):
-            signature = _tail_signature(block, minimum)
+            signature = _tail_signature(block, lowest)
             if signature is not None:
                 groups.setdefault(signature, []).append(block)
     shared = 0
@@ -688,6 +695,15 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             known.visits = {block: visits_of(block) for block in function.blocks}
         visits = known.visits
         rare = tails.frequency
+        shape = _shape(group[0])
+        jumps = bool(tails.short_tails) and shape is ControlFlowShape.JUMP
+        # The block that keeps the tail falls into it; only its partners
+        # take a jump, to the copy instead of their old target.
+        splits = bool(tails.short_tails) and shape in (
+            ControlFlowShape.JUMP,
+            ControlFlowShape.EXIT,
+        )
+        length = short if shape is not ControlFlowShape.CONDITIONAL else minimum
         # The one that runs most often first: layout puts the tail behind
         # it if behind any.
         left = sorted(group, key=visits.__getitem__, reverse=True)
@@ -695,13 +711,13 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             keeper = left.pop(0)
             # One that runs often shares only what it holds as a whole:
             # nothing says that it would fall into a tail of its own.
-            whole = visits[keeper] > rare
+            whole = visits[keeper] > rare and not (splits and visits[keeper] < inf)
             best = 0
             partners: list[Block] = []
             for block in left:
-                if visits[block] > rare:
+                if visits[block] > rare and not (jumps and visits[block] < inf):
                     continue
-                count = _common_tail(keeper, block, minimum)
+                count = _common_tail(keeper, block, length)
                 if count < best or not count:
                     continue
                 if whole and count < len(keeper.operations):
@@ -752,6 +768,11 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
                 visits[keeper] += frequency
                 shared += 1
     return shared
+
+
+def _shape(block: Block) -> ControlFlowShape | None:
+    name = block.terminator().name
+    return name.control_flow if isinstance(name, MIOperationName) else None
 
 
 def _visits(

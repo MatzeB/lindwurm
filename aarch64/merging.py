@@ -32,6 +32,9 @@ from .unwind import unwind_entry_states, unwind_state_after
 # blocks that run at most this often per call.
 COMMON_TAILS = 3
 COMMON_TAIL_FREQUENCY = 0.05
+# Outside loops, tails that end in B from two instructions at any frequency,
+# and those that end in RET for rare blocks: no path takes another jump.
+SHORT_TAILS = 2
 
 
 def make_jump(block: Block) -> Operation:
@@ -43,6 +46,7 @@ def merge_aarch64_blocks(
     function: MIFunction,
     common_tails: int = COMMON_TAILS,
     common_tail_frequency: float = COMMON_TAIL_FREQUENCY,
+    short_tails: int = SHORT_TAILS,
     *,
     am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
@@ -58,6 +62,7 @@ def merge_aarch64_blocks(
             partial(block_visits, function),
             partial(unwind_state_after, function),
             make_jump,
+            short_tails,
         )
     removed = merge_identical_blocks(
         function, partial(unwind_entry_states, function), tails, make_jump=make_jump

@@ -1514,7 +1514,9 @@ After frame lowering and before block layout, blocks that emit the same
 instructions merge, and rarely run blocks that only end alike share those
 ends, with x86's limits: three instructions, the branch included, for
 blocks run at most 0.05 times per call (doc/block_merging.md,
-aarch64/merging.py). Blocks merge only when the unwinder sees the same
+aarch64/merging.py). Outside loops, tails from two instructions that end
+in B are shared at any frequency, and those that end in RET by rare
+blocks (`SHORT_TAILS`): no path takes another jump. Blocks merge only when the unwinder sees the same
 frame at their tops (`unwind_entry_states()` of aarch64/unwind.py), and a
 shared end starts only where the frame is the same in front of it
 (`unwind_state_after()`). Copying return blocks into their predecessors in

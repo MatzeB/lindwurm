@@ -232,12 +232,11 @@ func @joined_doubleword {
 // 	.cfi_offset w29, -16
 // 	tbz	w0, #0, LBB7_2
 // 	movz	w0, #1
-// 	bl	_zero_short
 // 	b	LBB7_3
 // LBB7_2:
 // 	movz	w0, #2
-// 	bl	_zero_short
 // LBB7_3:
+// 	bl	_zero_short
 // 	mov	w0, w0
 // 	add	x0, x0, #3
 // 	ldp	x29, x30, [sp], #16
@@ -278,12 +277,11 @@ func @joined_word {
 // 	.cfi_offset w29, -16
 // 	tbz	w0, #0, LBB8_2
 // 	movz	w0, #1
-// 	bl	_zero_short
 // 	b	LBB8_3
 // LBB8_2:
 // 	movz	w0, #2
-// 	bl	_zero_short
 // LBB8_3:
+// 	bl	_zero_short
 // 	add	w0, w0, #3
 // 	ldp	x29, x30, [sp], #16
 // 	ret

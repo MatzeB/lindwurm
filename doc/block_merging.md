@@ -158,6 +158,28 @@ last instructions and the edges out to a new block and leaves a jump; the
 new block and the tail of the other block are then equal blocks and merge
 as those do, block arguments for values in the same home included.
 
+### Tails without a new jump
+
+A target can also set `CommonTails.short_tails`, as AArch64 does with
+two. This shares tails that cost no path another taken jump, as LLVM's
+BranchFolder does when it takes shorter tails, at any frequency outside
+loops:
+
+- **Tails that end in an unconditional jump.** Every block of the group
+  jumps to the same block. At most one of them falls through to that
+  block after layout, and the one that runs most often keeps the tail, so
+  the others already take a jump and now take it to the copy instead.
+  The keeper may split, because it falls into its tail, which layout
+  places behind it.
+- **Tails that end in a return.** The keeper splits the same way, but a
+  partner gives up its return for a jump, so only rare partners share.
+- **Conditional tails** keep `minimum` and the rare blocks. The branch
+  would follow a new jump in each partner.
+
+Outside loops a block runs at most once per call, so a keeper that layout
+does not place in front of its tail costs at most one jump per call. In a
+loop the copies stay.
+
 `cg_test.py --common-tails N` and `--common-tail-frequency F` set the two
 numbers. `--common-tails=0` shares whole blocks only. The minimum for
 suffix sharing is two instructions. A shared suffix consisting of just
@@ -179,6 +201,7 @@ same split on the next round.
 - **Tails of blocks that run often.** A block that runs often could give
   its tail to the others if layout were sure to let it fall through; it
   does where the tail goes behind it, which nothing guarantees today.
+  `short_tails` relies on that outside loops.
 - **The order of independent instructions.** Two epilogues that restore the
   same registers in different orders are different text. A canonical order
   for restores would make more exits equal.

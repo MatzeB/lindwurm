@@ -1,0 +1,270 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=full --check-regalloc --reparse-after=all
+// Outside loops, blocks that end in the same two instructions and B to
+// the same block share one copy at any frequency: those that give theirs
+// up still jump, only to the copy. A tail that ends in RET is shared only
+// by a block that runs rarely; in a loop the copies stay.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @h(i32)
+declare i32 @k(i32)
+declare void @jump_tail(i32, i1)
+declare void @loop_tail(i32, i32)
+declare i32 @hot_returns(i32, i1, i32)
+declare i32 @rare_return(i32, i1, i32)
+}
+g = import generic
+func @jump_tail {
+  ^entry(%0:state, %a:llvm<i32>, %c:llvm<i1>):
+    %h:llvm<ptr> = g.global [@h]
+    %1:llvm<i32> = g.iconst [3]
+    %2:llvm<i32> = g.iconst [5]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^left %0
+    > ^right %0
+  ^left(%3:state):
+    %x:llvm<i32> = g.mul %a, %1
+    %4:state = g.call [function_type=llvm<"void (i32)">] %h, %x, %3
+    g.br
+    > ^join %4
+  ^right(%5:state):
+    %y:llvm<i32> = g.mul %a, %2
+    %6:state = g.call [function_type=llvm<"void (i32)">] %h, %y, %5
+    g.br
+    > ^join %6
+  ^join(%7:state):
+    %8:state = g.call [function_type=llvm<"void (i32)">] %h, %a, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// .text
+// .globl	jump_tail
+// .p2align	2
+// .type	jump_tail,@function
+// jump_tail:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	tbz	w1, #0, .LBB0_2
+// 	add	w1, w0, w0, lsl #1
+// 	b	.LBB0_3
+// .LBB0_2:
+// 	add	w1, w0, w0, lsl #2
+// .LBB0_3:
+// 	str	x0, [sp, #16]
+// 	mov	w0, w1
+// 	bl	h
+// 	ldr	x0, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	b	h
+// .Lfunc_end0:
+// .size	jump_tail, .Lfunc_end0-jump_tail
+// 	.cfi_endproc
+// ```
+func @loop_tail {
+  ^entry(%0:state, %a:llvm<i32>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %h:llvm<ptr> = g.global [@h]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [3]
+    %4:llvm<i32> = g.iconst [5]
+    g.br
+    > ^loop %0, %1, %1, %1
+  ^loop(%5:state, %lsr.iv1:llvm<i32>, %lsr.iv:llvm<i32>, %i:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i, %a
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^left %5
+    > ^right %5
+  ^left(%6:state):
+    %7:state = g.call [function_type=llvm<"void (i32)">] %h, %lsr.iv1, %6
+    g.br
+    > ^latch %7
+  ^right(%8:state):
+    %9:state = g.call [function_type=llvm<"void (i32)">] %h, %lsr.iv, %8
+    g.br
+    > ^latch %9
+  ^latch(%10:state):
+    %next:llvm<i32> = g.add %i, %2
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    %lsr.iv.next1:llvm<i32> = g.add %lsr.iv1, %3
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %4
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %10, %lsr.iv.next1, %lsr.iv.next, %next
+    > ^exit %10
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// .text
+// .globl	loop_tail
+// .p2align	2
+// .type	loop_tail,@function
+// loop_tail:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-64]!
+// 	stp	x24, x25, [sp, #16]
+// 	stp	x26, x27, [sp, #32]
+// 	str	x28, [sp, #48]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 64
+// 	.cfi_offset w28, -16
+// 	.cfi_offset w27, -24
+// 	.cfi_offset w26, -32
+// 	.cfi_offset w25, -40
+// 	.cfi_offset w24, -48
+// 	.cfi_offset w30, -56
+// 	.cfi_offset w29, -64
+// 	mov	w27, w0
+// 	mov	w24, w1
+// 	mov	w26, wzr
+// 	mov	w25, wzr
+// 	mov	w28, wzr
+// 	b	.LBB1_3
+// .LBB1_1:
+// 	mov	w0, w25
+// 	bl	h
+// .LBB1_2:
+// 	add	w28, w28, #1
+// 	add	w26, w26, #3
+// 	add	w25, w25, #5
+// 	cmp	w28, w24
+// 	b.hs	.LBB1_5
+// .LBB1_3:
+// 	cmp	w28, w27
+// 	b.hs	.LBB1_1
+// 	mov	w0, w26
+// 	bl	h
+// 	b	.LBB1_2
+// .LBB1_5:
+// 	ldr	x28, [sp, #48]
+// 	ldp	x26, x27, [sp, #32]
+// 	ldp	x24, x25, [sp, #16]
+// 	ldp	x29, x30, [sp], #64
+// 	ret
+// .Lfunc_end1:
+// .size	loop_tail, .Lfunc_end1-loop_tail
+// 	.cfi_endproc
+// ```
+func @hot_returns {
+  ^entry(%0:state, %a:llvm<i32>, %c:llvm<i1>, %d:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %d, %1
+    %k:llvm<ptr> = g.global [@k]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [9]
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^done %0
+    > ^split %0
+  ^done(%4:state):
+    g.return
+    > ^exit %4, %a
+  ^split(%5:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^left %5
+    > ^right %5
+  ^left(%6:state):
+    %x:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %k, %a, %6
+    %x1:llvm<i32> = g.add %x, %2
+    g.return
+    > ^exit %7, %x1
+  ^right(%8:state):
+    %y:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %k, %a, %8
+    %y1:llvm<i32> = g.sub %y, %3
+    g.return
+    > ^exit %9, %y1
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	hot_returns
+// .p2align	2
+// .type	hot_returns,@function
+// hot_returns:
+// 	.cfi_startproc
+// 	cbz	w2, .LBB2_3
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	tbnz	w1, #0, .LBB2_4
+// 	bl	k
+// 	sub	w0, w0, #9
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .LBB2_3:
+// 	ret
+// .LBB2_4:
+// 	bl	k
+// 	add	w0, w0, #7
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .Lfunc_end2:
+// .size	hot_returns, .Lfunc_end2-hot_returns
+// 	.cfi_endproc
+// ```
+func @rare_return {
+  ^entry(%0:state, %a:llvm<i32>, %c:llvm<i1>, %d:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %d, %1
+    %k:llvm<ptr> = g.global [@k]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [9]
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^done %0
+    > ^split %0
+  ^done(%4:state):
+    g.return
+    > ^exit %4, %a
+  ^split(%5:state):
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6), profiled=true] %c
+    > ^left %5
+    > ^right %5
+  ^left(%6:state):
+    %x:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %k, %a, %6
+    %x1:llvm<i32> = g.add %x, %2
+    g.return
+    > ^exit %7, %x1
+  ^right(%8:state):
+    %y:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %k, %a, %8
+    %y1:llvm<i32> = g.sub %y, %3
+    g.return
+    > ^exit %9, %y1
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	rare_return
+// .p2align	2
+// .type	rare_return,@function
+// rare_return:
+// 	.cfi_startproc
+// 	cbz	w2, .LBB3_4
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	tbnz	w1, #0, .LBB3_5
+// 	bl	k
+// 	sub	w0, w0, #9
+// .LBB3_3:
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .LBB3_4:
+// 	ret
+// .LBB3_5:
+// 	bl	k
+// 	add	w0, w0, #7
+// 	b	.LBB3_3
+// .Lfunc_end3:
+// .size	rare_return, .Lfunc_end3-rare_return
+// 	.cfi_endproc
+// ```
