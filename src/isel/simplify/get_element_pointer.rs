@@ -105,6 +105,9 @@ fn pointer_difference(
     size: u64,
     ty: &LlvmType,
 ) -> Option<Simplified> {
+    if size == 0 {
+        return None; // Elements of no size: no difference divides by their size.
+    }
     let pointer = term_type(sx, base).unwrap_or_else(|| ty.clone());
     let index_bits = bits(term_type(sx, index).as_ref());
     let (LlvmType::Pointer { address_space }, Some(index_bits)) = (scalar(&pointer), index_bits)

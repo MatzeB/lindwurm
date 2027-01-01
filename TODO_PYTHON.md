@@ -25,13 +25,6 @@ those modules import.
   the repository's modules. Less pressing since `python/` is a pinned submodule and the build
   generates the tables from it.
 
-## Generic simplifier (pin a8dd5fce)
-
-Found while porting `isel/simplify/`. Rust copies each until Python changes it.
-
-- [ ] `load._element_at` calls `divmod(offset, stride)` before checking `stride == 0`
-  (ZeroDivisionError for zero-size array elements); `get_element_pointer._divisible` likewise.
-
 ## Allocation size at call sites
 
 - [ ] Python checks `allocsize` indices on functions but accepts an out-of-bounds index at a call site, which Rust and LLVM reject.

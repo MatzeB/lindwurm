@@ -165,7 +165,8 @@ fn element_at(layout: &DataLayout, constant: &C, offset: &BigInt) -> Option<C> {
         } => {
             let stride = BigInt::from(alloc_size(layout, element)?);
             if stride.is_zero() {
-                panic!("ZeroDivisionError: integer division or modulo by zero");
+                // Elements of no size: none starts past offset 0.
+                return None;
             }
             let (index, remainder) = offset.div_mod_floor(&stride);
             let index = index.to_usize().filter(|&i| i < operands.len())?;
