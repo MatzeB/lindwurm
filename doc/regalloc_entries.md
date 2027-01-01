@@ -54,7 +54,16 @@ copies fall statically as well, but zstd's sequence decoder runs more of
 them: the arguments placed later take registers their own uses do not
 want. `join-takes-arrivals` takes the first free register again. Live-ins
 inherit the complete incoming location bundle with the greatest combined
-edge frequency. Before committing these choices, joins reject rarely used
+edge frequency. A register that only recreatable values arrive in, such as a
+zero the statically likeliest edge holds, weighs next to nothing
+(`_light_constant_arrivals()`, `light_join_constants`): that edge
+recreates its value in whatever register the join chooses, for the copy
+it would otherwise need. Without that, the remainder loop of a
+vectorized reduction took the zero's register for its start index, and
+the partial sum, which every computing edge brought in that register,
+went elsewhere, with a swap on each edge from the vector loop. AArch64
+opts in; on x86 it is unmeasured (`join-constants-light`). Before
+committing these choices, joins reject rarely used
 values that would create likely spill/reload work, as described below.
 
 ### Votes for a header register

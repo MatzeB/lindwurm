@@ -1,0 +1,299 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc
+// A vectorized sum with a remainder loop: its join's likeliest edge (n < 2)
+// brings a zero for both the start index and the partial sum. That
+// zero's register weighs next to nothing (light_join_constants), so the
+// partial sum stays in the register both vector paths bring it in,
+// with no swap on their edges.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare dso_local i64 @add_and_sum(ptr noalias nofree noundef readonly captures(none), ptr noalias nofree noundef captures(none), ptr noalias nofree noundef readnone captures(none), i32 noundef, i32 noundef, double noundef) local_unnamed_addr
+declare i64 @llvm.vector.reduce.add.v2i64(<2 x i64>)
+}
+g = import generic
+func @add_and_sum {
+  ^entry(%0:state, %1:llvm<ptr>, %2:llvm<ptr>, %3:llvm<ptr>, %4:llvm<i32>, %5:llvm<i32>, %6:llvm<double>):
+    %7:llvm<i32> = g.iconst [7]
+    %8:llvm<i32> = g.iconst [0]
+    %9:llvm<i64> = g.iconst [0]
+    %10:llvm<i32> = g.iconst [2]
+    %11:llvm<i32> = g.iconst [8]
+    %12:llvm<i64> = g.iconst [32]
+    %13:llvm<i64> = g.iconst [3]
+    %14:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %15:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %16:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %17:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %18:llvm<i64> = g.iconst [-32]
+    %19:llvm<i64> = g.iconst [-16]
+    %20:llvm<i64> = g.iconst [16]
+    %21:llvm<<2 x double>> = g.poison
+    %22:llvm<<2 x double>> = g.poison
+    %23:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %24:llvm<i64> = g.iconst [-8]
+    %25:llvm<i64> = g.iconst [64]
+    %26:llvm<i64> = g.iconst [4294967288]
+    %27:state = g.arbitrary_state
+    %28:llvm<i64> = g.iconst [6]
+    %29:llvm<i64> = g.iconst [1]
+    %30:llvm<i64> = g.iconst [-2]
+    %31:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 poison, i64 0>"]
+    %32:llvm<<2 x double>> = g.poison
+    %33:llvm<<2 x double>> = g.poison
+    %34:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %35:llvm<i64> = g.iconst [2]
+    %36:llvm<i64> = g.iconst [4294967294]
+    %37:llvm<i64> = g.iconst [-1]
+    %38:llvm<i64> = g.iconst [8]
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %4, %7, %8
+    > ^bb1 %0
+    > ^bb13 %0, %9
+    > ^bb13 %0, %9
+  ^bb1(%39:state):
+    %40:llvm<i1> = g.icmp [pred=$g.ult] %4, %10
+    %41:llvm<i64> = g.zext %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %40
+    > ^bb10 %39, %9, %9
+    > ^bb2 %39
+  ^bb2(%42:state):
+    %43:llvm<i1> = g.icmp [pred=$g.ult] %4, %11
+    g.br [probabilities=(0x40000000, 0x40000000)] %43
+    > ^bb7 %42, %9, %9
+    > ^bb3 %42
+  ^bb3(%44:state):
+    %scevgep8:llvm<ptr> = g.ptr_add %1, %12
+    %scevgep:llvm<ptr> = g.ptr_add %2, %12
+    %lsr.cast:llvm<i64> = g.zext %4
+    %lsr.udiv:llvm<i64> = g.lshr %lsr.cast, %13
+    %lsr.cast1:llvm<i29> = g.trunc %lsr.udiv
+    %lsr.cast2:llvm<i64> = g.zext %lsr.cast1
+    %lsr.shl:llvm<i64> = g.shl %lsr.cast2, %13
+    %45:llvm<<2 x double>> = g.insert_element %21, %6, %9
+    %46:llvm<<2 x double>> = g.shuffle_vector %45, %22, %23
+    %47:llvm<i64> = g.and %41, %26
+    %48:llvm<i64> = g.and %41, %28
+    g.br
+    > ^bb4 %44, %scevgep8, %scevgep, %lsr.shl, %14, %15, %16, %17
+  ^bb4(%49:state, %lsr.iv2:llvm<ptr>, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>, %50:llvm<<2 x i64>>, %51:llvm<<2 x i64>>, %52:llvm<<2 x i64>>, %53:llvm<<2 x i64>>):
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv1, %18
+    %54:llvm<<2 x double>>, %55:state = g.load [align=8] %scevgep3, %49
+    %scevgep5:llvm<ptr> = g.ptr_add %lsr.iv1, %19
+    %56:llvm<<2 x double>>, %57:state = g.load [align=8, min_object_offset=16] %scevgep5, %49
+    %58:llvm<<2 x double>>, %59:state = g.load [align=8, min_object_offset=32] %lsr.iv1, %49
+    %scevgep7:llvm<ptr> = g.ptr_add %lsr.iv1, %20
+    %60:llvm<<2 x double>>, %61:state = g.load [align=8, min_object_offset=48] %scevgep7, %49
+    %62:state = g.state_join %55:state, %57:state, %59:state, %61:state
+    %63:llvm<<2 x double>> = g.fadd %46, %54
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv1, %18
+    %64:state = g.store [align=8] %63, %scevgep2, %62
+    %65:llvm<<2 x double>> = g.fadd %46, %56
+    %scevgep4:llvm<ptr> = g.ptr_add %lsr.iv1, %19
+    %66:state = g.store [align=8, min_object_offset=16] %65, %scevgep4, %64
+    %67:llvm<<2 x double>> = g.fadd %46, %58
+    %68:state = g.store [align=8, min_object_offset=32] %67, %lsr.iv1, %66
+    %69:llvm<<2 x double>> = g.fadd %46, %60
+    %scevgep6:llvm<ptr> = g.ptr_add %lsr.iv1, %20
+    %70:state = g.store [align=8, min_object_offset=48] %69, %scevgep6, %68
+    %scevgep11:llvm<ptr> = g.ptr_add %lsr.iv2, %18
+    %71:llvm<<2 x double>>, %72:state = g.load [align=8] %scevgep11, %70
+    %scevgep12:llvm<ptr> = g.ptr_add %lsr.iv2, %19
+    %73:llvm<<2 x double>>, %74:state = g.load [align=8, min_object_offset=16] %scevgep12, %70
+    %75:llvm<<2 x double>>, %76:state = g.load [align=8, min_object_offset=32] %lsr.iv2, %70
+    %scevgep10:llvm<ptr> = g.ptr_add %lsr.iv2, %20
+    %77:llvm<<2 x double>>, %78:state = g.load [align=8, min_object_offset=48] %scevgep10, %70
+    %79:state = g.state_join %72:state, %74:state, %76:state, %78:state
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %24
+    %80:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %9
+    %scevgep9:llvm<ptr> = g.ptr_add %lsr.iv2, %25
+    %scevgep1:llvm<ptr> = g.ptr_add %lsr.iv1, %25
+    %81:llvm<<2 x i64>> = g.fptosi %71
+    %82:llvm<<2 x i64>> = g.add %50, %81
+    %83:llvm<<2 x i64>> = g.fptosi %73
+    %84:llvm<<2 x i64>> = g.add %51, %83
+    %85:llvm<<2 x i64>> = g.fptosi %75
+    %86:llvm<<2 x i64>> = g.add %52, %85
+    %87:llvm<<2 x i64>> = g.fptosi %77
+    %88:llvm<<2 x i64>> = g.add %53, %87
+    g.br [probabilities=(0x04000000, 0x7c000000)] %80
+    > ^bb5 %79
+    > ^bb4 %79, %scevgep9, %scevgep1, %lsr.iv.next, %82, %84, %86, %88
+  ^bb5(%89:state):
+    %90:llvm<i1> = g.icmp [pred=$g.eq] %47, %41
+    %91:llvm<<2 x i64>> = g.add %84, %82
+    %92:llvm<<2 x i64>> = g.add %86, %91
+    %93:llvm<<2 x i64>> = g.add %88, %92
+    %94:llvm<i64>, %95:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v2i64", function_type=llvm<"i64 (<2 x i64>)">, tail_kind=$g.tail_call.tail] %93, %27
+    g.br [probabilities=(0x40000000, 0x40000000)] %90
+    > ^bb13 %89, %94
+    > ^bb6 %89
+  ^bb6(%96:state):
+    %97:llvm<i1> = g.icmp [pred=$g.eq] %48, %9
+    g.br [probabilities=(0x30000000, 0x50000000)] %97
+    > ^bb10 %96, %47, %94
+    > ^bb7 %96, %47, %94
+  ^bb7(%98:state, %99:llvm<i64>, %100:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %99, %13
+    %scevgep15:llvm<ptr> = g.ptr_add %2, %lsr.shl1
+    %scevgep13:llvm<ptr> = g.ptr_add %1, %lsr.shl1
+    %lsr.cast3:llvm<i64> = g.zext %4
+    %lsr.udiv1:llvm<i64> = g.lshr %lsr.cast3, %29
+    %lsr.cast4:llvm<i31> = g.trunc %lsr.udiv1
+    %lsr.cast5:llvm<i64> = g.zext %lsr.cast4
+    %lsr.mul:llvm<i64> = g.mul %lsr.cast5, %30
+    %lsr.add:llvm<i64> = g.add %lsr.mul, %99
+    %101:llvm<<2 x i64>> = g.insert_element %31, %100, %9
+    %102:llvm<<2 x double>> = g.insert_element %32, %6, %9
+    %103:llvm<<2 x double>> = g.shuffle_vector %102, %33, %34
+    %104:llvm<i64> = g.and %41, %36
+    g.br
+    > ^bb8 %98, %scevgep15, %scevgep13, %lsr.add, %101
+  ^bb8(%105:state, %lsr.iv5:llvm<ptr>, %lsr.iv4:llvm<ptr>, %lsr.iv3:llvm<i64>, %106:llvm<<2 x i64>>):
+    %107:llvm<<2 x double>>, %108:state = g.load [align=8] %lsr.iv5, %105
+    %109:llvm<<2 x double>> = g.fadd %103, %107
+    %110:state = g.store [align=8] %109, %lsr.iv5, %108
+    %111:llvm<<2 x double>>, %112:state = g.load [align=8] %lsr.iv4, %110
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv3, %35
+    %113:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next1, %9
+    %scevgep16:llvm<ptr> = g.ptr_add %lsr.iv5, %20
+    %scevgep14:llvm<ptr> = g.ptr_add %lsr.iv4, %20
+    %114:llvm<<2 x i64>> = g.fptosi %111
+    %115:llvm<<2 x i64>> = g.add %106, %114
+    g.br [probabilities=(0x04000000, 0x7c000000)] %113
+    > ^bb9 %112
+    > ^bb8 %112, %scevgep16, %scevgep14, %lsr.iv.next1, %115
+  ^bb9(%116:state):
+    %117:llvm<i1> = g.icmp [pred=$g.eq] %104, %41
+    %118:llvm<i64>, %119:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v2i64", function_type=llvm<"i64 (<2 x i64>)">, tail_kind=$g.tail_call.tail] %115, %27
+    g.br [probabilities=(0x40000000, 0x40000000)] %117
+    > ^bb13 %116, %118
+    > ^bb10 %116, %104, %118
+  ^bb10(%120:state, %121:llvm<i64>, %122:llvm<i64>):
+    %lsr.shl2:llvm<i64> = g.shl %121, %13
+    %scevgep19:llvm<ptr> = g.ptr_add %2, %lsr.shl2
+    %scevgep17:llvm<ptr> = g.ptr_add %1, %lsr.shl2
+    %lsr.cast6:llvm<i64> = g.zext %4
+    %lsr.sub:llvm<i64> = g.sub %lsr.cast6, %121
+    g.br
+    > ^bb11 %120, %scevgep19, %scevgep17, %lsr.sub, %122
+  ^bb11(%123:state, %lsr.iv8:llvm<ptr>, %lsr.iv7:llvm<ptr>, %lsr.iv6:llvm<i64>, %124:llvm<i64>):
+    %125:llvm<double>, %126:state = g.load [align=8] %lsr.iv8, %123
+    %127:llvm<double> = g.fadd %6, %125
+    %128:state = g.store [align=8] %127, %lsr.iv8, %126
+    %129:llvm<double>, %130:state = g.load [align=8] %lsr.iv7, %128
+    %lsr.iv.next2:llvm<i64> = g.add %lsr.iv6, %37
+    %131:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next2, %9
+    %scevgep20:llvm<ptr> = g.ptr_add %lsr.iv8, %38
+    %scevgep18:llvm<ptr> = g.ptr_add %lsr.iv7, %38
+    %132:llvm<i64> = g.fptosi %129
+    %133:llvm<i64> = g.add [flags=("nsw")] %124, %132
+    g.br [probabilities=(0x04000000, 0x7c000000)] %131
+    > ^.loopexit %130
+    > ^bb11 %130, %scevgep20, %scevgep18, %lsr.iv.next2, %133
+  ^.loopexit(%134:state):
+    g.br
+    > ^bb13 %134, %133
+  ^bb13(%135:state, %136:llvm<i64>):
+    g.return
+    > ^exit %135, %136
+  ^exit(%137:state, %138:llvm<i64>):
+}
+// ```output
+// add_and_sum:
+// 	.cfi_startproc
+// 	cbz	w3, .LBB0_8
+// 	cmp	w3, #7
+// 	b.eq	.LBB0_8
+// 	mov	w2, w3
+// 	cmp	w3, #2
+// 	b.lo	.LBB0_10
+// 	movi	v1.16b, #0
+// 	dup	v2.2d, v0.d[0]
+// 	cmp	w3, #8
+// 	b.lo	.LBB0_13
+// 	add	x3, x0, #32
+// 	add	x4, x1, #32
+// 	and	x5, x2, #0xfffffff8
+// 	movi	v3.16b, #0
+// 	movi	v4.16b, #0
+// 	movi	v5.16b, #0
+// 	movi	v6.16b, #0
+// .LBB0_5:
+// 	ldp	q7, q16, [x4, #-32]
+// 	ldp	q17, q18, [x4]
+// 	sub	x5, x5, #8
+// 	fadd	v7.2d, v2.2d, v7.2d
+// 	fadd	v16.2d, v2.2d, v16.2d
+// 	fadd	v17.2d, v2.2d, v17.2d
+// 	fadd	v18.2d, v2.2d, v18.2d
+// 	stp	q7, q16, [x4, #-32]
+// 	stp	q17, q18, [x4], #64
+// 	ldp	q7, q16, [x3, #-32]
+// 	fcvtzs	v7.2d, v7.2d
+// 	fcvtzs	v16.2d, v16.2d
+// 	add	v3.2d, v3.2d, v7.2d
+// 	add	v4.2d, v4.2d, v16.2d
+// 	ldp	q7, q16, [x3], #64
+// 	fcvtzs	v7.2d, v7.2d
+// 	fcvtzs	v16.2d, v16.2d
+// 	add	v5.2d, v5.2d, v7.2d
+// 	add	v6.2d, v6.2d, v16.2d
+// 	cbnz	x5, .LBB0_5
+// 	add	v4.2d, v4.2d, v3.2d
+// 	add	v5.2d, v5.2d, v4.2d
+// 	add	v6.2d, v6.2d, v5.2d
+// 	addp	d3, v6.2d
+// 	umov	x3, v3.d[0]
+// 	and	x4, x2, #0xfffffff8
+// 	cmp	x4, x2
+// 	b.eq	.LBB0_9
+// 	mov	x7, x4
+// 	and	x5, x2, #0x6
+// 	cbnz	x5, .LBB0_14
+// 	b	.LBB0_11
+// .LBB0_8:
+// 	mov	x3, xzr
+// .LBB0_9:
+// 	mov	x0, x3
+// 	ret
+// .LBB0_10:
+// 	mov	x3, xzr
+// 	mov	x7, xzr
+// .LBB0_11:
+// 	add	x1, x1, x7, lsl #3
+// 	add	x0, x0, x7, lsl #3
+// 	sub	x2, x2, x7
+// .LBB0_12:
+// 	ldr	d1, [x1]
+// 	sub	x2, x2, #1
+// 	fadd	d1, d0, d1
+// 	str	d1, [x1], #8
+// 	ldr	d1, [x0], #8
+// 	fcvtzs	x4, d1
+// 	add	x3, x3, x4
+// 	cbnz	x2, .LBB0_12
+// 	b	.LBB0_9
+// .LBB0_13:
+// 	mov	x3, xzr
+// 	mov	x4, xzr
+// .LBB0_14:
+// 	add	x5, x1, x4, lsl #3
+// 	add	x6, x0, x4, lsl #3
+// 	and	x7, x2, #0xfffffffe
+// 	sub	x4, x4, x7
+// 	ins	v1.d[0], x3
+// .LBB0_15:
+// 	ldr	q3, [x5]
+// 	add	x4, x4, #2
+// 	fadd	v3.2d, v2.2d, v3.2d
+// 	str	q3, [x5], #16
+// 	ldr	q3, [x6], #16
+// 	fcvtzs	v3.2d, v3.2d
+// 	add	v1.2d, v1.2d, v3.2d
+// 	cbnz	x4, .LBB0_15
+// 	addp	d1, v1.2d
+// 	umov	x3, v1.d[0]
+// 	cmp	x7, x2
+// 	b.eq	.LBB0_9
+// 	b	.LBB0_11
+// 	.cfi_endproc
+// ```

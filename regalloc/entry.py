@@ -2259,6 +2259,34 @@ def _defined_registers(
     return found
 
 
+def _light_constant_arrivals(
+    ctx: RegAllocContext,
+    block: Block,
+    argument: Value,
+    incoming: dict[Register, float],
+) -> dict[Register, float]:
+    """`incoming` with the registers that only recreatable values arrive in
+    weighed next to nothing: their edges recreate them in whichever register
+    the join chooses, at the price of the copy they would otherwise need,
+    so the edges that bring a computed value decide. They stay candidates
+    for a join no other register arrives at."""
+    computed: set[Register] = set()
+    for edge in block.ins:
+        boundary = ctx.exit_states.get(edge.source)
+        if boundary is None:
+            continue
+        value = edge.operands[argument.number].value
+        register = boundary.register.get(value)
+        if register is not None and not _is_rematerializable(
+            boundary.representative(value)
+        ):
+            computed.add(register)
+    return {
+        register: weight if register in computed else weight * 1e-6
+        for register, weight in incoming.items()
+    }
+
+
 def _argument_register(
     ctx: RegAllocContext,
     block: Block,
@@ -2305,6 +2333,8 @@ def _argument_register(
         )
     # Ordinary boundaries reconcile existing residency; they do not reload a
     # value merely because a future use would prefer it in a register.
+    if ctx.light_join_constants or "join-constants-light" in ctx.experiments:
+        incoming = _light_constant_arrivals(ctx, block, argument, incoming)
     awaited_units = _awaited_units(ctx, block, unassigned)
     if not incoming:
         if _rematerialized_on_every_edge(ctx, block, argument):

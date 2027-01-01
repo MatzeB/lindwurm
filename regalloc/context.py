@@ -138,6 +138,11 @@ from .loop_invariants import CarriedValue
 #   wherever one is free, also where the edges that bring it only in its
 #   slot would each reload it, rather than staying in memory where that
 #   costs less (_memory_cheaper()).
+# - join-constants-light: an ordinary join weighs the registers that only
+#   recreatable values arrive in next to nothing, so that the edges that
+#   bring a computed value decide where the argument lives
+#   (_light_constant_arrivals()), also where the target does not opt in
+#   (`light_join_constants`).
 # - keep-addresses: the address of a symbol, which a target's
 #   `long_recreation` hook names, keeps a register that calls leave rather
 #   than being recreated after each call.
@@ -163,6 +168,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "entry-takes-clobbered",
         "join-takes-arrivals",
         "join-skips-memory",
+        "join-constants-light",
     }
 )
 
@@ -483,6 +489,10 @@ class RegAllocContext:
     # this means fewer copies statically but more executed in zstd's sequence
     # decoder, so only AArch64 opts in.
     spare_join_arrivals: bool = False
+    # An ordinary join weighs the registers that only recreatable values
+    # arrive in next to nothing (_light_constant_arrivals()). AArch64 opts
+    # in; x86 is unmeasured, the join-constants-light experiment turns it on.
+    light_join_constants: bool = False
     # Price infrequent reads by their combined weight instead of keeping
     # every recipe at the loop header when the bank is over capacity.
     release_sparse_recipes: bool = False

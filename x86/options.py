@@ -26,6 +26,7 @@ REGALLOC_EXPERIMENTS = (
     "entry-admits-unread",
     "entry-takes-clobbered",
     "entry-unread-to-memory",
+    "join-constants-light",
     "join-drops-slot",
     "join-hint-any-edge",
     "join-skips-memory",
