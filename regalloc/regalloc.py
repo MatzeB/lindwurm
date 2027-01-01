@@ -31,6 +31,7 @@ boundary parameters, `remove_filled_stores()`, then
 
 from __future__ import annotations
 
+from collections import Counter
 from copy import copy
 
 from analysis.register_pressure import (
@@ -70,6 +71,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import (
+    Register,
     RegisterClass,
     assigned_register,
 )
@@ -316,7 +318,9 @@ def _seed_state(
     return state
 
 
-def _hammock_joins(entry: Block, dominators: DominatorTree[Block]) -> set[Block]:
+def _hammock_joins(
+    entry: Block, dominators: DominatorTree[Block], side_exits: bool = False
+) -> set[Block]:
     """Small if regions whose only exit is their join.
 
     Include nested conditionals, split edges and whole loops inside an arm,
@@ -328,6 +332,10 @@ def _hammock_joins(entry: Block, dominators: DominatorTree[Block]) -> set[Block]
     successors rejects the join, as does a join that is a loop header
     itself; its back edges are not allocated when its arguments are. The
     walk is bounded to 32 blocks.
+
+    With `side_exits`, a path may leave the region, by an edge out of what
+    the head dominates or at a block without successors: the join is then
+    reached by the paths that stay, and their arms still share its home.
     """
     order = _cfg_rpo(entry)
     positions = {block: index for index, block in enumerate(order)}
@@ -348,7 +356,7 @@ def _hammock_joins(entry: Block, dominators: DominatorTree[Block]) -> set[Block]
             if block is join or block in seen:
                 continue
             seen.add(block)
-            if len(seen) > 32 or not block.outs:
+            if len(seen) > 32 or (not block.outs and not side_exits):
                 valid = False
                 break
             for edge in block.outs:
@@ -358,9 +366,12 @@ def _hammock_joins(entry: Block, dominators: DominatorTree[Block]) -> set[Block]
                         continue
                     valid = False
                     break
+                leaves = dest is not head and not dominators.dominates(head, dest)
+                if leaves and side_exits:
+                    continue
                 if (
                     dest is head
-                    or not dominators.dominates(head, dest)
+                    or leaves
                     or (
                         positions[dest] <= positions[block]
                         and not dominators.dominates(dest, block)
@@ -375,13 +386,17 @@ def _hammock_joins(entry: Block, dominators: DominatorTree[Block]) -> set[Block]
 
 
 def _record_join_preferences(
-    ctx: RegAllocContext, block: Block, joins: set[Block]
+    ctx: RegAllocContext, block: Block, joins: set[Block], side_exits: bool
 ) -> None:
     """The first allocated incoming edge establishes a shared soft home.
 
     Later definitions consult this home before selecting their result registers,
     including non-tied instructions whose inputs die at the definition. Entry
     allocation remains authoritative if pressure prevents coalescing an edge.
+
+    With `side_exits` (_hammock_joins()) a home is left out where it would
+    make another arm move a value aside: a register whose value also lives
+    through the join, and one that one value passed to two arguments holds.
     """
     boundary = ctx.exit_states[block]
     for outgoing in block.outs:
@@ -401,6 +416,8 @@ def _record_join_preferences(
             edge = bypass.outs[0]
         if edge.dest not in joins:
             continue
+        homes: dict[Value, Register] = {}
+        live_in = ctx.liveness[edge.dest].live_in
         for operand, argument in zip(edge.operands, edge.dest.arguments, strict=True):
             value = operand.value
             if edge is not outgoing and value.owner is bypass:
@@ -411,9 +428,20 @@ def _record_join_preferences(
             argument_type = argument.type
             if isinstance(argument_type, FixedRegisterResult):
                 register = argument_type.register
+            elif side_exits and _origin(ctx, value) in live_in:
+                # The value also lives through the join: its register stays
+                # taken on the other arms as well.
+                register = None
             else:
                 register = boundary.register.get(_origin(ctx, value))
             if register is not None:
+                homes[argument] = register
+        # One value passed to two arguments is in one register at the exit.
+        # That is a home for neither: the other arms would define both
+        # arguments' values into it.
+        counts = Counter(homes.values())
+        for argument, register in homes.items():
+            if counts[register] == 1 or not side_exits:
                 ctx.join_preferences.setdefault(argument, register)
 
 
@@ -611,7 +639,8 @@ def allocate_registers(
 
     entry = function.entry()
     edges: list[BlockEdge] = []
-    joins = _hammock_joins(entry, am.get_analysis(analyses.dominators))
+    side_exits = ctx.side_exit_homes or "homes-side-exits" in ctx.experiments
+    joins = _hammock_joins(entry, am.get_analysis(analyses.dominators), side_exits)
     for block in _cfg_rpo(entry):
         next_uses = ctx.flow.cursor(block)
 
@@ -635,7 +664,7 @@ def allocate_registers(
 
         exit_state = _snapshot(state)
         ctx.exit_states[block] = exit_state
-        _record_join_preferences(ctx, block, joins)
+        _record_join_preferences(ctx, block, joins, side_exits)
         if DEBUG:
             print(f"Exit state {get_value_name(block)}: {exit_state.describe()}")
         for edge in block.outs:

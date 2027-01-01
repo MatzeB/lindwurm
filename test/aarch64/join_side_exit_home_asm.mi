@@ -1,0 +1,102 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc
+// A join whose if region has a path that leaves it: the null test in ^calc
+// returns at once. With side exits (side_exit_homes) the join still gets
+// a shared home, so the arm through ^found defines its address into the
+// register the other arm leaves its own in, and neither arm copies.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @has_entry(ptr, ptr)
+}
+g = import generic
+func @has_entry {
+  ^entry(%0:state, %object:llvm<ptr>, %table:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [168]
+    %flags.addr:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %object, %1
+    %flags:llvm<i64>, %2:state = g.load [align=8] %flags.addr, %0
+    %3:llvm<i64> = g.iconst [2]
+    %bit:llvm<i64> = g.and %flags, %3
+    %4:llvm<i64> = g.iconst [0]
+    %clear:llvm<i1> = g.icmp [pred=$g.eq] %bit, %4
+    %5:llvm<i64> = g.iconst [360]
+    %6:llvm<i64> = g.iconst [180256]
+    %7:llvm<i64> = g.iconst [-1]
+    %8:llvm<i64> = g.iconst [10]
+    %9:llvm<i64> = g.iconst [189872]
+    %10:llvm<ptr> = g.constant [constant="ptr null"]
+    %11:llvm<i32> = g.iconst [0]
+    %12:llvm<i64> = g.iconst [32]
+    %13:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %clear
+    > ^own %2
+    > ^calc %2
+  ^calc(%14:state):
+    %count.addr:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %object, %5
+    %count.ptr:llvm<ptr>, %15:state = g.load [align=8] %count.addr, %14
+    %first:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %table, %6
+    %count:llvm<i64> = g.ptrtoint %count.ptr
+    %index:llvm<i64> = g.add %count, %7
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<[48 x i8]>] %first, %index
+    %owner:llvm<ptr>, %16:state = g.load [align=8] %slot, %14
+    %17:state = g.state_join %15:state, %16:state
+    %mine:llvm<i1> = g.icmp [pred=$g.eq] %owner, %object
+    %far:llvm<i1> = g.icmp [pred=$g.ugt] %index, %8
+    %either:llvm<i1> = g.or %mine, %far
+    %second:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %table, %9
+    %other:llvm<ptr> = g.gep [source_element_type=llvm<[48 x i8]>] %second, %index
+    %entry.ptr:llvm<ptr> = g.select %either, %slot, %other
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %entry.ptr, %10
+    g.br [probabilities=(0x30000000, 0x50000000)] %none
+    > ^done %17, %11
+    > ^found %17
+  ^found(%18:state):
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %entry.ptr, %12
+    g.br
+    > ^join %18, %field
+  ^own(%19:state):
+    %own.field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %object, %5
+    g.br
+    > ^join %19, %own.field
+  ^join(%20:state, %address:llvm<ptr>):
+    %value:llvm<ptr>, %21:state = g.load [align=8] %address, %20
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %value, %13
+    %result:llvm<i32> = g.zext %set
+    g.br
+    > ^done %21, %result
+  ^done(%22:state, %r:llvm<i32>):
+    g.return
+    > ^exit %22, %r
+  ^exit(%23:state, %24:llvm<i32>):
+}
+// ```output
+// has_entry:
+// 	.cfi_startproc
+// 	add	x5, x0, #360
+// 	ldrb	w2, [x0, #168]
+// 	tbz	w2, #1, .LBB0_3
+// 	ldr	x2, [x0, #360]
+// 	movz	w3, #48
+// 	add	x4, x1, #44, lsl #12
+// 	add	x4, x4, #32
+// 	madd	x4, x2, x3, x4
+// 	sub	x5, x4, #48
+// 	add	x1, x1, #46, lsl #12
+// 	add	x1, x1, #1456
+// 	madd	x3, x2, x3, x1
+// 	sub	x3, x3, #48
+// 	sub	x2, x2, #1
+// 	ldur	x4, [x4, #-48]
+// 	cmp	x4, x0
+// 	ccmp	x2, #10, #2, ne
+// 	mov	w0, wzr
+// 	csel	x5, x5, x3, hi
+// 	cbz	x5, .LBB0_4
+// 	add	x5, x5, #32
+// .LBB0_3:
+// 	ldr	x5, [x5]
+// 	cmp	x5, #0
+// 	cset	w0, ne
+// .LBB0_4:
+// 	ret
+// 	.cfi_endproc
+// ```

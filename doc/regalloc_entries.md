@@ -170,8 +170,17 @@ inside it. SQLite's `patternCompare` reads a character, and a multibyte
 one's continuation bytes in a loop of their own; without that loop's arm
 the join of the character had no home, the load took the first free
 register, and both ASCII arms copied into the one the join chose. Nested
-ifs and split edges qualify; joins that are loop headers and regions with
-side exits retain the existing policy. The home is a preference, not a
+ifs and split edges qualify; joins that are loop headers retain the
+existing policy, and so do regions with side exits unless the target opts
+in (`side_exit_homes`, AArch64). There a path may leave the region, by an
+edge out of what the head dominates or at a block without successors, such
+as an error return: the paths that stay still reach the join, and their
+arms share its home. Many copies at joins chosen after all their
+predecessors sat in such regions. Two homes are then left out because
+they would make another arm move a value aside and back: the register of
+a value that also lives through the join, which stays taken on every arm,
+and the register of one value passed to two arguments, which only one of
+them can have on the other arms. The home is a preference, not a
 reservation: final entry allocation reconciles actual residency and
 pressure can still require edge transfers. Removing those transfers can
 expose empty split blocks to layout's forwarding pass, which then keeps

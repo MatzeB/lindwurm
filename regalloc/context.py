@@ -143,6 +143,9 @@ from .loop_invariants import CarriedValue
 #   bring a computed value decide where the argument lives
 #   (_light_constant_arrivals()), also where the target does not opt in
 #   (`light_join_constants`).
+# - homes-side-exits: an if region may have paths that leave it and still
+#   give its join a shared home (_hammock_joins()), also where the target
+#   does not opt in (`side_exit_homes`).
 # - keep-addresses: the address of a symbol, which a target's
 #   `long_recreation` hook names, keeps a register that calls leave rather
 #   than being recreated after each call.
@@ -169,6 +172,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "join-takes-arrivals",
         "join-skips-memory",
         "join-constants-light",
+        "homes-side-exits",
     }
 )
 
@@ -493,6 +497,10 @@ class RegAllocContext:
     # arrive in next to nothing (_light_constant_arrivals()). AArch64 opts
     # in; x86 is unmeasured, the join-constants-light experiment turns it on.
     light_join_constants: bool = False
+    # Give a join a shared home also where paths leave its if region
+    # (_hammock_joins()). AArch64 opts in; x86 is unmeasured, the
+    # homes-side-exits experiment turns it on.
+    side_exit_homes: bool = False
     # Price infrequent reads by their combined weight instead of keeping
     # every recipe at the loop header when the bank is over capacity.
     release_sparse_recipes: bool = False
