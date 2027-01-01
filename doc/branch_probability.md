@@ -262,7 +262,7 @@ mislead on such loops; that needs measuring first.
 
 `cg_test.py --print-analysis=cfg.frequency` prints each block's frequency,
 its in-edge frequencies and its out-edge probabilities as fractions, marked
-`recorded` or `estimated` (doc/regalloc.md, "Printing the CFG analyses");
+`recorded` or `estimated` (doc/regalloc_flow.md, "Printing the CFG analyses");
 `test/mir/analysis_frequency.mi` shows the estimate on loops, dead ends,
 irreducible and closed cycles.
 

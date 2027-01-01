@@ -24992,7 +24992,7 @@ the caller's values that only wait for the return; llc saves one such
 register and keeps the value there. The default-off experiment
 `call-exchange` (`8f861d62` on main `4afed84e`, branch
 `claude_3_call_spills`, measured before the rebase onto that, on main
-`3cbdf9cf`; doc/regalloc.md, "Exchanging a caller's value at
+`3cbdf9cf`; doc/regalloc_operations.md, "Exchanging a caller's value at
 a call") turns such an entry value out at a call where the value's later
 reloads cost at least the copy and the entry value's save and restore.
 Three versions, from pinned worktrees (`~/bench_state_claude3_leads/wt/cs_*`):
@@ -41192,7 +41192,7 @@ comparison of floats or doubles whose outcome the carry of `ucomis` alone
 says (`oge`, `ole`, `ult`, `ugt`) feeds `adc`/`sbb` like an unsigned
 integer comparison (doc/x86_isel.md, "Carry arithmetic"), and a tied result
 no longer copies itself into a register a rarer use wants
-(doc/regalloc.md, "Tied operands and commutation").
+(doc/regalloc_operations.md, "Tied operands and commutation").
 
 `scripts/bench.py --code-size all --callgrind -e '' -r 1` over the 120
 programs and variants of `scripts/benchmarks.toml`, against a clean
@@ -41643,8 +41643,7 @@ Implementation: the commit adding this entry, on `3b7b67c`, which kept
 constants through loops by pressure alone (entry below). The values a loop
 header keeps anyway now take their share of the room first, and a constant
 qualifies only where an enclosing loop reads it in place and nothing may
-clobber its register before that read (doc/regalloc.md, "Values a loop
-does not read").
+clobber its register before that read (doc/regalloc_entries.md, "Keeping unused loop values in memory").
 
 `scripts/bench.py --code-size all --callgrind -e '' -r 1` over the 120
 programs and variants of `scripts/benchmarks.toml`, all matching their
@@ -41673,8 +41672,7 @@ the lists kind, and goes with it.
 
 Implementation: the commit adding this entry, on `a397968`. A loop header
 keeps a constant the loop does not read in its register where the loop's
-pressure leaves room for it (doc/regalloc.md, "Values a loop does not
-read"), instead of dropping it.
+pressure leaves room for it (doc/regalloc_entries.md, "Keeping unused loop values in memory"), instead of dropping it.
 
 `CoyoteBench/huffbench`, `scripts/bench.py --callgrind -e '' -r 1`, input
 IR as in the entry below, output matching the reference:

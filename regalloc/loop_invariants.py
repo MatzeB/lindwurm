@@ -8,7 +8,7 @@ reads take the argument instead. The allocator places the argument like any
 loop phi, in whatever register it likes, so the value is restored once on the
 way in rather than at every read, and not only into the register it was
 defined in. The loop's register pressure (analysis/register_pressure.py)
-bounds how many values a loop takes. See doc/regalloc.md.
+bounds how many values a loop takes. See doc/regalloc_entries.md.
 """
 
 from __future__ import annotations

@@ -133,7 +133,7 @@ an invariant load and hoists it when the loop's pressure allows
 (`ExtractHoistableLoad()`), and in its spiller, which folds the load it
 would rematerialize into the reader (`InlineSpiller::reMaterializeFor()`).
 Here the hoist comes first and register allocation takes it back where the
-pressure says so (doc/regalloc.md, "Reading a constant from memory"): a loop
+pressure says so (doc/regalloc_operations.md, "Reading a constant from memory"): a loop
 constant that the loop's room leaves out is read from memory in the loop,
 and a constant recreated for a single reader becomes its memory operand.
 Selection could fold the single-reader vector constants itself if it knew

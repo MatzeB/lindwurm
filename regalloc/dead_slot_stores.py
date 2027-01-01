@@ -13,7 +13,7 @@ returns-twice calls among them.
 
 Slots whose address something takes, whose lifetime something marks, or
 which are accessed at more than one width or register size are left alone.
-See doc/regalloc.md, "Dead stores into a slot".
+See doc/regalloc_spills.md, "Dead stores into a slot".
 """
 
 from __future__ import annotations

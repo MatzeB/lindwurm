@@ -21,7 +21,7 @@ clobber summaries must cover every legal representative, not just the definition
 Clobbers reachable on any path are preferences, never correctness proofs.
 Only clobbers in the current block before its next use are reported as local
 unavoidable hazards. The allocator's liveness and constraint checks remain
-responsible for correctness. See doc/regalloc.md for the design.
+responsible for correctness. See doc/regalloc_flow.md for the design.
 """
 
 from __future__ import annotations

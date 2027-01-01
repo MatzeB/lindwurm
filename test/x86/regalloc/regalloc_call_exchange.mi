@@ -1,5 +1,5 @@
 // RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc --regalloc-experiment=call-exchange
-// The call-exchange experiment (doc/regalloc.md, "Exchanging a caller's
+// The call-exchange experiment (doc/regalloc_operations.md, "Exchanging a caller's
 // value at a call"): @sums keeps its three pointer arguments in RBX, R14
 // and R15, whose caller's values wait only for the return, across four
 // calls, instead of storing them before the first and reloading them after

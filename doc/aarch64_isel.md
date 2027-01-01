@@ -1080,10 +1080,10 @@ counts against the same slot as its X register. Filter reserved registers
 by the same unit mask as allocation. Use the bank for entry budgets and
 pressure costs. Carry frequently read invariants at loop headers so a
 pointer can stay in a preserved register across a call on one path.
-Disable `rebuild_loop_invariants` (doc/regalloc.md). Cloning a MOVaddr
+Disable `rebuild_loop_invariants` (doc/regalloc_entries.md). Cloning a MOVaddr
 on entry to an inner loop can repeat ADRP and ADD on every outer round.
 Leave these addresses and constants to the allocator instead.
-Enable `release_sparse_recipes` (doc/regalloc.md). A switch with many
+Enable `release_sparse_recipes` (doc/regalloc_costs.md). A switch with many
 arms can have a different MOVZ in each one. Holding all those constants
 through the loop can force the accumulator into memory on every round.
 Recreate sparse constants in the arms that read them instead, as LLVM
@@ -1126,7 +1126,7 @@ the zero register itself keeps taking it: those fold the constant during
 selection and never see the pseudo.
 
 Enable the preference for keeping expensive values across calls
-(doc/regalloc.md). A complete address qualifies. Copying it from a
+(doc/regalloc_costs.md). A complete address qualifies. Copying it from a
 preserved register costs one move, while recreating it costs two
 instructions. In straight-line code an eviction before the next local
 read of a locally defined MOVaddr also costs those two instructions,

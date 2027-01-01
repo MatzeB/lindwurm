@@ -234,7 +234,7 @@ search budget. A constant of one instruction keeps the rule as it was.
 above its uses is not lost once it is there: the allocator drops a
 constant at no cost when it needs the register, recreates it in front of
 the next use, and removes a definition every use of which got its own
-(doc/regalloc.md, "Removing what allocation left unread"). It does not
+(doc/regalloc_spills.md, "Removing what allocation left unread"). It does not
 move a definition down. One that some path still reads directly keeps
 running on every path through its block, and where the paths join again
 the edges that lost the constant recreate it for a successor that may not
@@ -254,7 +254,7 @@ still has an effect: until the allocator first needs its register, the
 one definition holds it, and what is turned out for it, or kept because
 of it, is different. Which values a loop finds in registers at its
 header is what the code in front of the loop left there
-(doc/regalloc.md, "Choosing loop-entry values"), so a definition that
+(doc/regalloc_entries.md, "Choosing loop-entry values"), so a definition that
 never reaches the final code can decide what a hot loop keeps in memory.
 zstd's sequence decoders had the better residents with it and lose them
 with the copies, while other functions gain the same way

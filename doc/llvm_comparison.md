@@ -367,7 +367,7 @@ executed more instructions in llpc: its dispatch join took the operand
 pointers it carries in stack slots without their stack copy, so the back
 edge stored them on every round. The join now keeps that copy where its
 edges mostly bring the pointer in the slot
-([allocation](regalloc.md#shared-phi-spill-slots)), and the interpreter
+([allocation](regalloc_spills.md#shared-phi-spill-slots)), and the interpreter
 executes about as many instructions as llc's.
 
 The timing does not follow. Over four positions the two compilers'
@@ -609,7 +609,7 @@ model does not capture, and llpc's share is a guard that happens to hold. Do not
 case; if the guard is ever relaxed, a cmov whose condition comes from loaded
 data and feeds the next address needs a misprediction estimate, not the
 fixed 75%. Counters, offsets, controls and the per-function table are in the
-[benchmark log](benchmark_log.md#2026-11-20-0117-utc-bzip2-branchless-search-explains-the-cycle-win-049552da).
+[benchmark log](benchmark_log.md#2026-11-20-0117-utc--bzip2-branchless-search-explains-the-cycle-win-049552da).
 
 ## zstd: fewer instructions, no single cause
 
@@ -1628,7 +1628,7 @@ costs as many instructions as llc's pushes and pops on the searching path and
 fewer on the solved one; counting explicit RSP references alone exaggerates
 the difference in memory references, since it excludes llc's pushes/pops.
 The loop entry used to shuffle the registers its preheader computed the
-diagonal pointers in (doc/regalloc.md, "Choosing loop-entry values"); it now
+diagonal pointers in (doc/regalloc_entries.md, "Choosing loop-entry values"); it now
 copies only the values that arrive in registers the recursive call clobbers.
 What remains is layout: the search loop around the recursive call keeps the
 fall-through entry (doc/block_layout.md, "Rotation"), and the alignment of

@@ -1,5 +1,5 @@
 ; Pool constants that register allocation reads from memory rather than
-; recreating in a register (regalloc/regalloc.py, doc/regalloc.md "Reading
+; recreating in a register (regalloc/regalloc.py, doc/regalloc_operations.md "Reading
 ; a constant from memory"): a rematerialization that ends up with one
 ; reader becomes its memory operand (_fold_allocated_constants()), and a
 ; loop constant the loop has no room for is read from memory by the loop

@@ -4,7 +4,8 @@ Search forward to the first read or write of each requested register unit.
 Cache block transfer summaries and completed queries, not SSA live sets.
 Instruction queries retain a backward cursor, reset when blocks change.
 Requires scheduled, correctly allocated MIR. Rebuild after mutation unless it
-preserves the cached boundary and cursor facts for tracked units. See doc/regalloc.md.
+preserves the cached boundary and cursor facts for tracked units.
+See doc/regalloc_flow.md.
 """
 
 from __future__ import annotations

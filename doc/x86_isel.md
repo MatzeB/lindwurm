@@ -651,7 +651,7 @@ function no aligned frame, no `vzeroupper` in front of it, no call site in
 the exception table, and tail duplication may copy it. Unlike a call, it
 may write its clobbers before reading its operands, so the allocator keeps
 its operands and results out of them unless a constraint fixes one there
-(doc/regalloc.md, "Operands and results of inline assembly").
+(doc/regalloc_operations.md, "Operands and results of inline assembly").
 
 Without AVX-512VL, a fixed XMM or YMM register above 15 takes a vector
 or floating-point input through a ZMM copy. The asm names the requested
@@ -732,7 +732,7 @@ Selection and verification use `permits_reload()` for the register class
 and width. A mask input such as `^Yk|m` can use a mask register, but the
 conversion into that register has no spill-slot form for the asm input.
 
-The allocator can then read an existing spill slot (doc/regalloc.md,
+The allocator can then read an existing spill slot (doc/regalloc_operations.md,
 "Reading a spilled operand from its slot"). MIR prints `"m:64:2" slot`
 where operand 2 now supplies frame readiness. Resolving the frame leaves
 an ordinary address. An indirect output, a tie, a fixed register or an
@@ -1281,7 +1281,7 @@ Tail jumps keep the memory form: they push no return address, and only
 calls were seen to suffer. A call target that register allocation left in
 a stack slot follows the same policy: the allocator reads it from the slot,
 `call *slot`, where loads fold, and reloads it into a register on Zen 2 on
-(doc/regalloc.md, "Reading a spilled operand from its slot"); that is the
+(doc/regalloc_operations.md, "Reading a spilled operand from its slot"); that is the
 shape measured, a callee kept in a stack slot across calls. A tail jump
 reloads its target in either case, since the epilogue frees the slot first. LLVM folds the load for every CPU but those
 with `slow-two-mem-ops` (Atom, Silvermont, Knights Landing).
@@ -4025,7 +4025,7 @@ epilogue do the same as those spills and reloads, and move the stack pointer
 besides: `lea_flags` in `test/x86/calls/invoke_lea_flags.ll` went from a `sub`, three
 stores, three loads and an `add` per return to three pushes and three pops.
 
-`regalloc/callee_saves.py` finds the slots (doc/regalloc.md, "Callee-saved
+`regalloc/callee_saves.py` finds the slots (doc/regalloc_spills.md, "Callee-saved
 registers in the prologue"), with x86's registers and instructions from
 `X86_CALLEE_SAVE_HOOKS` (x86/callee_saves.py). When no other access uses the
 slot, frame layout
@@ -4036,7 +4036,7 @@ record already saves RBP and the other saves start at R15. The prologue pushes
 before it subtracts the rest. The rest shrinks by eight bytes per push, and a frame of
 nothing but an odd number of pushes needs no SUB/ADD at all. Before
 choosing, `_pushes()` drops the saves of registers nothing but the
-caller's value occupies (`drop_unwritten()`, doc/regalloc.md, "Callee-saved
+caller's value occupies (`drop_unwritten()`, doc/regalloc_spills.md, "Callee-saved
 registers in the prologue").
 
 The push goes where the frame is set up, so it saves the register on paths
@@ -4204,7 +4204,7 @@ value on the fast path and restores it on the slow path before their join.
 The existing frame-user analysis can consequently move both the callee-save
 push and allocation of local stack objects together.
 
-The [shared frame decision](regalloc.md#frame-placement-after-allocation)
+The [shared frame decision](regalloc_spills.md#frame-placement-after-allocation)
 uses the blocks collected by `save_point()` in
 `x86/frame.py`. They include blocks taking
 `FrameSetup`'s state, which stack accesses and calls do, and those

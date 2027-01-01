@@ -3,8 +3,8 @@
 // tied operand of each `imul` with a word of memory, which overwrites it.
 // The copy of the prime from a register is three bytes where rebuilding it
 // is a ten-byte `movabs`, so the loop keeps it in a register of its own
-// for those reads too, with RBX saved for the copies (doc/regalloc.md,
-// "Choosing locations"). best_row's inner loop has no register to spare
+// for those reads too, with RBX saved for the copies (doc/regalloc_costs.md,
+// "The cost of keeping a loop invariant"). best_row's inner loop has no register to spare
 // for the prime, and rebuilds it for each `imul` instead of spilling %n.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"

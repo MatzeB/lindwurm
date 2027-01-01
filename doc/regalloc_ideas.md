@@ -60,7 +60,7 @@ Two consequences follow, and both show in the benchmarks:
 
 At a loop header, `_entry_state()` first lets every live-through value that
 arrives in a register keep it, whatever the loop's pressure budget says
-(doc/regalloc.md, "Choosing loop-entry values": siod's `leval` paid a
+(doc/regalloc_entries.md, "Choosing loop-entry values": siod's `leval` paid a
 store and a reload per call for a peak on a rare path). Values the loop
 computes itself then have to evict on every round. `carry_loop_invariants()`
 chooses the invariants a loop reads most often for header arguments, within
@@ -287,7 +287,7 @@ stack copy, `_emit_deferred_spills()` stores it at its definition, the header,
 or at the eviction point: once per round, inside the loop
 (`regalloc_loop_dormant_exchange.mi` under `evict-density`). For a carried
 invariant the back edge passes the argument to itself and the argument
-shares its slot with the value entering the loop (doc/regalloc.md, "Carrying
+shares its slot with the value entering the loop (doc/regalloc_entries.md, "Carrying
 invariants through loops"), so one store on the entry edge would fill the slot
 for every round.
 
@@ -621,7 +621,7 @@ Local pointer-spill reductions alone cannot justify a default change.
 ### The `call-exchange` experiment
 
 The first proposal was measured as the experiment `call-exchange`
-(doc/regalloc.md, "Exchanging a caller's value at a call"). Unlike
+(doc/regalloc_operations.md, "Exchanging a caller's value at a call"). Unlike
 `call-preserve-exchange` it only turns out a caller's entry value, never a
 useful resident, and it prices the save where shrink-wrapping puts it. It
 is not planned per region: each call decides alone, with the reloads after
@@ -772,7 +772,7 @@ joins of the next section, still lists four kinds of regression:
   slot is filled through the entering value of a carried argument, would
   not. The fix belongs to reconciliation, not to the exchange: such an
   edge now is a place the slot is needed by, and deferred placement puts
-  the store (doc/regalloc.md, "Shared phi spill slots").
+  the store (doc/regalloc_spills.md, "Shared phi spill slots").
 - **The register is wanted later by a hotter value.** Lambda's `reduce`,
   gobmk's `matchpat_goal_anchor`, gcc's `propagate_one_insn`, Ptrdist's
   `bc_divide`: the exchange decides at the call without seeing what wants
@@ -794,7 +794,7 @@ the loop's exits, which saved them. The vote by edge frequency
 (`_join_model_edge()`) gave the join the exits' bundle, the caller's values
 in memory, so the empty-tree edge stored them and the frame setup could not
 move below the null test, where llc shrink-wraps it. The allocator now
-prices the bundles by the reconciliation each costs (doc/regalloc.md,
+prices the bundles by the reconciliation each costs (doc/regalloc_entries.md,
 "Joins without a call or a loop ahead"), as the experiment
 `call-free-join` did first. Its first version, at
 every join outside loops without a call ahead, fixed bintr and shortened
@@ -872,7 +872,7 @@ OP_Column and the comparisons stored it again when they took its register.
 llc keeps these pointers in memory and stores them where dispatch computes
 them.
 
-`_join_keeps_slot()` (doc/regalloc.md, "Shared phi spill slots") keeps the
+`_join_keeps_slot()` (doc/regalloc_spills.md, "Shared phi spill slots") keeps the
 copy when the edges that would have to store, by frequency, cost less than
 the stores due on the back edges of the loops around the join through which
 the argument reaches a header argument demoted into the same slot.
@@ -1203,7 +1203,7 @@ when it went (doc/benchmark_log.md, 2026-11-14).
 **Cause.** A value read inside the loop is admitted at the entry while a
 register is free, whatever the loop's budget says: the budget is the
 peak over all blocks of the loop, which may be on a rare path
-(doc/regalloc.md, "Choosing loop-entry values"). The header block is on
+(doc/regalloc_entries.md, "Choosing loop-entry values"). The header block is on
 every path. What it does to a value that enters in a register and is not
 read there is known before the loop is allocated.
 
@@ -1566,7 +1566,7 @@ only exchanges a caller's value waiting for the return; it never evicts
 an ordinary dormant occupant. llc keeps the word in the constant's
 register and recreates the constant once per outer round.
 
-**Mechanism** (measured as `entry-call-room`; doc/regalloc.md, "Room for
+**Mechanism** (measured as `entry-call-room`; doc/regalloc_entries.md, "Room for
 the values crossing a loop's calls"). The
 decision is made at the loop entry, where the header state is chosen and
 the back edges follow it, rather than at the call, where an eviction

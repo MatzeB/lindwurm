@@ -1,5 +1,5 @@
 """What the register allocator's analyses say about the printed MIR, for
-`cg_test.py --print-analysis=regalloc.NAME` (mir/notes.py, doc/regalloc.md).
+`cg_test.py --print-analysis=regalloc.NAME` (mir/notes.py, doc/regalloc_flow.md).
 
 They exist so that a second implementation of the allocator can be compared
 with this one analysis by analysis: each is a function of the MIR alone, and

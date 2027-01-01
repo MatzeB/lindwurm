@@ -4,7 +4,7 @@ Instruction uses propagate backwards through predecessors to their definition;
 edge operands are uses after their source terminator, even if the destination
 argument has no users. Each value/block boundary is visited at most once.
 Requires valid SSA definitions and edges; it does not inspect physical-register
-contents or mutable spill slots. See doc/regalloc.md for the analysis contract.
+contents or mutable spill slots. See doc/regalloc_flow.md for the analysis contract.
 """
 
 from __future__ import annotations

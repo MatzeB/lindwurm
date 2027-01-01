@@ -177,7 +177,7 @@ def _fold_allocated_constants(ctx: RegAllocContext, function: MIFunction) -> boo
     change, so the reader need not follow the definition at once. A value
     that also feeds an edge or another read keeps its register. Runs once
     dead code is gone, block arguments nothing reads included; returns
-    whether anything folded (doc/regalloc.md, "Reading a constant from
+    whether anything folded (doc/regalloc_operations.md, "Reading a constant from
     memory")."""
     folded = False
     for block in function.blocks:

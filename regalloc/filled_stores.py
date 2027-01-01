@@ -20,7 +20,7 @@ a value of its own.
 
 The numbering is optimistic (Simpson's RPO algorithm): an edge not visited yet
 does not speak against the others, and the walk repeats until nothing changes.
-See doc/regalloc.md, "Stores into a filled slot".
+See doc/regalloc_spills.md, "Stores into a filled slot".
 """
 
 from __future__ import annotations

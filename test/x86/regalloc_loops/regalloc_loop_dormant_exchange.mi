@@ -2,7 +2,7 @@
 // A loop header argument needed only after the loop, which the loop entry
 // budget leaves no room for, takes the register of a dormant live-in when
 // turning that value out costs less than keeping the argument in memory
-// (_exchange_dormant_live_in(), doc/regalloc.md "Choosing loop-entry
+// (_exchange_dormant_live_in(), doc/regalloc_entries.md "Choosing loop-entry
 // values"). The caller's values in callee-saved registers are the usual such
 // live-ins: their store and restore run once per call, a push and a pop.
 target triple = "x86_64-unknown-linux-gnu"

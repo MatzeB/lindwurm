@@ -93,7 +93,7 @@ allocated function or a spill slot.
   The allocator commutes a naturally commutative operation to fold a reload
   of its tied operand, and x86 folds one operand of a LEA into an `add` from
   memory; both have their mappings. A memory form reading a constant in
-  place of its register (doc/regalloc.md, "Reading a constant from memory")
+  place of its register (doc/regalloc_operations.md, "Reading a constant from memory")
   maps the operand to a `ConstantRead`: it holds every original value that
   an invariant load of the same constant defined, as
   `ValueFlowHooks.constant_read` keys them (x86: pool symbol, offset and
@@ -137,7 +137,7 @@ them with `--no-merge-equal-arguments`, reaches the allocator as values
 apart. The allocator keeps them in two homes and never reads one for the
 other, but `remove_filled_stores()` numbers the allocated code, where they
 come out equal, and removes a store of one into a slot holding the other
-(doc/regalloc.md, "Stores into a filled slot"). The readers of that slot
+(doc/regalloc_spills.md, "Stores into a filled slot"). The readers of that slot
 then find the other value, rightly.
 
 The snapshot therefore records for each such argument a leader, the value
