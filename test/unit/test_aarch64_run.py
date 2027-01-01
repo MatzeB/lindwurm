@@ -180,6 +180,14 @@ def test_far_pairs(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_boolean_chains(tmp_path: Path) -> None:
+    """An AND or OR of compares with a boolean of another block, tested
+    first by TST or, where it is 0 or 1, appended by CCMP #0, and a CCMP
+    of a constant that tail duplication leaves, compute llc's results."""
+    _against_llc(tmp_path, "boolean_chains")
+
+
+@needs_tools
 def test_switch_trees(tmp_path: Path) -> None:
     """Switch trees whose equality tests read the flags of the compare in
     front of them compute llc's results."""

@@ -1,6 +1,7 @@
 """Reuse arithmetic NZCV in scheduled blocks before register allocation,
 and, before emission, drop a compare whose equal flags survive from the
-single predecessor (reuse_surviving_aarch64_compares())."""
+single predecessor and a CCMP of a constant
+(reuse_surviving_aarch64_compares())."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from dataclasses import fields
 from typing import Protocol, cast
 
 from ir.ir import Block, Operation, OpOperand, Value
-from ir.mutate import invalidate_operation, replace_uses_with
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from mir.mifunction import SCHEDULED, MIFunction, is_landing_pad
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -247,15 +248,121 @@ def _surviving(cmp: Operation, entry: Block) -> Value | None:
     return None
 
 
+def _holds(cond: int, nzcv: int) -> bool:
+    """Whether the AArch64 condition `cond` holds for the flags `nzcv`."""
+    n, z, c, v = (nzcv >> 3) & 1, (nzcv >> 2) & 1, (nzcv >> 1) & 1, nzcv & 1
+    base = cond >> 1
+    if base == 0:
+        result = z == 1
+    elif base == 1:
+        result = c == 1
+    elif base == 2:
+        result = n == 1
+    elif base == 3:
+        result = v == 1
+    elif base == 4:
+        result = c == 1 and z == 0
+    elif base == 5:
+        result = n == v
+    elif base == 6:
+        result = n == v and z == 0
+    else:
+        return True
+    return result != bool(cond & 1)
+
+
+def _subtraction_flags(lhs: int, rhs: int, bits: int) -> int:
+    """NZCV of `lhs - rhs` at `bits` wide."""
+    mask = (1 << bits) - 1
+    lhs &= mask
+    rhs &= mask
+    difference = (lhs - rhs) & mask
+    n = difference >> (bits - 1)
+    z = int(difference == 0)
+    c = int(lhs >= rhs)
+    sign = 1 << (bits - 1)
+    v = int(bool((lhs ^ rhs) & (lhs ^ difference) & sign))
+    return n << 3 | z << 2 | c << 1 | v
+
+
+_CONSTANT_COMPARES = {i.I_CCMPWi: 32, i.I_CCMPXi: 64}
+_CONSTANTS = {i.I_MOVZWi: 32, i.I_MOVZXi: 64}
+
+
+class _ConditionalCompare(Protocol):
+    imm: int
+    nzcv: int
+    cond: int
+
+
+class _MoveWide(Protocol):
+    imm: int
+    shift: int
+
+
+def _fold_constant_ccmp(op: Operation) -> None:
+    """Drop a CCMP of a constant, whose flags are known where its
+    condition holds: each reader then tests that condition, or its
+    opposite. Tail duplication leaves these where a boolean argument is a
+    constant on the edge it copied."""
+    bits = _CONSTANT_COMPARES[cast(MIOperationName, op.name)]
+    register, flags_in = (operand.value for operand in op.operands)
+    # Through arguments of blocks with one predecessor, where scheduling
+    # moved the constant in front of a branch.
+    passed: list[Value] = []
+    for _ in range(4):
+        block = register.owner
+        if not isinstance(block, Block) or len(block.ins) != 1:
+            break
+        passed.append(register)
+        register = block.ins[0].operands[register.number].value
+    move = register.owner
+    if not isinstance(move, Operation) or move.name not in _CONSTANTS:
+        return
+    moved = cast(_MoveWide, move.properties)
+    props = cast(_ConditionalCompare, op.properties)
+    compared = _subtraction_flags(moved.imm << moved.shift, props.imm, bits)
+    readers: list[Operation] = []
+    for use in op.results[0].uses:
+        if not isinstance(use, OpOperand) or use.owner.block is not op.block:
+            return
+        readers.append(use.owner)
+    choices: list[int] = []
+    for reader in readers:
+        cond = getattr(reader.properties, "cond", None)
+        if not isinstance(cond, int) or cond >= 14:
+            return
+        when, otherwise = _holds(cond, compared), _holds(cond, props.nzcv)
+        if when == otherwise:
+            return
+        choices.append(props.cond if when else props.cond ^ 1)
+    if not readers or props.cond >= 14:
+        return
+    for reader, cond in zip(readers, choices, strict=True):
+        cast(_Condition, reader.properties).cond = cond
+    replace_uses_with(op.results[0], flags_in)
+    invalidate_operation(op)
+    for argument in passed:
+        if argument.uses:
+            break
+        remove_block_argument(argument)
+    if not move.results[0].uses:
+        invalidate_operation(move)
+
+
 def reuse_surviving_aarch64_compares(function: MIFunction) -> None:
     """Drop a register compare whose flags an equal compare, in the block or
     a chain of single predecessors, left unchanged: a switch tree tests its
     pivot for less than in one block and for equality in the next, and
     selection compares again there. It runs last, before emission, so that
     no later pass puts a flag write or a second predecessor in between;
-    x86 does the same after allocation (doc/x86_flags.md)."""
+    x86 does the same after allocation (doc/x86_flags.md). First it drops
+    each CCMP of a constant that tail duplication left."""
     entry = function.entry()
     for block in function.blocks:
+        for op in block.operations.copy():
+            if op.name in _CONSTANT_COMPARES:
+                _fold_constant_ccmp(op)
         for op in reversed(block.operations.copy()):
             if op.name not in _COMPARE or len(op.results) != 2:
                 continue

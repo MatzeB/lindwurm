@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, OperationName, OpOperand, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import matchers as g
 from isel.generic_ops import (
     BuiltinCallProperties,
@@ -30,6 +30,7 @@ from isel.generic_ops import (
     I_SExt,
     I_Shl,
     I_Trunc,
+    I_Xor,
     I_ZExt,
     IndicesProperties,
     InlineAsmCallProperties,
@@ -40,6 +41,7 @@ from isel.simplify.predicates import swapped
 from llvm_ir.gep import signed_index
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_half
+from mir.mifunction import is_landing_pad
 from mir.registers import RegisterClass
 
 from ..gen import registers as r
@@ -323,14 +325,39 @@ def _compares_and_with_zero(pred: Predicate, lhs: Value, number: int | None) -> 
 
 @dataclass(slots=True)
 class _CompareChain:
-    first: Operation
-    # The comparison and whether it is joined by OR instead of AND.
-    links: list[tuple[Operation, bool]] = field(default_factory=list)
+    # The first comparison, or None where `boolean` is tested first.
+    first: Operation | None
+    # The comparisons, or booleans that are 0 or 1, and whether each is
+    # joined by OR instead of AND.
+    links: list[tuple[Operation | Value, bool]] = field(default_factory=list)
+    # A boolean in a register: an argument of the block, a compare of
+    # another block or a value that is no compare. Where its bits above
+    # bit 0 may be anything, only TST #1 tests it, first; where it is 0 or
+    # 1 (`clean`), CCMP #0 can append it too.
+    boolean: Value | None = None
+    clean: bool = False
 
     def can_follow(self, either: bool) -> bool:
+        if self.first is None:
+            return self.clean and not self.links
         return all(link == either for _, link in self.links)
 
+    def compares(self) -> int:
+        return (self.first is not None) + sum(
+            isinstance(link, Operation) for link, _ in self.links
+        )
+
+    def leader(self) -> Operation | Value:
+        if self.first is not None:
+            return self.first
+        assert self.boolean is not None
+        return self.boolean
+
     def prefer_first(self) -> bool:
+        if self.first is None:
+            # A compare whose immediate CCMP lacks goes first rather than
+            # a boolean that CCMP #0 can test after it.
+            return not self.clean
         if self.first.name is I_FCmp:
             return False
         pred, lhs, _, _, number = _compare_inputs(self.first)
@@ -358,6 +385,13 @@ def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
     go first: only a run of the parent connective can be appended to
     the accumulated flags. For OR invert the gate and fallback instead
     of negating all the leaves. Keep LLVM's depth bound."""
+    chain = _connective_chain(value, depth)
+    if chain is None and depth and _register_boolean(value):
+        return _CompareChain(None, boolean=value, clean=_zero_or_one(value, 2))
+    return chain
+
+
+def _connective_chain(value: Value, depth: int) -> _CompareChain | None:
     if len(value.uses) != 1:
         return None
     if depth and (g.matches(value, I_ICmp) or _chained_float_compare(value)):
@@ -383,11 +417,12 @@ def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
     else:
         a, b = g.data_inputs(op)
         either = kind is I_Or
-    left = _compare_chain(a, depth + 1)
-    if left is None or left.first.block is not op.block:
+    left = _local_chain(a, op.block, depth + 1)
+    right = _local_chain(b, op.block, depth + 1)
+    if left is None or right is None:
         return None
-    right = _compare_chain(b, depth + 1)
-    if right is None or right.first.block is not op.block:
+    if not left.compares() and not right.compares():
+        # AND or OR of two registers is cheaper than TST and CCMP.
         return None
     if not right.can_follow(either):
         if not left.can_follow(either):
@@ -395,6 +430,62 @@ def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
         left, right = right, left
     elif left.can_follow(either) and right.prefer_first() and not left.prefer_first():
         left, right = right, left
-    left.links.append((right.first, either))
+    left.links.append((right.leader(), either))
     left.links.extend(right.links)
     return left
+
+
+def _local_chain(value: Value, block: Block, depth: int) -> _CompareChain | None:
+    """The chain of `value` for a connective in `block`. A compare of
+    another block compares again here, as LLVM's CodeGenPrepare sinks a
+    compare into each block that reads it: its inputs dominate its reader,
+    and testing its CSET would cost as much and a register more."""
+    if (g.matches(value, I_ICmp) or _chained_float_compare(value)) and g.operation(
+        value
+    ).block is not block:
+        # Whatever else reads it.
+        return _CompareChain(g.operation(value))
+    chain = _compare_chain(value, depth)
+    if (
+        chain is not None
+        and isinstance(value.owner, Operation)
+        and value.owner.block is not block
+        and (chain.links or chain.first is None)
+    ):
+        # An AND, OR or select of another block is a boolean here.
+        return _CompareChain(None, boolean=value, clean=_zero_or_one(value, 2))
+    return chain
+
+
+def _register_boolean(value: Value) -> bool:
+    """An i1 that a chain can test in its register, first: an argument of a
+    block, or a value that is no compare and does not chain itself. Not a
+    constant, which the simplifier folds."""
+    return (
+        _bits(value) == 1
+        and g.int_constant(value) is None
+        and not g.matches(value, I_ICmp, I_FCmp)
+    )
+
+
+def _zero_or_one(value: Value, depth: int) -> bool:
+    """Whether the i1 `value` is 0 or 1 in its register: a compare, which
+    selection makes CSET, a constant, AND, OR or XOR of such, or an
+    argument of a block that is no landing pad whose every edge passes such
+    a value, up to `depth` blocks back. The entry, whose arguments are the
+    function's, has no edges in."""
+    if g.matches(value, I_ICmp, I_FCmp) or g.int_constant(value) is not None:
+        return True
+    if g.matches(value, I_And, I_Or, I_Xor) and depth:
+        return all(
+            _zero_or_one(input, depth - 1)
+            for input in g.data_inputs(g.operation(value))
+        )
+    block = value.owner
+    if not isinstance(block, Block) or depth == 0 or not block.ins:
+        return False
+    if is_landing_pad(block):
+        return False
+    return all(
+        _zero_or_one(edge.operands[value.number].value, depth - 1) for edge in block.ins
+    )

@@ -1,0 +1,649 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// AND and OR of compares with booleans of other blocks as CCMP chains: a
+// boolean whose upper bits may be anything is tested first by TST #1, one
+// that is 0 or 1 may follow as CCMP #0 after a compare whose immediate
+// CCMP cannot encode, and a compare of another block compares again. A
+// copy of the chain whose boolean is a constant tests the compare alone
+// (scan_loop). test/unit/aarch64_run/boolean_chains_check.ll runs them.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @clean_and(i64, i64, i64)
+declare i64 @clean_or(i64, i64, i64)
+declare i64 @clean_and_small(i64, i64, i64)
+declare i64 @clean_not(i64, i64, i64)
+declare i64 @clean_three(i64, i64, i64)
+declare i64 @clean_mixed(i64, i64, i64)
+declare i64 @clean_select(i64, i64, i64)
+declare i64 @clean_float(i64, i64, i64)
+declare i64 @dirty_trunc(i64, i64, i64)
+declare i64 @dirty_trunc_or(i64, i64, i64)
+declare i64 @dirty_phi(i64, i64, i64)
+declare i64 @other_block(i64, i64, i64)
+declare i64 @scan_loop(i64, i64, i64)
+}
+g = import generic
+func @clean_and {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [63]
+    %4:llvm<i1> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%7:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %7, %c1
+  ^b(%8:state):
+    g.br
+    > ^j %8, %2
+  ^j(%9:state, %p:llvm<i1>):
+    %c2:llvm<i1> = g.icmp [pred=$g.ult] %y, %3
+    %s:llvm<i1> = g.select %p, %c2, %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %9
+    > ^no %9
+  ^yes(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^no(%11:state):
+    g.return
+    > ^exit %11, %6
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// clean_and:
+// 	.cfi_startproc
+// 	cmp	x0, #0
+// 	cset	w0, ne
+// 	tbnz	w2, #0, .LBB0_2
+// 	movz	w0, #1
+// .LBB0_2:
+// 	cmp	x1, #63
+// 	ccmp	w0, #0, #4, lo
+// 	b.ne	.LBB0_4
+// 	movz	w0, #2
+// 	ret
+// .LBB0_4:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clean_or {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [0]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [40]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%7:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %7, %c1
+  ^b(%8:state):
+    g.br
+    > ^j %8, %2
+  ^j(%9:state, %p:llvm<i1>):
+    %c2:llvm<i1> = g.icmp [pred=$g.ugt] %y, %4
+    %s:llvm<i1> = g.select %p, %3, %c2
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %9
+    > ^no %9
+  ^yes(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^no(%11:state):
+    g.return
+    > ^exit %11, %6
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// clean_or:
+// 	.cfi_startproc
+// 	cmp	x0, #0
+// 	cset	w0, ne
+// 	tbnz	w2, #0, .LBB1_2
+// 	mov	w0, wzr
+// .LBB1_2:
+// 	cmp	x1, #40
+// 	ccmp	w0, #0, #0, ls
+// 	b.ne	.LBB1_4
+// 	movz	w0, #2
+// 	ret
+// .LBB1_4:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clean_and_small {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [7]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%6:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %6, %c1
+  ^b(%7:state):
+    g.br
+    > ^j %7, %2
+  ^j(%8:state, %p:llvm<i1>):
+    %c2:llvm<i1> = g.icmp [pred=$g.slt] %y, %3
+    %s:llvm<i1> = g.and %p, %c2
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// clean_and_small:
+// 	.cfi_startproc
+// 	cmp	x0, #0
+// 	cset	w0, ne
+// 	tbnz	w2, #0, .LBB2_2
+// 	movz	w0, #1
+// .LBB2_2:
+// 	tst	w0, #0x1
+// 	ccmp	x1, #7, #0, ne
+// 	b.lt	.LBB2_4
+// 	movz	w0, #2
+// 	ret
+// .LBB2_4:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clean_not {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [63]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%6:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %6, %c1
+  ^b(%7:state):
+    g.br
+    > ^j %7, %2
+  ^j(%8:state, %p:llvm<i1>):
+    %n:llvm<i1> = g.xor %p, %2
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %y, %3
+    %s:llvm<i1> = g.and %n, %c2
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// clean_not:
+// 	.cfi_startproc
+// 	cmp	x0, #0
+// 	cset	w0, ne
+// 	tbnz	w2, #0, .LBB3_2
+// 	movz	w0, #1
+// .LBB3_2:
+// 	eor	w0, w0, #0x1
+// 	cmp	x1, #63
+// 	ccmp	w0, #0, #4, eq
+// 	b.ne	.LBB3_4
+// 	movz	w0, #2
+// 	ret
+// .LBB3_4:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clean_three {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [100]
+    %4:llvm<i64> = g.iconst [-5]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%7:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %7, %c1
+  ^b(%8:state):
+    g.br
+    > ^j %8, %2
+  ^j(%9:state, %p:llvm<i1>):
+    %c2:llvm<i1> = g.icmp [pred=$g.ult] %y, %3
+    %s1:llvm<i1> = g.and %p, %c2
+    %c3:llvm<i1> = g.icmp [pred=$g.sgt] %x, %4
+    %s:llvm<i1> = g.and %s1, %c3
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %9
+    > ^no %9
+  ^yes(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^no(%11:state):
+    g.return
+    > ^exit %11, %6
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// clean_three:
+// 	.cfi_startproc
+// 	tbz	w2, #0, .LBB4_2
+// 	cmp	x0, #0
+// 	cset	w2, ne
+// 	b	.LBB4_3
+// .LBB4_2:
+// 	movz	w2, #1
+// .LBB4_3:
+// 	cmp	x1, #100
+// 	ccmp	w2, #0, #4, lo
+// 	ccmn	x0, #5, #4, ne
+// 	b.gt	.LBB4_5
+// 	movz	w0, #2
+// 	ret
+// .LBB4_5:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clean_mixed {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [100]
+    %4:llvm<i64> = g.iconst [-5]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%7:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %7, %c1
+  ^b(%8:state):
+    g.br
+    > ^j %8, %2
+  ^j(%9:state, %p:llvm<i1>):
+    %c2:llvm<i1> = g.icmp [pred=$g.ult] %y, %3
+    %s1:llvm<i1> = g.or %p, %c2
+    %c3:llvm<i1> = g.icmp [pred=$g.sgt] %x, %4
+    %s:llvm<i1> = g.and %s1, %c3
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %9
+    > ^no %9
+  ^yes(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^no(%11:state):
+    g.return
+    > ^exit %11, %6
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// clean_mixed:
+// 	.cfi_startproc
+// 	tbz	w2, #0, .LBB5_2
+// 	cmp	x0, #0
+// 	cset	w2, ne
+// 	b	.LBB5_3
+// .LBB5_2:
+// 	mov	w2, wzr
+// .LBB5_3:
+// 	cmp	x1, #100
+// 	ccmp	w2, #0, #0, hs
+// 	ccmn	x0, #5, #4, ne
+// 	b.gt	.LBB5_5
+// 	movz	w0, #2
+// 	ret
+// .LBB5_5:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clean_select {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [33]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %4, %c1
+  ^b(%5:state):
+    g.br
+    > ^j %5, %2
+  ^j(%6:state, %p:llvm<i1>):
+    %c2:llvm<i1> = g.icmp [pred=$g.sle] %y, %3
+    %s:llvm<i1> = g.and %p, %c2
+    %r:llvm<i64> = g.select %s, %x, %y
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// clean_select:
+// 	.cfi_startproc
+// 	tbz	w2, #0, .LBB6_2
+// 	cmp	x0, #0
+// 	cset	w2, ne
+// 	b	.LBB6_3
+// .LBB6_2:
+// 	movz	w2, #1
+// .LBB6_3:
+// 	cmp	x1, #33
+// 	ccmp	w2, #0, #4, le
+// 	csel	x0, x0, x1, ne
+// 	ret
+// 	.cfi_endproc
+// ```
+func @clean_float {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i1> = g.iconst [1]
+    %3:llvm<double> = g.fconst [0x1.ep+3]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%6:state):
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %x, %1
+    g.br
+    > ^j %6, %c1
+  ^b(%7:state):
+    g.br
+    > ^j %7, %2
+  ^j(%8:state, %p:llvm<i1>):
+    %f:llvm<double> = g.sitofp %y
+    %c2:llvm<i1> = g.fcmp [pred=$g.olt] %f, %3
+    %s:llvm<i1> = g.and %p, %c2
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %8
+    > ^no %8
+  ^yes(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^no(%10:state):
+    g.return
+    > ^exit %10, %5
+  ^exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// clean_float:
+// 	.cfi_startproc
+// 	cmp	x0, #0
+// 	cset	w0, ne
+// 	tbnz	w2, #0, .LBB7_2
+// 	movz	w0, #1
+// .LBB7_2:
+// 	scvtf	d0, x1
+// 	fmov	d1, #15.00000000
+// 	tst	w0, #0x1
+// 	fccmp	d0, d1, #0, ne
+// 	b.mi	.LBB7_4
+// 	movz	w0, #2
+// 	ret
+// .LBB7_4:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @dirty_trunc {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %c2:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
+    %s:llvm<i1> = g.and %t, %c2
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    g.return
+    > ^exit %3, %1
+  ^no(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// dirty_trunc:
+// 	.cfi_startproc
+// 	tst	w2, #0x1
+// 	ccmp	x0, x1, #0, ne
+// 	b.lt	.LBB8_2
+// 	movz	w0, #2
+// 	ret
+// .LBB8_2:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @dirty_trunc_or {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1000]
+    %c2:llvm<i1> = g.icmp [pred=$g.uge] %x, %1
+    %t:llvm<i1> = g.trunc %z
+    %s:llvm<i1> = g.or %c2, %t
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %0
+    > ^no %0
+  ^yes(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^no(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// dirty_trunc_or:
+// 	.cfi_startproc
+// 	movz	w1, #1000
+// 	tst	w2, #0x1
+// 	ccmp	x0, x1, #2, eq
+// 	b.hs	.LBB9_2
+// 	movz	w0, #2
+// 	ret
+// .LBB9_2:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @dirty_phi {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %t:llvm<i1> = g.icmp [pred=$g.sgt] %z, %1
+    %2:llvm<i64> = g.iconst [63]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%5:state):
+    %ta:llvm<i1> = g.trunc %x
+    g.br
+    > ^j %5, %ta
+  ^b(%6:state):
+    %tb:llvm<i1> = g.trunc %y
+    g.br
+    > ^j %6, %tb
+  ^j(%7:state, %p:llvm<i1>):
+    %c2:llvm<i1> = g.icmp [pred=$g.ult] %z, %2
+    %s:llvm<i1> = g.and %p, %c2
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %7
+    > ^no %7
+  ^yes(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^no(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// dirty_phi:
+// 	.cfi_startproc
+// 	cmp	x2, #3
+// 	b.gt	.LBB10_2
+// 	mov	x0, x1
+// .LBB10_2:
+// 	movz	w1, #63
+// 	tst	w0, #0x1
+// 	ccmp	x2, x1, #2, ne
+// 	b.lo	.LBB10_4
+// 	movz	w0, #2
+// 	ret
+// .LBB10_4:
+// 	movz	w0, #1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @other_block {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %t:llvm<i1> = g.trunc %z
+    %c1:llvm<i1> = g.icmp [pred=$g.sgt] %x, %y
+    %1:llvm<i64> = g.iconst [5]
+    %2:llvm<i64> = g.iconst [7]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
+    %s:llvm<i1> = g.and %c1, %c2
+    g.br [probabilities=(0x40000000, 0x40000000)] %s
+    > ^yes %3
+    > ^b %3
+  ^b(%4:state):
+    %u:llvm<i64> = g.zext %c1
+    g.return
+    > ^exit %4, %u
+  ^yes(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// other_block:
+// 	.cfi_startproc
+// 	cmp	x0, x1
+// 	cset	w3, gt
+// 	tbz	w2, #0, .LBB11_2
+// 	ccmp	x1, #5, #0, gt
+// 	b.eq	.LBB11_3
+// .LBB11_2:
+// 	mov	w0, w3
+// 	ret
+// .LBB11_3:
+// 	movz	w0, #7
+// 	ret
+// 	.cfi_endproc
+// ```
+func @scan_loop {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [63]
+    %5:llvm<i1> = g.iconst [0]
+    g.br
+    > ^loop %0, %1, %x
+  ^loop(%6:state, %n:llvm<i64>, %w:llvm<i64>):
+    %bit:llvm<i64> = g.and %w, %2
+    %set:llvm<i1> = g.icmp [pred=$g.ne] %bit, %1
+    g.br [probabilities=(0x40000000, 0x40000000)] %set
+    > ^clear %6
+    > ^keep %6
+  ^clear(%7:state):
+    %w1:llvm<i64> = g.and %w, %y
+    %live:llvm<i1> = g.icmp [pred=$g.ne] %w1, %1
+    g.br
+    > ^latch %7, %w1, %live
+  ^keep(%8:state):
+    g.br
+    > ^latch %8, %w, %3
+  ^latch(%9:state, %w2:llvm<i64>, %more:llvm<i1>):
+    %small:llvm<i1> = g.icmp [flags=("samesign"), pred=$g.ult] %n, %4
+    %go:llvm<i1> = g.select %more, %small, %5
+    %n1:llvm<i64> = g.add %n, %2
+    %w3:llvm<i64> = g.lshr %w2, %2
+    g.br [probabilities=(0x7c000000, 0x04000000)] %go
+    > ^loop %9, %n1, %w3
+    > ^exit %9
+  ^exit(%10:state):
+    %r:llvm<i64> = g.add %n1, %w2
+    g.return
+    > ^abi_exit %10, %r
+  ^abi_exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// scan_loop:
+// 	.cfi_startproc
+// 	mov	x3, xzr
+// 	b	.LBB12_3
+// .LBB12_1:
+// 	cmp	x3, #63
+// 	add	x3, x3, #1
+// 	b.hs	.LBB12_5
+// .LBB12_2:
+// 	ubfm	x0, x0, #1, #63
+// .LBB12_3:
+// 	tbz	w0, #0, .LBB12_1
+// 	ands	x0, x0, x1
+// 	cset	w2, ne
+// 	cmp	x3, #63
+// 	add	x3, x3, #1
+// 	ccmp	w2, #0, #4, lo
+// 	b.ne	.LBB12_2
+// .LBB12_5:
+// 	add	x0, x3, x0
+// 	ret
+// 	.cfi_endproc
+// ```

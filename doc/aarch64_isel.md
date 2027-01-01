@@ -885,7 +885,7 @@ trace. Start with short arithmetic sequences and avoid code growth.
 The trade between speculation and mispredictions needs cycle counts
 (doc/benchmark_log.md).
 
-**Same-block chains.** Match a private tree of i1 AND, OR and integer
+**Chains.** Match a private tree of i1 AND, OR and integer
 comparisons, with the depth limit of LLVM's `canEmitConjunction` (six
 levels below the root before the leaves). Keep the accumulating result
 in NZCV. AND compares again on success, otherwise supplying flags that
@@ -908,6 +908,27 @@ In machine registers even a poison input supplies a concrete bit. When
 the guard ignores b, false AND b is false and true OR b is true, in
 either order. We infer no fact about b, move no operation computing
 its inputs out of a guard and keep the state dependencies of loads.
+
+**Booleans and compares of other blocks.** A compare of another block is
+a leaf too, whatever else reads it: the chain compares again, as LLVM's
+CodeGenPrepare sinks a compare into each block that reads it, where
+testing its CSET would cost as much and a register more. Its inputs
+then live up to the chain instead of the boolean, which can cost a
+spill. Other i1 leaves are booleans already in a register: an argument
+of the block, an AND, OR or select of another block, or an i1 that is
+neither a compare nor chains itself, such as a truncation. Its bits
+above bit 0 may be anything, so TST #1 tests it, and only first, as
+CCMP has no bit test. Where it is 0 or 1 it may follow too, as `ccmp w,
+#0`: a compare, a constant, AND, OR or XOR of those, or an argument of a
+block, not the entry or a landing pad, that every edge feeds such a
+value, two blocks back. Then the order is free again, and a compare
+whose immediate CCMP cannot encode goes first: `cmp x1, #63; ccmp w0,
+#0, #4, lo; b.eq` for `select i1 %p, i1 %small, i1 false` with a phi
+%p, where CSET, TST, CSEL and TBZ tested a boolean made of both. A
+chain needs one compare at least: AND or OR of two registers is
+shorter. llc splits such a branch in two instead (CodeGenPrepare's
+splitBranchCondition): one instruction fewer on the path that has the
+boolean, one branch more.
 
 CSEL reads the zero register for zero. On its false arm use CSINC for
 a single-use increment, CSINV for a complement or CSNEG for negation.
@@ -1811,6 +1832,15 @@ single predecessor; x86 from `reuse_surviving_comparisons()` after
 allocation (doc/x86_flags.md). It runs last so that no later pass puts a
 flag write or a second predecessor between the two: block merging, layout
 and tail duplication are done, and emission changes no flags.
+
+The same pass drops a CCMP of a constant. Tail duplication copies a
+chain's block into a predecessor that passes its boolean as a constant,
+`movz w1, #1; cmp x2, #63; ccmp w1, #0, #4, lo; b.ne`. Where its
+condition holds the constant's compare gives known flags, otherwise the
+immediate ones; each reader then tests the CCMP's condition, or the
+opposite, on the flags before it, or the fold does not happen. The MOVZ
+goes when nothing else reads it, also through arguments of blocks with
+one predecessor that scheduling put it in front of.
 
 ## Fixed vectors
 

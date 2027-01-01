@@ -543,17 +543,31 @@ def _conditional_compare(
 ) -> tuple[Value, int] | None:
     """Keep the whole chain in NZCV with one reader of each definition."""
     chain = _compare_chain(value)
-    if chain is None or chain.first.block is not block:
+    # The root is an AND, OR or select; its leaves compare again here.
+    if chain is None or g.operation(value).block is not block:
         return None
-    flags, cond = _compare_flags(ctx, chain.first)
+    if chain.first is None:
+        assert chain.boolean is not None
+        # N:immr:imms = 0 encodes the mask 1 at word width.
+        flags, cond = _flags(_instruction(ctx, I_ANDSWri, chain.boolean, imm=0)), 1
+    else:
+        flags, cond = _compare_flags(ctx, chain.first)
     for compare, either in chain.links:
         flags, cond = _compare_link(ctx, compare, either, flags, cond)
     return flags, cond
 
 
 def _compare_link(
-    ctx: Context, second: Operation, either: bool, flags: Value, cond: int
+    ctx: Context, second: Operation | Value, either: bool, flags: Value, cond: int
 ) -> tuple[Value, int]:
+    if not isinstance(second, Operation):
+        # A boolean that is 0 or 1: compare it with 0, true is NE.
+        result = 1
+        fallback = _TRUE_FLAGS[result if either else result ^ 1]
+        props = I_CCMPWi.properties_type(imm=0, nzcv=fallback, cond=cond ^ either)
+        selected = new_mi_operation(I_CCMPWi, ctx.block, props)
+        _inputs(ctx, selected, (second, flags))
+        return selected.add_result(FixedRegisterResult(r.R_NZCV)), result
     if second.name is I_FCmp:
         pred = second.props(CompareProperties).pred
         result = _FLOAT_CONDITIONS[pred]
