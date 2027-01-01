@@ -369,19 +369,16 @@ func @join {
 // 	movq	%rdx, (%rsp)
 // 	callq	tick@PLT
 // 	movq	8(%rsp), %rax
-// 	movsd	(%rax), %xmm0
-// 	movsd	.Lconst.join.f64.3fe8000000000000(%rip), %xmm1
-// 	subsd	%xmm1, %xmm0
 // 	jmp	.LBB3_3
 // .LBB3_2:
 // 	movq	%rdx, (%rsp)
 // 	movq	%rsi, 8(%rsp)
 // 	callq	tick@PLT
 // 	movq	8(%rsp), %rax
+// .LBB3_3:
 // 	movsd	(%rax), %xmm0
 // 	movsd	.Lconst.join.f64.3fe8000000000000(%rip), %xmm1
 // 	subsd	%xmm1, %xmm0
-// .LBB3_3:
 // 	subsd	%xmm1, %xmm0
 // 	movq	(%rsp), %rax
 // 	movsd	%xmm0, (%rax)

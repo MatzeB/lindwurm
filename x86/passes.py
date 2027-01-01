@@ -191,6 +191,7 @@ def x86_merge_identical_blocks(
     enabled: bool = True,
     common_tails: int = 0,
     common_tail_frequency: float = 0.0,
+    common_short_tails: int = 0,
     *,
     am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
@@ -198,7 +199,8 @@ def x86_merge_identical_blocks(
     the same blocks and are described the same to the unwinder; of blocks
     that only end the same, one copy of at least `common_tails` such
     instructions for those that run at most `common_tail_frequency` times
-    per call."""
+    per call, and outside loops of at least `common_short_tails` that no
+    path takes another jump for, or only a return a profile calls rare."""
     if not enabled:
         if am is not None:
             am.mark_all_analyses_preserved()
@@ -211,6 +213,7 @@ def x86_merge_identical_blocks(
             partial(block_visits, function),
             partial(unwind_state_after, function),
             make_jump,
+            common_short_tails,
         )
     removed = merge_identical_blocks(
         function, partial(unwind_entry_states, function), tails, make_jump=make_jump
@@ -475,6 +478,7 @@ class X86PipelineOptions:
     early_tail_duplication_frame_frequency: float | None = None
     common_tails: int | None = None
     common_tail_frequency: float | None = None
+    common_short_tails: int | None = None
     stack_coloring: bool = True
     # Replaces the policy's memory query proofs and limits when given.
     disambiguation: DisambiguationPolicy | None = None
@@ -711,6 +715,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 state.policy.merge_blocks,
                 state.policy.common_tails,
                 state.policy.common_tail_frequency,
+                state.policy.common_short_tails,
             ),
         ),
         _mir_stage(
@@ -820,6 +825,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, common_tails=ctx.common_tails)
     if ctx.common_tail_frequency is not None:
         policy = replace(policy, common_tail_frequency=ctx.common_tail_frequency)
+    if ctx.common_short_tails is not None:
+        policy = replace(policy, common_short_tails=ctx.common_short_tails)
     if ctx.disambiguation is not None:
         policy = replace(policy, disambiguation=ctx.disambiguation)
     return policy

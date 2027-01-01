@@ -210,6 +210,7 @@ def options_from_arguments(
         ),
         common_tails=args.common_tails,
         common_tail_frequency=args.common_tail_frequency,
+        common_short_tails=args.common_short_tails,
         stack_coloring=args.stack_coloring,
         regalloc_cost_out=sys.stderr if args.regalloc_cost else None,
         emit_cost_out=sys.stderr if args.emit_cost else None,

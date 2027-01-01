@@ -308,6 +308,14 @@ def add_more_options(parser: argparse.ArgumentParser) -> None:
         help="only blocks that run at most F times per call jump to a shared tail",
     )
     parser.add_argument(
+        "--common-short-tails",
+        type=int,
+        metavar="N",
+        help="outside loops, share N or more instructions at any frequency "
+        "that blocks end in with a jump, and with a return for blocks a "
+        "profile calls rare (0: none, 1 is raised to 2)",
+    )
+    parser.add_argument(
         "--early-tail-duplication-frame-frequency",
         type=float,
         metavar="F",

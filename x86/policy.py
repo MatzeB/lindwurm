@@ -243,6 +243,11 @@ class X86Policy:
     # one copy (doc/block_merging.md). 0 shares nothing.
     common_tails: int = 3
     common_tail_frequency: float = 0.05
+    # Outside loops, shorter tails from this many instructions: those that
+    # end in a jump at any frequency, as the blocks that give theirs up only
+    # jump to the copy instead, and those that end in a return for blocks a
+    # profile calls rare (`CommonTails.short_tails`). 0 shares none.
+    common_short_tails: int = 2
     # Push spill stores that come before anything else uses the frame in
     # the block setting it up, moving the frame's SUB below them
     # (x86/frame.py, `setup_stores()`).

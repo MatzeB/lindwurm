@@ -90,16 +90,14 @@ func @branches {
 // 	testb	$1, %dil
 // 	je	.LBB1_2
 // 	subq	$16000, %rax
-// 	movq	%rax, %rsp
-// 	movq	%rsp, %rdi
 // 	jmp	.LBB1_3
 // .LBB1_2:
 // 	leaq	15(,%rsi,8), %rsi
 // 	andq	$-16, %rsi
 // 	subq	%rsi, %rax
+// .LBB1_3:
 // 	movq	%rax, %rsp
 // 	movq	%rsp, %rdi
-// .LBB1_3:
 // 	callq	use@PLT
 // 	movq	%rbp, %rsp
 // 	popq	%rbp

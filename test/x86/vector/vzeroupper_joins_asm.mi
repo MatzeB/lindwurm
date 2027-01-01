@@ -169,27 +169,26 @@ func @two_dirty_join {
 // 	cmpl	$1, %edi
 // 	je	.LBB2_3
 // 	cmpl	$2, %edi
-// 	je	.LBB2_5
+// 	je	.LBB2_6
 // 	movl	$11, (%rdx)
-// 	jmp	.LBB2_4
+// 	jmp	.LBB2_5
 // .LBB2_3:
 // 	vmovups	.Lconst.two_dirty_join.v256.0000000800000007000000060000000500000004000000030000000200000001(%rip), %ymm0
 // 	vpaddd	(%rsi), %ymm0, %ymm0
+// .LBB2_4:
 // 	vmovups	%ymm0, (%rdx)
 // 	vzeroupper
-// .LBB2_4:
+// .LBB2_5:
 // 	movq	%rdx, %rdi
 // 	callq	observe@PLT
 // 	addl	$7, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB2_5:
+// .LBB2_6:
 // 	.cfi_def_cfa_offset 16
 // 	vmovups	(%rsi), %ymm0
 // 	vpsubd	.Lconst.two_dirty_join.v256.0000000800000007000000060000000500000004000000030000000200000001(%rip), %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdx)
-// 	vzeroupper
 // 	jmp	.LBB2_4
 // 	.cfi_endproc
 // .section	.rodata

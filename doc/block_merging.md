@@ -160,8 +160,9 @@ as those do, block arguments for values in the same home included.
 
 ### Tails without a new jump
 
-A target can also set `CommonTails.short_tails`, as AArch64 does with
-two. Outside loops this shares tails that end in a jump at any frequency
+A target can also set `CommonTails.short_tails`, as both targets do with
+two (`X86Policy.common_short_tails`, `SHORT_TAILS` of aarch64/merging.py).
+Outside loops this shares tails that end in a jump at any frequency
 without giving any path another taken jump, and tails that end in a
 return where only returns a profile calls rare take one, as LLVM's
 BranchFolder does when it takes shorter tails:
@@ -183,10 +184,14 @@ BranchFolder does when it takes shorter tails:
 
 Outside loops a block runs at most once per call, so a keeper that layout
 does not place in front of its tail costs at most one jump per call. In a
-loop the copies stay.
+loop the copies stay. Taking a tail out of the middle of a hot function
+changes the offsets of the code behind it and its distance to other
+functions: a single build can gain or lose about 1.5% of cycles in a
+workload by that placement alone, which only links at equal addresses tell
+apart from the code (doc/benchmark_log.md).
 
-`cg_test.py --common-tails N` and `--common-tail-frequency F` set the two
-numbers. `--common-tails=0` shares whole blocks only. The minimum for
+`cg_test.py --common-tails N`, `--common-tail-frequency F` and
+`--common-short-tails N` set the three numbers for x86. `--common-tails=0` shares whole blocks only. The minimum for
 suffix sharing is two instructions. A shared suffix consisting of just
 a jump would leave another jump in each predecessor, eligible for the
 same split on the next round.

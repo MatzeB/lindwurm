@@ -1184,6 +1184,21 @@ Previously cached perf samples are not reused with the controller-isolation
 protocol. No topology selection or affinity change makes busy-machine timings
 reliable.
 
+### Code or placement
+
+A change that moves code can gain or lose about 1.5% of cycles in a
+workload through placement alone: the offsets inside a function and its
+distance to other hot functions change. `--offsets` does not separate that
+from the code. Its padding moves every function by the same amount, and
+hot functions, aligned to 64 bytes, keep their distance to each other, so
+an effect of that distance shows at every offset. Links that put every
+function with unchanged text at the same address in both builds, and the
+executed changed ones at equal starts, do separate them: what stays is
+code. The hook that makes such links from `--no-run` builds, with the
+bench.py patch it needs, is kept outside the repository
+(`bench_reports_keep/equal_address/`, with a README); doc/benchmark_log.md
+has the case that showed the difference.
+
 ## BOLT instrumentation
 
 `--profiler bolt` takes the instruction profile of `--profile`

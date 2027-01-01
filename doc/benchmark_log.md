@@ -49,6 +49,97 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2027-01-01 — Short tails on x86; offsets do not separate code from placement
+
+x86 sets `common_short_tails` to 2, as AArch64 does: outside loops, tails
+from two instructions that end in a jump are shared at any frequency, and
+those that end in a return by returns a profile calls rare. Measured as the
+candidate 94a679fc4 against its base b3e04ab21 (main at the time), the
+code that landed.
+
+Static counts: scan_hz, 1,075 inputs: 583 differ, 831,481 → 825,060
+instructions (−6,421), 559 shorter, 2 longer; the two longer are one
+function of a profiled module, where the leftover `movl $2; jmp` of a rare
+partner is copied into its two predecessors (+1 each, no jump more). The
+corpus of the checkout comparison, 1,163 compiles: 20 differ, 8,200 →
+8,101, none longer.
+
+DynamoRIO, haswell+znver4, tails against base, geometric means. The first
+round shared returns at two instructions without a profile too; the rule
+that landed was measured again where that mattered (second column of each
+mode: the four suites of the second round):
+
+| suite | Ir PGO+ThinLTO | Ir plain | code bytes PGO+ThinLTO | code bytes plain |
+|---|---:|---:|---:|---:|
+| default | 0.00% | 0.00% | −0.18% | −0.10% |
+| folly | 0.00% | +0.01% | −0.19% | −0.16% |
+| zstd | 0.00% | −0.03% | −0.36% | −0.45% |
+| lz4_snappy | +0.08% | 0.00% | −0.25% | −0.18% |
+| zlib | 0.00% | 0.00% | −0.36% | −0.18% |
+| bzip2 | 0.00% | 0.00% | −0.31% | −0.43% |
+| xz | 0.00% | 0.00% | −0.56% | −0.46% |
+| jemalloc | −0.24% | +0.13% | −0.60% | −0.34% |
+| function | 0.00% | 0.00% | 0.00% | −3.82% |
+| imagecodecs | 0.00% | 0.00% | −0.43% | −0.29% |
+| spec | −0.01% | −0.03% | −0.35% | −0.29% |
+| openssl | 0.00% | 0.00% | −1.07% | −0.82% |
+| cpython | 0.00% | +0.02% | −0.72% | −0.59% |
+
+- Sharing returns without a profile cost snappy plain +0.3-0.4%: the static
+  estimate called the return of true in
+  `SnappyIOVecWriter::AppendFromSelf` rare, and it ran 50.7M times with a
+  jump to the other return's epilogue. Short return tails now need a
+  profile (5f7daaaf8, both targets).
+- jemalloc kernels plain stays worse (kernels-test +1.1%, kernels-train
+  +0.7% instructions): in `je_eset_fit` a shared jump tail joins the loop
+  test in front of the search loop with the loop's own copy, and the loop
+  is laid out differently; no path takes another jump. PGO+ThinLTO wins
+  there (kernels-ref −1.8%).
+
+Cycles, CPU 10, `-r 3` (bench.py keeps one mean per configuration),
+tails to base:
+
+| workload | PGO+ThinLTO | plain |
+|---|---:|---:|
+| snappy ref | +0.29% | −0.19% |
+| jemalloc kernels ref | −1.91% | −0.92% |
+| jemalloc kernels train | −0.40% | +0.58% |
+| jemalloc kernels test | −0.79% | +0.18% |
+| CPython pickle | +2.97% | −1.09% |
+| CPython json_dumps | −0.10% | −0.84% |
+| openssl ecdsa | −0.53% | +1.12% |
+| openssl rsa | −3.91% | −1.48% |
+| zstd ref | 0.00% | +0.21% |
+| zstd decompress | +1.75% | −0.57% |
+| total | 0.00% | −0.4% |
+
+openssl sha256 and aes-128-gcm and snappy train within 0.05%.
+
+The PGO losses, pickle and zstd decompress, did not move with the link
+address: at eight code offsets (0 to 112 bytes in front of the first unit,
+`-r 3`, the samples of every executable recorded) pickle was +2.32% (every
+offset +1.7% to +3.9%), zstd decompress +1.60% (+1.3% to +1.7%), rsa
+−0.43%. The padding moves every function by the same amount; hot
+functions are aligned to 64 bytes and keep their distance to each other,
+so the offsets could not tell code from placement. In zstd decompress the
+function that gained the cycles, `ZSTD_decompressBlock_internal`, had the
+same hot code at the same offsets and the same position modulo 64 in both
+builds; what moved was its distance to `HUF_decompress4X2` and
+`HUF_decompress4X1`. In pickle the changed function, `save`, got faster
+(−9% of its samples); the rise was in unchanged functions
+(`Pickler_clear`, `memo_put`, memset). Links with every unchanged function
+at the same address and the executed changed ones at equal starts, ten
+interleaved rounds by `perf stat` on CPU 10, medians:
+
+| workload | natural links | equal addresses |
+|---|---:|---:|
+| zstd decompress | +1.48% | +0.06% |
+| CPython pickle | −0.12% | −1.40% |
+
+So a single build can gain or lose about 1.5% in a workload by placement
+either way; only equal addresses separate that from the code
+(doc/bench.md, "Code or placement").
+
 ## 2026-12-31 — Join arguments stay in memory where that costs less
 
 Main c93f09ea3 against the change, both targets. Static counts:
