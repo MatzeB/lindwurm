@@ -362,7 +362,19 @@ fn expression<X>(
 ) -> R<ValueId> {
     if let ResultExpression::Constant { result_type, value } = expr {
         let LlvmType::Integer(bits) = result_type else {
-            return Err("floating-point results are not supported".into());
+            let text = result_type
+                .to_llvm()
+                .zip(u128::try_from(value).ok())
+                .and_then(|(ty, bits)| {
+                    crate::llvm_text::floating::format_value_literal(ty.get(), bits)
+                })
+                .ok_or("a floating-point constant")?;
+            return Ok(super::generic_build::build_fconst(
+                cx.context,
+                cx.function,
+                result_type,
+                text,
+            ));
         };
         let constant = constant(cx, *bits, value);
         return Ok(constant);

@@ -438,15 +438,25 @@ fn outcome_of(
         if matchers::value_type(context, value) != phi_type {
             return None;
         }
-        let integer = matchers::int_constant(context, value)?;
-        let LlvmType::Integer(bits) = phi_type else {
-            return None;
+        let encoding = if let LlvmType::Integer(bits) = phi_type {
+            let integer = matchers::int_constant(context, value)?;
+            if !policy.result_widths.contains(&bits) {
+                return None;
+            }
+            let modulus = BigInt::one() << bits;
+            ((integer % &modulus) + &modulus) % &modulus
+        } else {
+            let text = matchers::float_constant(context, value)?;
+            if !policy.storage_types.contains(&phi_type) {
+                return None;
+            }
+            let llvm = phi_type.to_llvm()?;
+            BigInt::from(crate::llvm_text::floating::parse_value_literal(
+                llvm.get(),
+                text,
+            )?)
         };
-        if !policy.result_widths.contains(&bits) {
-            return None;
-        }
-        let modulus = BigInt::one() << bits;
-        values.push(((integer % &modulus) + &modulus) % &modulus);
+        values.push(encoding);
         phi_types.push(phi_type);
     }
     Some(Outcome {
@@ -999,7 +1009,19 @@ impl Planner<'_> {
             ));
         }
         let LlvmType::Integer(bits) = *ty else {
-            return None;
+            if !policy.allow_value_tables || !policy.storage_types.contains(ty) {
+                return None;
+            }
+            let expression = self.table(ty, ty, entries);
+            let ResultExpression::Table { stride, .. } = &expression else {
+                unreachable!()
+            };
+            let size = entries.len() as i128 * *stride;
+            return (size <= policy.max_table_bytes).then_some((
+                expression,
+                policy.lookup_cost,
+                size + 1,
+            ));
         };
         let mut choices: Vec<(ResultExpression, f64, i128)> = Vec::new();
         if policy.allow_affine_values {

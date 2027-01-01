@@ -1,0 +1,30 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @f(i64, double) nounwind
+}
+g = import generic
+func @f {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %d:llvm<double>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<double> = g.fconst [0x1.4p+1]
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %x, %1, %2
+    > ^o %0
+    > ^a %0
+    > ^b %0
+  ^a(%4:state):
+    g.br
+    > ^j %4, %3
+  ^b(%5:state):
+    g.br
+    > ^j %5, %3
+  ^o(%6:state):
+    g.br
+    > ^j %6, %d
+  ^j(%7:state, %r:llvm<double>):
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<double>):
+}
