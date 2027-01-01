@@ -1,0 +1,246 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @f(i64)
+declare void @use(ptr)
+declare i64 @many(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
+declare i64 @lifetime_end(i1, i64) nounwind
+declare void @unused_result(i1, i64) nounwind
+declare i64 @nested_join(i32, i64, ptr) nounwind
+declare i64 @stack_arguments(i1, i64) nounwind
+declare i64 @lifetime_stack_arguments(i1, i64) nounwind
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @llvm.lifetime.end.p0(ptr)
+}
+g = import generic
+// The return block ends a lifetime: it is copied behind the tail call,
+// which jumps.
+func @lifetime_end {
+  attributes nounwind
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %1
+    %2:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %a, %0
+    %use:llvm<ptr> = g.global [@use]
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %2
+    %4:llvm<i64> = g.iconst [7]
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %3
+    > ^o %3, %4
+  ^t(%5:state):
+    %r:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %f, %x, %5
+    g.br
+    > ^o %6, %r
+  ^o(%7:state, %p:llvm<i64>):
+    %8:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %a, %7
+    g.return
+    > ^exit %8, %p
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// lifetime_end:
+// 	subq	$24, %rsp
+// 	movl	%edi, (%rsp)
+// 	leaq	8(%rsp), %rdi
+// 	movq	%rsi, 16(%rsp)
+// 	callq	use@PLT
+// 	testb	$1, (%rsp)
+// 	jne	.LBB0_2
+// 	movl	$7, %eax
+// 	addq	$24, %rsp
+// 	retq
+// .LBB0_2:
+// 	movq	16(%rsp), %rdi
+// 	addq	$24, %rsp
+// 	jmp	f@PLT
+// ```
+// A function returning nothing jumps to a callee whose result nobody
+// reads.
+func @unused_result {
+  attributes nounwind
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i64>):
+    %f:llvm<ptr> = g.global [@f]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^o %0
+  ^t(%1:state):
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %f, %x, %1
+    g.br
+    > ^o %2
+  ^o(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// unused_result:
+// 	testb	$1, %dil
+// 	jne	.LBB1_2
+// 	retq
+// .LBB1_2:
+// 	movq	%rsi, %rdi
+// 	jmp	f@PLT
+// ```
+// The call reaches the return through a join that only passes its value
+// on: the return is copied past both joins.
+func @nested_join {
+  attributes nounwind
+  ^entry(%0:state, %s:llvm<i32>, %x:llvm<i64>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [7]
+    %f:llvm<ptr> = g.global [@f]
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %s, %1, %2
+    > ^o %0, %3
+    > ^t %0
+    > ^u %0
+  ^t(%4:state):
+    %r:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64)">, tail_kind=$g.tail_call.tail] %f, %x, %4
+    g.br
+    > ^m %5, %r
+  ^u(%6:state):
+    %l:llvm<i64>, %7:state = g.load %q, %6
+    g.br
+    > ^m %7, %l
+  ^m(%8:state, %k:llvm<i64>):
+    g.br
+    > ^o %8, %k
+  ^o(%9:state, %p:llvm<i64>):
+    g.return
+    > ^exit %9, %p
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// nested_join:
+// 	testl	%edi, %edi
+// 	je	.LBB2_3
+// 	cmpl	$1, %edi
+// 	je	.LBB2_4
+// 	movl	$7, %eax
+// 	retq
+// .LBB2_3:
+// 	movq	%rsi, %rdi
+// 	jmp	f@PLT
+// .LBB2_4:
+// 	movq	(%rdx), %rax
+// 	retq
+// ```
+// A call with stack arguments stays a call. The return is copied all the
+// same: x86 asks only the shared reasons before copying.
+func @stack_arguments {
+  attributes nounwind
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [7]
+    %many:llvm<ptr> = g.global [@many]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [4]
+    %6:llvm<i64> = g.iconst [5]
+    %7:llvm<i64> = g.iconst [6]
+    %8:llvm<i64> = g.iconst [8]
+    %9:llvm<i64> = g.iconst [9]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^o %0, %1
+  ^t(%10:state):
+    %r:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %many, %x, %2, %3, %4, %5, %6, %7, %1, %8, %9, %10
+    g.br
+    > ^o %11, %r
+  ^o(%12:state, %p:llvm<i64>):
+    g.return
+    > ^exit %12, %p
+  ^exit(%13:state, %14:llvm<i64>):
+}
+// ```output
+// stack_arguments:
+// 	testb	$1, %dil
+// 	jne	.LBB3_2
+// 	movl	$7, %eax
+// 	retq
+// .LBB3_2:
+// 	subq	$40, %rsp
+// 	movl	$6, %eax
+// 	movq	%rax, (%rsp)
+// 	movl	$7, %eax
+// 	movq	%rax, 8(%rsp)
+// 	movl	$8, %eax
+// 	movq	%rax, 16(%rsp)
+// 	movl	$9, %eax
+// 	movq	%rax, 24(%rsp)
+// 	movq	%rsi, %rax
+// 	movl	$1, %esi
+// 	movl	$2, %edx
+// 	movl	$3, %ecx
+// 	movl	$4, %r8d
+// 	movl	$5, %r9d
+// 	movq	%rax, %rdi
+// 	callq	many@PLT
+// 	addq	$40, %rsp
+// 	retq
+// ```
+// The same behind a lifetime end, which the copy repeats behind the call.
+func @lifetime_stack_arguments {
+  attributes nounwind
+  ^entry(%0:state, %c:llvm<i1>, %x:llvm<i64>):
+    %1:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %1
+    %2:state = g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (ptr)">] %a, %0
+    %use:llvm<ptr> = g.global [@use]
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %2
+    %4:llvm<i64> = g.iconst [7]
+    %many:llvm<ptr> = g.global [@many]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [3]
+    %8:llvm<i64> = g.iconst [4]
+    %9:llvm<i64> = g.iconst [5]
+    %10:llvm<i64> = g.iconst [6]
+    %11:llvm<i64> = g.iconst [8]
+    %12:llvm<i64> = g.iconst [9]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %3
+    > ^o %3, %4
+  ^t(%13:state):
+    %r:llvm<i64>, %14:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)">, tail_kind=$g.tail_call.tail] %many, %x, %5, %6, %7, %8, %9, %10, %4, %11, %12, %13
+    g.br
+    > ^o %14, %r
+  ^o(%15:state, %p:llvm<i64>):
+    %16:state = g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (ptr)">] %a, %15
+    g.return
+    > ^exit %16, %p
+  ^exit(%17:state, %18:llvm<i64>):
+}
+// ```output
+// lifetime_stack_arguments:
+// 	subq	$56, %rsp
+// 	movl	%edi, 32(%rsp)
+// 	leaq	40(%rsp), %rdi
+// 	movq	%rsi, 48(%rsp)
+// 	callq	use@PLT
+// 	testb	$1, 32(%rsp)
+// 	jne	.LBB4_2
+// 	movl	$7, %eax
+// 	addq	$56, %rsp
+// 	retq
+// .LBB4_2:
+// 	movl	$6, %eax
+// 	movq	%rax, (%rsp)
+// 	movl	$7, %eax
+// 	movq	%rax, 8(%rsp)
+// 	movl	$8, %eax
+// 	movq	%rax, 16(%rsp)
+// 	movl	$9, %eax
+// 	movq	%rax, 24(%rsp)
+// 	movl	$1, %esi
+// 	movl	$2, %edx
+// 	movl	$3, %ecx
+// 	movl	$4, %r8d
+// 	movl	$5, %r9d
+// 	movq	48(%rsp), %rdi
+// 	callq	many@PLT
+// 	addq	$56, %rsp
+// 	retq
+// ```

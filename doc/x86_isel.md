@@ -3292,10 +3292,18 @@ this hook.
   `dupRetToEnableTailCallOpts`, copies a block that only returns its
   arguments into the predecessors that end in a `tail` call passing it the
   call's state and result (only a `musttail` one under
-  `"disable-tail-calls"`), so that `return c ? f(x) : g(x)` and the cold
-  `sqrtf` call of `rewrite_sqrt_libcall()` jump to their callee. A
-  join left with one predecessor then returns that edge's values directly,
-  so that their computation sinks below the branch.
+  `"disable-tail-calls"`; also in a function compiled for size, which
+  copies no other returns, since a call that jumps often needs no frame
+  at all), so that `return c ? f(x) : g(x)` and the cold `sqrtf` call
+  of `rewrite_sqrt_libcall()` jump to their callee. The way there may pass
+  joins that only pass values on, the returning block may end lifetimes,
+  which the copy repeats behind the call, and a function that returns
+  nothing takes a call whose result nobody reads, all as in llc. The shared
+  reasons of `tail_call_obstacle()` are asked first: where the call would
+  stay a call, no return is copied; x86's own reasons need selection's
+  context and are not asked. A join left with one predecessor then returns
+  that edge's values directly, so that their computation sinks below the
+  branch.
   Only ordinary calls take the aligned-body frame-readiness operand. Tail
   jumps use the restored incoming stack; their argument stores and stack
   targets retain their own frame dependencies. This lets frame shrink wrapping

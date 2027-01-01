@@ -34,9 +34,14 @@ from ir.ir import Block, Operation
 from isel import matchers as g
 from isel.calling_convention import StackBlock
 from isel.generic_ops import I_Call, I_Return
-from isel.tail_calls import is_musttail, last_call, sret_index, tail_call_obstacle
+from isel.tail_calls import (
+    function_sret_argument,
+    is_musttail,
+    last_call,
+    tail_call_obstacle,
+)
 from llvm_ir.calling_convention import FAST, C
-from llvm_ir.types import FunctionType, typ_void
+from llvm_ir.types import FunctionType
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 from passes.refusal import RefusedInputError
@@ -52,15 +57,7 @@ def find_tail_calls(
     function: MIFunction, policy: AArch64Policy
 ) -> dict[Block, Operation]:
     """The call each returning block of `function` jumps to."""
-    declaration = g.function_declaration(function)
-    caller_type = declaration.value_type
-    assert isinstance(caller_type, FunctionType)
-    sret = sret_index([argument.attributes for argument in declaration.arguments])
-    sret_argument = (
-        function.entry().arguments[1 + sret]
-        if sret is not None and caller_type.return_type is typ_void
-        else None
-    )
+    sret_argument = function_sret_argument(function)
     found: dict[Block, Operation] = {}
     for block in function.blocks[:-1]:
         if block.terminator().name is not I_Return:
@@ -91,6 +88,23 @@ def find_tail_calls(
                     "it is not in tail position"
                 )
     return found
+
+
+def aarch64_tail_obstacle(
+    function: MIFunction, block: Block, call: Operation
+) -> str | None:
+    """Why `call`, last before the return of `block`, would stay a call on
+    AArch64, for the copies of returns (isel/tail_returns.py)."""
+    policy = function.policy
+    assert isinstance(policy, AArch64Policy)
+    return tail_call_obstacle(
+        function,
+        block,
+        call,
+        enabled=policy.tail_calls,
+        sret_argument=function_sret_argument(function),
+        checked_extension_bits=64,
+    ) or _obstacle(function, block, call)
 
 
 def _obstacle(function: MIFunction, block: Block, call: Operation) -> str | None:

@@ -25,6 +25,7 @@ from isel.guarded_loads import sink_guarded_loads
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.memory_disambiguate import DisambiguationPolicy
 from isel.phases import GenericPhase
+from isel.tail_calls import shared_tail_obstacle
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.vector_constants import expand_vector_constants
@@ -574,7 +575,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             arguments=lambda state: (state.policy,),
         ),
         _mir_stage(expand_vector_constants),
-        _mir_stage(duplicate_returns_for_tail_calls),
+        _mir_stage(
+            duplicate_returns_for_tail_calls,
+            keywords=lambda _: {"obstacle": shared_tail_obstacle},
+        ),
         _mir_stage(legalize_boundary_values, arguments=lambda state: (state.policy,)),
         _mir_stage(
             split_aggregates,

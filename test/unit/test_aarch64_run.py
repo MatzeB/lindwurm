@@ -187,6 +187,13 @@ def test_switch_trees(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_tail_return_ways(tmp_path: Path) -> None:
+    """Calls whose returns are copied past lifetime ends and joins, or that
+    return nothing, jump and compute llc's results."""
+    _against_llc(tmp_path, "tail_return_ways")
+
+
+@needs_tools
 def test_jump_table_loop(tmp_path: Path) -> None:
     """A switch in a loop on a value the loop does not change sends every
     case where llc's does."""

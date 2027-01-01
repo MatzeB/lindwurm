@@ -1236,7 +1236,11 @@ the epilogue before it as before RET; an indirect target is in llc's
 tcGPR64, X0 to X18, which no epilogue restores. Generic MIR copies a
 shared return into predecessors that end in a `tail` call
 (`duplicate_returns_for_tail_calls()`), so that `return c ? f(x) : g(x)`
-jumps from both arms.
+jumps from both arms, also through joins that only pass the value on,
+past lifetime ends and after a call whose result a `void` function does
+not read (doc/x86_isel.md, "Tail calls"). It asks
+`aarch64_tail_obstacle()`, the reasons above, first and copies nothing for
+a call that would stay one.
 
 A `musttail` call jumps or is refused with the reason, also outside tail
 position. A call that the second return of a returns-twice call can reach

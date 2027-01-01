@@ -289,3 +289,31 @@ def tail_call_obstacle(
     ):
         return "the call does not pass on the function's own sret pointer"
     return None
+
+
+def function_sret_argument(function: MIFunction) -> Value | None:
+    """The function's own `sret` pointer where it returns nothing, which a
+    tail call may pass on (`tail_call_obstacle()`)."""
+    declaration = g.function_declaration(function)
+    caller_type = declaration.value_type
+    assert isinstance(caller_type, FunctionType)
+    sret = sret_index([argument.attributes for argument in declaration.arguments])
+    if sret is None or caller_type.return_type is not typ_void:
+        return None
+    return function.entry().arguments[1 + sret]
+
+
+def shared_tail_obstacle(
+    function: MIFunction, block: Block, call: Operation
+) -> str | None:
+    """The shared reasons alone, for a target whose own need selection's
+    context: x86, whose callers trust only `i1` extensions."""
+    policy = function.policy
+    return tail_call_obstacle(
+        function,
+        block,
+        call,
+        enabled=getattr(policy, "tail_calls", True),
+        sret_argument=function_sret_argument(function),
+        checked_extension_bits=1,
+    )

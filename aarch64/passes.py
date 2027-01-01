@@ -137,6 +137,7 @@ from .isel.matchers import native_funnel
 from .isel.memory_calls import lower_aarch64_memory_calls
 from .isel.overflow import OVERFLOW_REWRITES
 from .isel.reductions import reduction
+from .isel.tail_calls import aarch64_tail_obstacle
 from .isel.vectors import FLOAT_INTRINSICS, expand_address_lanes
 from .loop_order import aarch64_order_loop_bodies
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
@@ -878,7 +879,11 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             lambda: PHASE_STAGES,
             lambda state: state.options.strip_definitions,
         ),
-        Stage(duplicate_returns_for_tail_calls, StageContext.mir),
+        Stage(
+            duplicate_returns_for_tail_calls,
+            StageContext.mir,
+            keywords=lambda _: {"obstacle": aarch64_tail_obstacle},
+        ),
         Stage(split_aarch64_boundaries, StageContext.mir),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
         # After aggregate constants are taken apart, before address lowering.
