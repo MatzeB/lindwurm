@@ -19,6 +19,7 @@ declare i64 @compare_zero(i64, i64)
 declare i64 @one_way_unproven(i64, i1)
 declare i64 @loop_back_edge(i64, i64)
 declare i64 @landing_pad(i64)
+declare i64 @truncated_join(i64, i64, i1)
 }
 g = import generic
 // The zero side of CBZ: the join's zero move goes.
@@ -457,4 +458,52 @@ func @landing_pad {
 // 	.uleb128 .LBB10_5-landing_pad
 // 	.uleb128 0
 // .Lcst_end10:
+// ```
+// A join of two truncated doublewords holds a dirty upper half: its W test
+// keeps the W zero move, which the zero extension after the next join reads.
+func @truncated_join {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^left %0
+    > ^right %0
+  ^left(%3:state):
+    %x:llvm<i32> = g.trunc %a
+    g.br
+    > ^test %3, %x
+  ^right(%4:state):
+    %y:llvm<i32> = g.trunc %b
+    g.br
+    > ^test %4, %y
+  ^test(%5:state, %w:llvm<i32>):
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %w, %1
+    g.br [probabilities=(0x30000000, 0x50000000)] %zero
+    > ^join %5, %1
+    > ^other %5
+  ^other(%6:state):
+    %m:llvm<i32> = g.mul %w, %2
+    g.br
+    > ^join %6, %m
+  ^join(%7:state, %v:llvm<i32>):
+    %e:llvm<i64> = g.zext %v
+    g.return
+    > ^exit %7, %e
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// truncated_join:
+// 	.cfi_startproc
+// 	tbnz	w2, #0, .LBB11_2
+// 	mov	x0, x1
+// .LBB11_2:
+// 	cbnz	w0, .LBB11_4
+// 	mov	w0, wzr
+// 	b	.LBB11_5
+// .LBB11_4:
+// 	add	w0, w0, w0, lsl #1
+// .LBB11_5:
+// 	mov	w0, w0
+// 	ret
+// 	.cfi_endproc
 // ```

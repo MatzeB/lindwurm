@@ -18,9 +18,12 @@ in the register. No fact crosses an edge that a call or inline assembly
 ends in (an invoke's landing pad, a callbr's targets) or arrives at a
 loop header, whose back edge comes from a block visited after it.
 
-A W test proves only the low half: it removes a W zero move of a W value,
-whose instruction cleared the upper half, and an X move only after an X
-test. See doc/aarch64_isel.md, "Zeros a branch proves".
+A W test proves only the low half. It removes a W zero move only where
+an instruction wrote the tested value's W register, which clears the
+upper half (`_writes_w()`); not a block argument, a reload or an output of
+inline assembly, which may hold a dirty upper half. An X move needs an X
+test.
+See doc/aarch64_isel.md, "Zeros a branch proves".
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
     FixedRegisterResult,
+    MIOperationName,
     RegisterClassResult,
     clobbered_register_units,
 )
@@ -164,7 +168,22 @@ def _proves(op: Operation, tested: Value, wide: bool) -> bool:
     its register holds what the zero move `op` writes."""
     if op.name is MOVi64imm:
         return wide and _bits(tested) == 64
-    return not wide and _bits(tested) == 32
+    return not wide and _bits(tested) == 32 and _writes_w(tested.owner)
+
+
+def _writes_w(owner: object) -> bool:
+    """Whether an instruction wrote the W register of the value `owner`
+    defines, which clears its upper half. Every AArch64 instruction that
+    writes W does, and so does the expansion of MOVi32imm. Other pseudos do
+    not count: a reload from the stack, inline assembly (which may write X
+    or nothing), and a block argument, which may hold what a truncation of
+    an X value named without an instruction."""
+    if not isinstance(owner, Operation):
+        return False
+    name = owner.name
+    return name is MOVi32imm or (
+        isinstance(name, MIOperationName) and name.asmstring is not None
+    )
 
 
 def _bits(value: Value) -> int | None:

@@ -899,10 +899,16 @@ allocation nothing lives longer. A vote for the tested register at the
 definition of such a zero, as light as a constant's at a join, found
 almost no case allocation did not already place there.
 
-A W test proves only the low half. It removes a W zero move only of a
-value in a W register class, whose instruction cleared the upper half; a
-W argument of the function, whose upper half is undefined, keeps its
-move. An X zero move needs an X test.
+A W test proves only the low half. It removes a W zero move only where
+an instruction wrote the tested value's W register, which clears the
+upper half: any real AArch64 instruction, or the expansion of MOVi32imm.
+A block argument may hold what a truncation of an X value named without
+an instruction, with a dirty upper half, and so may a reload from the
+stack or an output of inline assembly; a W argument of the function has
+it undefined. All of these keep the move. Readers of a join argument
+extend it themselves, but a zero extension of a value an instruction
+defined writes nothing (`_writes_w()` at selection), so it would read an
+upper half the move no longer cleared. An X zero move needs an X test.
 
 **Possible extension across blocks.** LLVM's AArch64ConditionalCompares
 recognizes a head branching to a second comparison or a common exit.
