@@ -960,10 +960,10 @@ impl Selector<'_> {
                     continue;
                 };
                 match GenericOp::from_id(self.cx.opcode(reader)) {
-                    Some(GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr) => {
-                        if self.cx.operand(use_).number() == 1 {
-                            return true;
-                        }
+                    Some(GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr)
+                        if self.cx.operand(use_).number() == 1 =>
+                    {
+                        return true;
                     }
                     Some(GenericOp::ShuffleVector | GenericOp::InsertElement)
                         if !seen.contains(&reader) =>
