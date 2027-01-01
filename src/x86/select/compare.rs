@@ -12,6 +12,7 @@ use crate::ir::{OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::features::FeatureBMI2;
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, ConstantAddress, PropValue};
 
@@ -850,6 +851,32 @@ impl Selector<'_> {
         }
     }
 
+    /// Whether the only reader of the i1 bit test `value` is an i1 `and`, `or` or `xor`, and BMI2
+    /// shifts a 32- or 64-bit x: there `shrx`, which leaves bit n at bit 0, is one instruction
+    /// where `bt; setb` are two, and the logic does not care about the bits above. A shift by CL
+    /// needs the count in `ecx` and a narrow x its zero extension, as `bt` does not (Python
+    /// `_bit_read_by_logic`).
+    pub(super) fn bit_read_by_logic(&self, value: ValueId) -> bool {
+        let uses = matchers::data_uses(self.cx, value);
+        let &[use_] = &uses[..] else {
+            return false;
+        };
+        let source = matchers::input_value(self.cx, value, 0);
+        if !self.policy.features.contains(FeatureBMI2)
+            || !matches!(matchers::integer_bits(self.cx, source), 32 | 64)
+        {
+            return false;
+        }
+        let crate::ir::OperandOwner::Operation(reader) = self.cx.operand(use_).owner else {
+            return false;
+        };
+        matches!(
+            GenericOp::from_id(self.cx.opcode(reader)),
+            Some(GenericOp::And | GenericOp::Or | GenericOp::Xor)
+        ) && matchers::value_type(self.cx, matchers::result_value(self.cx, reader))
+            == LlvmType::Integer(1)
+    }
+
     /// The flags of the `bt` that tests what `shifted_bit_by_count()` found; the bit is in CF.
     pub(super) fn bit_test_by_count(
         &mut self,
@@ -1428,6 +1455,7 @@ impl Selector<'_> {
                 // carrier of a narrower one may hold other bits in the rest of its low byte.
                 if matchers::value_type(self.cx, value) == LlvmType::Integer(1)
                     && self.shifted_bit_by_count(value).is_some()
+                    && !self.bit_read_by_logic(value)
                 {
                     return true; // `bt; setb` (`select_trunc()`)
                 }
@@ -1441,7 +1469,11 @@ impl Selector<'_> {
                 matchers::integer_bits(self.cx, source) >= 8
                     && (nuw || self.integer_zero_or_one(source, depth + 1))
             }
-            Some(GenericOp::Freeze | GenericOp::And | GenericOp::Or | GenericOp::Xor) => {
+            // One clean operand clears the bits above bit 0.
+            Some(GenericOp::And) => matchers::data_inputs(self.cx, owner)
+                .into_iter()
+                .any(|v| self.zero_or_one(v, depth + 1)),
+            Some(GenericOp::Freeze | GenericOp::Or | GenericOp::Xor) => {
                 matchers::data_inputs(self.cx, owner)
                     .into_iter()
                     .all(|v| self.zero_or_one(v, depth + 1))

@@ -393,9 +393,11 @@ impl Selector<'_> {
         let result = matchers::result_value(self.cx, cast);
         if matchers::value_type(self.cx, result) == LlvmType::Integer(1)
             && let Some(by_count) = self.shifted_bit_by_count(result)
+            && !self.bit_read_by_logic(result)
         {
             // Bit n of x as a boolean: `bt; setb`, not a shift by CL and a mask (`zero_or_one()`
-            // knows the byte is 0 or 1).
+            // knows the byte is 0 or 1). A shift alone where `and`, `or` or `xor` read it
+            // (`bit_read_by_logic()`).
             let block = self.parent(cast);
             let flags = self.bit_test_by_count(block, by_count)?;
             return Ok(Selected::Value(if self.byte_boolean(result, 8) {
