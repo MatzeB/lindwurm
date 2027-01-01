@@ -82,7 +82,7 @@ func @call_loop {
 // 	.p2align	4
 // .LBB0_2:
 // 	vmovups	(%rsp), %ymm0
-// 	vpaddd	.Lconst.call_loop.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm0, %ymm0
+// 	vpaddd	.Lconst.call_loop.f32.00000003(%rip){1to8}, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%r14)
 // 	testq	%rbx, %rbx
 // 	je	.LBB0_9
@@ -130,9 +130,6 @@ func @call_loop {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.call_loop.v256.0000000300000003000000030000000300000003000000030000000300000003:
-// 	.quad	12884901891
-// 	.quad	12884901891
-// 	.quad	12884901891
-// 	.quad	12884901891
+// .Lconst.call_loop.f32.00000003:
+// 	.long	3
 // ```

@@ -64,6 +64,7 @@ from scheduler.tail_duplication import (
 from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cse import X86CSE
+from x86.embedded_broadcasts import fold_broadcast_loads
 from x86.emit import x86_emit_function
 from x86.entry_alignment import x86_align_hot_entry
 from x86.evex import x86_use_evex_forms
@@ -289,7 +290,7 @@ def _is_sign_extension(operation: Operation) -> bool:
 # (doc/x86_placement.md): a vector pool constant's sole reader in its block,
 # a scalar one's, the readers of a scalar one in loops with XMM clobbers, and
 # a comparison that alone reads a load.
-PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare")
+PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare", "broadcast")
 
 
 # Division and square root: what stays above a call to overlap with it.
@@ -311,8 +312,10 @@ def x86_place_operations(
 ) -> None:
     """Place operations (ir_transform/placement.py), then fold the vector
     constants that ended up next to their only user into it
-    (`fold_constant_loads()`, doc/x86_placement.md), and the loads whose
-    only reader is a comparison there (`fold_compared_loads()`).
+    (`fold_constant_loads()`, doc/x86_placement.md), the loads whose
+    only reader is a comparison there (`fold_compared_loads()`), and the
+    broadcasts from memory whose only reader there has an embedded
+    broadcast (`fold_broadcast_loads()`).
     `disabled_folds` names those of `PLACE_FOLDS` not to make."""
     analyses.preserve_flow(am)
     place_operations(
@@ -334,6 +337,8 @@ def x86_place_operations(
     )
     if "compare" not in disabled_folds:
         fold_compared_loads(function)
+    if "broadcast" not in disabled_folds:
+        fold_broadcast_loads(function)
     localize_fixed_addresses(function)
 
 

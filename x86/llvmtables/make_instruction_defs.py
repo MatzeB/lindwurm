@@ -500,6 +500,25 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for width in ("Z128", "Z256")
         for form in ("rri", "rmi")
     ]
+    # The forms that read one element and repeat it ({1toN}), into which
+    # x86/embedded_broadcasts.py folds a broadcast or a repeated constant.
+    evex_fp += [
+        name
+        for precision in ("PS", "PD")
+        for width in ("Z128", "Z256", "Z")
+        for name in (
+            *(
+                f"V{stem}{precision}{width}rmb"
+                for stem in ("ADD", "SUB", "MUL", "DIV", "MIN", "MAX")
+            ),
+            *(
+                f"VF{kind}{form}{precision}{width}mb"
+                for kind in ("MADD", "NMADD", "MSUB", "NMSUB")
+                for form in ("132", "213", "231")
+            ),
+        )
+        if name in data
+    ]
     vex_fp = ["V" + name for name in scalar_fp + packed_fp if not name.startswith("V")]
     # The 256-bit VEX forms: a Y in front of the operand kinds.
     ymm_fp = [

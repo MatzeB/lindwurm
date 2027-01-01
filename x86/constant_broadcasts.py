@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, replace
 
 from ir.ir import Operation
 from isel.pool_entries import float_pool_entry, vector_pool_entry
@@ -10,10 +10,16 @@ from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.types import IntegerType, typ_double, typ_float
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName, WriteRegister, operand_constraints
+from mir.mioperation import (
+    MIOperationName,
+    MIOperationProperties,
+    WriteRegister,
+    operand_constraints,
+)
 from mir.registers import Register, RegisterClass, assigned_register
 from mir.symbol import SymbolName
 
+from .embedded_broadcasts import broadcast_form
 from .gen import instructions as ins
 from .gen.features import X86Feature
 from .isel.legalize import prune_constant_pool
@@ -31,43 +37,31 @@ _ZMM_BROADCASTS = {
     128: ins.I_VBROADCASTI32X4Zrm,
 }
 
-# These EVEX forms differ only in the size and spelling of their memory
-# operand. In particular, several floating-point broadcast forms add an
-# implicit MXCSR operand and cannot be substituted after allocation.
-_EMBEDDED_BROADCASTS = {
-    ins.I_VPADDDZrm: ins.I_VPADDDZrmb,
-    ins.I_VPADDQZrm: ins.I_VPADDQZrmb,
-    ins.I_VPSUBDZrm: ins.I_VPSUBDZrmb,
-    ins.I_VPSUBQZrm: ins.I_VPSUBQZrmb,
-    ins.I_VPANDDZrm: ins.I_VPANDDZrmb,
-    ins.I_VPANDQZrm: ins.I_VPANDQZrmb,
-    ins.I_VPORDZrm: ins.I_VPORDZrmb,
-    ins.I_VPORQZrm: ins.I_VPORQZrmb,
-    ins.I_VPXORDZrm: ins.I_VPXORDZrmb,
-    ins.I_VPXORQZrm: ins.I_VPXORQZrmb,
-    ins.I_VPMULLDZrm: ins.I_VPMULLDZrmb,
-    ins.I_VPMINSDZrm: ins.I_VPMINSDZrmb,
-    ins.I_VPMINUDZrm: ins.I_VPMINUDZrmb,
-    ins.I_VPMAXSDZrm: ins.I_VPMAXSDZrmb,
-    ins.I_VPMAXUDZrm: ins.I_VPMAXUDZrmb,
-    # Compares and bit tests into a mask register.
-    ins.I_VPCMPDZrmi: ins.I_VPCMPDZrmbi,
-    ins.I_VPCMPDZ256rmi: ins.I_VPCMPDZ256rmbi,
-    ins.I_VPCMPQZrmi: ins.I_VPCMPQZrmbi,
-    ins.I_VPCMPQZ256rmi: ins.I_VPCMPQZ256rmbi,
-    ins.I_VPCMPUDZrmi: ins.I_VPCMPUDZrmbi,
-    ins.I_VPCMPUDZ256rmi: ins.I_VPCMPUDZ256rmbi,
-    ins.I_VPCMPUQZrmi: ins.I_VPCMPUQZrmbi,
-    ins.I_VPCMPUQZ256rmi: ins.I_VPCMPUQZ256rmbi,
-    ins.I_VPTESTMDZrm: ins.I_VPTESTMDZrmb,
-    ins.I_VPTESTMDZ256rm: ins.I_VPTESTMDZ256rmb,
-    ins.I_VPTESTMQZrm: ins.I_VPTESTMQZrmb,
-    ins.I_VPTESTMQZ256rm: ins.I_VPTESTMQZ256rmb,
-    ins.I_VPTESTNMDZrm: ins.I_VPTESTNMDZrmb,
-    ins.I_VPTESTNMDZ256rm: ins.I_VPTESTNMDZ256rmb,
-    ins.I_VPTESTNMQZrm: ins.I_VPTESTNMQZrmb,
-    ins.I_VPTESTNMQZ256rm: ins.I_VPTESTNMQZ256rmb,
-}
+
+def _embedded_broadcast(
+    old: MIOperationName, bits: int, features: X86Feature
+) -> MIOperationName | None:
+    """The embedded broadcast of `bits`-bit elements for the memory form
+    `old` after allocation: one with the same operands but for the width of
+    the memory one, and that can write the register `old` has."""
+    name = broadcast_form(old, bits, features)
+    return name if name is not None and _same_operands(old, name) else None
+
+
+def _same_operands(old: MIOperationName, new: MIOperationName) -> bool:
+    """Whether `new` has the operands and results of `old` in the same
+    places, all but the memory operand of the same kind."""
+    specs = [_spec_place(spec) for spec in old.operands_results]
+    return specs == [_spec_place(spec) for spec in new.operands_results]
+
+
+def _spec_place(spec: object) -> tuple[object, ...]:
+    return (
+        type(spec),
+        getattr(spec, "name", None),
+        getattr(spec, "operand_index", None),
+        getattr(spec, "result_index", None),
+    )
 
 
 def _splat_period(entry: GlobalVariable) -> tuple[int, int] | None:
@@ -141,14 +135,17 @@ def _broadcast(
     old = operation.name
     if not isinstance(old, MIOperationName):
         return False
-    if old in _EMBEDDED_BROADCASTS:
-        name = _EMBEDDED_BROADCASTS[old]
-        address_field = "src2"
-    elif old is ins.I_VMOVUPSYrm or old is ins.I_VMOVUPSZrm:
-        name = None
+    if old is ins.I_VMOVUPSYrm or old is ins.I_VMOVUPSZrm:
         address_field = "src"
     else:
-        return False
+        memory = [
+            spec.name
+            for spec in old.operands_results
+            if isinstance(spec, AddressOperand) and spec.name is not None
+        ]
+        if len(memory) != 1:
+            return False
+        address_field = memory[0]
     src = getattr(operation.properties, address_field)
     assert isinstance(src, AddressProperties)
     address = src.address
@@ -165,34 +162,40 @@ def _broadcast(
         return False
 
     period, bits = splat
-    if name is None:
+    name: MIOperationName | None
+    if address_field == "src":
         register = assigned_register(operation.results[1])
         if register is None:
             return False
         name = _wide_broadcast(old, period, register, features)
-        if name is None:
-            return False
+    elif period == 128:
+        return False
     else:
-        spec = name.OP_src2
-        assert isinstance(spec, AddressOperand)
-        size = spec.size
-        if size < period:
-            return False
-        if size > period:
-            bits |= bits << period
-            period = size
+        # A dword pattern also repeats as qwords.
+        name = _embedded_broadcast(old, period, features)
+        if name is None and period == 32:
+            name = _embedded_broadcast(old, 64, features)
+            bits |= bits << 32
+            period = 64
+    if name is None:
+        return False
     if period == 128:
         entry = vector_pool_entry(function, bits)
     else:
         entry = float_pool_entry(
             function, typ_float if period == 32 else typ_double, bits
         )
-    # A compare keeps its predicate.
-    predicate = getattr(operation.properties, "cc", None)
-    properties = (
-        name.properties_type()
-        if predicate is None
-        else name.properties_type(cc=predicate)
+    # Immediates, such as the predicate of a compare, stay.
+    properties_type = name.properties_type
+    assert issubclass(properties_type, MIOperationProperties)
+    properties = properties_type(
+        **{
+            field.name: getattr(operation.properties, field.name)
+            for field in fields(properties_type)
+            if field.init
+            and field.name != address_field
+            and hasattr(operation.properties, field.name)
+        }
     )
     properties.operand_constraints.extend(operand_constraints(operation))
     address = replace(address, symbol_or_stackaddress=SymbolName(entry.name))

@@ -46,7 +46,7 @@ func @gather_divisible {
 // 	vmovups	(%rcx), %zmm1
 // 	vpbroadcastq	.Lconst.gather_divisible.f64.0000000000000001(%rip), %zmm2
 // 	vpgatherqq	(%rdi,%zmm0,8), %zmm2 {%k1}
-// 	vpmullq	.Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b(%rip), %zmm2, %zmm2
+// 	vpmullq	.Lconst.gather_divisible.f64.df9187fd78819a6b(%rip){1to8}, %zmm2, %zmm2
 // 	vpcmpuq	$2, .Lconst.gather_divisible.f64.000010c6f45449cb(%rip){1to8}, %zmm2, %k0
 // 	vpmovm2q	%k0, %zmm0
 // 	vpsubq	%zmm0, %zmm1, %zmm1
@@ -62,18 +62,11 @@ func @gather_divisible {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b:
-// 	.quad	16109806864799210091
-// 	.quad	16109806864799210091
-// 	.quad	16109806864799210091
-// 	.quad	16109806864799210091
-// 	.quad	16109806864799210091
-// 	.quad	16109806864799210091
-// 	.quad	16109806864799210091
-// 	.quad	16109806864799210091
-// .section	.rodata
 // .Lconst.gather_divisible.f64.0000000000000001:
 // 	.quad	1
+// .section	.rodata
+// .Lconst.gather_divisible.f64.df9187fd78819a6b:
+// 	.quad	16109806864799210091
 // .section	.rodata
 // .Lconst.gather_divisible.f64.000010c6f45449cb:
 // 	.quad	18446688733643
@@ -133,10 +126,10 @@ func @divisible_dwords {
 // 	.cfi_startproc
 // 	vpbroadcastd	.Lconst.divisible_dwords.f32.ba2e8ba3(%rip), %ymm0
 // 	vpmulld	(%rdi), %ymm0, %ymm0
-// 	vpaddd	.Lconst.divisible_dwords.v256.5d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d1(%rip), %ymm0, %ymm0
-// 	vpmaxud	.Lconst.divisible_dwords.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174(%rip), %ymm0, %ymm1
+// 	vpaddd	.Lconst.divisible_dwords.f32.5d1745d1(%rip){1to8}, %ymm0, %ymm0
+// 	vpmaxud	.Lconst.divisible_dwords.f32.1745d174(%rip){1to8}, %ymm0, %ymm1
 // 	vpcmpeqd	%ymm0, %ymm1, %ymm1
-// 	vandps	.Lconst.divisible_dwords.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm1, %ymm1
+// 	vandps	.Lconst.divisible_dwords.f32.00000001(%rip){1to8}, %ymm1, %ymm1
 // 	vextracti128	$1, %ymm1, %xmm0
 // 	vpaddd	%xmm0, %xmm1, %xmm0
 // 	vpsrldq	$8, %xmm0, %xmm1
@@ -148,26 +141,17 @@ func @divisible_dwords {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.divisible_dwords.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174:
-// 	.quad	1676976732802240884
-// 	.quad	1676976732802240884
-// 	.quad	1676976732802240884
-// 	.quad	1676976732802240884
-// .section	.rodata
-// .Lconst.divisible_dwords.v256.0000000100000001000000010000000100000001000000010000000100000001:
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// .section	.rodata
-// .Lconst.divisible_dwords.v256.5d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d1:
-// 	.quad	6707906935503930833
-// 	.quad	6707906935503930833
-// 	.quad	6707906935503930833
-// 	.quad	6707906935503930833
-// .section	.rodata
 // .Lconst.divisible_dwords.f32.ba2e8ba3:
 // 	.long	3123612579
+// .section	.rodata
+// .Lconst.divisible_dwords.f32.5d1745d1:
+// 	.long	1561806289
+// .section	.rodata
+// .Lconst.divisible_dwords.f32.1745d174:
+// 	.long	390451572
+// .section	.rodata
+// .Lconst.divisible_dwords.f32.00000001:
+// 	.long	1
 // ```
 func @divisible_words {
   attributes "target-cpu"="znver5"
@@ -287,22 +271,12 @@ func @quot_rem_gather {
 // 	vpaddq	%zmm0, %zmm2, %zmm2
 // 	vpaddq	%zmm2, %zmm5, %zmm5
 // 	vpsrlq	$18, %zmm5, %zmm5
-// 	vpmullq	.Lconst.quot_rem_gather.v512.00000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f4242(%rip), %zmm5, %zmm5
+// 	vpmullq	.Lconst.quot_rem_gather.f64.00000000000f4242(%rip){1to8}, %zmm5, %zmm5
 // 	vpsubq	%zmm5, %zmm1, %zmm1
 // 	vmovups	%zmm1, 64(%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.quot_rem_gather.v512.00000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f4242:
-// 	.quad	1000002
-// 	.quad	1000002
-// 	.quad	1000002
-// 	.quad	1000002
-// 	.quad	1000002
-// 	.quad	1000002
-// 	.quad	1000002
-// 	.quad	1000002
 // .section	.rodata
 // .Lconst.quot_rem_gather.f64.fffffffffffffffe:
 // 	.quad	18446744073709551614
@@ -324,6 +298,9 @@ func @quot_rem_gather {
 // .section	.rodata
 // .Lconst.quot_rem_gather.f64.000000008637ab6e:
 // 	.quad	2251795310
+// .section	.rodata
+// .Lconst.quot_rem_gather.f64.00000000000f4242:
+// 	.quad	1000002
 // ```
 func @count_multiples {
   attributes "target-cpu"="znver5"
@@ -351,9 +328,9 @@ func @count_multiples {
 // count_multiples:
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
-// 	vpmulld	.Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd(%rip), %ymm0, %ymm1
+// 	vpmulld	.Lconst.count_multiples.f32.cccccccd(%rip){1to8}, %ymm0, %ymm1
 // 	vpcmpud	$2, .Lconst.count_multiples.f32.33333333(%rip){1to8}, %ymm1, %k0
-// 	vpmulld	.Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0, %ymm0
+// 	vpmulld	.Lconst.count_multiples.f32.ba2e8ba3(%rip){1to8}, %ymm0, %ymm0
 // 	vpcmpud	$2, .Lconst.count_multiples.f32.1745d174(%rip){1to8}, %ymm0, %k1
 // 	korw	%k1, %k0, %k1
 // 	vpbroadcastd	.Lconst.count_multiples.f32.00000001(%rip), %ymm0
@@ -369,20 +346,14 @@ func @count_multiples {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd:
-// 	.quad	14757395263262608589
-// 	.quad	14757395263262608589
-// 	.quad	14757395263262608589
-// 	.quad	14757395263262608589
-// .section	.rodata
-// .Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3:
-// 	.quad	13415813875302828963
-// 	.quad	13415813875302828963
-// 	.quad	13415813875302828963
-// 	.quad	13415813875302828963
+// .Lconst.count_multiples.f32.cccccccd:
+// 	.long	3435973837
 // .section	.rodata
 // .Lconst.count_multiples.f32.33333333:
 // 	.long	858993459
+// .section	.rodata
+// .Lconst.count_multiples.f32.ba2e8ba3:
+// 	.long	3123612579
 // .section	.rodata
 // .Lconst.count_multiples.f32.1745d174:
 // 	.long	390451572

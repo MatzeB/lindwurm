@@ -975,7 +975,7 @@ func @compressv_i16_512 {
 // ```output
 // compressv_i16_512:
 // 	.cfi_startproc
-// 	vandps	.Lconst.compressv_i16_512.v256.0101010101010101010101010101010101010101010101010101010101010101(%rip), %ymm2, %ymm2
+// 	vandps	.Lconst.compressv_i16_512.f32.01010101(%rip){1to8}, %ymm2, %ymm2
 // 	vxorps	%ymm3, %ymm3, %ymm3
 // 	vpsubb	%ymm2, %ymm3, %ymm3
 // 	vpmovsxbw	%ymm3, %zmm2
@@ -985,11 +985,8 @@ func @compressv_i16_512 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.compressv_i16_512.v256.0101010101010101010101010101010101010101010101010101010101010101:
-// 	.quad	72340172838076673
-// 	.quad	72340172838076673
-// 	.quad	72340172838076673
-// 	.quad	72340172838076673
+// .Lconst.compressv_i16_512.f32.01010101:
+// 	.long	16843009
 // ```
 func @expandc_i64_512 {
   attributes "target-cpu"="znver4"

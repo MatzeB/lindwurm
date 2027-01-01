@@ -129,8 +129,8 @@ func @floats {
 // 	vaddps	%zmm1, %zmm0, %zmm2
 // 	vsubps	%zmm1, %zmm2, %zmm2
 // 	vdivps	%zmm0, %zmm2, %zmm2
-// 	vxorps	.Lconst.floats.v512.80000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000(%rip), %zmm2, %zmm2
-// 	vandps	.Lconst.floats.v512.7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff(%rip), %zmm2, %zmm2
+// 	vxorps	.Lconst.floats.f32.80000000(%rip){1to16}, %zmm2, %zmm2
+// 	vandps	.Lconst.floats.f32.7fffffff(%rip){1to16}, %zmm2, %zmm2
 // 	vsqrtps	%zmm2, %zmm2
 // 	vpxord	%zmm0, %zmm0, %zmm0
 // 	vmulps	%zmm0, %zmm2, %zmm2
@@ -138,25 +138,11 @@ func @floats {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.floats.v512.7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff:
-// 	.quad	9223372034707292159
-// 	.quad	9223372034707292159
-// 	.quad	9223372034707292159
-// 	.quad	9223372034707292159
-// 	.quad	9223372034707292159
-// 	.quad	9223372034707292159
-// 	.quad	9223372034707292159
-// 	.quad	9223372034707292159
+// .Lconst.floats.f32.80000000:
+// 	.long	2147483648
 // .section	.rodata
-// .Lconst.floats.v512.80000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000:
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
+// .Lconst.floats.f32.7fffffff:
+// 	.long	2147483647
 // ```
 func @spills {
   attributes nounwind "target-cpu"="znver4"

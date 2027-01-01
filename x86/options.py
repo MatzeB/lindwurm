@@ -52,7 +52,7 @@ LAYOUT_TIES = (
     "ladders",
 )
 # x86.passes.PLACE_FOLDS.
-PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare")
+PLACE_FOLDS = ("vector", "scalar-local", "scalar-loop", "compare", "broadcast")
 
 
 def add_options(parser: argparse.ArgumentParser) -> None:

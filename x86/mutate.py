@@ -164,6 +164,7 @@ from .operands import (
     ImmediateSourceProperties,
     MemorySourceProperties,
     RelocationType,
+    Segment,
     add_address_op,
     add_reg_op,
     add_reg_res,
@@ -1158,10 +1159,57 @@ def _asm_input(operation: Operation, index: int) -> AsmOperand | None:
     )
 
 
+def fold_operand_from(
+    operation: Operation,
+    index: int,
+    load: Operation,
+    memory: MIOperationName,
+    renames: dict[str, str],
+    state: Value,
+) -> MIOperation | None:
+    """Read operand `index` of `operation` as `memory`, the memory form
+    RELOAD_FOLDS gives with its `renames` or another of the same operands,
+    from the address of `load`, base and index registers included, in
+    `state`. Returns the replacement; the caller gives the readers of the
+    load's state its state result."""
+    opcode = load.name
+    assert isinstance(opcode, MIOperationName)
+    spec = next(
+        spec for spec in opcode.operands_results if isinstance(spec, AddressOperand)
+    )
+    assert spec.name is not None
+    source = getattr(load.properties, spec.name)
+    assert isinstance(source, AddressProperties)
+    base = load.operands[source.base].value if source.base >= 0 else None
+    index_value = load.operands[source.index].value if source.index >= 0 else None
+    folded = _fold_operand(
+        operation,
+        index,
+        source.address,
+        state,
+        form=(memory, renames),
+        address_registers=(base, index_value, source.scale, source.segment),
+    )
+    return None if folded is None else folded[0]
+
+
 def _fold_operand(
-    operation: Operation, index: int, address: ConstantAddress, state: Value
+    operation: Operation,
+    index: int,
+    address: ConstantAddress | None,
+    state: Value,
+    *,
+    form: tuple[MIOperationName, dict[str, str]] | None = None,
+    address_registers: tuple[Value | None, Value | None, int, Segment | None] = (
+        None,
+        None,
+        1,
+        None,
+    ),
 ) -> tuple[MIOperation, dict[int, int]] | None:
-    """`fold_reload()` for any constant address, read in `state`."""
+    """`fold_reload()` for any constant address, read in `state`; or as
+    `form` in place of RELOAD_FOLDS' entry, with the base, index, scale and
+    segment of `address_registers` (`fold_operand_from()`)."""
     name = operation.name
     assert isinstance(name, MIOperationName)
     registers = {
@@ -1175,7 +1223,11 @@ def _fold_operand(
     self_test = name in _SELF_TEST_FOLDS and repeated
     asm_input = None
     if isinstance(operation.properties, InlineAsmProperties):
-        if repeated or not isinstance(address.symbol_or_stackaddress, StackObject):
+        if (
+            repeated
+            or address is None
+            or not isinstance(address.symbol_or_stackaddress, StackObject)
+        ):
             return None
         asm_input = _asm_input(operation, index)
         if asm_input is None:
@@ -1187,11 +1239,13 @@ def _fold_operand(
         # Folding only one occurrence still needs a reload for the other.
         if repeated:
             return None
-        entry = None if folded is None else RELOAD_FOLDS.get((name, folded))
+        entry = form
+        if entry is None and folded is not None:
+            entry = RELOAD_FOLDS.get((name, folded))
         if entry is None:
             return None
         memory, renames = entry
-    slot = address.symbol_or_stackaddress
+    slot = None if address is None else address.symbol_or_stackaddress
     access = (
         asm_input.bits
         if asm_input is not None
@@ -1272,7 +1326,16 @@ def _fold_operand(
             _keep_low_half(operand, operand_constraints(operation)[source])
             moved[source] = spec.operand_index
         elif isinstance(spec, AddressOperand):
-            add_address_op(replacement, spec, copy(address), None, None, 1)
+            base, index_value, scale, segment = address_registers
+            add_address_op(
+                replacement,
+                spec,
+                None if address is None else copy(address),
+                base,
+                index_value,
+                scale,
+                segment,
+            )
         elif isinstance(spec, WriteState) and old_states:
             # The state result of such an operation, which others read.
             _move_result(old_states.pop(0), replacement)

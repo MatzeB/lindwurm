@@ -666,10 +666,48 @@ Unsupported operations still receive diagnostics.
 Late combining shrinks remaining YMM and ZMM reads of repeated constant
 pool entries. A standalone load can broadcast a repeated dword, qword or
 128-bit tile. Dword broadcasts also cover byte and word splats without
-selecting the narrower broadcast instructions. Selected EVEX integer
-operations with an existing pool operand can use an embedded dword or
-qword broadcast. Other folded memory operands retain their full-width
-read, and the pool drops entries that no longer have any readers.
+selecting the narrower broadcast instructions. An operation that reads a
+pool entry repeating a dword or qword reads it as an embedded broadcast
+where it has one (below); other folded memory operands retain their
+full-width read, and the pool drops entries that no longer have any
+readers.
+
+### Embedded broadcasts
+
+With AVX-512 an instruction can read one 32- or 64-bit element from memory
+and repeat it in every lane, `vaddps (%rdi){1to4}, %xmm1, %xmm0`: packed
+floating-point arithmetic, minimum and maximum, multiply-adds in all their
+forms, integer addition, subtraction, logic, minimum, maximum, `vpmulld`
+and `vpmullq`, and the compares into a mask register. Below 512 bits it
+needs VL. `broadcast_form()` of x86/embedded_broadcasts.py gives such a
+form for the memory form of an instruction, the one the allocator's reload
+folds use (`RELOAD_FOLDS`): its EVEX form with `b` after the operand kinds,
+and of the element's width for a bitwise operation, whose VEX form names
+none. Two folds share it:
+
+- **Broadcasts from memory.** After placement, a `vbroadcastss`,
+  `vbroadcastsd`, `vmovddup` or `vpbroadcastd`/`vpbroadcastq` from memory
+  (selection makes those of a scalar read that splats alone read) folds
+  into its only reader in its block, at the operand the reload folds name,
+  or the other one where the reader commutes: not the first operand of a
+  subtraction, division, minimum or maximum, whose order decides the
+  result, NaNs and signed zeros included. The reader takes the load's
+  place in the state chain, as a load folded at selection does, unless
+  what else it reads depends on the load; so a store between the read and
+  its reader stays after both. A broadcast that several instructions read
+  stays in its register, and so does one that placement hoisted out of the
+  loop of its reader: one register for the loop rather than a read in each
+  iteration, as llc keeps it. A volatile read is not broadcast at all.
+- **Repeated constants.** Late combining gives an instruction that reads a
+  pool entry the embedded broadcast of its period, of 64 bits for a
+  repeated dword where only that exists, when the form has the same
+  operands; after allocation its registers are those of the old one.
+
+The floating-point broadcast forms read the rounding mode of MXCSR in
+LLVM's records; as for the other forms selection makes, the default
+environment is assumed and that read is left out of the generated
+instructions (x86/llvmtables/make_instruction_defs.py). Masked forms are
+not made.
 
 For constant-store merging, x86 supplies a 16-byte zero vector width
 and, with AVX2, a 32-byte repeated tile width. The latter uses one

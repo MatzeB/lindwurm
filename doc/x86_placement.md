@@ -95,7 +95,7 @@ choice open until placement has decided where the load belongs.
 ### Do the folds after placement undo selection?
 
 No. Selection keeps a load in a register for pressure in one case: when
-several instructions read it. Neither fold after placement reverses that:
+several instructions read it. No fold after placement reverses that:
 
 - `fold_constant_loads()` folds a vector pool load only into a sole reader in
   its own block, a scalar one into a sole local reader too, and shared
@@ -104,13 +104,17 @@ several instructions read it. Neither fold after placement reverses that:
 - `fold_compared_loads()` folds a load that a comparison alone reads after
   placement's CSE merged comparisons in different blocks into one. Selection
   saw several readers there, not a pressure decision.
+- `fold_broadcast_loads()` folds a broadcast from memory into its sole
+  reader in its block as an embedded broadcast (doc/x86_vectors.md,
+  "Embedded broadcasts"); selection made the broadcast a register only
+  because the reader's broadcast form is an EVEX one.
 
-Neither folds a load that placement hoisted out of a loop, and none extends
+None folds a load that placement hoisted out of a loop, and none extends
 a load's life or reads memory more often than the code it replaces. Each
 pays for itself: with any one of them turned off (`cg_test.py
---no-place-fold=vector|scalar-local|scalar-loop|compare`), code only gets
-longer, and placement still puts the load where it did. So all four stay
-on; the switch remains for measuring them.
+--no-place-fold=vector|scalar-local|scalar-loop|compare|broadcast`), code
+only gets longer, and placement still puts the load where it did. So all
+five stay on; the switch remains for measuring them.
 
 | Change | Fold | Why |
 |---|---|---|
