@@ -173,12 +173,11 @@ func @choose {
 // 	add	x8, sp, #24
 // 	mov	x0, x1
 // 	bl	nine
-// 	ldp	x1, x2, [sp, #24]
-// 	ldp	x3, x4, [sp, #40]
-// 	ldp	x5, x6, [sp, #56]
-// 	ldp	x7, x8, [sp, #72]
-// 	ldr	x0, [sp, #88]
-// 	ldr	x9, [sp, #16]
+// 	ldp	x9, x1, [sp, #16]
+// 	ldp	x2, x3, [sp, #32]
+// 	ldp	x4, x5, [sp, #48]
+// 	ldp	x6, x7, [sp, #64]
+// 	ldp	x8, x0, [sp, #80]
 // 	stp	x1, x2, [x9]
 // 	stp	x3, x4, [x9, #16]
 // 	stp	x5, x6, [x9, #32]

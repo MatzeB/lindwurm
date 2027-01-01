@@ -59,11 +59,11 @@ func @lo_from_q16 {
 // 	.cfi_offset w19, -112
 // 	.cfi_offset w30, -120
 // 	.cfi_offset w29, -128
-// 	stp	q1, q0, [sp, #96]
+// 	str	q0, [sp, #112]
 // 	mov	x19, xzr
 // 	movi	v4.16b, #0
 // 	mov	v5.16b, v4.16b
-// 	str	q5, [sp, #80]
+// 	stp	q5, q1, [sp, #80]
 // 	mov	w20, wzr
 // 	b	.LBB0_2
 // .LBB0_1:

@@ -480,6 +480,49 @@ def _in_reach(first: _Access, second: _Access) -> bool:
     return low % first.size == 0 and -64 * first.size <= low < 64 * first.size
 
 
+def _run_partner(
+    operations: list[Operation], k: int, first: _Access, saves: set[tuple[int, int]]
+) -> int:
+    """The offset of the partner that keeps pairs aligned to the start of
+    the run of neighbouring offsets `first` stands in, among the unpaired
+    accesses of its kind within the search distance: in a run 0, 8, 16, 24
+    the access at 8 pairs with 0, not with 16, so that 16 and 24 still form
+    a pair whatever order the four come in."""
+    offsets = set()
+    for op in operations[max(0, k - SEARCH_LIMIT) : k + 1 + SEARCH_LIMIT]:
+        other = _access(op, saves)
+        if (
+            other is not None
+            and other.pair is first.pair
+            and other.base is first.base
+            and other.load == first.load
+        ):
+            offsets.add(other.offset)
+    start = first.offset
+    while start - first.size in offsets:
+        start -= first.size
+    if (first.offset - start) // first.size % 2:
+        return first.offset - first.size
+    return first.offset + first.size
+
+
+def _not_at(op: Operation, saves: set[tuple[int, int]], offset: int) -> bool:
+    access = _access(op, saves)
+    return access is None or access.offset != offset
+
+
+def _candidates(
+    operations: list[Operation], k: int, first: _Access, saves: set[tuple[int, int]]
+) -> list[int]:
+    """Positions to try as partners of `first`: those at the offset that
+    keeps its run aligned (`_run_partner()`) first, then the others, each
+    group in instruction order."""
+    preferred = _run_partner(operations, k, first, saves)
+    order = list(range(k + 1, min(k + 1 + SEARCH_LIMIT, len(operations))))
+    order.sort(key=lambda n: _not_at(operations[n], saves, preferred))
+    return order
+
+
 def _pair_block(block: Block, saves: set[tuple[int, int]], pool: frozenset[str]) -> int:
     formed = 0
     k = 0
@@ -492,7 +535,7 @@ def _pair_block(block: Block, saves: set[tuple[int, int]], pool: frozenset[str])
             k += 1
             continue
         paired = False
-        for n in range(k + 1, min(k + 1 + SEARCH_LIMIT, len(operations))):
+        for n in _candidates(operations, k, first, saves):
             second = _access(operations[n], saves)
             if second is None or not _in_reach(first, second):
                 continue

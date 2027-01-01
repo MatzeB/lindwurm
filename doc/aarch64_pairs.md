@@ -43,6 +43,22 @@ area, which nothing else accesses, so an access overlapping a slot of the
 save area off SP is no candidate. Their pairs and write-back forms are
 already what llc writes, and the unwind rows describe them.
 
+## Which partner
+
+An access may have a neighbour on either side. Taking the first one met
+in instruction order can split a run: four reloads of neighbouring slots
+at 8, 16, 0 and 24 pair the middle two and leave 0 and 24 single.
+`_run_partner()` collects the unpaired accesses of the same kind and
+base within the search distance, finds the start of the run the access
+stands in and prefers the partner that keeps pairs aligned to that
+start, (0, 8) and (16, 24) here; where that partner fails a check below,
+the others follow in instruction order. A run of odd length leaves its
+last access single. For stores the preferred partner may come later,
+so the pair waits for its data; keeping the earlier partner wherever
+that happens, or only where the data is computed between, gave up most
+of what runs of stores gain, and the rare cost seen was a pair shape
+that differs between two blocks whose tails were merged otherwise.
+
 ## Between the two
 
 The pair takes the place of the first access, with the second moved up,
