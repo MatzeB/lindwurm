@@ -1,0 +1,219 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+// llvm.modf, llvm.frexp and llvm.sincos of float and double call modf,
+// frexp and sincos of the C library, as llc does: the values written
+// through pointers come from slots of their own.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare double @md(double, ptr)
+declare float @mf(float)
+declare i32 @fe(double, ptr)
+declare float @sc(float)
+declare double @md_unordered(double)
+declare float @fe_float(float, ptr)
+declare double @sc_double(double)
+declare { float, i32 } @llvm.frexp.f32.i32(float)
+declare { double, i32 } @llvm.frexp.f64.i32(double)
+declare { float, float } @llvm.modf.f32(float)
+declare { double, double } @llvm.modf.f64(double)
+declare { float, float } @llvm.sincos.f32(float)
+declare { double, double } @llvm.sincos.f64(double)
+}
+g = import generic
+func @md {
+  ^entry(%0:state, %x:llvm<double>, %p:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ double, double }>, %2:state = g.builtin_call [callee_name="llvm.modf.f64", function_type=llvm<"{ double, double } (double)">] %x, %1
+    %i:llvm<double> = g.extract_value [indices=(1)] %r
+    %3:state = g.store %i, %p, %0
+    %f:llvm<double> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %3, %f
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// md:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x0, [sp, #24]
+// 	add	x0, sp, #16
+// 	bl	modf
+// 	ldr	d1, [sp, #16]
+// 	ldr	x0, [sp, #24]
+// 	str	d1, [x0]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mf {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ float, float }>, %2:state = g.builtin_call [callee_name="llvm.modf.f32", function_type=llvm<"{ float, float } (float)">] %x, %1
+    %i:llvm<float> = g.extract_value [indices=(1)] %r
+    %f:llvm<float> = g.extract_value [indices=(0)] %r
+    %s:llvm<float> = g.fadd %i, %f
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// mf:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	add	x0, sp, #16
+// 	bl	modff
+// 	ldr	s1, [sp, #16]
+// 	fadd	s0, s1, s0
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fe {
+  ^entry(%0:state, %x:llvm<double>, %p:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ double, i32 }>, %2:state = g.builtin_call [callee_name="llvm.frexp.f64.i32", function_type=llvm<"{ double, i32 } (double)">] %x, %1
+    %m:llvm<double> = g.extract_value [indices=(0)] %r
+    %3:state = g.store %m, %p, %0
+    %e:llvm<i32> = g.extract_value [indices=(1)] %r
+    g.return
+    > ^exit %3, %e
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// fe:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x0, [sp, #24]
+// 	add	x0, sp, #16
+// 	bl	frexp
+// 	ldr	x0, [sp, #24]
+// 	str	d0, [x0]
+// 	ldr	w0, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sc {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ float, float }>, %2:state = g.builtin_call [callee_name="llvm.sincos.f32", function_type=llvm<"{ float, float } (float)">] %x, %1
+    %s:llvm<float> = g.extract_value [indices=(0)] %r
+    %c:llvm<float> = g.extract_value [indices=(1)] %r
+    %t:llvm<float> = g.fmul %s, %c
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// sc:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	add	x0, sp, #20
+// 	add	x1, sp, #16
+// 	bl	sincosf
+// 	ldp	s1, s0, [sp, #16]
+// 	fmul	s0, s0, s1
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @md_unordered {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ double, double }>, %2:state = g.builtin_call [callee_name="llvm.modf.f64", function_type=llvm<"{ double, double } (double)">] %x, %1
+    %i:llvm<double> = g.extract_value [indices=(1)] %r
+    %f:llvm<double> = g.extract_value [indices=(0)] %r
+    %s:llvm<double> = g.fsub %i, %f
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// md_unordered:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	add	x0, sp, #16
+// 	bl	modf
+// 	ldr	d1, [sp, #16]
+// 	fsub	d0, d1, d0
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @fe_float {
+  ^entry(%0:state, %x:llvm<float>, %p:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ float, i32 }>, %2:state = g.builtin_call [callee_name="llvm.frexp.f32.i32", function_type=llvm<"{ float, i32 } (float)">] %x, %1
+    %e:llvm<i32> = g.extract_value [indices=(1)] %r
+    %3:state = g.store %e, %p, %0
+    %m:llvm<float> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// fe_float:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x0, [sp, #24]
+// 	add	x0, sp, #16
+// 	bl	frexpf
+// 	ldr	w0, [sp, #16]
+// 	ldr	x1, [sp, #24]
+// 	str	w0, [x1]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sc_double {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ double, double }>, %2:state = g.builtin_call [callee_name="llvm.sincos.f64", function_type=llvm<"{ double, double } (double)">] %x, %1
+    %s:llvm<double> = g.extract_value [indices=(0)] %r
+    %c:llvm<double> = g.extract_value [indices=(1)] %r
+    %t:llvm<double> = g.fsub %s, %c
+    g.return
+    > ^exit %0, %t
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sc_double:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	add	x0, sp, #24
+// 	add	x1, sp, #16
+// 	bl	sincos
+// 	ldp	d1, d0, [sp, #16]
+// 	fsub	d0, d0, d1
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```

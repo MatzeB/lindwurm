@@ -556,3 +556,11 @@ def test_short_vector_bitcasts(tmp_path: Path) -> None:
     `<4 x i8>`, built from integers, taken apart and loaded, give llc's
     values."""
     _against_llc(tmp_path, "short_vector_bitcasts")
+
+
+@needs_tools
+def test_float_pairs(tmp_path: Path) -> None:
+    """`llvm.modf`, `llvm.frexp` and `llvm.sincos` of float and double, as
+    calls of the C library with slots for the values it writes, give llc's
+    values, infinities, NaN and subnormals included."""
+    _against_llc(tmp_path, "float_pairs")

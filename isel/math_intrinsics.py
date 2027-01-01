@@ -45,7 +45,8 @@ from __future__ import annotations
 from fractions import Fraction
 from functools import partial
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
@@ -91,9 +92,9 @@ from llvm_ir.types import (
     typ_void,
     typ_x86_fp80,
 )
-from mir.arbitrary import arbitrary_state
+from mir.arbitrary import arbitrary_state, is_arbitrary
 from mir.mioperation import MIOperationName, MIOperationProperties
-from mir.mistate import type_state
+from mir.mistate import input_state, type_state
 
 _I32 = IntegerType(32)
 _FORMAT_NAMES = {
@@ -232,6 +233,13 @@ def call_float_pair(
     and the loads go in a chain of their own from the block's rather than
     from the arbitrary one, which a call that writes memory may not read
     (isel/call_state.py)."""
+    first, second, after, _ = _call_float_pair(block, stem, argument, state)
+    return first, second, after
+
+
+def _call_float_pair(
+    block: Block, stem: str, argument: Value, state: Value | None
+) -> tuple[Value, Value, Value, Operation]:
     function = function_of(block)
     typ = g.value_type(argument)
     stored, integer = _PAIRS[stem]
@@ -287,7 +295,45 @@ def call_float_pair(
         )
         values.append(value)
     first, second = values
-    return first, second, after
+    return first, second, after, call
+
+
+def lower_float_pair(operation: Operation, *, extracts: bool = False) -> Operation:
+    """A scalar `llvm.frexp`, `llvm.modf` or `llvm.sincos` as the call of
+    the C library's function (`call_float_pair()`), which this returns for
+    the target to lower as any call. With `extracts`, each `extractvalue`
+    of the pair reads its value instead, for a target without aggregate
+    values; a pair is built only for other readers."""
+    name = callee_name(operation)
+    (argument,) = g.call_arguments(operation)
+    pair_type = g.call_properties(operation).function_type.return_type
+    state = input_state(operation)
+    first, second, after, call = _call_float_pair(
+        operation.block,
+        name.split(".")[1],
+        argument,
+        None if is_arbitrary(state) else state,
+    )
+    if pair_type != StructType((g.value_type(first), g.value_type(second))):
+        raise ValueError(f"Invalid signature for {name}")
+    value = next(r for r in operation.results if r.type is not type_state)
+    if extracts:
+        for use in list(value.uses):
+            if not isinstance(use, OpOperand):
+                continue
+            reader = use.owner
+            if reader.name is ops.I_ExtractValue:
+                (index,) = reader.props(IndicesProperties).indices
+                replace_uses_with(reader.results[0], (first, second)[index])
+                invalidate_operation(reader)
+    if value.uses:
+        pair = build_pair(operation.block, pair_type, first, second)
+        replace_uses_with(value, pair)
+    for result in operation.results:
+        if result.type is type_state:
+            replace_uses_with(result, after)
+    invalidate_operation(operation)
+    return call
 
 
 def build_pair(block: Block, typ: Type, first: Value, second: Value) -> Value:

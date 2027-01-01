@@ -6,10 +6,11 @@
 
 Links the files, assembly (`.s`, for the same processor), objects (`.o`)
 or LLVM IR (`.ll`, which `llc -mtriple=aarch64-linux-gnu -mcpu=neoverse-v2`
-compiles first), with the C runtime and glibc into a program, statically
-unless `--dynamic`, runs it with `qemu-aarch64` and exits with its status,
-its output passed through. `--one-insn-per-tb` has QEMU translate one
-instruction at a time, to tell a fault of QEMU's from one of the code.
+compiles first), with the C runtime, glibc and its libm into a program,
+statically unless `--dynamic`, runs it with `qemu-aarch64` and exits with
+its status, its output passed through. `--one-insn-per-tb` has QEMU
+translate one instruction at a time, to tell a fault of QEMU's from one of
+the code.
 
 The tools come from the flake's `aarch64` shell, apart from the others:
 `LINDWURM_AARCH64_LINUX_CC` names the cross compiler driver that links,
@@ -77,7 +78,7 @@ def link(
     static = [] if dynamic else ["-static", f"-L{tools.static_libraries}"]
     # The assembler takes the instructions of the processor llc and our
     # backend compile for, LSE and RCPC among them.
-    libraries = ["-lstdc++"] if cxx else []
+    libraries = [*(["-lstdc++"] if cxx else []), "-lm"]
     _run([tools.cc, *CC_OPTIONS, *static, *objects, *libraries, "-o", str(output)])
 
 

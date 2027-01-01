@@ -55,7 +55,7 @@ from isel.generic_simplify import simplify_legalized_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.lower_switch import lower_switches
 from isel.masked_memory import masked_memory_rules
-from isel.math_intrinsics import build_math_call
+from isel.math_intrinsics import build_math_call, lower_float_pair
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION
 from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.phases import GenericPhase
@@ -732,6 +732,22 @@ def _frem(ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+# `llvm.frexp`, `llvm.modf` and `llvm.sincos` of float and double, calls
+# of the C library's functions as llc makes them.
+_FLOAT_PAIRS = tuple(
+    f"llvm.{stem}.{suffix}{exponent}"
+    for stem, exponent in (("frexp", ".i32"), ("modf", ""), ("sincos", ""))
+    for suffix in ("f32", "f64")
+)
+
+
+def _float_pair(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    if g.call_properties(op).bundles:
+        return False
+    split_aarch64_call(lower_float_pair(op, extracts=True))
+    return True
+
+
 def _i128_conversion(ctx: GenericRewriteContext, op: Operation) -> bool:
     """`__floattidf` and its siblings, as llc calls them."""
     if (call := lower_i128_conversion(ctx.function, op)) is None:
@@ -789,6 +805,7 @@ _INTRINSICS = rewrites_of(
         ),
     ),
     RewriteRule(_frem, operations=(ops.I_FRem,)),
+    RewriteRule(_float_pair, callees=_FLOAT_PAIRS),
     RewriteRule(
         _libm_call,
         callee_prefixes=tuple(f"llvm.{name}." for name in sorted(LIBM_FUNCTIONS)),

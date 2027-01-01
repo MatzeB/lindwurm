@@ -95,7 +95,7 @@ from isel.generic_rewrite import (
 )
 from isel.libcalls import expand_memory_intrinsic
 from isel.lower_memops import is_volatile_memcpy
-from isel.math_intrinsics import build_pair, call_float_pair
+from isel.math_intrinsics import lower_float_pair
 from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.overflow import (
     OVERFLOW_PREFIXES,
@@ -172,7 +172,6 @@ from llvm_ir.types import (
     typ_float,
     typ_x86_fp80,
 )
-from mir.arbitrary import is_arbitrary
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -823,23 +822,8 @@ _FLOAT_PAIRS = tuple(
 
 def _lower_float_pair(_ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.frexp`, `llvm.modf` and `llvm.sincos` as calls of the C
-    library's functions (`call_float_pair()` in isel/math_intrinsics.py)."""
-    name = callee_name(operation)
-    (argument,) = g.call_arguments(operation)
-    pair_type = g.call_properties(operation).function_type.return_type
-    state = input_state(operation)
-    first, second, after = call_float_pair(
-        operation.block,
-        name.split(".")[1],
-        argument,
-        None if is_arbitrary(state) else state,
-    )
-    if pair_type != StructType((g.value_type(first), g.value_type(second))):
-        raise ValueError(f"Invalid signature for {name}")
-    pair = build_pair(operation.block, pair_type, first, second)
-    for result in operation.results:
-        replace_uses_with(result, after if result.type is type_state else pair)
-    invalidate_operation(operation)
+    library's functions (`lower_float_pair()` in isel/math_intrinsics.py)."""
+    lower_float_pair(operation)
     return True
 
 

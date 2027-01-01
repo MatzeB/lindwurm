@@ -211,6 +211,15 @@ after the boundaries were split, and split their own i128 values
 (`split_aarch64_call()`). A call in return position becomes a tail call
 where llc keeps a frame for the i128 conversions.
 
+`llvm.modf`, `llvm.frexp` and `llvm.sincos` of float and double call
+`modf`, `frexp` and `sincos` and their float siblings, as x86 does
+(`lower_float_pair()` of isel/math_intrinsics.py): what the function writes
+through a pointer it writes into a slot of its own, which is loaded after
+the call. Each `extractvalue` of the pair reads its value, as no aggregate
+value is selected. llc passes the address a `modf` result is stored to
+straight to the call and needs neither slot nor load; those of `half` and
+of vectors, which llc computes in float and lane by lane, are refused.
+
 ## Copysign
 
 `llvm.copysign` is selected as llc selects it, in the Q registers whose
