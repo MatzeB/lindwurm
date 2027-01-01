@@ -180,6 +180,13 @@ def test_far_pairs(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_switch_trees(tmp_path: Path) -> None:
+    """Switch trees whose equality tests read the flags of the compare in
+    front of them compute llc's results."""
+    _against_llc(tmp_path, "switch_trees")
+
+
+@needs_tools
 def test_jump_table_loop(tmp_path: Path) -> None:
     """A switch in a loop on a value the loop does not change sends every
     case where llc's does."""

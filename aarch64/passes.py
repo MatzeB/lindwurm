@@ -121,7 +121,7 @@ from scheduler.schedule import schedule_function
 
 from .constants import materialize
 from .emit import aarch64_emit_function
-from .flags import reuse_aarch64_flags
+from .flags import reuse_aarch64_flags, reuse_surviving_aarch64_compares
 from .frame import lower_aarch64_frame
 from .gen import instructions as i
 from .gen import registers as r
@@ -973,6 +973,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(layout_blocks, StageContext.mir),
         Stage(duplicate_aarch64_branch_tails, StageContext.mir, full_after=True),
         Stage(aarch64_order_loop_bodies, StageContext.mir),
+        Stage(reuse_surviving_aarch64_compares, StageContext.mir),
         emit_stage(aarch64_emit_function),
     )
 )

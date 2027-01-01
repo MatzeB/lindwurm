@@ -54,7 +54,6 @@ func @cond {
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
 // 	.cfi_offset w29, -16
-// 	cmp	x0, x1
 // 	b.eq	.LBB0_4
 // 	adrp	x0, :tlsdesc:count
 // 	ldr	x1, [x0, :tlsdesc_lo12:count]

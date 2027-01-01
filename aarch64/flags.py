@@ -1,4 +1,6 @@
-"""Reuse arithmetic NZCV in scheduled blocks before register allocation."""
+"""Reuse arithmetic NZCV in scheduled blocks before register allocation,
+and, before emission, drop a compare whose equal flags survive from the
+single predecessor (reuse_surviving_aarch64_compares())."""
 
 from __future__ import annotations
 
@@ -6,9 +8,9 @@ from collections.abc import KeysView
 from dataclasses import fields
 from typing import Protocol, cast
 
-from ir.ir import Block, Operation, OpOperand
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from mir.mifunction import SCHEDULED, MIFunction
+from mir.mifunction import SCHEDULED, MIFunction, is_landing_pad
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -197,3 +199,69 @@ def reuse_aarch64_flags(function: MIFunction) -> None:
                 removed[op] = None
         for op in removed:
             invalidate_operation(op)
+
+
+# Operations one search for surviving flags looks at (_surviving()).
+_SURVIVAL_BUDGET = 64
+
+
+def _same_compare(a: Operation, b: Operation) -> bool:
+    return (
+        a.name is b.name
+        and len(a.results) == 2
+        and not a.results[0].uses
+        and len(a.operands) == len(b.operands)
+        and all(x.value is y.value for x, y in zip(a.operands, b.operands, strict=True))
+        and operand_constraints(a) == operand_constraints(b)
+        and all(
+            getattr(a.properties, f.name) == getattr(b.properties, f.name)
+            for f in fields(a.props(MIOperationProperties))
+            if f.init and f.name != "operand_constraints"
+        )
+    )
+
+
+def _surviving(cmp: Operation, entry: Block) -> Value | None:
+    """The NZCV result of a compare equal to `cmp` whose flags nothing
+    writes on the way to it: back through the block, then through each
+    single predecessor, at most _SURVIVAL_BUDGET operations; None where a
+    join, a landing pad or the entry ends the way first."""
+    block = cmp.block
+    end = block.operations.index(cmp)
+    budget = _SURVIVAL_BUDGET
+    seen: set[Block] = set()
+    while block not in seen:
+        seen.add(block)
+        for previous in reversed(block.operations[:end]):
+            if previous.name is cmp.name and _same_compare(previous, cmp):
+                return previous.results[1]
+            if _writes_flags(previous):
+                return None
+            budget -= 1
+            if not budget:
+                return None
+        if block is entry or len(block.ins) != 1 or is_landing_pad(block):
+            return None
+        block = block.ins[0].source
+        end = len(block.operations)
+    return None
+
+
+def reuse_surviving_aarch64_compares(function: MIFunction) -> None:
+    """Drop a register compare whose flags an equal compare, in the block or
+    a chain of single predecessors, left unchanged: a switch tree tests its
+    pivot for less than in one block and for equality in the next, and
+    selection compares again there. It runs last, before emission, so that
+    no later pass puts a flag write or a second predecessor in between;
+    x86 does the same after allocation (doc/x86_flags.md)."""
+    entry = function.entry()
+    for block in function.blocks:
+        for op in reversed(block.operations.copy()):
+            if op.name not in _COMPARE or len(op.results) != 2:
+                continue
+            if op.results[0].uses or not op.results[1].uses:
+                continue
+            flags = _surviving(op, entry)
+            if flags is not None:
+                replace_uses_with(op.results[1], flags)
+                invalidate_operation(op)

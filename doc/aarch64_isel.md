@@ -803,9 +803,10 @@ to test it. A single bit can branch directly with TBZ or TBNZ. After scheduling,
 when only flag readers lie between; a B.cond keeps its compare beside it
 for fusion. A comparison used as data or on an edge produces a
 boolean with CSINC (CSET). A select compares that with zero and uses TST
-on bit zero for other i1 inputs. No NZCV lifetime
-needs to cross a block boundary. The scheduler and verifier treat the
-register as unspillable.
+on bit zero for other i1 inputs. Until emission no NZCV lifetime
+crosses a block boundary; the scheduler and verifier treat the register
+as unspillable. The last pass lets a compare's flags reach into single
+successors ("Compares whose flags survive" below).
 
 For a local AND tested only by a branch against zero, use TST and
 B.cond. A constant mask must exclude carrier padding, and a register
@@ -1741,6 +1742,23 @@ feeds, which Neoverse fuses. Memory is ordered by state as everywhere,
 and in addition an operation with state that is not a plain load (an
 atomic, an acquiring load, a barrier, a store) orders all memory around
 it.
+
+## Compares whose flags survive
+
+A switch tree tests its pivot for less than in one block, and the block
+that branch leads to first tests the same pivot for equality: selection
+compares there again, as each block compares for its own readers. Right
+before emission, `reuse_surviving_aarch64_compares()` of
+aarch64/flags.py drops a register compare (SUBS, ADDS, ANDS with an
+unused result) when an equal one, with the same opcode, inputs and
+immediate, is found walking back through its block and then through each
+single predecessor, with no flag write or clobber on the way (calls and
+inline assembly clobber NZCV). A join, a landing pad or the entry ends the
+walk, and so do 64 operations. LLVM gets the same from MachineCSE across a
+single predecessor; x86 from `reuse_surviving_comparisons()` after
+allocation (doc/x86_flags.md). It runs last so that no later pass puts a
+flag write or a second predecessor between the two: block merging, layout
+and tail duplication are done, and emission changes no flags.
 
 ## Fixed vectors
 
