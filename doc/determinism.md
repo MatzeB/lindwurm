@@ -77,8 +77,8 @@ whose assembly, exit status or error differs from the first; it takes every
 --corpus DIR`. Options after `--` go to cg_test.py, for example
 `-- --stop-after x86.strength_reduction.x86_strength_reduce` to compare the
 IR after a pass, or `-d llvm_transform.strength_reduction` to compare
-strength reduction's plans too. test/determinism/ checks the original case
-this way.
+strength reduction's plans too. `-j N` checks N inputs at a time.
+test/determinism/ checks the original case this way.
 
 What the perturbation does not reach:
 - classes defined before `llvm_ir.identity` is imported, and those of the
