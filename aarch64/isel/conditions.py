@@ -98,6 +98,8 @@ from ..gen.instructions import (
     I_FCSELHrrr,
     I_FCSELSrrr,
     I_MADDXrrr,
+    I_ORNWrs,
+    I_ORRWrs,
     I_SBCSXr,
     I_SMADDLrrr,
     I_SMULHrr,
@@ -113,6 +115,8 @@ from ..operands import encode_logical
 from .context import (
     _SHIFT,
     Context,
+    _carrier,
+    _clears_high_bits,
     _compare_imm,
     _extend,
     _flags,
@@ -706,6 +710,35 @@ def _boolean(ctx: Context, op: Operation) -> Value:
     return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
 
 
+def _boolean_select(
+    ctx: Context, select: Value, test: Value, lhs: Value, rhs: Value
+) -> Value | None:
+    """An i1 select with a constant arm on a boolean in a register, as
+    AND, BIC, ORR or ORN of the two registers, where a CSEL would first
+    test bit 0 of the condition. Readers take the bits above bit 0 as the
+    carrier of the select says, from its arms: a zero extension AND and
+    BIC keep, ORR only with a clean condition, ORN never; none of them
+    keeps a sign extension."""
+    if _bits(lhs) != 1 or (g.int_constant(lhs) is None) == (
+        g.int_constant(rhs) is None
+    ):
+        return None
+    held = _carrier(ctx, select)
+    if held is not None and held.kind is not ExtensionKind.ZERO:
+        return None
+    if g.int_constant(rhs) == 0:
+        return _instruction(ctx, I_ANDWrs, test, lhs, shift=0)
+    if g.int_constant(lhs) == 0:
+        return _instruction(ctx, I_BICWrs, rhs, test, shift=0)
+    if held is not None and (
+        g.int_constant(rhs) is not None or not _clears_high_bits(ctx, test)
+    ):
+        return None
+    if g.int_constant(lhs) is not None:
+        return _instruction(ctx, I_ORRWrs, test, rhs, shift=0)
+    return _instruction(ctx, I_ORNWrs, lhs, test, shift=0)
+
+
 def _select_offset(value: Value) -> tuple[Value | None, int] | None:
     """The base and constant of an arm, or a literal with no base."""
     if (number := g.int_constant(value)) is not None:
@@ -789,7 +822,13 @@ def _select(ctx: Context, op: Operation) -> Value:
     test, lhs, rhs = g.data_inputs(op)
     if (clamp := _sign_clamp(ctx, test, lhs, rhs)) is not None:
         return clamp
-    flags, cond = _condition(ctx, test, op.block)
+    local = _local_condition(ctx, test, op.block)
+    if (
+        local is None
+        and (logic := _boolean_select(ctx, op.results[0], test, lhs, rhs)) is not None
+    ):
+        return logic
+    flags, cond = local or _condition(ctx, test, op.block)
     name = I_CSELWr if _width(lhs) == 32 else I_CSELXr
     # Two addresses or integers one apart need only the smaller one.
     # CSINC increments the false arm. Keep the zero-register forms below.

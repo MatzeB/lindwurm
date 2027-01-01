@@ -188,6 +188,14 @@ def test_boolean_chains(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_boolean_selects(tmp_path: Path) -> None:
+    """i1 selects with a constant arm on a boolean with any upper bits,
+    AND, BIC, ORR or ORN of two registers, give llc's results as values
+    and as branch conditions."""
+    _against_llc(tmp_path, "boolean_selects")
+
+
+@needs_tools
 def test_switch_trees(tmp_path: Path) -> None:
     """Switch trees whose equality tests read the flags of the compare in
     front of them compute llc's results."""

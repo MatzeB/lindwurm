@@ -360,7 +360,13 @@ AND, ORR, EOR, CSEL and the extensions follow by their formula on whole
 registers, and block arguments meet their edges, solved from the top.
 An operand constant counts by what both its signed and its masked form
 hold, since CSINV makes -1 and a logical immediate can be encoded from
-the signed value. Nothing is declared in a type, so no generic rewrite has
+the signed value. An i1 select counts by its arms, so where it keeps a
+boolean in a register that CSEL would first test with TST #1, it becomes
+AND, BIC, ORR or ORN of the two registers only as far as those keep what the arms
+promise: a zero extension survives AND and BIC, ORR only with a clean
+condition, ORN never, a sign extension none of them
+(`_boolean_select()`). llc makes the same logic of a select with a
+constant arm. Nothing is declared in a type, so no generic rewrite has
 anything to keep true; the question comes after the last one. llc keeps
 the same facts in ComputePHILiveOutRegInfo() and the known bits of its
 selection DAG. x86 answers it after selection on machine instructions
