@@ -7,7 +7,7 @@ without raising a bank's peak above the input's and its capacity. No
 instruction, edge or block
 membership changes, and no operand but where a requested pair is rebased
 (`RebaseRead`). `PressureScheduleStatistics` says what the searches did.
-See doc/scheduling_plan.md for research and design limits.
+See doc/pressure_scheduler.md for research and design limits.
 """
 
 from __future__ import annotations

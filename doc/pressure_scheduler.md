@@ -1,15 +1,16 @@
-# Pressure scheduler: design and implementation
+# The x86 pressure scheduler
 
-The research supporting this design is in
-[scheduling_research.md](scheduling_research.md). The implementation is
-`scheduler/pressure.py`, selected by default and explicitly with:
+After the [normal scheduler](scheduling.md#the-algorithm) produces a legal
+order, `scheduler/pressure.py` searches for a better one. For background
+see the [research notes](scheduling_research.md). To run the default
+search explicitly or compare schedules, use
 
 ```sh
 uv run python cg_test.py --scheduler=pressure --register-pressure test/inputs/queens.ll
 uv run python scripts/schedule_compare.py test/inputs/queens.ll test/inputs/euclid.ll
 ```
 
-`--scheduler=current` keeps the normal scheduler's order. The allocator
+`--scheduler=current` skips the pressure search. The allocator
 consumes either schedule. CSV comparisons run independent parses through the
 canonical pipeline and report per-bank maxima and post-allocation
 instruction-cost estimates.
@@ -37,7 +38,7 @@ Implemented now:
 - A second, bounded beam search for small blocks.
 - Adaptive retries with wider beams for blocks that still exceed
   register-bank capacity, within a per-block evaluation budget of their
-  own. See [scheduling.md](scheduling.md#adaptive-pressure-retry) for
+  own. See [adaptive pressure retry](#adaptive-pressure-retry) for
   eligibility, acceptance and fallback rules.
 - A componentwise peak-pressure acceptance guard, which binds above
   capacity, and a complete-order fallback.
@@ -264,18 +265,7 @@ the next live frontier, and cumulative objective. Start with the incumbent as a
 complete valid answer. Perform a width-one greedy run, then a beam run when the
 block is small enough. Compare their complete answers against the incumbent.
 Beam search is not guaranteed to beat greedy, which is why both answers are
-retained. Still-over-capacity blocks without bank clobbers can retry with
-wider beams, within a work allowance of their own: a block the beam searched
-with one of 16 states, a longer one, which had the greedy run only, with
-beams of 4 and then 16 states. Every schedule of a block has at least the
-peaks of the block's exit, so no retry runs for a block whose excess is that
-of its exit already.
-The better one then gets a pass over its calls: work behind a call
-that, with its predecessors behind the call, does not depend on it and in
-which an input from in front of the call dies moves in front of the call,
-kept where the cost key of the complete schedule improves
-(`_hoist_above_calls()`). Lower peaks alone do not keep a move: a value
-that lives across a call is stored and reloaded whatever the peak.
+retained.
 
 The tunable `PressureScheduleOptions` defaults are:
 
@@ -315,6 +305,113 @@ Reports from `schedule_pressure()` include
 changed/considered blocks, candidate evaluations and fallback counts (dead
 ends, exhausted budgets, oversized blocks); `cg_test.py --register-pressure`
 prints them per function.
+
+### Adaptive pressure retry
+
+The ordinary greedy search and narrow beam run first. A block whose best
+complete order fits both register banks keeps that result. For a block of
+at most `beam_max_operations` operations, still over capacity and without
+bank clobbers, the scheduler can restart from the original frontier with
+`retry_beam_width` candidates. The defaults are 48 operations and widths
+four and sixteen. `retry_beam_width=0` disables this additional search.
+A longer block, which the narrow beam leaves to the greedy run, restarts
+with each of `large_retry_beam_widths` in turn while excess remains, four
+and then sixteen candidates by default; none disables that.
+Clobbering blocks keep the ordinary path: a call can force excess even when
+its order is already satisfactory. So do blocks whose excess is that of
+their exit, the values that leave them: every order has it.
+
+The retry uses the existing dependency graph, liveness, ties, pressure
+footprint cache and unspillable checks. It changes operation order only.
+Restarting is necessary because widening the surviving narrow beam cannot
+recover paths already pruned. The ordinary winner is the retry's complete
+incumbent and componentwise bank-peak bound. A new result must strictly
+reduce excess pressure without adding predicted copies, loop-carried copies
+or fusion separation. A lower live area alone is insufficient.
+
+The retries of a block share `retry_max_evaluations`, 100,000 candidate
+evaluations by default, apart from the ordinary searches' own limits. The
+bounded call-hoisting search is separate. Exhaustion or an incomplete order
+retains the incumbent. Blocks beyond `max_operations` keep the input order.
+
+`PressureScheduleStatistics` reports retry blocks, accepted improvements and
+evaluations, alongside the existing counters. Decisions depend on stable
+operation indices and scores, with the input order breaking ties. A wider
+search does not prove a better physical assignment or faster execution;
+the allocation-visible regression ledger, compile-time comparison and
+measured results belong in `doc/regalloc_ideas.md` and
+`doc/benchmark_log.md`.
+
+A changed local order can alter register homes on other paths of the
+function. An unchanged predecessor order can then need extra restores at a
+join. Inspect those transitions alongside the pressure winner, including
+paths with zero executions in the measured input. Preserving the ordinary
+schedule of a healthy block does not promise identical allocated code for
+that block after another block changes.
+
+## Copy costs in practice
+
+A tied input that is still live after its instruction costs a copy: the
+allocator keeps the value and overwrites a duplicate. Its demand already
+counts that duplicate's register, but a register below capacity is free and a
+copy is an instruction, so the scheduler also counts these copies. An input
+the allocator can commute into the tied position (`CommutationInfo`, from the
+target's `can_commute`) costs none when it dies there. The count decides
+between complete schedules right after the excess pressure terms, ahead of
+the summed peaks; while the search ranks partial schedules it comes last,
+since a peak below capacity there still predicts the excess the rest of the
+block may add. In Misc/flops-7's loop, an FMA (`vfmadd213sd`) overwrites x,
+which two shuffles also read: ahead of them it lowers the peak by one, below
+capacity, and costs a `vmovaps` per unrolled copy, so the order with the
+shuffles first, which the normal scheduler gives, stays
+(`test/x86/schedule/pressure_tied_input.mi`).
+
+### Moving work across a call
+
+A value of a bank that a call clobbers and that lives across the call takes
+a callee-saved register, saved and restored, or a stack slot. The demand at
+the call counts the clobbered registers, so such values show as excess only
+once they outnumber the callee-saved registers; below that the scheduler
+counts them as well, together with the copies: each value once, however
+many calls it lives across, since a callee-saved register is saved once and
+a spilled value is stored once. The search
+cannot find most of the orders that need fewer: it builds a schedule from
+the bottom and places work behind a call while the call itself is still
+unscheduled, and it sees what crossing the call costs only when it reaches
+the call. After the search, every call therefore gets a second look: work
+behind it moves in front of it, together with whatever it needs from behind
+the call, where one of its inputs from in front of the call dies there and
+the complete schedule needs fewer spills, copies or saved values; lower
+peaks alone do not keep a move. In Prolangs-C++/life's `grass::next`
+the comparison of two loaded counts and the `cmov` selecting a vtable go in
+front of `operator new`, and the selected pointer crosses it instead of
+both counts (`test/x86/schedule/pressure_call_crossing.mi`).
+
+### Back-edge copies
+
+A loop-carried value whose next value cannot take its register costs a copy
+on the back edge, which the normal scheduler avoids by reading the old value
+first ([loop-carried values](scheduling.md#loop-carried-values)). The pressure scheduler counts these
+copies too: where the new value is defined while the old one is still live,
+and where something defined after the old value's last read lives across
+the new value's definition and can take its register first. In
+`ZSTD_XXH64` each of four lanes adds its product to its accumulator, rotates
+the sum and multiplies it again for the next round, and the rotated sum is
+also read after the loop. Computing all four rotations before the four
+multiplications leaves each rotation in the register an accumulator freed,
+and every back edge then needs four copies; lane by lane, as the normal
+scheduler orders it, the new accumulators take their old registers
+(`test/x86/schedule/pressure_loop_carried.mi`). Values that pass through a
+block unread do not count as its pressure: the allocator gives up their
+registers first, and counted they made that loop look overfull, so that
+the excess terms, which rank ahead of copies, chose the grouped order.
+The header of a rotated loop counts as well when it computes the next
+value that the rest of the loop carries to the back edge, as
+`Misc/mandel-2`'s iteration counter: `cmp` of the old counter, then the
+`lea` of the next one. Moving the `lea` in front would fuse `cmp` with
+its branch, but that saves one decode where the copy costs an instruction
+on every iteration, so these copies rank ahead of fusion, and the
+clustering of fusion pairs keeps an order that avoids one.
 
 ## Tried and dropped
 

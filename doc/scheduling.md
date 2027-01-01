@@ -28,13 +28,10 @@ by computing the operand that needs the most registers first, then the rest
 in descending order, and it needs as few registers as possible
 (Sethi-Ullman).
 
-Where two operations are equal to it, the scheduler goes by their place in
-the function's definition order (mir/definition_order.py), which it puts
-the lists into first. The lists of unscheduled MIR hold whatever order
-selection and the passes behind it left, a dump does not keep that, and a
-use list holds its uses in the order they were made: the scheduler reads
-neither, so that it orders a function the same after its dump was read
-back.
+The scheduler breaks ties in definition order (`mir/definition_order.py`).
+Selection order and the order in which uses were created can both change
+when MIR is printed and read back. Sorting first makes the schedule
+reproducible.
 
 1. **Dependencies** (`_local_definitions()`). An operation depends on the
    operations of its block whose results it reads. The terminator also
@@ -88,21 +85,15 @@ back.
 
 4. **Loop-carried values** (`_add_loop_carried_order()`), described below.
 
-5. **Flag chains** (`_add_flag_chain_order()`). An operation that reads the
-   flags and defines them again, as x86's `adc` and `sbb` do, links a chain:
-   `add`, `adc`, `adc` adds wide integers limb by limb. Nothing that
-   clobbers the flags may come between two links, and the repair cannot
-   help, since a link cannot be repeated without the flags it read. Step 3
-   keeps the links together when the walk reaches the chain from its end,
-   each link putting the one before last. But another result of a link,
-   such as a limb of the sum that the next chain adds to, is read by
-   operations outside the chain, and a walk reaching such a reader first
-   computes the link early and leaves the rest of the chain for later, with
-   the next chain's links, which clobber the flags, in between; so does the
-   state a link that reads memory hands on, to a call after it. So each
-   reader of a link's results but its flags depends on the chain's last links,
-   and first, unless they depend on the reader already: the walk then
-   reaches every chain from its end.
+5. **Flag chains** (`_add_flag_chain_order()`). In a wide addition such as
+   `add, adc, adc`, each `adc` reads and replaces the carry flag. A clobber
+   between links would lose the carry. Flag repair cannot repeat an `adc`
+   without the flags it read.
+
+   Walking backwards from the final link keeps the chain together. But
+   another operation can read an earlier link's sum or memory state and
+   start the chain too soon. The scheduler makes that reader visit the
+   ends of the chain first unless doing so would introduce a cycle.
 
    Two chains may start with the same links once CSE has merged them, such as
    the sums of one value with two constants of the same low limb. The links
@@ -110,16 +101,15 @@ back.
    keeps both chains together: before the walk, `_split_flag_chains()` gives
    each chain its own copy of the shared links.
 
-6. **Schedule.** A depth-first walk from the roots, the operations that
-   nothing in the block depends on, emits each operation after its
-   dependencies (postorder). Roots come in libfirm's order: the terminator
-   last, and operations whose results leave the block after those without
-   any. One exception is an unread state join. The walk visits it after
-   the terminator so its dependencies cannot bring a chain of memory
-   accesses forward and keep their inputs live. The terminator itself
-   still ends the scheduled block. The terminator reads the edge values,
-   so nearly everything is reached from it and the walk is mostly the
-   terminator's operand order, applied recursively.
+6. **Schedule.** A root is an operation with no local dependants.
+   A depth-first walk emits each operation after its dependencies.
+   Visit ordinary roots without register results first, then roots with
+   register results, then the terminator. The terminator depends on the
+   edge values, so its operand order usually determines most of the block.
+
+   Visit unread state joins last. They emit no code, but visiting them
+   early can pull a chain of stores forward and keep its inputs live.
+   The terminator still ends the emitted block.
 
 libfirm sorts the roots by height first. Its heights count the distance to a
 user in the block, so a root, which has none, always has height 0, and the
@@ -295,50 +285,18 @@ every use in the latch (`doc/placement.md`). The rule here covers a next
 value the latch reads itself, for example in the exit test, or a latch whose
 back edge is not critical.
 
-## Flag producers ahead of a chain
-
-Step 3 puts the definition of the flags right in front of their reader, and
-the pressure scheduler, which keeps live ranges short, leaves it there or
-moves it there. Where the reader's other operands come out of a chain of
-long-latency operations that the producer does not depend on, the producer
-then issues behind the chain: a `cmov` at the end of `cvtsi2ss`,
-`vfmadd231ss`, `cvttss2si` waits for an `andn` and its reload that an
-out-of-order core, its scheduler full of the chain's waiting operations,
-starts only when the conversions have been issued. The reload's latency
-lands on the chain's critical path.
-
-`hoist_flag_producers()` runs last, on the schedule both have made. A
-producer of an unspillable register (EFLAGS) whose register results are
-unused moves up past the operations its first reader in the block depends
-on, to right after the last operation that touches the flags, reads or
-writes memory, or computes one of its inputs. The operations right in front
-of it that only feed it, whose flags nothing reads, travel with it: an
-`andn` feeding the `or` that sets the flags. With no register result in use
-the move lengthens no allocatable value's life, and the inputs it reads die
-earlier or as before. It leaves alone a producer that reads the flags (a
-link of a carry chain), one that touches memory, and one that forms a pair
-with its reader that the target asks to keep adjacent (a macro-fused compare
-and branch). The flags then live across operations that leave them alone,
-which the later passes see as live flags as they would anywhere else.
-
-FreeBench fourinarow's `value` is 225 such steps per iteration; the
-`andn` of each step now comes right after the previous `cmov`, where llc
-places it (doc/benchmark_log.md has the measurement). LLVM's machine
-scheduler gets there through its latency-driven bottom-up order, which we
-do not have ("What is left", latency).
-
-## Effect
+## Examples of the normal order
 
 In `test/inputs/queens.ll` the innermost loop no longer needs a callee-saved
 register, so its reloads of the caller's registers go: the `sub` that feeds
 the compare now comes after the `cmov` and reuses its temporary register.
-Measurements are in `doc/benchmark_log.md`. The
+Measurements are in `doc/benchmark_log.md`.
 `test/x86/schedule/schedule_zext_loop.mi` shows the loop-carried rule:
 the exit test reads the next counter, so it cannot sink into the back edge,
 but it now increments in place after the last read of the old one, and the
 back edge loses its copy and the jump into the loop.
 
-## What is left
+## Limits of the normal order
 
 - **Shared operands.** Sethi-Ullman counts a value read by two operations
   twice, and a value from another block as one register although it is live
@@ -354,246 +312,6 @@ back edge loses its copy and the jump into the loop.
   then cannot turn an `lea` into `inc`, because EFLAGS is live. The pressure scheduler does the
   same with a zero between `cmp` and `cmov`: it
   stays `movl $0` instead of `xorl`, three bytes more.
-
-## Floating-point loop investigations
-
-Separate extra work caused by an order from latency at the same instruction
-count. A butterfly can keep an output temporary live while computing other
-outputs, displacing an invariant factor and adding a spill or a reload on
-every iteration. That is a scheduling/allocation interaction, even when the
-arithmetic matches another compiler. In contrast, grouping independent loads
-before several FMAs changes available overlap without necessarily changing
-pressure or the emitted instruction count. Out-of-order execution can hide
-that difference; instruction order alone does not establish a cycle loss.
-
-Ooura's `cftmdl` illustrates the first case. Its scalar butterflies compute
-differences for later output pairs before the earlier pairs have been stored.
-Those values overlap with the twiddle factors and the remaining butterfly
-inputs. The normal scheduler visits a store's value and state definitions by
-register need; it does not give the preceding store a special completion
-priority. The pressure scheduler prices bank demand, copies and live area,
-which are estimates of allocation cost rather than the actual choice of
-which invariant remains resident. Delaying a difference alone can keep both
-of its inputs live longer; evaluate the complete output group rather than
-assuming that a later computation always lowers pressure. Follow an apparent
-improvement through allocation and inspect the executed scalar paths: large
-vector paths can be present in the static function without running on the
-selected workload.
-
-For this butterfly, the existing pressure objective already recognizes a
-spill-free order. The narrow beam discards the needed prefixes; a wider
-beam finds an order that keeps the factors resident. Explicit
-pre-allocation permutations that finish input pairs and output groups also
-avoid the hot-loop spills. This is a search-breadth issue within the pressure
-model. The adaptive retry described below reuses that objective and graph.
-
-SciMark's `LU_factor` needs a different diagnosis. The main packed update
-body interleaves loads and FMAs, while llc groups the independent loads
-before the FMAs. Its instruction-count gap also includes row-pointer,
-bounds and remainder setup outside that body. Whole-program SciMark cycles
-cover several numerical kernels, so they cannot assign a timing difference
-to LU or prove that its load grouping is the cause. Its hot packed loop
-already advances its index in place. SciMark's sparse multiply is a useful
-control: its index-load/data-load/FMA order already matches llc despite
-different FMA register ties. Use per-function and per-instruction counts to separate that setup from the update body before
-considering a latency policy.
-
-The isolated LU comparison confirms extra stack/setup work: hardware retired
-loads and stores agree with the instruction-class deltas when stack RMWs
-count as both a read and a write. Frontend and branch-recovery events do not
-explain its loss. Inspect that glue before changing an already-overlapped
-load/FMA body.
-
-Manual assembly experiments can test an order before adding a scheduling
-policy. Copy the assembly, preserve register dependencies and memory order,
-and check that instruction sizes, function and branch addresses, and dynamic
-counts remain matched. Use an isolated kernel harness when whole-program
-timing would include unrelated work. Grouping LU's independent loads and
-moving Ooura's first completed output stores earlier did not demonstrate a
-consistent cycle improvement in the measured inputs. The latter experiment
-retained every existing spill: it tests the order after allocation, not
-whether an earlier scheduling decision could keep more factors resident.
-That allocation-pressure question remains separate from equal-count latency.
-
-Code position can instead affect instruction delivery. SciMark's sparse
-multiply has a decoded-uop-cache/decoder-switch penalty in one position,
-despite an instruction order matching llc. An alignment-only control removes
-the slow mode without moving the other hot kernels. It moves the short loop
-and its preceding guard, so it does not establish which boundary or cache
-mapping is responsible. Keep this frontend/layout diagnosis separate from
-instruction scheduling; see [block_layout.md](block_layout.md).
-
-A latency-aware scheduling extension is a separate project. It needs a
-target model for operand latency and execution resources, a bounded search
-that accounts for loop-carried dependencies, and explicit pressure/copy
-limits. Keep the current memory-state and unspillable-register dependencies,
-and preserve accepted macro-fusion pairs and frame-pointer lifetimes.
-Evaluate final allocated code at multiple code positions with repeated cycle
-measurements; pressure estimates and instruction counts alone do not predict
-latency. The dated evidence and the deferred leads are in
-`doc/benchmark_log.md` and `TODO.md`.
-
-## Loop bodies after allocation
-
-`order_loop_bodies()` (`scheduler/loop_order.py`, `--loop-latency-order`)
-orders the body of each innermost one-block loop once more, after
-allocation, by the time its inputs are ready at the earliest: the longest
-path of target latencies to it, counted from the start of the iteration.
-Among the operations whose predecessors are placed the earliest goes first,
-and ties keep the order the scheduler above chose. It is the "latency pass
-after allocation" that an earlier attempt before allocation left as its
-lead: that one moved values apart and so needed registers, and added stack
-accesses in a few functions. With the registers fixed the order can change
-nothing else. On x86 it is on by default when tuning for Zen 5, the
-processor it was measured on, and an option elsewhere; on AArch64 it is
-always on (doc/aarch64_isel.md).
-
-The reason is the scheduler of an out-of-order processor, not the length
-of a chain. The processor dispatches in program order into schedulers of
-limited size, from which an operation leaves only when its inputs are
-there. A loop whose loads feed long chains of compares and blends, written
-chain after chain, fills them with operations that wait for the loads,
-while arithmetic further down that waits for nothing cannot enter; dispatch
-stops when they are full. Ordering by earliest start puts the operations
-that will be ready first in front: the loads of all lookups move up, and
-work that depends only on the loop's coordinate comes before the chains.
-The total latency of an iteration is unchanged; what changes is how many
-waiting operations the schedulers hold at once, and so how far ahead of
-the oldest one dispatch can see.
-
-Dependencies are those of the allocated code: the SSA operands, state
-among them; for each register (by its units) the last writer before a read
-or write and the readers before a write; clobbers; and memory, where loads
-pass each other but nothing passes a store or another side effect. The
-terminator stays last, and a pair the target wants adjacent, macro fusion
-on x86 and compare with B.cc on AArch64, stays adjacent. The latency
-is the target's table (`instruction_latency()`), which reassociation
-uses too on x86, so there is one table per target. False dependencies come after it and see the final order.
-
-The pass leaves alone a block with a call, an unscheduled operation, a
-value without a register (only state and undefined values pass) or more
-than 1000 operations: the dependency search is quadratic.
-
-What is left: the order by earliest start is a static priority; a model
-of the processor's schedulers could choose among orders that it ranks
-equal. Loops of more than one block, and loops with calls, keep
-their order.
-
-## The pressure scheduler
-
-On x86, `--scheduler=pressure` (the default) reorders the result of the scheduler
-described above: a bottom-up DAG ordering engine with live-value tracking,
-separate GPR/XMM demand and bounded beam search. The order above is its
-incumbent and fallback; it reorders only within blocks and protects flags and
-reserved stack/frame pointers. See
-[scheduling_research.md](scheduling_research.md) for the literature review and
-[scheduling_plan.md](scheduling_plan.md) for the design and limitations.
-`--scheduler=current` stops after the order above.
-
-A candidate shares the scheduled suffix with its parent and prepends
-one operation. Search scoring reads the register-bank footprints from
-one cached record per operation and set of crossing operands.
-
-### Adaptive pressure retry
-
-The ordinary greedy search and narrow beam run first. A block whose best
-complete order fits both register banks keeps that result. For a block of
-at most `beam_max_operations` operations, still over capacity and without
-bank clobbers, the scheduler can restart from the original frontier with
-`retry_beam_width` candidates. The defaults are 48 operations and widths
-four and sixteen. `retry_beam_width=0` disables this additional search.
-A longer block, which the narrow beam leaves to the greedy run, restarts
-with each of `large_retry_beam_widths` in turn while excess remains, four
-and then sixteen candidates by default; none disables that.
-Clobbering blocks keep the ordinary path: a call can force excess even when
-its order is already satisfactory. So do blocks whose excess is that of
-their exit, the values that leave them: every order has it.
-
-The retry uses the existing dependency graph, liveness, ties, pressure
-footprint cache and unspillable checks. It changes operation order only.
-Restarting is necessary because widening the surviving narrow beam cannot
-recover paths already pruned. The ordinary winner is the retry's complete
-incumbent and componentwise bank-peak bound. A new result must strictly
-reduce excess pressure without adding predicted copies, loop-carried copies
-or fusion separation. A lower live area alone is insufficient.
-
-The retries of a block share `retry_max_evaluations`, 100,000 candidate
-evaluations by default, apart from the ordinary searches' own limits. The
-bounded call-hoisting search is separate. Exhaustion or an incomplete order
-retains the incumbent. Blocks beyond `max_operations` keep the input order.
-
-`PressureScheduleStatistics` reports retry blocks, accepted improvements and
-evaluations, alongside the existing counters. Decisions depend on stable
-operation indices and scores, with the input order breaking ties. A wider
-search does not prove a better physical assignment or faster execution;
-the allocation-visible regression ledger, compile-time comparison and
-measured results belong in `doc/regalloc_ideas.md` and
-`doc/benchmark_log.md`.
-
-A changed local order can alter register homes on other paths of the
-function. An unchanged predecessor order can then need extra restores at a
-join. Inspect those transitions alongside the pressure winner, including
-paths with zero executions in the measured input. Preserving the ordinary
-schedule of a healthy block does not promise identical allocated code for
-that block after another block changes.
-
-A tied input that is still live after its instruction costs a copy: the
-allocator keeps the value and overwrites a duplicate. Its demand already
-counts that duplicate's register, but a register below capacity is free and a
-copy is an instruction, so the scheduler also counts these copies. An input
-the allocator can commute into the tied position (`CommutationInfo`, from the
-target's `can_commute`) costs none when it dies there. The count decides
-between complete schedules right after the excess pressure terms, ahead of
-the summed peaks; while the search ranks partial schedules it comes last,
-since a peak below capacity there still predicts the excess the rest of the
-block may add. In Misc/flops-7's loop, an FMA (`vfmadd213sd`) overwrites x,
-which two shuffles also read: ahead of them it lowers the peak by one, below
-capacity, and costs a `vmovaps` per unrolled copy, so the order with the
-shuffles first, which the normal scheduler gives, stays
-(`test/x86/schedule/pressure_tied_input.mi`).
-
-A value of a bank that a call clobbers and that lives across the call takes
-a callee-saved register, saved and restored, or a stack slot. The demand at
-the call counts the clobbered registers, so such values show as excess only
-once they outnumber the callee-saved registers; below that the scheduler
-counts them as well, together with the copies: each value once, however
-many calls it lives across, since a callee-saved register is saved once and
-a spilled value is stored once. The search
-cannot find most of the orders that need fewer: it builds a schedule from
-the bottom and places work behind a call while the call itself is still
-unscheduled, and it sees what crossing the call costs only when it reaches
-the call. After the search, every call therefore gets a second look: work
-behind it moves in front of it, together with whatever it needs from behind
-the call, where one of its inputs from in front of the call dies there and
-the complete schedule needs fewer spills, copies or saved values; lower
-peaks alone do not keep a move. In Prolangs-C++/life's `grass::next`
-the comparison of two loaded counts and the `cmov` selecting a vtable go in
-front of `operator new`, and the selected pointer crosses it instead of
-both counts (`test/x86/schedule/pressure_call_crossing.mi`).
-
-A loop-carried value whose next value cannot take its register costs a copy
-on the back edge, which the order above avoids by reading the old value
-first (above, "Loop-carried values"). The pressure scheduler counts these
-copies too: where the new value is defined while the old one is still live,
-and where something defined after the old value's last read lives across
-the new value's definition and can take its register first. In
-`ZSTD_XXH64` each of four lanes adds its product to its accumulator, rotates
-the sum and multiplies it again for the next round, and the rotated sum is
-also read after the loop. Computing all four rotations before the four
-multiplications leaves each rotation in the register an accumulator freed,
-and every back edge then needs four copies; lane by lane, as the normal
-scheduler orders it, the new accumulators take their old registers
-(`test/x86/schedule/pressure_loop_carried.mi`). Values that pass through a
-block unread do not count as its pressure: the allocator gives up their
-registers first, and counted they made that loop look overfull, so that
-the excess terms, which rank ahead of copies, chose the grouped order.
-The header of a rotated loop counts as well when it computes the next
-value that the rest of the loop carries to the back edge, as
-`Misc/mandel-2`'s iteration counter: `cmp` of the old counter, then the
-`lea` of the next one. Moving the `lea` in front would fuse `cmp` with
-its branch, but that saves one decode where the copy costs an instruction
-on every iteration, so these copies rank ahead of fusion, and the
-clustering of fusion pairs keeps an order that avoids one.
 
 ## Registers the allocator does not assign
 
@@ -635,13 +353,100 @@ any number of edges once MachineCSE removed a comparison, and its tail
 merging then shares a single `seta; ret` among all of `mainGtU`'s exits,
 whose flags come from different comparisons.
 
-### Choosing a loop order experiment
+## The pressure scheduler
 
-For a loop with a separate back-edge block, keep its instructions
-before the reordered body when modeling an iteration. Check achieved
-FP throughput against the port limit first. A full scheduler alone
-also occurs at peak throughput. Similarly, removing rebuilds by using
-ternary blends in place of VEX blends frees low registers but need
-not shorten the critical path. Revisit only for dependent rebuilds.
-For tied copies prefer testing a finished schedule. Pricing them early
-in a partial schedule discarded solutions without excess pressure.
+On x86 the normal order is the starting point and fallback for
+`--scheduler=pressure`. The search builds the block from the terminator
+backwards, tracking live values in the GPR and XMM banks. It can change
+the order within a block while preserving dependencies, flags and reserved
+registers. `--scheduler=current` skips this search. Both modes still run
+the [flag producer pass](#flag-producers-ahead-of-a-chain).
+
+### Adaptive pressure retry
+
+If a complete order still exceeds a bank's capacity, a wider search may
+recover choices discarded early. It restarts from the original frontier
+and keeps the previous winner unless excess falls without more predicted
+copies or lost fusion opportunities. A block with bank clobbers or one
+already at its unavoidable exit pressure skips the retry.
+
+See [search limits](pressure_scheduler.md#search-and-effort-limits),
+[retry acceptance](pressure_scheduler.md#adaptive-pressure-retry) and
+[examples of how copies affect the score](pressure_scheduler.md#copy-costs-in-practice).
+The [research notes](scheduling_research.md#floating-point-loop-investigations)
+show how to distinguish spills from latency in floating-point loops.
+
+## Flag producers ahead of a chain
+
+On x86, step 3 of the [normal order](#the-algorithm) places a flag
+producer just before its reader. This keeps flags live briefly, but can
+delay work independent of the reader's other inputs. For example, a
+`cmov` may need both the result of a long conversion chain
+(`cvtsi2ss`, `vfmadd231ss`, `cvttss2si`) and flags from an `andn`.
+If the chain fills the processor's scheduler, the reload feeding `andn`
+starts late and extends the critical path.
+
+`hoist_flag_producers()` runs after the optional pressure search.
+
+A producer of an unspillable register (EFLAGS) whose register results are
+unused moves up past the operations its first reader in the block depends
+on, to right after the last operation that touches the flags, reads or
+writes memory, or computes one of its inputs. The operations right in front
+of it that only feed it, whose flags nothing reads, travel with it: an
+`andn` feeding the `or` that sets the flags. With no register result in use
+the move lengthens no allocatable value's life, and the inputs it reads die
+earlier or as before. It leaves alone a producer that reads the flags (a
+link of a carry chain), one that touches memory, and one that forms a pair
+with its reader that the target asks to keep adjacent (a macro-fused compare
+and branch). The flags then live across operations that leave them alone,
+which the later passes see as live flags as they would anywhere else.
+
+FreeBench fourinarow's `value` is 225 such steps per iteration; the
+`andn` of each step now comes right after the previous `cmov`, where llc
+places it (doc/benchmark_log.md has the measurement). LLVM's machine
+scheduler gets there through its latency-driven bottom-up order, which we
+do not have ("What is left", latency).
+
+## Loop bodies after allocation
+
+`order_loop_bodies()` in `scheduler/loop_order.py` reorders innermost
+single-block loops after allocation. It estimates each operation's
+earliest start by the longest path of target latencies from the start
+of the iteration. Among operations whose predecessors are already
+placed, it picks the earliest start and breaks ties in scheduled order.
+
+An earlier trial before allocation separated definitions from their
+uses and caused extra spills. Running after allocation fixes the
+register assignments. AArch64 always runs this pass. On x86
+`--loop-latency-order` enables it, with Zen 5 on by default.
+
+The reason is the scheduler of an out-of-order processor, not the length
+of a chain. The processor dispatches in program order into schedulers of
+limited size, from which an operation leaves only when its inputs are
+there. A loop whose loads feed long chains of compares and blends, written
+chain after chain, fills them with operations that wait for the loads,
+while arithmetic further down that waits for nothing cannot enter; dispatch
+stops when they are full. Ordering by earliest start puts the operations
+that will be ready first in front: the loads of all lookups move up, and
+work that depends only on the loop's coordinate comes before the chains.
+The total latency of an iteration is unchanged; what changes is how many
+waiting operations the schedulers hold at once, and so how far ahead of
+the oldest one dispatch can see.
+
+The pass preserves SSA dependencies, including state. For each register
+unit, a read follows the last write and a write follows the last write
+and all intervening reads. Clobbers count as writes. Loads can pass each
+other, but memory accesses cannot cross a store or another side effect.
+The terminator stays last. Target pairs such as a macro-fused compare
+and branch on x86 or a compare and `B.cc` on AArch64 stay adjacent.
+
+Each target supplies `instruction_latency()`. On x86 reassociation uses
+the same table and false-dependency repair sees the final order.
+
+The pass skips blocks containing calls, unscheduled operations or values
+without assigned registers, except for state and undefined values. The
+dependency search is quadratic, so blocks over 1,000 operations also
+keep their order.
+
+Earliest start is a static priority. A model of the processor's schedulers
+could distinguish orders that currently tie.

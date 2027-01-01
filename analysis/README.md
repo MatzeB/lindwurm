@@ -226,7 +226,7 @@ scheduler and writes CSV, including post-allocation costs. It recomputes block
 frequencies after each allocation so allocator-created edge blocks are included.
 Costs are heuristic units and require runtime validation. The research and design are in
 [doc/scheduling_research.md](../doc/scheduling_research.md) and
-[doc/scheduling_plan.md](../doc/scheduling_plan.md).
+[doc/pressure_scheduler.md](../doc/pressure_scheduler.md).
 
 ## Register copies after allocation
 

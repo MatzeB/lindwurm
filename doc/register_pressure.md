@@ -19,7 +19,8 @@ or MIR stays on stdout; the pressure report goes to stderr, followed per
 function by a line on what the pressure scheduler did: blocks searched
 (those with a single legal order are not),
 reordered and too large, searches that ran into a dead end or out of budget,
-retries, and candidate evaluations (`PressureScheduleStatistics`). The allocator also measures loop blocks independently of this report. `CGContext.register_pressures`
+retries, and candidate evaluations (`PressureScheduleStatistics`).
+`CGContext.register_pressures`
 optionally collects numeric `RegisterPressure` snapshots by function name.
 Each snapshot contains per-bank function maxima and per-block `PressurePeak`
 records, including a zero-based operation index and operation reference. Counts
@@ -27,14 +28,15 @@ and indices are snapshots; the referenced MIR can subsequently change.
 
 ## Counting model
 
-Pressure is register demand, including instruction-local occupancy, rather than
-just the number of SSA values live at instruction boundaries. Counts can exceed
-physical capacity. Function maxima are componentwise maxima of block maxima,
-not sums; the peaks of the banks need not occur together. All stored blocks count,
-including unreachable blocks and closed loops. A caller can name the blocks
-it reads (`only`); the register allocator, whose loop budgets
-(doc/regalloc.md) read only the blocks of loops, measures those, and a
-function without loops not at all.
+Pressure includes both live values and registers needed temporarily by
+an instruction. It can exceed physical capacity. Each bank's function
+peak is its highest block peak. Different banks can peak at different
+instructions.
+
+By default the analysis visits every block, including unreachable blocks
+and closed loops. Callers can restrict it with `only`. The allocator
+measures only loop blocks for its [entry budgets](regalloc_entries.md#loop-pressure-and-entry-budgets)
+and skips this measurement in functions without loops.
 
 The analysis reuses the allocator's CFG liveness. Outgoing edge operands are
 uses after the terminator's definitions. Block arguments are definitions at

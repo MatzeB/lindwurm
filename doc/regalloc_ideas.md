@@ -1,14 +1,25 @@
 # Register allocation ideas
 
-Where llpc executes more instructions than llc, register allocation choices
-are the largest single cause left (doc/benchmark_log.md, the SPEC and zstd
-entries). This document collects proposals for those choices: for each the
-evidence of its root cause, the mechanism, the expected effect, the risk and
-how to measure it. The mechanisms that got a prototype were measured behind
-`cg_test.py --regalloc-experiment NAME`, off by default. Idea 7's cost split
-(`evict-two-part`) became the default; the others were removed from the
-code after their ledgers, and what they showed stays here. The
-measurements are in doc/benchmark_log.md.
+For the current algorithm start with [register allocation](regalloc.md).
+Use this page to find the reason behind a choice or the last trial of
+an alternative. The [benchmark log](benchmark_log.md) records the measurements.
+
+## Decision index
+
+| Question | Outcome and evidence |
+|---|---|
+| How should distance affect eviction? | [Charge the store once and spread the restores over the reuse distance](#7-a-store-paid-once-restores-spread-over-the-reuse-distance). Of the [original eight ideas](#ideas), this one became the default. |
+| When should a value take a preserved register? | [Count the reloads saved](#the-exchange-by-the-reloads-it-saves-now-the-default). [Cold-call pricing](#cold-call-eviction-pricing) reduced stack accesses but lost cycles. |
+| Which incoming location should a join keep? | See the defaults for [return paths](#return-joins-without-a-call-ahead-now-the-default) and [interpreter dispatch](#interpreter-dispatch-a-join-keeps-the-slot-now-the-default). |
+| Which values deserve a loop register? | Check [unread entries](#loop-entry-what-the-header-turns-out-unread-now-the-default) and [room for calls](#loop-entry-room-for-the-values-crossing-a-loops-calls-now-the-default). [Pricing a borrowed register](#clobbered-registers-pricing-the-borrowed-surviving-one-parked) is parked. |
+| Should fixed inputs move before another argument takes their register? | AArch64 enables this. See [the x86 trial](#ordering-fixed-call-inputs-on-x86) for the tradeoff. |
+| How can I check a scheduling change after allocation? | See the validation records for [back-edge copies](#backedge-copy-investigation-validation-ledger) and [pressure retries](#adaptive-pressure-search-retry-validation-ledger). |
+
+## Historical switches
+
+Prototypes used `cg_test.py --regalloc-experiment NAME` to opt in.
+The [current switches](regalloc_costs.md#experiment-switches) cover only
+the experiments still in the compiler.
 
 The experiments that only brought back a behaviour a default had replaced
 were removed together with that behaviour; 63bd04095 is the last commit

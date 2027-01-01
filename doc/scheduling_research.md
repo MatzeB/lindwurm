@@ -1,10 +1,11 @@
-# Research for a new basic-block scheduler
+# Scheduling research
 
-Research date: 2026-09-27. Scope: ordering already selected instructions inside
-one basic block, before register allocation. The implementation proposal is in
-[scheduling_plan.md](scheduling_plan.md). The existing algorithm is described in
-[scheduling.md](scheduling.md); the measurement foundation is in
-[register_pressure.md](register_pressure.md).
+The original proposal below dates from September 2026. The
+[pressure scheduler](pressure_scheduler.md) now implements the bottom-up
+search on x86. See [scheduling](scheduling.md) for the current pipeline
+and [register pressure](register_pressure.md) for the measurement model.
+The later [loop investigations](#floating-point-loop-investigations)
+examine where the model predicts actual spills.
 
 ## Recommendation
 
@@ -236,3 +237,93 @@ evidence to choose it as this Python x86 backend's initial scheduler.
 
 These questions define the implementation experiments. The literature narrows
 the choices; it does not establish results for this checkout.
+
+## Floating-point loop investigations
+
+Separate extra work caused by an order from latency at the same instruction
+count. A butterfly can keep an output temporary live while computing other
+outputs, displacing an invariant factor and adding a spill or a reload on
+every iteration. That is a scheduling/allocation interaction, even when the
+arithmetic matches another compiler. In contrast, grouping independent loads
+before several FMAs changes available overlap without necessarily changing
+pressure or the emitted instruction count. Out-of-order execution can hide
+that difference; instruction order alone does not establish a cycle loss.
+
+Ooura's `cftmdl` illustrates the first case. Its scalar butterflies compute
+differences for later output pairs before the earlier pairs have been stored.
+Those values overlap with the twiddle factors and the remaining butterfly
+inputs. The normal scheduler visits a store's value and state definitions by
+register need; it does not give the preceding store a special completion
+priority. The pressure scheduler prices bank demand, copies and live area,
+which are estimates of allocation cost rather than the actual choice of
+which invariant remains resident. Delaying a difference alone can keep both
+of its inputs live longer; evaluate the complete output group rather than
+assuming that a later computation always lowers pressure. Follow an apparent
+improvement through allocation and inspect the executed scalar paths: large
+vector paths can be present in the static function without running on the
+selected workload.
+
+For this butterfly, the existing pressure objective already recognizes a
+spill-free order. The narrow beam discards the needed prefixes; a wider
+beam finds an order that keeps the factors resident. Explicit
+pre-allocation permutations that finish input pairs and output groups also
+avoid the hot-loop spills. This is a search-breadth issue within the pressure
+model. The [adaptive retry](pressure_scheduler.md#adaptive-pressure-retry) reuses that objective and graph.
+
+SciMark's `LU_factor` needs a different diagnosis. The main packed update
+body interleaves loads and FMAs, while llc groups the independent loads
+before the FMAs. Its instruction-count gap also includes row-pointer,
+bounds and remainder setup outside that body. Whole-program SciMark cycles
+cover several numerical kernels, so they cannot assign a timing difference
+to LU or prove that its load grouping is the cause. Its hot packed loop
+already advances its index in place. SciMark's sparse multiply is a useful
+control: its index-load/data-load/FMA order already matches llc despite
+different FMA register ties. Use per-function and per-instruction counts to separate that setup from the update body before
+considering a latency policy.
+
+The isolated LU comparison confirms extra stack/setup work: hardware retired
+loads and stores agree with the instruction-class deltas when stack RMWs
+count as both a read and a write. Frontend and branch-recovery events do not
+explain its loss. Inspect that glue before changing an already-overlapped
+load/FMA body.
+
+Manual assembly experiments can test an order before adding a scheduling
+policy. Copy the assembly, preserve register dependencies and memory order,
+and check that instruction sizes, function and branch addresses, and dynamic
+counts remain matched. Use an isolated kernel harness when whole-program
+timing would include unrelated work. Grouping LU's independent loads and
+moving Ooura's first completed output stores earlier did not demonstrate a
+consistent cycle improvement in the measured inputs. The latter experiment
+retained every existing spill: it tests the order after allocation, not
+whether an earlier scheduling decision could keep more factors resident.
+That allocation-pressure question remains separate from equal-count latency.
+
+Code position can instead affect instruction delivery. SciMark's sparse
+multiply has a decoded-uop-cache/decoder-switch penalty in one position,
+despite an instruction order matching llc. An alignment-only control removes
+the slow mode without moving the other hot kernels. It moves the short loop
+and its preceding guard, so it does not establish which boundary or cache
+mapping is responsible. Keep this frontend/layout diagnosis separate from
+instruction scheduling; see [block_layout.md](block_layout.md).
+
+The [late loop pass](scheduling.md#loop-bodies-after-allocation) now uses
+latencies after allocation. A pre-allocation experiment would also need a
+target model for operand latency and execution resources, a bounded search
+that accounts for loop-carried dependencies, and explicit pressure/copy
+limits. Keep the current memory-state and unspillable-register dependencies,
+and preserve accepted macro-fusion pairs and frame-pointer lifetimes.
+Evaluate final allocated code at multiple code positions with repeated cycle
+measurements; pressure estimates and instruction counts alone do not predict
+latency. The dated evidence and the deferred leads are in
+`doc/benchmark_log.md` and `TODO.md`.
+
+### Choosing a loop order experiment
+
+For a loop with a separate back-edge block, keep its instructions
+before the reordered body when modeling an iteration. Check achieved
+FP throughput against the port limit first. A full scheduler alone
+also occurs at peak throughput. Similarly, removing rebuilds by using
+ternary blends in place of VEX blends frees low registers but need
+not shorten the critical path. Revisit only for dependent rebuilds.
+For tied copies prefer testing a finished schedule. Pricing them early
+in a partial schedule discarded solutions without excess pressure.
