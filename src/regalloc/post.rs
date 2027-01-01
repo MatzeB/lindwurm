@@ -944,7 +944,7 @@ fn restore_at_entry(
 /// pool, whose contents never change, so the reader need not follow the definition at once. A
 /// value that also feeds an edge or another read keeps its register. Runs once dead code is gone,
 /// block arguments nothing reads included; returns whether anything folded (Python
-/// `_fold_allocated_constants`, doc/regalloc.md, "Reading a constant from memory").
+/// `_fold_allocated_constants`, doc/regalloc_operations.md, "Reading a constant from memory").
 pub(super) fn fold_allocated_constants(env: &mut Env) -> bool {
     let mut folded = false;
     for block in env.function.blocks(env.cx).to_vec() {
