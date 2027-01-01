@@ -142,6 +142,7 @@ from .shuffle_plan import (
 )
 from .simd_intrinsics import SIMD_INTRINSICS, SimdKind
 from .vector_shifts import (
+    counts_a_shift,
     funnel_shift_form,
     immediate_shifts,
     scalar_splat,
@@ -1108,7 +1109,8 @@ def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
     a scalar materialization. Broadcasting changes neither access width nor
     state dependencies; scalar floating-point users still read the original
     low lane. An integer's scalar users need a general register, so an
-    integer load broadcasts only where splats are all that read it.
+    integer load broadcasts only where splats are all that read it and no
+    shift takes its count from the scalar behind one.
     The read dominates its users, including splats in successor blocks.
     Widen to YMM only for a same-block demand: a wide splat in a different
     path must not force low-half extracts on the original narrow paths.
@@ -1140,6 +1142,8 @@ def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
                 if integer:
                     return []
                 continue
+            if integer and counts_a_shift(shuffle):
+                return []
             result_type = g.value_type(shuffle.results[0])
             assert isinstance(result_type, VectorType)
             bits = vector_bits(result_type)

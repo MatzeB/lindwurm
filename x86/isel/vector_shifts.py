@@ -8,7 +8,7 @@ Constant logical word shifts can also use packed multiplication with AVX2.
 
 from __future__ import annotations
 
-from ir.ir import OperationName, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from llvm_ir.constants import ConstantInt, ConstantVector
@@ -86,6 +86,29 @@ def scalar_splat(value: Value) -> Value | None:
             return None
         result = scalar
     return result
+
+
+def counts_a_shift(splat: Operation) -> bool:
+    """Whether a shift may read its count through `splat`, directly or
+    through more shuffles and inserts: `scalar_splat()` then takes the
+    scalar behind them, which has to be in a general register."""
+    seen = {splat}
+    work = [splat]
+    while work:
+        for use in g.data_uses(work.pop()):
+            if not isinstance(use, OpOperand):
+                continue
+            reader = use.owner
+            if reader.name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
+                if use.number == 1:
+                    return True
+            elif (
+                reader.name in (ops.I_ShuffleVector, ops.I_InsertElement)
+                and reader not in seen
+            ):
+                seen.add(reader)
+                work.append(reader)
+    return False
 
 
 def uniform_shift_opcode(

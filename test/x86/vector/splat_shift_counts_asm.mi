@@ -1,0 +1,164 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=body --check-regalloc --verify-each
+// Vector shifts by a loaded integer in every lane take the count from a
+// general register; the read is no broadcast. Captured from
+// splat_shift_counts.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i32> @shl_i32(ptr, <8 x i32>) #0
+declare <2 x i64> @lshr_i64(ptr, <2 x i64>) #0
+declare <8 x i16> @ashr_i16_and_add(ptr, <8 x i16>) #0
+declare <4 x i32> @low_half(ptr, <4 x i32>) #0
+declare <4 x i32> @other_block(ptr, <4 x i32>, i1) #0
+declare <4 x i32> @shifted(ptr, <4 x i32>) #0
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @shl_i32 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<<8 x i32>>):
+    %v:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<<8 x i32>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %i:llvm<<8 x i32>> = g.insert_element %2, %v, %3
+    %4:llvm<<8 x i32>> = g.poison
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %s:llvm<<8 x i32>> = g.shuffle_vector %i, %4, %5
+    %r:llvm<<8 x i32>> = g.shl %x, %s
+    g.return
+    > ^exit %1, %r
+  ^exit(%6:state, %7:llvm<<8 x i32>>):
+}
+// ```output
+// shl_i32:
+// 	movl	(%rdi), %edi
+// 	vmovd	%edi, %xmm1
+// 	vpslld	%xmm1, %ymm0, %ymm0
+// 	retq
+// ```
+func @lshr_i64 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<<2 x i64>>):
+    %v:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<<2 x i64>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %i:llvm<<2 x i64>> = g.insert_element %2, %v, %3
+    %4:llvm<<2 x i64>> = g.poison
+    %5:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %s:llvm<<2 x i64>> = g.shuffle_vector %i, %4, %5
+    %r:llvm<<2 x i64>> = g.lshr %x, %s
+    g.return
+    > ^exit %1, %r
+  ^exit(%6:state, %7:llvm<<2 x i64>>):
+}
+// ```output
+// lshr_i64:
+// 	movq	(%rdi), %rdi
+// 	vmovq	%rdi, %xmm1
+// 	vpsrlq	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @ashr_i16_and_add {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<<8 x i16>>):
+    %v:llvm<i16>, %1:state = g.load [align=2] %p, %0
+    %2:llvm<<8 x i16>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %i:llvm<<8 x i16>> = g.insert_element %2, %v, %3
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %s:llvm<<8 x i16>> = g.shuffle_vector %i, %4, %5
+    %a:llvm<<8 x i16>> = g.ashr %x, %s
+    %r:llvm<<8 x i16>> = g.add %a, %s
+    g.return
+    > ^exit %1, %r
+  ^exit(%6:state, %7:llvm<<8 x i16>>):
+}
+// ```output
+// ashr_i16_and_add:
+// 	movzwl	(%rdi), %edi
+// 	vmovd	%edi, %xmm1
+// 	vpsraw	%xmm1, %xmm0, %xmm0
+// 	vpbroadcastw	%xmm1, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @low_half {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<<4 x i32>>):
+    %v:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<<8 x i32>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %i:llvm<<8 x i32>> = g.insert_element %2, %v, %3
+    %4:llvm<<8 x i32>> = g.poison
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %s:llvm<<8 x i32>> = g.shuffle_vector %i, %4, %5
+    %6:llvm<<8 x i32>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %h:llvm<<4 x i32>> = g.shuffle_vector %s, %6, %7
+    %r:llvm<<4 x i32>> = g.shl %x, %h
+    g.return
+    > ^exit %1, %r
+  ^exit(%8:state, %9:llvm<<4 x i32>>):
+}
+// ```output
+// low_half:
+// 	movl	(%rdi), %edi
+// 	vmovd	%edi, %xmm1
+// 	vpslld	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @other_block {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<<4 x i32>>, %c:llvm<i1>):
+    %v:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<<4 x i32>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %i:llvm<<4 x i32>> = g.insert_element %2, %v, %3
+    %4:llvm<<4 x i32>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %s:llvm<<4 x i32>> = g.shuffle_vector %i, %4, %5
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^shift %1
+    > ^done %1, %x
+  ^shift(%6:state):
+    %a:llvm<<4 x i32>> = g.lshr %x, %s
+    g.br
+    > ^done %6, %a
+  ^done(%7:state, %r:llvm<<4 x i32>>):
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<<4 x i32>>):
+}
+// ```output
+// other_block:
+// 	movl	(%rdi), %edi
+// 	testb	$1, %sil
+// 	jne	.LBB4_2
+// 	retq
+// .LBB4_2:
+// 	vmovd	%edi, %xmm1
+// 	vpsrld	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @shifted {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<<4 x i32>>):
+    %v:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<<4 x i32>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %i:llvm<<4 x i32>> = g.insert_element %2, %v, %3
+    %4:llvm<<4 x i32>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %s:llvm<<4 x i32>> = g.shuffle_vector %i, %4, %5
+    %r:llvm<<4 x i32>> = g.shl %s, %x
+    g.return
+    > ^exit %1, %r
+  ^exit(%6:state, %7:llvm<<4 x i32>>):
+}
+// ```output
+// shifted:
+// 	vpbroadcastd	(%rdi), %xmm1
+// 	vpsllvd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
