@@ -37,7 +37,7 @@ from isel.rewrite_utils import move_operation
 from llvm_ir.globals import GlobalVariable
 from mir import analyses
 from mir.arbitrary import is_arbitrary
-from mir.mifunction import MIFunction
+from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
     FixedRegisterOperand,
@@ -155,17 +155,26 @@ def _writes(op: Operation) -> int:
 
 
 def _rooted(base: Value) -> tuple[Value, int]:
-    """`base` as the value an ADD immediate chain starts from and the sum
-    of the chain's immediates (_rebase_far_pairs() makes one)."""
+    """`base` as the value a chain of ADD and SUB immediates starts from
+    and the chain's sum: _rebase_far_pairs() adds one, and the prologue
+    derives the body's SP and the frame pointer from one SP."""
     delta = 0
     for _ in range(4):
         owner = base.owner
-        if not isinstance(owner, Operation) or owner.name is not i.I_ADDXri:
+        if not isinstance(owner, Operation):
             break
-        add = owner.props(i.ADDXriProperties)
-        if not isinstance(add.imm, int):
+        if owner.name is i.I_ADDXri:
+            add = owner.props(i.ADDXriProperties)
+            if not isinstance(add.imm, int):
+                break
+            delta += add.imm << add.shift
+        elif owner.name is i.I_SUBXri:
+            sub = owner.props(i.SUBXriProperties)
+            if not isinstance(sub.imm, int):
+                break
+            delta -= sub.imm << sub.shift
+        else:
             break
-        delta += add.imm << add.shift
         base = owner.operands[0].value
     return base, delta
 
@@ -1028,12 +1037,82 @@ def pair_aarch64_accesses(function: MIFunction) -> None:
         if isinstance(entry, GlobalVariable)
     )
     liveness = RegisterLivenessQuery(function, frozenset((*_SCRATCH_Q, *_SCRATCH_X)))
+    frame_pointer = _frame_pointer(function)
     for block in function.blocks:
         _spread_constant_stores(block, saves, liveness, pool)
         _pair_block(block, saves, pool)
+        if frame_pointer is not None:
+            moved = _rebase_to_fp(block, saves, pool, *frame_pointer)
+            if moved:
+                _pair_block(block, saves, pool)
+                _restore_unpaired(block, moved, frame_pointer[1])
         # Each round rebases one group of far pairs, then pairs again.
         for _ in range(_REBASE_ROUNDS):
             if not _rebase_far_pairs(block, saves, liveness, pool):
                 break
             _pair_block(block, saves, pool)
         _writebacks(block)
+
+
+def _frame_pointer(function: MIFunction) -> tuple[Value, int] | None:
+    """FP as the prologue defines it in the entry block, and its distance
+    above the body's SP, where that distance is constant: a frame record
+    set up in the entry, no dynamic allocation, nothing aligned over 16."""
+    if function.has_property(DYNAMIC_STACK):
+        return None
+    if any(slot.alignment > 16 for slot in function.stack_objects):
+        return None
+    record = next(
+        (
+            s
+            for s in function.stack_objects
+            if s.pushed is r.R_FP and s.offset is not None
+        ),
+        None,
+    )
+    if record is None or record.offset is None:
+        return None
+    distance = record.offset
+    for op in function.entry().operations:
+        if op.name is i.I_ADDXri and assigned_register(op.results[0]) is r.R_FP:
+            return op.results[0], distance
+    return None
+
+
+def _rebase_to_fp(
+    block: Block,
+    saves: set[tuple[int, int]],
+    pool: frozenset[str],
+    fp: Value,
+    distance: int,
+) -> list[tuple[Operation, Value]]:
+    """Move far neighbours off SP that FP reaches as a pair onto FP, as
+    llc addresses the top of a frame: no instruction added. The moved
+    accesses with their old bases."""
+    operations = block.operations
+    owner = fp.owner
+    assert isinstance(owner, Operation)
+    start = operations.index(owner) + 1 if owner.block is block else 0
+    moved: list[tuple[Operation, Value]] = []
+    for low, first, second in _far_candidates(block, saves, pool):
+        if assigned_register(first.base) is not r.R_SP:
+            continue
+        size = first.size
+        if not -64 * size <= low - distance < 64 * size or (low - distance) % size:
+            continue
+        if min(operations.index(first.op), operations.index(second.op)) < start:
+            continue
+        for access in (first, second):
+            moved.append((access.op, access.base))
+            _move_base(access.op, fp, r.R_FP, distance)
+    return moved
+
+
+def _restore_unpaired(
+    block: Block, moved: list[tuple[Operation, Value]], distance: int
+) -> None:
+    """A moved access that did not pair goes back onto its old base, where
+    its form reaches it."""
+    for op, base in moved:
+        if op.block is block:
+            _move_base(op, base, r.R_SP, -distance)

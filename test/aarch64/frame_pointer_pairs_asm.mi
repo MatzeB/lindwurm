@@ -1,0 +1,136 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc
+// Neighbours near the top of a large frame lie beyond the reach of a pair
+// off SP but within that of a pair off the frame pointer: @top_pair loads
+// them with one LDP off X29. @no_record has no frame record and keeps two
+// LDR off SP; @dynamic addresses its fixed frame off X29 already.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @fill(ptr)
+declare i64 @top_pair()
+declare i64 @no_record(i64)
+declare i64 @dynamic(i64)
+}
+g = import generic
+func @top_pair {
+  ^entry(%0:state):
+    %fill:llvm<ptr> = g.global [@fill]
+    %1:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[80 x i64]>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %fill, %a, %0
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [76]
+    %p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[80 x i64]>] %a, %3, %4
+    %x:llvm<i64>, %5:state = g.load [min_object_offset=608] %p, %2
+    %6:llvm<i64> = g.iconst [77]
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[80 x i64]>] %a, %3, %6
+    %y:llvm<i64>, %7:state = g.load [min_object_offset=616] %q, %2
+    %8:state = g.state_join %5:state, %7:state
+    %r:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// top_pair:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	sub	sp, sp, #640
+// 	add	x0, sp, #0
+// 	bl	fill
+// 	ldp	x1, x0, [x29, #-32]
+// 	add	x0, x1, x0
+// 	add	sp, sp, #640
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @no_record {
+  ^entry(%0:state, %i:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[80 x i64]>] %2
+    %3:llvm<i64> = g.iconst [0]
+    %e:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[80 x i64]>] %a, %3, %i
+    %4:state = g.store %1, %e, %0
+    %5:llvm<i64> = g.iconst [76]
+    %p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[80 x i64]>] %a, %3, %5
+    %x:llvm<i64>, %6:state = g.load [min_object_offset=608] %p, %4
+    %7:llvm<i64> = g.iconst [77]
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[80 x i64]>] %a, %3, %7
+    %y:llvm<i64>, %8:state = g.load [min_object_offset=616] %q, %4
+    %9:state = g.state_join %6:state, %8:state
+    %r:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %9, %r
+  ^exit(%10:state, %11:llvm<i64>):
+}
+// ```output
+// no_record:
+// 	.cfi_startproc
+// 	sub	sp, sp, #640
+// 	.cfi_def_cfa_offset 640
+// 	movz	w1, #1
+// 	add	x2, sp, #0
+// 	str	x1, [x2, x0, lsl #3]
+// 	ldr	x0, [sp, #608]
+// 	ldr	x2, [sp, #616]
+// 	add	x0, x0, x2
+// 	add	sp, sp, #640
+// 	ret
+// 	.cfi_endproc
+// ```
+func @dynamic {
+  ^entry(%0:state, %n:llvm<i64>):
+    %d:llvm<ptr>, %1:state = g.alloca [allocated_type=llvm<i8>] %n, %0
+    %fill:llvm<ptr> = g.global [@fill]
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[80 x i64]>] %2
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %fill, %a, %1
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %fill, %d, %3
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [76]
+    %p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[80 x i64]>] %a, %5, %6
+    %x:llvm<i64>, %7:state = g.load [min_object_offset=608] %p, %4
+    %8:llvm<i64> = g.iconst [77]
+    %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[80 x i64]>] %a, %5, %8
+    %y:llvm<i64>, %9:state = g.load [min_object_offset=616] %q, %4
+    %10:state = g.state_join %7:state, %9:state
+    %r:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %10, %r
+  ^exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// dynamic:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	sub	sp, sp, #640
+// 	mov	x1, sp
+// 	add	x0, x0, #15
+// 	and	x0, x0, #0xfffffffffffffff0
+// 	sub	x1, x1, x0
+// 	mov	sp, x1
+// 	mov	x19, sp
+// 	sub	x0, x29, #640
+// 	bl	fill
+// 	mov	x0, x19
+// 	bl	fill
+// 	ldp	x1, x0, [x29, #-32]
+// 	add	x0, x1, x0
+// 	add	sp, x29, #0
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```

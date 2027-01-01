@@ -159,6 +159,16 @@ the new base and one off the old stay comparable: both bases are traced
 through ADD immediates to one root (`_rooted()`), for the overlap test
 and for the rule that two frame accesses are checked.
 
+Before any ADD, far neighbours off SP that a pair off the frame pointer
+reaches move onto it (`_rebase_to_fp()`), as llc addresses the top of a
+frame: the frame record lies above the locals, so X29 reaches the upper
+512 bytes of them with a pair and costs no instruction. It needs a frame
+record set up in the entry block and a constant distance from SP: no
+dynamic allocation, which addresses the fixed frame off X29 already, and
+no object aligned over 16. An access moved but left unpaired goes back
+onto SP, whose unsigned form reaches it. FP is traced through its ADD to
+SP (`_rooted()`), so accesses off either base stay comparable.
+
 ## Left out
 
 Pairs of 16-byte vector registers and struct copies wait for vector
