@@ -241,7 +241,6 @@ func @position_in_branches {
 // 	cmpb	$0, 1(%rdi,%rsi)
 // 	sete	%al
 // 	andb	%dl, %al
-// 	testb	$1, %al
 // 	jne	.LBB5_3
 // 	testb	$1, %r8b
 // 	je	.LBB5_4

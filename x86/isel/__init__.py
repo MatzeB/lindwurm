@@ -3541,6 +3541,27 @@ def _shifted_bit_by_count(condition: Value) -> tuple[Value, Value] | None:
     return source, count
 
 
+def _bit_read_by_logic(ctx: X86ISel, value: Value) -> bool:
+    """Whether the only reader of the i1 bit test `value` is an i1 AND, OR
+    or XOR, and BMI2 shifts a 32- or 64-bit x: there `shrx`, which leaves
+    bit n at bit 0, is one instruction where `bt; setb` are two, and the
+    logic does not care about the bits above. A shift by CL needs the
+    count in `ecx` and a narrow x its zero extension, as `bt` does not."""
+    uses = g.data_uses(value)
+    if (
+        len(uses) != 1
+        or X86Feature.FeatureBMI2 not in ctx.policy.features
+        or g.integer_bits(g.input_value(value, 0)) not in (32, 64)
+    ):
+        return False
+    use = uses[0]
+    return (
+        isinstance(use, OpOperand)
+        and use.owner.name in _BOOLEAN_LOGIC
+        and g.value_type(g.result_value(use.owner)) == LLVMIntegerType(1)
+    )
+
+
 def _isel_bit_equality(
     ctx: X86ISel, comparison: Operation, first: Value, second: Value, bits: int
 ) -> Value | None:
@@ -4117,7 +4138,7 @@ def _isel_condition(
         return CCODE.BELOW, _isel_bit_test(
             ctx, block, source, count, g.integer_bits(source)
         )
-    if not _zero_or_one(llvm_conv):
+    if not _zero_or_one(ctx, llvm_conv):
         shifted = _private_shifted_bit(llvm_conv)
         if shifted is not None:
             # `trunc i1 (x >> n)` is bit n of x: a `test` of its mask where
@@ -4240,7 +4261,7 @@ def _flags_pin_into_loop(ctx: X86ISel, llvm_value: Value, block: Block) -> bool:
     return reader_loop is not None and loop is None
 
 
-def _zero_or_one(value: Value, depth: int = 0) -> bool:
+def _zero_or_one(ctx: X86ISel, value: Value, depth: int = 0) -> bool:
     """Whether the register of the i1 `value` holds 0 or 1 in its low byte:
     a compare's `setcc`, a constant, a load (memory holds booleans as 0 or
     1), and logic and selects of such values."""
@@ -4261,12 +4282,16 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
         if (
             g.value_type(value) == LLVMIntegerType(1)
             and _shifted_bit_by_count(value) is not None
+            and not _bit_read_by_logic(ctx, value)
         ):
             return True  # `bt; setb` (`_isel_trunc()`)
         return g.integer_bits(source) >= 8 and (
             owner.props(generic_ops.CastProperties).flags & FLAG_NUW != 0
-            or _integer_zero_or_one(source, depth + 1)
+            or _integer_zero_or_one(ctx, source, depth + 1)
         )
+    if owner.name is generic_ops.I_And:
+        # One clean operand clears the bits above bit 0.
+        return any(_zero_or_one(ctx, v, depth + 1) for v in g.data_inputs(owner))
     if owner.name is generic_ops.I_Freeze or owner.name in _BOOLEAN_LOGIC:
         inputs = g.data_inputs(owner)
     elif owner.name is generic_ops.I_Select:
@@ -4279,10 +4304,10 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
             inputs = g.data_inputs(owner)[1:]
     else:
         return False
-    return all(_zero_or_one(v, depth + 1) for v in inputs)
+    return all(_zero_or_one(ctx, v, depth + 1) for v in inputs)
 
 
-def _integer_zero_or_one(value: Value, depth: int) -> bool:
+def _integer_zero_or_one(ctx: X86ISel, value: Value, depth: int) -> bool:
     """Whether the integer `value` is 0 or 1: a load or result with range
     metadata within [0,2), a zext of such a value or of a 0/1 boolean, or
     an integer whose bounds say so."""
@@ -4298,8 +4323,8 @@ def _integer_zero_or_one(value: Value, depth: int) -> bool:
     if owner.name is generic_ops.I_ZExt:
         source = g.input_value(value, 0)
         if g.value_type(source) == LLVMIntegerType(1):
-            return _zero_or_one(source, depth + 1)
-        return _integer_zero_or_one(source, depth + 1)
+            return _zero_or_one(ctx, source, depth + 1)
+        return _integer_zero_or_one(ctx, source, depth + 1)
     return unsigned_upper_bound(value) <= 1
 
 
@@ -7880,11 +7905,14 @@ def _isel_trunc(ctx: X86ISel, llvm_trunc: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, llvm_trunc)) is not None:
         return result
     result = g.result_value(llvm_trunc)
-    if g.value_type(result) == LLVMIntegerType(1) and (
-        by_count := _shifted_bit_by_count(result)
+    if (
+        g.value_type(result) == LLVMIntegerType(1)
+        and (by_count := _shifted_bit_by_count(result))
+        and not _bit_read_by_logic(ctx, result)
     ):
         # Bit n of x as a boolean: `bt; setb`, not a shift by CL and a mask
-        # (`_zero_or_one()` knows the byte is 0 or 1).
+        # (`_zero_or_one()` knows the byte is 0 or 1). A shift alone where
+        # AND, OR or XOR read it (`_bit_read_by_logic()`).
         source, count = by_count
         block = isel_parent(ctx, llvm_trunc)
         flags = _isel_bit_test(ctx, block, source, count, g.integer_bits(source))

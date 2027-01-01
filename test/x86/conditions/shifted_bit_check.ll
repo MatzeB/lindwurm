@@ -22,6 +22,12 @@ declare i32 @sext_8(i8, i8)
 declare i64 @sext64_8(i8, i8)
 @name_sextnot_8 = private constant [10 x i8] c"sextnot_8\00"
 declare i32 @sextnot_8(i8, i8)
+@name_and_8 = private constant [6 x i8] c"and_8\00"
+declare i32 @and_8(i8, i8, i32)
+@name_or_8 = private constant [5 x i8] c"or_8\00"
+declare i32 @or_8(i8, i8, i32)
+@name_xor_8 = private constant [6 x i8] c"xor_8\00"
+declare zeroext i1 @xor_8(i8, i8, i32)
 @name_value_16 = private constant [9 x i8] c"value_16\00"
 declare zeroext i1 @value_16(i16, i16)
 @name_branch_16 = private constant [10 x i8] c"branch_16\00"
@@ -38,6 +44,12 @@ declare i32 @sext_16(i16, i16)
 declare i64 @sext64_16(i16, i16)
 @name_sextnot_16 = private constant [11 x i8] c"sextnot_16\00"
 declare i32 @sextnot_16(i16, i16)
+@name_and_16 = private constant [7 x i8] c"and_16\00"
+declare i32 @and_16(i16, i16, i32)
+@name_or_16 = private constant [6 x i8] c"or_16\00"
+declare i32 @or_16(i16, i16, i32)
+@name_xor_16 = private constant [7 x i8] c"xor_16\00"
+declare zeroext i1 @xor_16(i16, i16, i32)
 @name_value_32 = private constant [9 x i8] c"value_32\00"
 declare zeroext i1 @value_32(i32, i32)
 @name_branch_32 = private constant [10 x i8] c"branch_32\00"
@@ -54,6 +66,12 @@ declare i32 @sext_32(i32, i32)
 declare i64 @sext64_32(i32, i32)
 @name_sextnot_32 = private constant [11 x i8] c"sextnot_32\00"
 declare i32 @sextnot_32(i32, i32)
+@name_and_32 = private constant [7 x i8] c"and_32\00"
+declare i32 @and_32(i32, i32, i32)
+@name_or_32 = private constant [6 x i8] c"or_32\00"
+declare i32 @or_32(i32, i32, i32)
+@name_xor_32 = private constant [7 x i8] c"xor_32\00"
+declare zeroext i1 @xor_32(i32, i32, i32)
 @name_value_64 = private constant [9 x i8] c"value_64\00"
 declare zeroext i1 @value_64(i64, i64)
 @name_branch_64 = private constant [10 x i8] c"branch_64\00"
@@ -70,6 +88,12 @@ declare i32 @sext_64(i64, i64)
 declare i64 @sext64_64(i64, i64)
 @name_sextnot_64 = private constant [11 x i8] c"sextnot_64\00"
 declare i32 @sextnot_64(i64, i64)
+@name_and_64 = private constant [7 x i8] c"and_64\00"
+declare i32 @and_64(i64, i64, i32)
+@name_or_64 = private constant [6 x i8] c"or_64\00"
+declare i32 @or_64(i64, i64, i32)
+@name_xor_64 = private constant [7 x i8] c"xor_64\00"
+declare zeroext i1 @xor_64(i64, i64, i32)
 
 define i32 @observe(i32 %v) {
   ret i32 %v
@@ -139,6 +163,15 @@ define void @check_8(ptr %failures, i64 %wide, i64 %n64) {
   %nm = call i32 @sextnot_8(i8 %x, i8 %n)
   %ok_nm = icmp eq i32 %nm, %notmask
   call void @check(ptr %failures, ptr @name_sextnot_8, i1 %ok_nm)
+  %and = call i32 @and_8(i8 %x, i8 %n, i32 3)
+  %ok_and = icmp eq i32 %and, %bit32
+  call void @check(ptr %failures, ptr @name_and_8, i1 %ok_and)
+  %or = call i32 @or_8(i8 %x, i8 %n, i32 9)
+  %ok_or = icmp eq i32 %or, %want
+  call void @check(ptr %failures, ptr @name_or_8, i1 %ok_or)
+  %xor = call zeroext i1 @xor_8(i8 %x, i8 %n, i32 3)
+  %ok_xor = icmp ne i1 %xor, %set
+  call void @check(ptr %failures, ptr @name_xor_8, i1 %ok_xor)
   ret void
 }
 
@@ -179,6 +212,15 @@ define void @check_16(ptr %failures, i64 %wide, i64 %n64) {
   %nm = call i32 @sextnot_16(i16 %x, i16 %n)
   %ok_nm = icmp eq i32 %nm, %notmask
   call void @check(ptr %failures, ptr @name_sextnot_16, i1 %ok_nm)
+  %and = call i32 @and_16(i16 %x, i16 %n, i32 3)
+  %ok_and = icmp eq i32 %and, %bit32
+  call void @check(ptr %failures, ptr @name_and_16, i1 %ok_and)
+  %or = call i32 @or_16(i16 %x, i16 %n, i32 9)
+  %ok_or = icmp eq i32 %or, %want
+  call void @check(ptr %failures, ptr @name_or_16, i1 %ok_or)
+  %xor = call zeroext i1 @xor_16(i16 %x, i16 %n, i32 3)
+  %ok_xor = icmp ne i1 %xor, %set
+  call void @check(ptr %failures, ptr @name_xor_16, i1 %ok_xor)
   ret void
 }
 
@@ -219,6 +261,15 @@ define void @check_32(ptr %failures, i64 %wide, i64 %n64) {
   %nm = call i32 @sextnot_32(i32 %x, i32 %n)
   %ok_nm = icmp eq i32 %nm, %notmask
   call void @check(ptr %failures, ptr @name_sextnot_32, i1 %ok_nm)
+  %and = call i32 @and_32(i32 %x, i32 %n, i32 3)
+  %ok_and = icmp eq i32 %and, %bit32
+  call void @check(ptr %failures, ptr @name_and_32, i1 %ok_and)
+  %or = call i32 @or_32(i32 %x, i32 %n, i32 9)
+  %ok_or = icmp eq i32 %or, %want
+  call void @check(ptr %failures, ptr @name_or_32, i1 %ok_or)
+  %xor = call zeroext i1 @xor_32(i32 %x, i32 %n, i32 3)
+  %ok_xor = icmp ne i1 %xor, %set
+  call void @check(ptr %failures, ptr @name_xor_32, i1 %ok_xor)
   ret void
 }
 
@@ -259,6 +310,15 @@ define void @check_64(ptr %failures, i64 %wide, i64 %n64) {
   %nm = call i32 @sextnot_64(i64 %x, i64 %n)
   %ok_nm = icmp eq i32 %nm, %notmask
   call void @check(ptr %failures, ptr @name_sextnot_64, i1 %ok_nm)
+  %and = call i32 @and_64(i64 %x, i64 %n, i32 3)
+  %ok_and = icmp eq i32 %and, %bit32
+  call void @check(ptr %failures, ptr @name_and_64, i1 %ok_and)
+  %or = call i32 @or_64(i64 %x, i64 %n, i32 9)
+  %ok_or = icmp eq i32 %or, %want
+  call void @check(ptr %failures, ptr @name_or_64, i1 %ok_or)
+  %xor = call zeroext i1 @xor_64(i64 %x, i64 %n, i32 3)
+  %ok_xor = icmp ne i1 %xor, %set
+  call void @check(ptr %failures, ptr @name_xor_64, i1 %ok_xor)
   ret void
 }
 

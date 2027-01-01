@@ -1,6 +1,7 @@
 ; Bit n of x spelled as a truncation of x >> n to i1, with a variable n:
 ; as a returned boolean, a branch, a select, a zero extension, behind
-; a freeze, and sign extended to a mask, also negated.
+; a freeze, sign extended to a mask, also negated, and read by AND, OR
+; and XOR with a compare, those with BMI2.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 
@@ -56,6 +57,37 @@ define i32 @sextnot_8(i8 %x, i8 %n) {
   %c = xor i1 %r, true
   %v = sext i1 %c to i32
   ret i32 %v
+}
+
+define i32 @and_8(i8 %x, i8 %n, i32 %a) #0 {
+  %s = lshr i8 %x, %n
+  %r = trunc i8 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = and i1 %r, %c
+  %v = zext i1 %l to i32
+  ret i32 %v
+}
+
+define i32 @or_8(i8 %x, i8 %n, i32 %a) #0 {
+entry:
+  %s = lshr i8 %x, %n
+  %r = trunc i8 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = or i1 %r, %c
+  br i1 %l, label %set, label %clear
+set:
+  %b = call i32 @observe(i32 7)
+  ret i32 %b
+clear:
+  ret i32 3
+}
+
+define zeroext i1 @xor_8(i8 %x, i8 %n, i32 %a) #0 {
+  %s = lshr i8 %x, %n
+  %r = trunc i8 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = xor i1 %r, %c
+  ret i1 %l
 }
 
 define i32 @freeze_8(i8 %x, i8 %n) {
@@ -125,6 +157,37 @@ define i32 @sextnot_16(i16 %x, i16 %n) {
   ret i32 %v
 }
 
+define i32 @and_16(i16 %x, i16 %n, i32 %a) #0 {
+  %s = lshr i16 %x, %n
+  %r = trunc i16 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = and i1 %r, %c
+  %v = zext i1 %l to i32
+  ret i32 %v
+}
+
+define i32 @or_16(i16 %x, i16 %n, i32 %a) #0 {
+entry:
+  %s = lshr i16 %x, %n
+  %r = trunc i16 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = or i1 %r, %c
+  br i1 %l, label %set, label %clear
+set:
+  %b = call i32 @observe(i32 7)
+  ret i32 %b
+clear:
+  ret i32 3
+}
+
+define zeroext i1 @xor_16(i16 %x, i16 %n, i32 %a) #0 {
+  %s = lshr i16 %x, %n
+  %r = trunc i16 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = xor i1 %r, %c
+  ret i1 %l
+}
+
 define i32 @freeze_16(i16 %x, i16 %n) {
 entry:
   %s = lshr i16 %x, %n
@@ -190,6 +253,37 @@ define i32 @sextnot_32(i32 %x, i32 %n) {
   %c = xor i1 %r, true
   %v = sext i1 %c to i32
   ret i32 %v
+}
+
+define i32 @and_32(i32 %x, i32 %n, i32 %a) #0 {
+  %s = lshr i32 %x, %n
+  %r = trunc i32 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = and i1 %r, %c
+  %v = zext i1 %l to i32
+  ret i32 %v
+}
+
+define i32 @or_32(i32 %x, i32 %n, i32 %a) #0 {
+entry:
+  %s = lshr i32 %x, %n
+  %r = trunc i32 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = or i1 %r, %c
+  br i1 %l, label %set, label %clear
+set:
+  %b = call i32 @observe(i32 7)
+  ret i32 %b
+clear:
+  ret i32 3
+}
+
+define zeroext i1 @xor_32(i32 %x, i32 %n, i32 %a) #0 {
+  %s = lshr i32 %x, %n
+  %r = trunc i32 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = xor i1 %r, %c
+  ret i1 %l
 }
 
 define i32 @freeze_32(i32 %x, i32 %n) {
@@ -259,6 +353,37 @@ define i32 @sextnot_64(i64 %x, i64 %n) {
   ret i32 %v
 }
 
+define i32 @and_64(i64 %x, i64 %n, i32 %a) #0 {
+  %s = lshr i64 %x, %n
+  %r = trunc i64 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = and i1 %r, %c
+  %v = zext i1 %l to i32
+  ret i32 %v
+}
+
+define i32 @or_64(i64 %x, i64 %n, i32 %a) #0 {
+entry:
+  %s = lshr i64 %x, %n
+  %r = trunc i64 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = or i1 %r, %c
+  br i1 %l, label %set, label %clear
+set:
+  %b = call i32 @observe(i32 7)
+  ret i32 %b
+clear:
+  ret i32 3
+}
+
+define zeroext i1 @xor_64(i64 %x, i64 %n, i32 %a) #0 {
+  %s = lshr i64 %x, %n
+  %r = trunc i64 %s to i1
+  %c = icmp slt i32 %a, 5
+  %l = xor i1 %r, %c
+  ret i1 %l
+}
+
 define i32 @freeze_64(i64 %x, i64 %n) {
 entry:
   %s = lshr i64 %x, %n
@@ -313,3 +438,5 @@ clear:
 }
 
 declare i32 @observe(i32)
+
+attributes #0 = { "target-cpu"="haswell" "tune-cpu"="znver4" }
