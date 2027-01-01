@@ -2123,6 +2123,15 @@ fn run_stage(
                 if enabled("compare") {
                     crate::x86::fold::fold_compared_loads(context, &functions[function]);
                 }
+                if enabled("broadcast") {
+                    let policy = crate::x86::policy::X86Policy::of_function(&functions[function])
+                        .map_err(Message)?;
+                    crate::x86::embedded_broadcasts::fold_broadcast_loads(
+                        context,
+                        &functions[function],
+                        &policy.features,
+                    );
+                }
                 crate::x86::placement::localize_fixed_addresses(context, &functions[function]);
                 crate::mir::analyses::preserve_flow(am);
                 Ok(())

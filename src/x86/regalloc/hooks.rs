@@ -180,6 +180,8 @@ pub enum CommuteKind {
     CMov,
     /// A comparison: the conditions of the users of its flags are mirrored.
     Cmp,
+    /// A compare into a mask register: its predicate is swapped.
+    MaskCompare,
     /// Retie a register 213/231 or memory 132/231 form, preserving the product, addend, state
     /// chain and memory operand.
     Fma,
@@ -242,6 +244,11 @@ impl CommutationInfo {
                 {
                     probabilities.reverse();
                 }
+            }
+            CommuteKind::MaskCompare => {
+                let predicate = property(cx, operation, "cc").expect("a predicate");
+                let swapped = crate::x86::embedded_broadcasts::swapped_predicate(predicate);
+                set_property(cx, operation, opcode, "cc", swapped);
             }
             CommuteKind::Cmp => {
                 let flags = eflags_result(cx, operation);

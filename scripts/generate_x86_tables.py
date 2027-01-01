@@ -1046,8 +1046,56 @@ def folds(repo: Path) -> str:
         out.append(f'    (i::{sub.name}, i::{compare.name}),')
     out.append("];")
     out.append("")
+    out.extend(embedded_broadcasts())
     out.extend(instruction_groups())
     return "\n".join(out) + "\n"
+
+
+def embedded_broadcasts() -> list[str]:
+    """The tables of `x86/embedded_broadcasts.py`, with its `broadcast_form()` evaluated for every
+    memory form."""
+    import x86.embedded_broadcasts as broadcasts  # noqa: PLC0415
+    from x86.constant_broadcasts import _same_operands  # noqa: PLC0415
+    from x86.gen import instructions as gen  # noqa: PLC0415
+    from x86.gen.features import X86Feature  # noqa: PLC0415
+
+    every = ~X86Feature(0)
+    out = ["/// (broadcast from memory, the width of the element it repeats)"]
+    out.append("pub const BROADCAST_LOADS: &[(Opcode, u32)] = &[")
+    for op, bits in sorted(broadcasts.BROADCAST_LOADS.items(), key=lambda item: item[0].name):
+        out.append(f"    (i::{op.name}, {bits}),")
+    out.append("];")
+    out.append("")
+    out.append("/// (memory form, element width, the form that reads one such element and repeats it, the")
+    out.append("/// features that needs, whether both have the same operands in the same places)")
+    out.append("pub const BROADCAST_FORMS: &[(Opcode, u32, Opcode, &[crate::x86::features::Feature], bool)] = &[")
+    memory_forms = {op.name: op for op in vars(gen).values() if isinstance(op, broadcasts.MIOperationName)}
+    for name, op in sorted(memory_forms.items()):
+        for bits in (32, 64):
+            form = broadcasts.broadcast_form(op, bits, every)
+            if form is None:
+                continue
+            if op in broadcasts._BITWISE:
+                required = (X86Feature.FeatureAVX512, *broadcasts._BITWISE[op][1])
+            elif op in gen.EVEX_FORMS:
+                required = gen.EVEX_FORMS[op][1]
+            else:
+                required = ()
+            features = ", ".join(f"crate::x86::features::{feature.name}" for feature in required)
+            same = str(_same_operands(op, form)).lower()
+            out.append(f"    (i::{name}, {bits}, i::{form.name}, &[{features}], {same}),")
+    out.append("];")
+    out.append("")
+    for title, ops, text in (
+        ("COMMUTATIVE_PACKED", broadcasts._COMMUTATIVE, "The packed operations that commute, in their VEX, 256- and 512-bit forms."),
+        ("MASK_COMPARES", broadcasts._MASK_COMPARES, "The compares into a mask register, which commute with their predicate swapped."),
+    ):
+        out.append(f"/// {text}")
+        out.append(f"pub const {title}: &[Opcode] = &[")
+        out += [f"    i::{op.name}," for op in sorted(ops, key=lambda op: op.name)]
+        out.append("];")
+        out.append("")
+    return out
 
 
 def instruction_groups() -> list[str]:

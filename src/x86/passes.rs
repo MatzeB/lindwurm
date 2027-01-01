@@ -394,7 +394,13 @@ pub(crate) fn copy_into(
 
 /// What `duplicate_return_blocks` copies (the keyword arguments of Python's pass).
 /// The load folds after placement that `--no-place-fold` can leave out.
-pub const PLACE_FOLDS: [&str; 4] = ["vector", "scalar-local", "scalar-loop", "compare"];
+pub const PLACE_FOLDS: [&str; 5] = [
+    "vector",
+    "scalar-local",
+    "scalar-loop",
+    "compare",
+    "broadcast",
+];
 
 pub struct DuplicateOptions {
     /// Copy only a block with at least that many predecessors that end in a jump to it.

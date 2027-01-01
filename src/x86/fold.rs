@@ -72,14 +72,60 @@ fn operand_class(
     }
 }
 
-/// Read operand `index` of `operation` from the constant `address` instead, in `state`: the
-/// memory form of the instruction in its place. None if there is no such form.
+/// The memory form of `opcode` for its register operand `index`, and its operand renames.
+pub(super) fn reload_form(opcode: Opcode, index: usize) -> Option<&'static (Opcode, Renames)> {
+    let (name, _) = named_registers(opcode)
+        .into_iter()
+        .find(|&(_, at)| at == index)?;
+    reload_folds().get(&(opcode, name))
+}
+
+/// Read operand `index` of `operation` as `form`, a memory form with its operand renames, from
+/// the address of `load`, base and index registers included, in `state`. Returns the
+/// replacement; the caller gives the readers of the load's state its state result.
+pub(super) fn fold_operand_from(
+    cx: &mut Context,
+    function: &MIFunction,
+    operation: OperationId,
+    index: usize,
+    load: OperationId,
+    form: (Opcode, Renames),
+    state: ValueId,
+) -> Option<OperationId> {
+    let source = memory_property(cx, load, "src")?.clone();
+    if let Some(constant) = &source.address
+        && let AddressTarget::FrameSlot(name) = &constant.target
+    {
+        // A read that is wider than its slot.
+        let access = form.0.info().operands().iter().find_map(|s| match s {
+            OperandSpec::Address { bits, .. } => Some(i64::from(*bits)),
+            _ => None,
+        })?;
+        let slot = function.stack_objects.iter().find(|s| &s.name == name);
+        if slot.is_some_and(|s| access > 8 * s.size_bytes as i64) {
+            return None;
+        }
+    }
+    let register = |n: i32| (n >= 0).then(|| Input::Now(operand_value(cx, load, n as usize)));
+    let address = Address {
+        constant: source.address.clone(),
+        base: register(source.base),
+        index: register(source.index),
+        scale: source.scale,
+        segment: source.segment,
+    };
+    fold_operand(cx, operation, index, address, state, Some(form))
+}
+
+/// Read operand `index` of `operation` from `address` instead, in `state`: the memory form of
+/// the instruction in its place, `form` if given. None if there is no such form.
 fn fold_operand(
     cx: &mut Context,
     operation: OperationId,
     index: usize,
-    address: &ConstantAddress,
+    address: Address,
     state: ValueId,
+    form: Option<(Opcode, Renames)>,
 ) -> Option<OperationId> {
     let opcode = opcode_of(cx, operation)?;
     let registers = named_registers(opcode);
@@ -103,19 +149,12 @@ fn fold_operand(
             if repeated {
                 return None;
             }
-            let (memory, renames) = reload_folds().get(&(opcode, folded?))?;
-            (*memory, renames.clone())
+            match form {
+                Some(form) => form,
+                None => reload_folds().get(&(opcode, folded?))?.clone(),
+            }
         }
     };
-    let access = memory.info().operands().iter().find_map(|s| match s {
-        OperandSpec::Address { bits, .. } => Some(*bits),
-        _ => None,
-    })?;
-    if let AddressTarget::FrameSlot(_) = address.target {
-        // Stack slots are the allocator's to fold.
-        let _ = access;
-        return None;
-    }
     if let Some(class) = operand_class(cx, operation, index) {
         // That byte is at offset 1 in the slot; the fold reads offset 0.
         if class.subregister == Some(sub_8bit_hi) {
@@ -143,7 +182,6 @@ fn fold_operand(
     }
     let mut old_results = Vec::new();
     let mut moved_low_half: Vec<(usize, usize)> = Vec::new();
-    let mut register_number = 0usize;
     for spec in memory.info().operands() {
         match *spec {
             OperandSpec::ReadState { .. } => builder = builder.state(Input::Now(state)),
@@ -155,22 +193,15 @@ fn fold_operand(
                 let &(_, source) = registers.iter().find(|&&(n, _)| n == source_name)?;
                 builder = builder.reg(name, Input::Now(operand_value(cx, operation, source)));
                 moved_low_half.push((source, usize::from(operand)));
-                register_number += 1;
             }
             OperandSpec::Address { name, .. } => {
-                builder = builder.address(
-                    name,
-                    Address {
-                        constant: Some(address.clone()),
-                        scale: 1,
-                        ..Address::default()
-                    },
-                );
+                builder = builder.address(name, address.clone());
             }
             _ => {}
         }
     }
-    let _ = register_number;
+    // Python builds the replacement outside of a block, which adds no frame state operand.
+    builder = builder.without_frame_state();
     for spec in opcode.info().operands() {
         if let OperandSpec::WriteRegister { result, .. } = *spec {
             old_results.push(cx.operation(operation).results()[usize::from(result)]);
@@ -200,6 +231,15 @@ fn fold_operand(
         }
     }
     for (old, new) in old_results.into_iter().zip(new_results) {
+        // The result is the same value, so it keeps its class too: an EVEX form could write more
+        // registers than the VEX form it replaces.
+        if let (Type::Class(old), Type::Class(new_class)) = (&cx.value(old).ty, &cx.value(new).ty)
+            && old.class != new_class.class
+        {
+            let mut kept = *new_class;
+            kept.class = old.class;
+            cx.set_value_type(new, Type::Class(kept));
+        }
         cx.replace_uses_with(old, Some(new));
         // The result is the same value in the memory form, so it keeps its name.
         if cx.value_name(new).is_none() {
@@ -325,6 +365,15 @@ fn scalar_pool_users(
         blocks.insert(user_block);
     }
     (!users.is_empty()).then_some(users)
+}
+
+/// The operand that reads the pool at `constant`.
+fn pool_address(constant: &ConstantAddress) -> Address {
+    Address {
+        constant: Some(constant.clone()),
+        scale: 1,
+        ..Address::default()
+    }
 }
 
 /// The kinds of constant load [`fold_constant_loads`] makes (Python's `vector`, `scalar_local`
@@ -455,7 +504,8 @@ pub fn fold_constant_loads(
                         continue;
                     };
                     let number = cx.operand(use_).number();
-                    fold_operand(cx, user, number, &constant, state).expect("a fold");
+                    fold_operand(cx, user, number, pool_address(&constant), state, None)
+                        .expect("a fold");
                 }
             } else {
                 let [use_] = cx.value(result).uses() else {
@@ -471,7 +521,7 @@ pub fn fold_constant_loads(
                     continue;
                 }
                 let number = cx.operand(use_).number();
-                if fold_operand(cx, user, number, &constant, state).is_none() {
+                if fold_operand(cx, user, number, pool_address(&constant), state, None).is_none() {
                     continue;
                 }
             }
@@ -486,7 +536,11 @@ pub fn fold_constant_loads(
 }
 
 /// Whether one of `values` is computed from a result of `operation` in its block.
-fn depends_on_operation(cx: &Context, values: &[ValueId], operation: OperationId) -> bool {
+pub(super) fn depends_on_operation(
+    cx: &Context,
+    values: &[ValueId],
+    operation: OperationId,
+) -> bool {
     let block = cx.operation(operation).block;
     let mut seen: HashSet<OperationId> = HashSet::default();
     let mut work: Vec<ValueId> = values.to_vec();

@@ -7,53 +7,13 @@ use crate::isel::pool_entries::PoolEntries;
 use crate::llvm_ir;
 use crate::mir::{Context, MIFunction, OperationProperties};
 use crate::regalloc::support::{assigned_register, retarget_opcode};
+use crate::x86::embedded_broadcasts::broadcast_form;
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, PropValue, Relocation};
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::Register;
-
-/// The EVEX forms that differ from the full-width ones only in the size and spelling of their
-/// memory operand. In particular, several floating-point broadcast forms add an implicit MXCSR
-/// operand and cannot be substituted after allocation.
-fn embedded_broadcast(opcode: Opcode) -> Option<Opcode> {
-    Some(match opcode {
-        VPADDDZrm => VPADDDZrmb,
-        VPADDQZrm => VPADDQZrmb,
-        VPSUBDZrm => VPSUBDZrmb,
-        VPSUBQZrm => VPSUBQZrmb,
-        VPANDDZrm => VPANDDZrmb,
-        VPANDQZrm => VPANDQZrmb,
-        VPORDZrm => VPORDZrmb,
-        VPORQZrm => VPORQZrmb,
-        VPXORDZrm => VPXORDZrmb,
-        VPXORQZrm => VPXORQZrmb,
-        VPMULLDZrm => VPMULLDZrmb,
-        VPMINSDZrm => VPMINSDZrmb,
-        VPMINUDZrm => VPMINUDZrmb,
-        VPMAXSDZrm => VPMAXSDZrmb,
-        VPMAXUDZrm => VPMAXUDZrmb,
-        // Compares and bit tests into a mask register.
-        VPCMPDZrmi => VPCMPDZrmbi,
-        VPCMPDZ256rmi => VPCMPDZ256rmbi,
-        VPCMPQZrmi => VPCMPQZrmbi,
-        VPCMPQZ256rmi => VPCMPQZ256rmbi,
-        VPCMPUDZrmi => VPCMPUDZrmbi,
-        VPCMPUDZ256rmi => VPCMPUDZ256rmbi,
-        VPCMPUQZrmi => VPCMPUQZrmbi,
-        VPCMPUQZ256rmi => VPCMPUQZ256rmbi,
-        VPTESTMDZrm => VPTESTMDZrmb,
-        VPTESTMDZ256rm => VPTESTMDZ256rmb,
-        VPTESTMQZrm => VPTESTMQZrmb,
-        VPTESTMQZ256rm => VPTESTMQZ256rmb,
-        VPTESTNMDZrm => VPTESTNMDZrmb,
-        VPTESTNMDZ256rm => VPTESTNMDZ256rmb,
-        VPTESTNMQZrm => VPTESTNMQZrmb,
-        VPTESTNMQZ256rm => VPTESTNMQZ256rmb,
-        _ => return None,
-    })
-}
 
 /// The name and the 64-bit lanes of a pool entry that is a vector of 4 or 8 of them.
 fn pool_vector(line: &str) -> Option<(ByteString, Vec<u64>)> {
@@ -148,11 +108,19 @@ fn broadcast(
     let Some(old) = opcode_of(cx, operation) else {
         return false;
     };
-    let embedded = embedded_broadcast(old);
-    if embedded.is_none() && !matches!(old, VMOVUPSYrm | VMOVUPSZrm) {
-        return false;
-    }
-    let field = if embedded.is_some() { "src2" } else { "src" };
+    let moves = matches!(old, VMOVUPSYrm | VMOVUPSZrm);
+    let field = if moves {
+        "src"
+    } else {
+        let mut addresses = old.info().operands().iter().filter_map(|spec| match *spec {
+            OperandSpec::Address { name, .. } => Some(name),
+            _ => None,
+        });
+        match (addresses.next(), addresses.next()) {
+            (Some(name), None) => name,
+            _ => return false,
+        }
+    };
     let Some(PropValue::Mem(source)) =
         crate::x86::extension_analysis::property(cx, operation, field)
     else {
@@ -176,38 +144,32 @@ fn broadcast(
         return false;
     };
     let mut source = source.clone();
-    let opcode = match embedded {
-        None => {
-            let result = cx.operation(operation).results()[1];
-            let Some(register) = assigned_register(cx, result) else {
-                return false;
-            };
-            let Some(opcode) = wide_broadcast(old, period, register, features) else {
-                return false;
-            };
-            opcode
+    let opcode = if moves {
+        let result = cx.operation(operation).results()[1];
+        let Some(register) = assigned_register(cx, result) else {
+            return false;
+        };
+        wide_broadcast(old, period, register, features)
+    } else {
+        // After allocation only a form with the same operands serves. A dword pattern also
+        // repeats as qwords.
+        let form = |bits| {
+            broadcast_form(old, bits, features)
+                .filter(|form| form.same_operands)
+                .map(|form| form.opcode)
+        };
+        match period {
+            128 => None,
+            32 => form(32).or_else(|| {
+                bits |= bits << 32;
+                period = 64;
+                form(64)
+            }),
+            _ => form(period),
         }
-        Some(opcode) => {
-            let size = opcode
-                .info()
-                .operands()
-                .iter()
-                .find_map(|spec| match *spec {
-                    OperandSpec::Address {
-                        name: "src2", bits, ..
-                    } => u32::try_from(bits).ok(),
-                    _ => None,
-                })
-                .expect("a sized memory operand");
-            if size < period {
-                return false;
-            }
-            if size > period {
-                bits |= bits << period;
-                period = size;
-            }
-            opcode
-        }
+    };
+    let Some(opcode) = opcode else {
+        return false;
     };
     let pool = PoolEntries::Direct(function);
     let name = if period == 128 {

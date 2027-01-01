@@ -18,6 +18,7 @@ pub mod compress_expand;
 pub mod conditional_tails;
 pub mod constant_broadcasts;
 pub mod debug_info;
+pub mod embedded_broadcasts;
 pub mod emit;
 pub mod entry_alignment;
 pub mod extension_analysis;
