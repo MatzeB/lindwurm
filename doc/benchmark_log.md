@@ -5,6 +5,45 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Copied returns for tail calls and short shared tails
+
+Compared the ports of Python caa0eabff (returns copied for tail calls past
+joins, lifetime ends and unread results) and b49e54f49 (blocks outside loops
+share equal tails from two instructions) together with 0b9e105fd. At
+`-march=haswell -mtune=znver4`, 36,767 functions in 6,387 of 14,476 files
+change, from 13,281,624 to 13,154,498 instructions (-127,126, -0.96%): 33,978
+are shorter and 886 longer. Counting each function with equal sizes once,
+9,337 are shorter by 38,694 instructions and 250 longer by 1,405.
+
+| mode | files | functions | instructions | shorter | longer |
+|---|---:|---:|---:|---:|---:|
+| haswell, tuned for znver4 | 6,387 | 36,767 | -127,126 | 33,978 | 886 |
+| default | 6,389 | 36,826 | -126,965 | 34,026 | 882 |
+| static | 6,330 | 36,769 | -125,993 | 33,973 | 878 |
+| znver4 | 6,386 | 36,771 | -126,881 | 33,972 | 882 |
+
+The largest relative growth is in `check` of one program, from 234 to 287
+instructions. Its one call of `printf` is now a tail call, and the early return
+duplication copies a block that ends in one into its 18 predecessors. llc 23.1.5
+keeps one call there and is shorter. This stays as it is: each copy saves an
+executed jump, a cap on the number of copies measured worse in Python
+(`python/doc/tail_duplication.md`), and such functions are rare.
+
+The allocation checker accepted all changed files. The functions change in
+13,703 distinct ways (name and sizes before and after); each was compared with
+Python once and is equal. No cycles were measured for the Rust port; those of
+the short tails in Python are in its benchmark log.
+
+Generated programs gave the results of llc: 80 with tail calls behind nested
+joins, lifetime ends and unread results for the first change alone (181,494 to
+182,130 instructions, +0.35%), and 160 with many equal tails for the second
+(643,980 to 633,412, -1.6%, none longer).
+
+Eight dist compilations took +0.114% user instructions (between 0.000% and
++0.196%). Three of the nine earlier inputs (ceval, reader and sqlite3) are
+replaced by other files of the same programs and the fourth, ecaaa, is left
+out, so the totals do not continue the earlier ones.
+
 ## Join arguments kept in memory
 
 Compared the port of Python ba0f991ed (59f2cbb33) with de09f683c. At
