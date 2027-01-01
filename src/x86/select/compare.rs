@@ -858,7 +858,7 @@ impl Selector<'_> {
     /// `_bit_read_by_logic`).
     pub(super) fn bit_read_by_logic(&self, value: ValueId) -> bool {
         let uses = matchers::data_uses(self.cx, value);
-        let &[use_] = &uses[..] else {
+        let &[use_] = uses else {
             return false;
         };
         let source = matchers::input_value(self.cx, value, 0);
