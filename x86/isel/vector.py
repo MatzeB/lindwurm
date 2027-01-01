@@ -30,6 +30,7 @@ from llvm_ir.types import (
 )
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
+from passes.refusal import RefusedInputError
 from x86.gen.features import X86Feature
 from x86.gen.instructions import AES_INSTRUCTIONS as AES_INSTRUCTIONS
 from x86.gen.instructions import TARGET_INSTRUCTIONS as TARGET_INSTRUCTIONS
@@ -403,7 +404,7 @@ TERNARY_LOGIC: dict[str, int] = {
 
 def element_bits(typ: VectorType) -> int:
     if typ.scalable:
-        raise ValueError("X86 scalable vectors are not supported")
+        raise RefusedInputError("x86 does not support scalable vectors")
     element = typ.element_type
     if element is typ_float:
         return 32

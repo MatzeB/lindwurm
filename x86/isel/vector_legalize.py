@@ -92,6 +92,7 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
+from passes.refusal import RefusedInputError
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_gather import gather_wide_index, gather_zmm_legal
@@ -1536,7 +1537,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             if not isinstance(shape, VectorType):
                 continue
             if shape.scalable:
-                raise ValueError("X86 scalable vectors are not supported")
+                raise RefusedInputError("x86 does not support scalable vectors")
             if shape.element_type == typ_i1:
                 if mask:
                     continue  # The mask has the lanes of the compare's operands.

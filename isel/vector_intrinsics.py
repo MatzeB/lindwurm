@@ -305,6 +305,8 @@ def _minmax_step(block: Block, stem: str, flags: int, low: Value, high: Value) -
 def _float_minmax_reduction(_ctx: RewriteContext, operation: Operation) -> bool:
     """Halves, whatever the flags: the order shows only in which of several
     NaNs and, without an order of the zeros, which zero is the result."""
+    if _reads_or_returns_scalable(operation):
+        return False
     (vector,) = g.call_arguments(operation)
     if _element_type(vector) not in (typ_float, typ_double):
         return False
@@ -321,6 +323,8 @@ def _float_minmax_reduction(_ctx: RewriteContext, operation: Operation) -> bool:
 
 def _float_minmax(_ctx: RewriteContext, operation: Operation) -> bool:
     """Scalars are left to scalar legalization (`expand_float_minmax()`)."""
+    if _reads_or_returns_scalable(operation):
+        return False
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, VectorType) or typ.element_type not in (
         typ_float,
@@ -332,6 +336,24 @@ def _float_minmax(_ctx: RewriteContext, operation: Operation) -> bool:
     flags = g.call_properties(operation).flags
     replace_pure(operation, float_minmax(operation.block, stem, typ, lhs, rhs, flags))
     return True
+
+
+def _scalable(typ: Type) -> bool:
+    if isinstance(typ, VectorType):
+        return typ.scalable
+    if isinstance(typ, StructType):
+        return any(_scalable(member) for member in typ.contained_types)
+    return False
+
+
+def _reads_or_returns_scalable(call: Operation) -> bool:
+    """Whether `call` takes or gives a scalable vector. The expansions
+    here take fixed vectors apart lane by lane, so they leave such a call
+    alone, and the target refuses its type as it refuses every other
+    scalable value."""
+    return _scalable(g.call_properties(call).function_type.return_type) or any(
+        _scalable(g.value_type(argument)) for argument in g.call_arguments(call)
+    )
 
 
 def _element_type(vector: Value) -> Type | None:
@@ -851,11 +873,15 @@ def _replace_by(
     operation: Operation,
     expand: Callable[[Operation], Value],
 ) -> bool:
+    if _reads_or_returns_scalable(operation):
+        return False
     replace_pure(operation, expand(operation))
     return True
 
 
 def _vector_with_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
+    if _reads_or_returns_scalable(operation):
+        return False
     if not isinstance(g.value_type(g.call_arguments(operation)[0]), VectorType):
         return False
     _with_overflow(operation)
@@ -898,6 +924,8 @@ def _three_way_compare(_ctx: RewriteContext, call: Operation) -> bool:
     """`llvm.scmp` and `llvm.ucmp` of vectors: -1, 0 or 1 in each lane, the
     mask of `a < b` minus that of `a > b`, whose lanes are 0 and -1. Both
     comparisons read one choice of an undefined lane."""
+    if _reads_or_returns_scalable(call):
+        return False
     name = call.props(BuiltinCallProperties).callee_name
     result_type = g.value_type(call.results[0])
     first, second = g.call_arguments(call)
