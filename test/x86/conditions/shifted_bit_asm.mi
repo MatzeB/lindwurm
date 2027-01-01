@@ -1,0 +1,597 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Bit n of x spelled `trunc (x >> n) to i1` with a variable n is one `bt`
+// of x by n, as the spelling `(x >> n) & 1 != 0` is: `setb` for a value,
+// `jb`, `cmovb` or a freeze's branch otherwise, for every width and for
+// `trunc nuw`. A shift that something else reads stays a shift, and a
+// constant count keeps its `test` of the mask.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare zeroext i1 @value_8(i8, i8)
+declare i32 @branch_8(i8, i8)
+declare i32 @select_8(i8, i8, i32, i32)
+declare i32 @zext_8(i8, i8)
+declare i32 @freeze_8(i8, i8)
+declare zeroext i1 @value_16(i16, i16)
+declare i32 @branch_16(i16, i16)
+declare i32 @select_16(i16, i16, i32, i32)
+declare i32 @zext_16(i16, i16)
+declare i32 @freeze_16(i16, i16)
+declare zeroext i1 @value_32(i32, i32)
+declare i32 @branch_32(i32, i32)
+declare i32 @select_32(i32, i32, i32, i32)
+declare i32 @zext_32(i32, i32)
+declare i32 @freeze_32(i32, i32)
+declare zeroext i1 @value_64(i64, i64)
+declare i32 @branch_64(i64, i64)
+declare i32 @select_64(i64, i64, i32, i32)
+declare i32 @zext_64(i64, i64)
+declare i32 @freeze_64(i64, i64)
+declare zeroext i1 @value_nuw_16(i16, i16)
+declare i32 @branch_nuw_64(i64, i64)
+declare i32 @shared_shift_32(i32, i32)
+declare i32 @constant_count_32(i32)
+declare i32 @observe(i32)
+}
+g = import generic
+func @value_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// value_8:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @branch_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %r
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// branch_8:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	jb	.LBB1_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB1_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @select_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>, %a:llvm<i32>, %b:llvm<i32>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.select %r, %a, %b
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// select_8:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	movl	%ecx, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// zext_8:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	btl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @freeze_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %f:llvm<i1> = g.freeze %r
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// freeze_8:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	jb	.LBB4_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB4_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @value_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// value_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @branch_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %r
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// branch_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	jb	.LBB6_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB6_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @select_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>, %a:llvm<i32>, %b:llvm<i32>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.select %r, %a, %b
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// select_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	movl	%ecx, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// zext_16:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	btl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @freeze_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %f:llvm<i1> = g.freeze %r
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// freeze_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	jb	.LBB9_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB9_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @value_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// value_32:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @branch_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %r
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// branch_32:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	jb	.LBB11_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB11_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @select_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>, %a:llvm<i32>, %b:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.select %r, %a, %b
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// select_32:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	movl	%ecx, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// zext_32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	btl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @freeze_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %f:llvm<i1> = g.freeze %r
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// freeze_32:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	jb	.LBB14_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB14_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @value_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// value_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @branch_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %r
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// branch_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	jb	.LBB16_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB16_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @select_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>, %a:llvm<i32>, %b:llvm<i32>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.select %r, %a, %b
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// select_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	movl	%ecx, %eax
+// 	cmovbl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.zext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// zext_64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	btq	%rsi, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @freeze_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %f:llvm<i1> = g.freeze %r
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// freeze_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	jb	.LBB19_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB19_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @value_nuw_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc [flags=("nuw")] %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// value_nuw_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @branch_nuw_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc [flags=("nuw")] %s
+    %observe:llvm<ptr> = g.global [@observe]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %r
+    > ^set %0
+    > ^clear %0
+  ^set(%3:state):
+    %a:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %1, %3
+    g.return
+    > ^exit %4, %a
+  ^clear(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// branch_nuw_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	jb	.LBB21_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB21_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```
+func @shared_shift_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %1:llvm<i32> = g.iconst [0]
+    %v:llvm<i32> = g.select %r, %s, %1
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// shared_shift_32:
+// 	.cfi_startproc
+// 	movl	%esi, %ecx
+// 	movl	%edi, %eax
+// 	shrl	%cl, %eax
+// 	xorl	%ecx, %ecx
+// 	testb	$1, %al
+// 	cmovel	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @constant_count_32 {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [5]
+    %s:llvm<i32> = g.lshr %x, %1
+    %r:llvm<i1> = g.trunc %s
+    %observe:llvm<ptr> = g.global [@observe]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [3]
+    g.br [probabilities=(0x40000000, 0x40000000)] %r
+    > ^set %0
+    > ^clear %0
+  ^set(%4:state):
+    %a:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (i32)">] %observe, %2, %4
+    g.return
+    > ^exit %5, %a
+  ^clear(%6:state):
+    g.return
+    > ^exit %6, %3
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// constant_count_32:
+// 	.cfi_startproc
+// 	testb	$32, %dil
+// 	jne	.LBB23_2
+// 	movl	$3, %eax
+// 	retq
+// .LBB23_2:
+// 	movl	$7, %edi
+// 	jmp	observe@PLT
+// 	.cfi_endproc
+// ```

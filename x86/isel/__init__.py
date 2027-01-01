@@ -3520,6 +3520,27 @@ def _private_shifted_bit(condition: Value) -> tuple[Value, int] | None:
     return source, bit
 
 
+def _shifted_bit_by_count(condition: Value) -> tuple[Value, Value] | None:
+    """`(x, n)` where the i1 `condition` is a `trunc (x >> n)` of an integer
+    x of 8 to 64 bits, n not a constant, and nothing else reads the shift:
+    bit n of x, one register `bt`. A count of the width or more makes the
+    shift poison, so the index `bt` wraps modulo 32 or 64 may read any bit,
+    and the bits of a narrow x's register above its width too."""
+    if not g.matches(condition, generic_ops.I_Trunc):
+        return None
+    shifted = g.input_value(condition, 0)
+    if not g.matches(shifted, generic_ops.I_LShr) or len(g.data_uses(shifted)) != 1:
+        return None
+    source, count = g.data_inputs(g.operation(shifted))
+    if (
+        _match_immediate_simple(count) is not None
+        or not isinstance(g.value_type(source), LLVMIntegerType)
+        or g.integer_bits(source) not in (8, 16, 32, 64)
+    ):
+        return None
+    return source, count
+
+
 def _isel_bit_equality(
     ctx: X86ISel, comparison: Operation, first: Value, second: Value, bits: int
 ) -> Value | None:
@@ -4039,6 +4060,7 @@ def _isel_condition(
             or g.matches(g.input_value(llvm_conv, 0), *_BOOLEAN_LOGIC)
             or logical_parts(g.input_value(llvm_conv, 0)) is not None
             or _private_shifted_bit(g.input_value(llvm_conv, 0)) is not None
+            or _shifted_bit_by_count(g.input_value(llvm_conv, 0)) is not None
         )
     ):
         llvm_conv = g.input_value(llvm_conv, 0)
@@ -4085,6 +4107,16 @@ def _isel_condition(
         setcc = _setcc_source(_isel_value_now(ctx, llvm_conv))
         if setcc is not None and not _flags_pin_into_loop(ctx, llvm_conv, block):
             return setcc
+    if len(g.data_uses(llvm_conv)) == 1 and (
+        by_count := _shifted_bit_by_count(llvm_conv)
+    ):
+        # `trunc i1 (x >> n)` is bit n of x, in CF after `bt` as for the
+        # spelling `(x >> n) & 1 != 0`, also where `trunc nuw` says the
+        # shift is 0 or 1.
+        source, count = by_count
+        return CCODE.BELOW, _isel_bit_test(
+            ctx, block, source, count, g.integer_bits(source)
+        )
     if not _zero_or_one(llvm_conv):
         shifted = _private_shifted_bit(llvm_conv)
         if shifted is not None:
@@ -4226,6 +4258,11 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
         # for a source of a byte or more: the carrier of a narrower one may
         # hold other bits in the rest of its low byte.
         source = g.input_value(value, 0)
+        if (
+            g.value_type(value) == LLVMIntegerType(1)
+            and _shifted_bit_by_count(value) is not None
+        ):
+            return True  # `bt; setb` (`_isel_trunc()`)
         return g.integer_bits(source) >= 8 and (
             owner.props(generic_ops.CastProperties).flags & FLAG_NUW != 0
             or _integer_zero_or_one(source, depth + 1)
@@ -4661,7 +4698,8 @@ def _returned_condition_byte(
     ctx: X86ISel, block: Block, source_value: Value
 ) -> Value | None:
     """The `setcc` byte alone for a returned `i1` or `i8` that a comparison
-    computes, integer or floating-point with a single test, zero-extended
+    computes, integer or floating-point with a single test, or a bit test
+    of `trunc (x >> n)` (`_shifted_bit_by_count()`), zero-extended
     or, negated, sign-extended: what the caller reads
     of such a result is AL, as llc returns it. The ABI does not extend an
     `i8` result, and an `i1` one to 8 bits only (`_return_extension()` in
@@ -4674,6 +4712,7 @@ def _returned_condition_byte(
         return None
     condition = source_value
     negate = False
+    by_count = None
     if g.matches(source_value, generic_ops.I_ZExt, generic_ops.I_SExt):
         extended = g.value_type(source_value)
         if not isinstance(extended, LLVMIntegerType) or extended.bits > 8:
@@ -4692,14 +4731,19 @@ def _returned_condition_byte(
             or g.value_type(g.input_value(condition, 0)) is typ_x86_fp80
         ):
             return None
+    elif (by_count := _shifted_bit_by_count(condition)) is not None:
+        # Bit n of x by `trunc (x >> n)`, as `(x >> n) & 1 != 0` is.
+        source, count = by_count
+        ccode = CCODE.BELOW
+        flags = _isel_bit_test(ctx, block, source, count, g.integer_bits(source))
     elif not g.matches(condition, generic_ops.I_ICmp):
         return None
-    if g.matches(condition, generic_ops.I_ICmp):
+    if by_count is None and g.matches(condition, generic_ops.I_ICmp):
         # Read in the comparison's own block, its flags may fold a load, as
         # the `setcc` of its value does (`_value_icmp()`).
         local = ctx.value_map.get(g.value_block(condition)) is block
         ccode, flags = _isel_icmp_flags(ctx, g.operation(condition), local_flags=local)
-    else:
+    elif by_count is None:
         ccode, flags = _isel_condition(ctx, condition, block)
     byte = _setcc_byte(block, flags, ccode)
     if not negate:
@@ -7807,6 +7851,18 @@ def _isel_ptrtoint(_ctx: X86ISel, llvm_ptrtoint: Operation) -> Forward:
 def _isel_trunc(ctx: X86ISel, llvm_trunc: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, llvm_trunc)) is not None:
         return result
+    result = g.result_value(llvm_trunc)
+    if g.value_type(result) == LLVMIntegerType(1) and (
+        by_count := _shifted_bit_by_count(result)
+    ):
+        # Bit n of x as a boolean: `bt; setb`, not a shift by CL and a mask
+        # (`_zero_or_one()` knows the byte is 0 or 1).
+        source, count = by_count
+        block = isel_parent(ctx, llvm_trunc)
+        flags = _isel_bit_test(ctx, block, source, count, g.integer_bits(source))
+        if _byte_boolean(result):
+            return _setcc_byte(block, flags, CCODE.BELOW)
+        return _setcc(ctx, block, flags, CCODE.BELOW)
     llvm_op = llvm_trunc.operands[0].value
     return Forward(llvm_op)
 
