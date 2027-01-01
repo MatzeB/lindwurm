@@ -299,22 +299,28 @@ impl Selector<'_> {
         {
             let comparison = matchers::defining_op(self.cx, source).expect("a comparison");
             if let Some((flags, carry)) = self.carry_flags(comparison)? {
+                return self.carry_mask(cast, flags, carry, to_bits);
+            }
+        }
+        if from_bits == 1 && matches!(to_bits, 32 | 64) {
+            // Bit n of x as a mask, or its negation: BT; SBB r, r (and NOT).
+            let private = |cx: &crate::mir::Context, bit: ValueId| {
+                cx.value_block(bit) == cx.value_block(result) && cx.value(bit).uses().len() == 1
+            };
+            let (mut bit, mut carry) = (source, true);
+            if matchers::matches(self.cx, bit, &[GenericOp::Xor])
+                && private(self.cx, bit)
+                && matchers::int_constant(self.cx, matchers::input_value(self.cx, bit, 1))
+                    .is_some_and(|c| c.bit(0))
+            {
+                (bit, carry) = (matchers::input_value(self.cx, bit, 0), false);
+            }
+            if private(self.cx, bit)
+                && let Some(by_count) = self.shifted_bit_by_count(bit)
+            {
                 let block = self.parent(cast);
-                let opcode = if to_bits == 64 { SETB_C64r } else { SETB_C32r };
-                let built = self
-                    .build(MachineBuilder::new(opcode, block).reg("eflags", Input::Now(flags)))?;
-                let mask = built.result("dst");
-                if carry {
-                    return Ok(Selected::Value(mask));
-                }
-                // Invert the zero/all-ones carry mask when CF has opposite polarity.
-                let invert = if to_bits == 64 { XOR64ri32 } else { XOR32ri };
-                let inverted = self.build(
-                    MachineBuilder::new(invert, block)
-                        .reg("src1", Input::Now(mask))
-                        .imm("src2", -1),
-                )?;
-                return Ok(Selected::Value(inverted.result("dst")));
+                let flags = self.bit_test_by_count(block, by_count)?;
+                return self.carry_mask(cast, flags, carry, to_bits);
             }
         }
         let pair = match (from_bits, to_bits) {
@@ -354,6 +360,32 @@ impl Selector<'_> {
             return Ok(Selected::Value(result.result("dst")));
         };
         self.extension_move(cast, register, memory)
+    }
+
+    /// The carry of `flags` as a mask of `to_bits` zeros or ones, or its inverse where not `carry`.
+    fn carry_mask(
+        &mut self,
+        cast: OperationId,
+        flags: ValueId,
+        carry: bool,
+        to_bits: u32,
+    ) -> Result<Selected> {
+        let block = self.parent(cast);
+        let opcode = if to_bits == 64 { SETB_C64r } else { SETB_C32r };
+        let built =
+            self.build(MachineBuilder::new(opcode, block).reg("eflags", Input::Now(flags)))?;
+        let mask = built.result("dst");
+        if carry {
+            return Ok(Selected::Value(mask));
+        }
+        // Invert the zero/all-ones carry mask when CF has opposite polarity.
+        let invert = if to_bits == 64 { XOR64ri32 } else { XOR32ri };
+        let inverted = self.build(
+            MachineBuilder::new(invert, block)
+                .reg("src1", Input::Now(mask))
+                .imm("src2", -1),
+        )?;
+        Ok(Selected::Value(inverted.result("dst")))
     }
 
     pub(super) fn select_trunc(&mut self, cast: OperationId) -> Result<Selected> {

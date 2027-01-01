@@ -133,6 +133,7 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
   goes into `argument_register()` of `src/regalloc/entry.rs`.
 - `fc3e6e665` gives `prefers_second()` estimated probabilities for blocks without their own; `src/mir/mod.rs` has it without them.
 - `6c55a0ca0` and `4697bc925` add an optional `constant_cost` to `isel/store_merging.py` and `ir_transform/placement.py`. Only AArch64 passes it.
+- `c646e1eaf` adds `CSEPolicy.keep_apart()` to `ir_transform/cse.py` and `placement.py`; only AArch64's policy answers yes. In Rust it belongs in `CsePolicy` and `PlacementCse` of `src/x86/placement.rs`.
 - `caa0eabff` asks `aarch64_tail_obstacle()` before it copies a return for a tail call; x86 asks `shared_tail_obstacle()` in `src/isel/tail_calls.rs`.
 - `980ede1a7` shares dynamic stack lowering. For AArch64 add the size_error override and explicit_state option in `src/isel/dynamic_stack.rs`.
 - `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
