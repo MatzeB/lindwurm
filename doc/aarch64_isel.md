@@ -729,7 +729,9 @@ offset beyond needs an ADRP of its own. Several pages would each take an
 ADRP and a register over a loop, or be rematerialized at every access,
 where one ADRP and ADD serve all offsets as immediates; a word array read
 at eight neighbouring offsets in a loop took one instruction more per
-round folded. A single access always folds. An access also keeps the
+round folded. A single access always folds, also at an offset that
+`split_large_offsets()` split into a high and a low part: the page
+folding adds the two. An access also keeps the
 full address when a reader that needs it (an indexed access, an escaping
 pointer, an inline assembly memory operand) runs in its block or in one
 that dominates it: the ADD is executed anyway, and folding would only add

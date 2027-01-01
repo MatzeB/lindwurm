@@ -1,0 +1,90 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@g = dso_local global [400000 x i32] zeroinitializer, align 16
+declare void @u(ptr)
+declare void @far()
+declare i32 @one()
+declare void @two()
+}
+g = import generic
+func @far {
+  ^entry(%0:state):
+    %u:llvm<ptr> = g.global [@u]
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 300000)"]
+    %2:state = g.call [function_type=llvm<"void (ptr)">] %u, %1, %0
+    %3:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 700004)"]
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %u, %3, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// far:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x0, g
+// 	add	x0, x0, :lo12:g
+// 	add	x1, x0, #73, lsl #12
+// 	add	x0, x1, #992
+// 	bl	u
+// 	adrp	x0, g
+// 	add	x0, x0, :lo12:g
+// 	add	x0, x0, #170, lsl #12
+// 	add	x0, x0, #3684
+// 	ldp	x29, x30, [sp], #16
+// 	b	u
+// 	.cfi_endproc
+// ```
+func @one {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 300000)"]
+    %x:llvm<i32>, %2:state = g.load %1, %0
+    g.return
+    > ^exit %2, %x
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// one:
+// 	.cfi_startproc
+// 	adrp	x0, g+300000
+// 	ldr	w0, [x0, :lo12:g+300000]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 300000)"]
+    %3:state = g.store %1, %2, %0
+    %4:llvm<i32> = g.iconst [2]
+    %5:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 700004)"]
+    %6:state = g.store %4, %5, %3
+    %7:llvm<i32> = g.iconst [3]
+    %g:llvm<ptr> = g.global [@g]
+    %8:state = g.store %7, %g, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// two:
+// 	.cfi_startproc
+// 	movz	w0, #1
+// 	adrp	x1, g
+// 	add	x1, x1, :lo12:g
+// 	add	x2, x1, #73, lsl #12
+// 	str	w0, [x2, #992]
+// 	movz	w0, #2
+// 	add	x2, x1, #170, lsl #12
+// 	str	w0, [x2, #3684]
+// 	movz	w0, #3
+// 	str	w0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```

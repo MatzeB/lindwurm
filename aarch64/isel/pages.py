@@ -59,9 +59,9 @@ def _folds_low(use: OpOperand) -> bool:
     return False
 
 
-def _accesses(address: Value) -> list[tuple[Operation, int]]:
-    """The loads and stores of `address`, directly or through a constant
-    offset, with that offset."""
+def _accesses(address: Value, base: int = 0) -> list[tuple[Operation, int]]:
+    """The loads and stores of `address`, directly or through constant
+    offsets, with their sum (a large offset split in two is two)."""
     found: list[tuple[Operation, int]] = []
     for use in address.uses:
         if not isinstance(use, OpOperand) or not _folds_low(use):
@@ -70,13 +70,9 @@ def _accesses(address: Value) -> list[tuple[Operation, int]]:
         if owner.name is I_PtrAdd:
             offset = g.int_constant(owner.operands[1].value)
             assert offset is not None
-            found.extend(
-                (u.owner, offset)
-                for u in owner.results[0].uses
-                if isinstance(u, OpOperand)
-            )
+            found.extend(_accesses(owner.results[0], base + offset))
         else:
-            found.append((owner, 0))
+            found.append((owner, base))
     return found
 
 
@@ -122,12 +118,19 @@ def direct_page(
     if block is None and len(pointer.uses) != 1:
         return None
     offset = 0
-    if g.matches(pointer, I_PtrAdd):
+    # At most two constant offsets: a large one split into a high part,
+    # which only this address reads, and a low one
+    # (split_large_offsets()).
+    for _ in range(2):
+        if not g.matches(pointer, I_PtrAdd) or (offset and len(pointer.uses) != 1):
+            break
         pointer, index = g.data_inputs(g.operation(pointer))
         constant = g.int_constant(index)
-        if constant is None or not 0 < constant < 1 << 20 or constant % size:
+        if constant is None:
             return None
-        offset = constant
+        offset += constant
+    if offset and (not 0 < offset < 1 << 20 or offset % size):
+        return None
     if not g.matches(pointer, I_Global):
         return None
     if block is None and len(pointer.uses) != 1:
