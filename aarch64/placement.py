@@ -1,7 +1,8 @@
 """Place selected operations after critical edge splitting.
 
 First fold a constant ADD of a stack address into an address of its own
-(fold_frame_offsets()). Only listed register calculations participate in
+(fold_frame_offsets()), then remove stores outside their local object
+(remove_out_of_bounds_stores()). Only listed register calculations participate in
 placement CSE.
 Share pool reads after scheduling, when the calls between them are known.
 Keep flags local to their consumer.
@@ -26,6 +27,7 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     MI_CLOBBERS,
+    MIOperationName,
     RegisterClassResult,
     add_mi_operand,
     clobbered_register_units,
@@ -44,9 +46,10 @@ from .gen.instructions import (
     I_LDRQui,
     I_LDRSui,
 )
-from .instruction_lists import DIVISIONS, PURE
+from .instruction_lists import DIVISIONS, FP_STORES, PURE, STORES
 from .moves import MOVimm, move_immediate_length
 from .operands import Displacement, MemoryProperties, PageReference
+from .pairs import _rooted
 from .stack import STACK_ADDRESS, StackProperties
 
 
@@ -193,12 +196,66 @@ def fold_frame_offsets(function: MIFunction) -> None:
             invalidate_operation(source)
 
 
+def _store_sizes() -> dict[MIOperationName, int]:
+    sizes: dict[MIOperationName, int] = {}
+    for bits, forms in STORES.items():
+        sizes[forms.scaled] = sizes[forms.unscaled] = bits // 8
+    for size, (scaled, unscaled) in FP_STORES.items():
+        sizes[scaled] = sizes[unscaled] = size
+    return sizes
+
+
+_STORE_SIZES = _store_sizes()
+
+
+def remove_out_of_bounds_stores(function: MIFunction) -> None:
+    """Remove an ordinary store to a local stack object at a constant offset
+    that writes a byte outside the object, as x86 combining does
+    (`_combine_out_of_bounds_store()`). Executing it would be undefined, and
+    LLVM's SROA deletes such stores as dead too; they come from loops that
+    the vectorizer unrolled beyond the array they fill, on paths a program
+    never takes. Once the frame is laid out, the store would overwrite what
+    lies next to the object, the frame record's saved LR among them, and the
+    unwind rows could not say where the caller's LR is at a later call."""
+    for block in function.blocks:
+        for op in list(block.operations):
+            size = _STORE_SIZES.get(op.name)  # ty: ignore[invalid-argument-type]
+            if size is None:
+                continue
+            memory = op.props(MemoryProperties)
+            offset = getattr(memory, "offset", None)
+            if memory.volatile or not isinstance(offset, int):
+                continue
+            rn = op.name.OP_Rn  # ty: ignore[unresolved-attribute]
+            base, delta = _rooted(op.operands[rn.operand_index].value)
+            owner = base.owner
+            if not isinstance(owner, Operation) or owner.name is not STACK_ADDRESS:
+                continue
+            props = owner.props(StackProperties)
+            slot = props.slot
+            start = props.displacement + delta + offset
+            if (
+                # The argument areas belong to the ABI, and a pushed slot to
+                # the frame: neither is an object of the program.
+                slot.incoming_offset is not None
+                or slot.outgoing_offset is not None
+                or slot.pushed is not None
+                or 0 <= start <= slot.size_bytes - size
+            ):
+                continue
+            state = next(o.value for o in op.operands if o.value.type is type_state)
+            (result,) = op.results
+            replace_uses_with(result, state)
+            invalidate_operation(op)
+
+
 @managed_pass
 def aarch64_place_operations(
     function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
 ) -> None:
     analyses.preserve_flow(am)
     fold_frame_offsets(function)
+    remove_out_of_bounds_stores(function)
     place_operations(
         function,
         frozenset({r.R_NZCV}),

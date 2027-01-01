@@ -1159,6 +1159,15 @@ alignment of 16. Larger alignments use the dynamic stack below.
 Refuse `inalloca` and `swifterror`. A load or store retains the access alignment
 and volatility in its instruction fields. State edges order the accesses.
 
+Before placement, remove an ordinary store to a local object at a constant
+offset that writes a byte outside the object
+(`remove_out_of_bounds_stores()`), as x86 combining does. Executing it is
+undefined, and LLVM's SROA treats such stores as dead; vectorized loops
+leave them on paths a program never takes. Left in, such a store
+overwrites what frame layout puts next to the object, the frame record's
+saved LR among them, and the unwind rows find the caller's LR lost at
+the next call. Argument areas and pushed slots are left alone.
+
 At frame lowering, add the slot offset to each immediate displacement
 that uses the address as its base. Use SP for a fixed stack and X29 for
 the fixed part of a dynamic stack. Prefer the scaled form when both

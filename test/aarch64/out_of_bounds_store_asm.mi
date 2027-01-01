@@ -1,0 +1,131 @@
+// RUN: --start-after=isel.llvm2mir.llvm2mir --check-regalloc --verify-each
+// Stores to a local array at a constant offset outside it are undefined and
+// go, as on x86 (test/x86/memory/out_of_bounds_store.ll). In @bounds the
+// store eight bytes before the array wrote the frame record's saved LR, and
+// the unwind rows found the caller's LR lost at the call; the stores up to
+// the array's last bytes stay. In @lost_callee_saved the 16-byte store at
+// offset 8 of the six-byte array goes.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @use(ptr, i64)
+declare void @lost_callee_saved(i64, i64, i1) uwtable
+declare void @bounds()
+}
+g = import generic
+func @lost_callee_saved {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[6 x i8]>] %2
+    %3:llvm<i64> = g.iconst [8]
+    %use:llvm<ptr> = g.global [@use]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^beyond %0
+    > ^loop.preheader %0
+  ^beyond(%6:state):
+    %p:llvm<ptr> = g.ptr_add %a, %3
+    %7:state = g.store [align=8, min_object_offset=8] %1, %p, %6
+    g.br
+    > ^loop.preheader %7
+  ^loop.preheader(%8:state):
+    g.br
+    > ^loop %8, %n
+  ^loop(%9:state, %lsr.iv:llvm<i64>):
+    %10:state = g.call [function_type=llvm<"void (ptr, i64)">] %use, %a, %x, %9
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %5
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %10
+    > ^loop %10, %lsr.iv.next
+  ^exit(%11:state):
+    g.return
+    > ^abi_exit %11
+  ^abi_exit(%12:state):
+}
+// ```output
+// lost_callee_saved:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset w29, -48
+// 	.cfi_offset w30, -40
+// 	stp	x27, x28, [sp, #16]
+// 	.cfi_offset w27, -32
+// 	.cfi_offset w28, -24
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	mov	x27, x1
+// 	mov	x28, x0
+// .LBB0_2:
+// 	add	x0, sp, #32
+// 	mov	x1, x28
+// 	bl	use
+// 	sub	x27, x27, #1
+// 	cbnz	x27, .LBB0_2
+// 	ldp	x27, x28, [sp, #16]
+// 	.cfi_restore w27
+// 	.cfi_restore w28
+// 	ldp	x29, x30, [sp], #48
+// 	.cfi_def_cfa wsp, 0
+// 	.cfi_restore w29
+// 	.cfi_restore w30
+// 	ret
+// 	.cfi_endproc
+// ```
+func @bounds {
+  ^entry(%0:state):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 1, i64 1>"]
+    %2:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[20 x i8]>] %2
+    %3:state = g.store [align=16] %1, %a, %0
+    %4:llvm<i32> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [16]
+    %last:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %5
+    %6:state = g.store [align=16, min_object_offset=16] %4, %last, %3
+    %7:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 3>"]
+    %8:llvm<i64> = g.iconst [8]
+    %across:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %8
+    %9:state = g.store [align=8, min_object_offset=8] %7, %across, %6
+    %10:llvm<i8> = g.iconst [4]
+    %11:llvm<i64> = g.iconst [20]
+    %end:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %11
+    %12:state = g.store [align=4, min_object_offset=20] %10, %end, %9
+    %13:llvm<i64> = g.iconst [5]
+    %14:llvm<i64> = g.iconst [-8]
+    %before:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %14
+    %15:state = g.store [align=8] %13, %before, %12
+    %use:llvm<ptr> = g.global [@use]
+    %16:llvm<i64> = g.iconst [0]
+    %17:state = g.call [function_type=llvm<"void (ptr, i64)">] %use, %a, %16, %15
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// bounds:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	add	x0, sp, #16
+// 	mov	x1, xzr
+// 	adrp	x2, .Lconst.bounds.v128.00000000000000010000000000000001
+// 	ldr	q0, [x2, :lo12:.Lconst.bounds.v128.00000000000000010000000000000001]
+// 	str	q0, [sp, #16]
+// 	movz	w2, #2
+// 	str	w2, [sp, #32]
+// 	bl	use
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bounds.v128.00000000000000010000000000000001:
+// 	.quad	1
+// 	.quad	1
+// ```
