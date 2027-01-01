@@ -219,7 +219,7 @@ def remove_out_of_bounds_stores(function: MIFunction) -> None:
     unwind rows could not say where the caller's LR is at a later call."""
     for block in function.blocks:
         for op in list(block.operations):
-            size = _STORE_SIZES.get(op.name)  # ty: ignore[invalid-argument-type]
+            size = _STORE_SIZES.get(op.name)
             if size is None:
                 continue
             memory = op.props(MemoryProperties)

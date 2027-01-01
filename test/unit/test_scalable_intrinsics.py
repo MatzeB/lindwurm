@@ -74,5 +74,5 @@ def _compile(source: str, triple: str) -> None:
 def test_scalable_intrinsic_refused(
     triple: str, result: str, callee: str, arguments: str
 ) -> None:
-    with pytest.raises(RefusedInputError, match="scalable|vscale"):
+    with pytest.raises(RefusedInputError, match=r"scalable|vscale"):
         _compile(_source(triple, result, callee, arguments), triple)

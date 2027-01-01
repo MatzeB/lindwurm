@@ -18,8 +18,8 @@ from isel.llvm2mir import llvm2mir
 from llvm_ir.module import Module
 from llvm_parse.parser import parse
 from mir.mimodule import MIModule
-from mir.mitarget import MITarget
 from mir.mistate import StateType
+from mir.mitarget import MITarget
 from mir.targets import resolve_target
 from passes.driver import CGContext, cg_function
 
