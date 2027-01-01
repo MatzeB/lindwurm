@@ -887,6 +887,11 @@ def _defining_block(function: MIFunction, value: Value) -> Block:
     if len(edge.dest.ins) == 1:
         return edge.dest
     normal = split_edge(function, edge)
+    # The state goes through the new block's argument, as in every block.
+    state = normal.add_argument(type_state)
+    (operand,) = (o for o in edge.operands if isinstance(o.value.type, StateType))
+    block.outs[0].add_operand(operand.value)
+    operand.set(state)
     build(normal, ops.I_Br, (), ops.BranchProperties())
     return normal
 
