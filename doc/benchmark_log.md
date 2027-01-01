@@ -49,6 +49,38 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2027-01-01 — AArch64: shared join homes in regions up to 256 blocks
+
+With side exits (`side_exit_homes`), the region walk of `_hammock_joins()`
+is bounded to 256 blocks instead of 32. Per function of the l2v, l2f and l2
+samples (AArch64 Linux, `--check-regalloc` on every function), against the
+side-exit commit; copies and stack accesses also weighted by static block
+frequency at emission:
+
+| suite | instructions | copies | weighted copies | stack accesses |
+|---|---:|---:|---:|---:|
+| l2v | −215 | −194 | −1,895 of 2.2e9 | 0 |
+| l2f | −147 | −140 | −8,853 of 2.7e9 | −1 |
+| l2 | −137 | −151 | −306 of 2.0e8 | −1 |
+
+Bounds of 64 and 128 reach less (l2v −172 and −199), no bound about what
+256 does. The longest function, get_command (+12), has a widened region
+that seeds a home at a join many edges feed constants into, one
+materialized on each edge.
+The allocator's time, fastest of five runs alternating the two bounds,
+stays within noise on decode_one_macroblock (0.819 → 0.809 s; the region
+walk 1.4 → 2.6 ms), the largest initializer (1.707 → 1.665 s),
+`init_optabs` and sqlite3VdbeExec (1.327 → 1.312 s; walk 2.3 → 2.7 ms).
+
+What seeds at joins that are no if region could reach (doc/
+regalloc_entries.md), counted on l2v with side exits: of 4,662 copies at
+ordinary joins chosen after their predecessors outside home regions, 3,066
+carry a value that is a block argument upstream, 612 a constant on the
+hottest edge, 343 a value living through the join, 218 one moved after its
+definition; a home could reach at most 405. Of the 1,673 copies (base,
+l2v) where a join with a home took another register, 25 were exact ties
+decided before the home is asked and none a near tie.
+
 ## 2027-01-01 — AArch64: compares of other blocks compare again, kept
 
 On `4e41bd034` (compares of other blocks compare again in a CCMP chain) a

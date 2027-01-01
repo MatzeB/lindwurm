@@ -175,8 +175,9 @@ existing policy, and so do regions with side exits unless the target opts
 in (`side_exit_homes`, AArch64). There a path may leave the region, by an
 edge out of what the head dominates or at a block without successors, such
 as an error return: the paths that stay still reach the join, and their
-arms share its home. Many copies at joins chosen after all their
-predecessors sat in such regions. Two homes are then left out because
+arms share its home, and the region may grow to 256 blocks instead of
+32. Many copies at joins chosen after all their predecessors sat in such
+regions. Two homes are then left out because
 they would make another arm move a value aside and back: the register of
 a value that also lives through the join, which stays taken on every arm,
 and the register of one value passed to two arguments, which only one of
@@ -193,6 +194,17 @@ exactly as much as the multibyte arm, which cannot use it because its
 character is still live where the result is defined. Which arm of a true
 tie runs more often is unknown, so the tie-break itself wins and loses
 alike; gobmk's `count_common_libs` now copies on the busier arm of a swap.
+Where a join with a home still takes another register, that is almost
+never a tie, exact or within rounding: the home did not arrive at all, a
+hotter arm brought the value elsewhere, or every arriving register was
+taken. A wider tie rule or a margin would reach nothing.
+
+Seeding homes also at joins that are no if region (loop headers aside) was
+dropped before it was built (doc/benchmark_log.md, 2027-01-01): most copies
+at such joins carry a value that is already a block argument upstream,
+whose register that join or the entry chose before the arms of this one
+are allocated, so a home recorded at this join comes too late for them;
+what such seeds could reach at most is small.
 
 The home is whatever the first allocated arm left the value in, even when
 that arm is cold, and an arm allocated later follows it at the cost of a

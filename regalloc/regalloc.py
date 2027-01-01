@@ -318,6 +318,11 @@ def _seed_state(
     return state
 
 
+# The blocks of an if region that side exits may leave (_hammock_joins()).
+# A larger bound finds no more homes; it bounds the walk in huge functions.
+_HOME_BLOCKS_WITH_SIDE_EXITS = 256
+
+
 def _hammock_joins(
     entry: Block, dominators: DominatorTree[Block], side_exits: bool = False
 ) -> set[Block]:
@@ -336,6 +341,8 @@ def _hammock_joins(
     With `side_exits`, a path may leave the region, by an edge out of what
     the head dominates or at a block without successors: the join is then
     reached by the paths that stay, and their arms still share its home.
+    The walk is then bounded to 256 blocks, a bound only huge functions
+    reach.
     """
     order = _cfg_rpo(entry)
     positions = {block: index for index, block in enumerate(order)}
@@ -356,7 +363,8 @@ def _hammock_joins(
             if block is join or block in seen:
                 continue
             seen.add(block)
-            if len(seen) > 32 or (not block.outs and not side_exits):
+            limit = _HOME_BLOCKS_WITH_SIDE_EXITS if side_exits else 32
+            if len(seen) > limit or (not block.outs and not side_exits):
                 valid = False
                 break
             for edge in block.outs:
