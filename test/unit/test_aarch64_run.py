@@ -496,3 +496,10 @@ def test_call_room_vectors(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, [ours, INPUTS / "call_room_vectors_check.ll"], program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_bit_fields(tmp_path: Path) -> None:
+    """Bit-field inserts, BFXIL and BFI, of fields whose width and lowest
+    bit sit at the boundaries, in W and X, give llc's values."""
+    _against_llc(tmp_path, "bit_fields")

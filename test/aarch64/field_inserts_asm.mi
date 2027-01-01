@@ -1,0 +1,267 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --verify-each --check-regalloc --reparse-after=all
+// Bit-field inserts, BFXIL and BFI, and the shapes that stay ORR.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @low(i32, i32)
+declare i64 @shifted(i64, i64)
+declare i64 @extracted(i64, i64)
+declare i32 @field_shared(i32, i32, ptr)
+declare i32 @middle(i32, i32)
+declare i32 @known_clear(i32, i32)
+declare i32 @shift_into_clear(i32, i32)
+declare i32 @overlap(i32, i32)
+declare i64 @constant(i64)
+declare i32 @accumulate(ptr, i32)
+declare i16 @narrow(i16, i16)
+}
+g = import generic
+// A low field under complementary masks: BFXIL, the two ANDs die.
+func @low {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1048576]
+    %x:llvm<i32> = g.and %a, %1
+    %2:llvm<i32> = g.iconst [1048575]
+    %y:llvm<i32> = g.and %b, %2
+    %r:llvm<i32> = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// low:
+// 	.cfi_startproc
+// 	bfxil	w0, w1, #0, #20
+// 	ret
+// 	.cfi_endproc
+// ```
+// A field shifted into place with ADD: BFI.
+func @shifted {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8]
+    %s:llvm<i64> = g.shl %b, %1
+    %2:llvm<i64> = g.iconst [65280]
+    %y:llvm<i64> = g.and %s, %2
+    %3:llvm<i64> = g.iconst [-65281]
+    %x:llvm<i64> = g.and %a, %3
+    %r:llvm<i64> = g.add %y, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// shifted:
+// 	.cfi_startproc
+// 	bfi	x0, x1, #8, #8
+// 	ret
+// 	.cfi_endproc
+// ```
+// A field extracted from a right shift, with XOR: BFXIL of the field.
+func @extracted {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-64]
+    %x:llvm<i64> = g.and %a, %1
+    %2:llvm<i64> = g.iconst [20]
+    %s:llvm<i64> = g.lshr %b, %2
+    %3:llvm<i64> = g.iconst [63]
+    %y:llvm<i64> = g.and %s, %3
+    %r:llvm<i64> = g.xor %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// extracted:
+// 	.cfi_startproc
+// 	bfxil	x0, x1, #20, #6
+// 	ret
+// 	.cfi_endproc
+// ```
+// The field's AND has another reader: it stays, BFXIL reads its source.
+func @field_shared {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1048575]
+    %y:llvm<i32> = g.and %b, %1
+    %2:state = g.store %y, %p, %0
+    %3:llvm<i32> = g.iconst [-1048576]
+    %x:llvm<i32> = g.and %a, %3
+    %r:llvm<i32> = g.or %x, %y
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// field_shared:
+// 	.cfi_startproc
+// 	and	w3, w1, #0xfffff
+// 	str	w3, [x2]
+// 	bfxil	w0, w1, #0, #20
+// 	ret
+// 	.cfi_endproc
+// ```
+// A field in the middle, not shifted: LSR then BFI, one fewer than AND,
+// AND, ORR.
+func @middle {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-65281]
+    %x:llvm<i32> = g.and %a, %1
+    %2:llvm<i32> = g.iconst [65280]
+    %y:llvm<i32> = g.and %b, %2
+    %r:llvm<i32> = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// middle:
+// 	.cfi_startproc
+// 	ubfm	w1, w1, #8, #31
+// 	bfi	w0, w1, #8, #8
+// 	ret
+// 	.cfi_endproc
+// ```
+// Known clear in the field without a complementary mask: BFXIL into the
+// AND, which clears more.
+func @known_clear {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-512]
+    %x:llvm<i32> = g.and %a, %1
+    %2:llvm<i32> = g.iconst [255]
+    %y:llvm<i32> = g.and %b, %2
+    %r:llvm<i32> = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// known_clear:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xfffffe00
+// 	bfxil	w0, w1, #0, #8
+// 	ret
+// 	.cfi_endproc
+// ```
+// A shift inserted into a value already clear there is LSR and BFI
+// either way: ORR with the shifted operand stays.
+func @shift_into_clear {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [24]
+    %x:llvm<i32> = g.lshr %a, %1
+    %2:llvm<i32> = g.iconst [8]
+    %y:llvm<i32> = g.shl %b, %2
+    %r:llvm<i32> = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// shift_into_clear:
+// 	.cfi_startproc
+// 	ubfm	w0, w0, #24, #31
+// 	orr	w0, w0, w1, lsl #8
+// 	ret
+// 	.cfi_endproc
+// ```
+// Overlapping masks: no insert.
+func @overlap {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-241]
+    %x:llvm<i32> = g.and %a, %1
+    %2:llvm<i32> = g.iconst [255]
+    %y:llvm<i32> = g.and %b, %2
+    %r:llvm<i32> = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// overlap:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xffffff0f
+// 	and	w1, w1, #0xff
+// 	orr	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+// A constant ORR takes as an immediate stays one.
+func @constant {
+  ^entry(%0:state, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8388607]
+    %y:llvm<i64> = g.and %b, %1
+    %2:llvm<i64> = g.iconst [8388608]
+    %r:llvm<i64> = g.or %y, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// constant:
+// 	.cfi_startproc
+// 	and	x0, x0, #0x7fffff
+// 	orr	x0, x0, #0x800000
+// 	ret
+// 	.cfi_endproc
+// ```
+// An accumulator shifted up by one bit a round: BFI would tie the new bit's
+// register and cost a copy on the back edge, so AND and ORR stay.
+func @accumulate {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    g.br
+    > ^loop %0, %1, %1
+  ^loop(%3:state, %i:llvm<i32>, %acc:llvm<i32>):
+    %gep.prep.0:llvm<i64> = g.sext %i
+    %q:llvm<ptr> = g.ptr_add %p, %gep.prep.0
+    %v:llvm<i8>, %4:state = g.load %q, %3
+    %i.next:llvm<i32> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    %up:llvm<i32> = g.shl %acc, %2
+    %w:llvm<i32> = g.zext %v
+    %bit:llvm<i32> = g.and %w, %2
+    %acc.next:llvm<i32> = g.or %up, %bit
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %4
+    > ^loop %4, %i.next, %acc.next
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %acc.next
+  ^abi_exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// accumulate:
+// 	.cfi_startproc
+// 	mov	w2, wzr
+// 	mov	w3, wzr
+// .LBB9_1:
+// 	ldrb	w4, [x0, w3, sxtw]
+// 	add	w3, w3, #1
+// 	and	w4, w4, #0x1
+// 	orr	w2, w4, w2, lsl #1
+// 	cmp	w1, w3
+// 	b.ne	.LBB9_1
+// 	mov	w0, w2
+// 	ret
+// 	.cfi_endproc
+// ```
+// i16 stays out: selection computes narrow logic on whole registers.
+func @narrow {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %1:llvm<i16> = g.iconst [-256]
+    %x:llvm<i16> = g.and %a, %1
+    %2:llvm<i16> = g.iconst [255]
+    %y:llvm<i16> = g.and %b, %2
+    %r:llvm<i16> = g.or %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// narrow:
+// 	.cfi_startproc
+// 	and	w0, w0, #0xffffff00
+// 	and	w1, w1, #0xff
+// 	orr	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```

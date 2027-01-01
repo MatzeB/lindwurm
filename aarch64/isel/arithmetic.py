@@ -4,7 +4,7 @@ carry chains, intrinsics, and the constants and addresses of operands."""
 
 from __future__ import annotations
 
-from ir.ir import Operation, OperationName, OpOperand, Value
+from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
 from isel import matchers as g
 from isel.carry_chain import chained_carry
 from isel.generic_analysis.bounds import unsigned_upper_bound
@@ -82,6 +82,8 @@ from ..gen.instructions import (
     I_ANDWrs,
     I_ANDXri,
     I_ANDXrs,
+    I_BFMWri,
+    I_BFMXri,
     I_BICWrs,
     I_BICXrs,
     I_CLZWr,
@@ -411,6 +413,178 @@ def _logical(
     return _instruction(ctx, name, tmp, imm=b)
 
 
+def _one_use_mask(value: Value) -> tuple[Value, int] | None:
+    """A one-use AND of a variable with a constant: the variable and the
+    mask at the value's width."""
+    if len(value.uses) != 1:
+        return None
+    return _constant_mask(value)
+
+
+def _constant_mask(value: Value) -> tuple[Value, int] | None:
+    """An AND of a variable with a constant: the variable and the mask at
+    the value's width."""
+    if not g.matches(value, I_And):
+        return None
+    source, mask = g.data_inputs(g.operation(value))
+    number = g.int_constant(mask)
+    if number is None:
+        source, mask = mask, source
+        number = g.int_constant(mask)
+    if number is None or g.int_constant(source) is not None:
+        return None
+    return source, number & ((1 << _bits(value)) - 1)
+
+
+def _run(mask: int) -> tuple[int, int] | None:
+    """The lowest bit and the length of a contiguous run of ones."""
+    if not mask:
+        return None
+    low = mask & -mask
+    if (mask + low) & mask:
+        return None
+    return low.bit_length() - 1, (mask // low).bit_length()
+
+
+def _right_shift(value: Value) -> tuple[Value, int] | None:
+    """A logical right shift by a constant: its source and amount."""
+    if not g.matches(value, I_LShr):
+        return None
+    source, amount = g.data_inputs(g.operation(value))
+    n = g.int_constant(amount)
+    if n is None or not 0 < n < _bits(value):
+        return None
+    return source, n
+
+
+def _field(
+    value: Value, lsb: int, size: int, width: int
+) -> tuple[Value, int, int, int, int] | None:
+    """How BFM takes exactly the bits of `value`, which leaves bits lsb to
+    lsb + size - 1 and clears all others: the register whose field it
+    inserts, its immr and imms, the right shift that must bring the field
+    down first (0 for none), and the instructions that die with `value`
+    (none where it has other readers, or where it folds into ORR as a
+    shifted operand)."""
+    insert = (-lsb) % width, size - 1
+    once = int(len(value.uses) == 1)
+    if (masked := _constant_mask(value)) is not None:
+        source, mask = masked
+        if mask != ((1 << size) - 1) << lsb:
+            return None
+        if lsb == 0 and (shifted := _right_shift(source)) is not None:
+            # UBFX then ORR: BFXIL of the shifted field.
+            inner, n = shifted
+            if n + size <= width:
+                return inner, n, n + size - 1, 0, once
+        if lsb and (pair := left_shift(source)) and pair[1] == lsb:
+            return pair[0], *insert, 0, once
+        if lsb == 0:
+            return source, 0, size - 1, 0, once
+        return source, *insert, lsb, once
+    if (pair := left_shift(value)) and pair[1] == lsb and lsb:
+        inner = pair[0]
+        low = _low_field(inner)
+        if low is not None and min(low[1], width - lsb) == size:
+            # UBFIZ then ORR.
+            return low[0], *insert, 0, once
+        if lsb + size == width:
+            return inner, *insert, 0, 0
+        return None
+    if lsb == 0 and (shifted := _right_shift(value)) is not None:
+        inner, n = shifted
+        if n + size == width:
+            return inner, n, width - 1, 0, 0
+    return None
+
+
+def _field_mask(value: Value, width: int) -> int:
+    """The bits an AND with a run of ones, a left shift or a logical right
+    shift by a constant can leave set (0 for another value)."""
+    full = (1 << width) - 1
+    if (masked := _constant_mask(value)) is not None:
+        return masked[1] if _run(masked[1]) else 0
+    if (pair := left_shift(value)) and 0 < pair[1] < width:
+        low = _low_field(pair[0])
+        return ((1 << low[1]) - 1 if low else full) << pair[1] & full
+    if (shifted := _right_shift(value)) is not None:
+        return full >> shifted[1]
+    return 0
+
+
+def _carried(result: Value, source: Value) -> bool:
+    """Whether `source` is a block argument that `result` is passed to on
+    an edge: an accumulator, whose register the loop keeps, so that tying
+    `result` to another register costs a copy on the back edge."""
+    if not isinstance(source.owner, Block):
+        return False
+    return any(
+        isinstance(use, BlockEdgeOperand)
+        and use.owner.dest.arguments[use.number] is source
+        for use in result.uses
+    )
+
+
+def _bit_field_insert(
+    ctx: Context, result: Value, lhs: Value, rhs: Value
+) -> Value | None:
+    """BFM for `k | v` where `v` holds exactly the field F of some register
+    and `k` is clear in F, as llc's BFI and BFXIL: the operands are
+    disjoint, so OR, ADD and XOR are the same. `k` is a one-use AND of `a`
+    with the complement of F, which BFM replaces by inserting into `a`, or
+    any value known clear in F. BFM replaces ORR and what `v` takes; it
+    ties the register it inserts into, which costs a copy where that lives
+    on, and takes two cycles on Neoverse V2 where AND and ORR take one
+    each. It is chosen only where it takes fewer instructions, so a field
+    inserted with a shift into a value already clear there, two
+    instructions either way, stays ORR, and so does a field of an
+    accumulator the result is carried back to (doc/aarch64_isel.md)."""
+    width = _width(lhs)
+    if _bits(lhs) != width:
+        return None
+    full = (1 << width) - 1
+    best = None
+    for kept, inserted in ((lhs, rhs), (rhs, lhs)):
+        mask = _field_mask(inserted, width)
+        run = _run(mask)
+        if run is None:
+            continue
+        field = _field(inserted, *run, width)
+        if field is None:
+            continue
+        source, immr, imms, shift, alone = field
+        if _carried(result, source):
+            continue
+        masked = _one_use_mask(kept)
+        if masked is not None and masked[1] == full & ~mask:
+            # The AND of the kept value dies with ORR.
+            target, old = masked[0], 2 + alone
+        elif g.int_constant(kept) is not None:
+            # ORR takes it as an immediate; BFM needs it in a register.
+            continue
+        else:
+            known = known_bits(kept)
+            if known is None or known.zero & mask != mask:
+                continue
+            target, old = kept, 1 + alone
+        new = 1 + int(shift > 0) + int(len(target.uses) > 1)
+        if target is kept and len(kept.uses) == 1 and _shifted(kept):
+            # A shift ORR took as its shifted operand needs its own LSL.
+            new += 1
+        if new < old and (best is None or old - new > best[0]):
+            best = old - new, target, source, immr, imms, shift
+    if best is None:
+        return None
+    _, target, source, immr, imms, shift = best
+    x = int(width == 64)
+    if shift:
+        name = I_UBFMXri if x else I_UBFMWri
+        source = _instruction(ctx, name, source, immr=shift, imms=width - 1)
+    return _instruction(
+        ctx, I_BFMXri if x else I_BFMWri, target, source, immr=immr, imms=imms
+    )
+
+
 def _accumulate(
     ctx: Context, accumulator: Value, product: Value, subtract: bool
 ) -> Value | None:
@@ -533,6 +707,10 @@ def _binary(ctx: Context, op: Operation) -> Value:
     kind = I_Add if op.name is I_PtrAdd else op.name
     if op.name in (I_Add, I_Sub) and (bit := _sibling_overflow_bit(op)):
         return _overflow_result(ctx, bit)
+    if op.name in (I_Or, I_Add, I_Xor) and (
+        inserted := _bit_field_insert(ctx, op.results[0], lhs, rhs)
+    ):
+        return inserted
     if kind in (I_Add, I_Sub):
         combined = _accumulate(ctx, lhs, rhs, kind is I_Sub)
         if combined is None and kind is I_Add:

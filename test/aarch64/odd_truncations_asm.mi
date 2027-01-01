@@ -162,10 +162,8 @@ func @s4i19 {
 // 	orr	x1, x1, x4, lsl #57
 // 	str	x1, [x0]
 // 	ubfm	x2, x2, #45, #56
-// 	ubfm	x3, x3, #26, #37
-// 	orr	x2, x2, x3
-// 	ubfm	x4, x4, #7, #18
-// 	orr	x2, x2, x4
+// 	bfxil	x2, x3, #26, #12
+// 	bfxil	x2, x4, #7, #12
 // 	strh	w2, [x0, #8]
 // 	ret
 // .Lfunc_end4:

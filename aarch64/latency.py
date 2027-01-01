@@ -64,6 +64,8 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
     (r"[SU]DIVXr", 20),
     (r"CRC32.*", 2),
     (r"EXTR[WX]rri", 3),
+    # Bit-field insert: the M pipeline, where SBFM and UBFM take 1.
+    (r"BFM[WX]ri", 2),
     # An extended register operand of ADD and SUB.
     (r"(ADD|SUB)S?[WX]rx", 2),
     # Scalar floating point.

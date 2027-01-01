@@ -559,6 +559,31 @@ as clear: a sign extension to W takes an X value's field only below bit
 A single-use AND with a low mask followed by a left shift is UBFIZ, as
 llc's, the field cut at the register width (`_low_field()`).
 
+A bit field inserted into another value is BFM, printed as llc's BFXIL
+or BFI (`_bit_field_insert()`): `k | v`, where `v` holds exactly one run
+of bits F of some register and `k` is clear in F. The operands are
+disjoint, so ADD and XOR are the same as OR. `v` is an AND with the run,
+optionally of a right shift (a field taken down, BFXIL) or of a left
+shift by F's lowest bit, a left shift (of a low field, the UBFIZ shape),
+or a logical right shift that leaves the low bits up to the top. Where
+`k` is an AND of some `a` with the complement of F and has no other
+reader, BFM inserts into `a` and the AND dies; otherwise into `k`
+itself, when its known bits are clear in F. A field that lies above bit
+zero and is not shifted into place is brought down first, an LSR that
+makes two instructions of AND, AND and ORR.
+BFM ties the register it inserts into, which costs a copy where that
+value lives on, and takes two cycles on Neoverse V2 where AND and ORR
+take one each. So it is chosen only where it saves instructions,
+counting the copy, the operations that die with it, and a shift that
+ORR took as its shifted operand; a shifted field inserted into a value
+already clear there (LSR and BFI against UBFX and ORR) is two either way
+and keeps the shorter chain of ORR. Nor does BFM insert into a constant,
+which ORR takes as an immediate, or take the field of an accumulator the
+result is carried back to on an edge, `acc = (acc << 1) | bit`, where
+tying the other register makes the loop copy. Integers narrower than 32
+bits stay AND and ORR, which carrier extensions
+(isel/carrier_extensions.py) take as computed on whole registers.
+
 Before CMP, CCMP or a zero branch, a byte or halfword load already
 clears the upper bits of W. For equality and unsigned comparisons,
 keep the load on the left so CMP can extend the other operand. Signed
@@ -1699,7 +1724,7 @@ ones without a result a chain waits for included; a unit test fails for a
 new opcode that does not, so it cannot take a default unnoticed:
 
 - Integer: 1 for ALU operations, moves, conditional selects and compares;
-  2 for MADD, MSUB, the long multiply-adds, CRC32 and an extended
+  2 for MADD, MSUB, the long multiply-adds, CRC32, BFM and an extended
   register; 3 for SMULH, UMULH and EXTR; SDIV and UDIV 12 on W, 20 on X.
 - Loads: 4 into general registers, 5 for LDPSW, 6 into H, S, D and Q.
   Atomic read-modify-writes are not in the model and count as loads.

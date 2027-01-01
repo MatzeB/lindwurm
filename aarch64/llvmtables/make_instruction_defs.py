@@ -384,6 +384,8 @@ OPCODES = (
     "UBFMXri",
     "SBFMWri",
     "SBFMXri",
+    "BFMWri",
+    "BFMXri",
     "EXTRWrri",
     "EXTRXrri",
     "LSLVWr",

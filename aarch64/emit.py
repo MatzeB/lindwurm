@@ -209,6 +209,11 @@ class _VectorShift(Protocol):
     imm: int
 
 
+class _BitField(Protocol):
+    immr: int
+    imms: int
+
+
 class _Lane(Protocol):
     idx: int
 
@@ -563,6 +568,16 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         inputs.pop()  # implicit NZCV
     if name in (i.I_MOVKWi, i.I_MOVKXi, i.I_XPACI):
         inputs.clear()
+    if name in (i.I_BFMWri, i.I_BFMXri):
+        # The tied input is implicit; llc's aliases BFXIL and BFI.
+        props = cast(_BitField, op.properties)
+        width = 64 if name is i.I_BFMXri else 32
+        rn = inputs[1].asmname
+        if props.imms >= props.immr:
+            size = props.imms - props.immr + 1
+            return f"bfxil\t{rd.asmname}, {rn}, #{props.immr}, #{size}"
+        lsb = (width - props.immr) % width
+        return f"bfi\t{rd.asmname}, {rn}, #{lsb}, #{props.imms + 1}"
     if name in (i.I_FCMPHri, i.I_FCMPSri, i.I_FCMPDri):
         # The zero is part of the encoding, no operand.
         return f"fcmp\t{inputs[0].asmname}, #0.0"
