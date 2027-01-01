@@ -24,7 +24,3 @@ those modules import.
   on the dicts of `llvm-tblgen --dump-json`), so that the generator depends on one file instead of
   the repository's modules. Less pressing since `python/` is a pinned submodule and the build
   generates the tables from it.
-
-## Allocation size at call sites
-
-- [ ] Python checks `allocsize` indices on functions but accepts an out-of-bounds index at a call site, which Rust and LLVM reject.

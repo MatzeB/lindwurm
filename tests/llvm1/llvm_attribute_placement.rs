@@ -176,6 +176,8 @@ fn allocation_indices_use_each_calls_fixed_signature() {
         "declare ptr @f(i64) allocsize(1)\n",
         "declare ptr @f(ptr) allocsize(0)\n",
         "declare ptr @f(i64) #0\nattributes #0 = { allocsize(1) }\n",
+        "declare ptr @f(i64, ptr)\ndefine void @g(ptr %q) {\n  %r = call ptr @f(i64 1, ptr %q) allocsize(2)\n  ret void\n}\n",
+        "declare ptr @f(i64, ptr)\ndefine void @g(ptr %q) {\n  %r = call ptr @f(i64 1, ptr %q) #0\n  ret void\n}\nattributes #0 = { allocsize(0, 1) }\n",
     ] {
         assert!(llvm_parse::parse(source).is_err(), "{source}");
     }
