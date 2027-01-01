@@ -177,12 +177,25 @@ def test_bounded_divisions_below_every_bound() -> None:
             plan = bounded_unsigned_division(d, largest)
             for x in range(largest + 1):
                 assert (x * plan.magic) >> plan.shift == x // d, (d, largest, x)
-            if plan.shift > d.bit_length() - 1:
+            # Below d - 1 every quotient is 0 and the plan is that of d - 1.
+            if plan.shift > d.bit_length() - 1 and largest >= d - 1:
                 smaller = plan.shift - 1
                 magic = -(-(1 << smaller) // d)
                 assert any(
                     (x * magic) >> smaller != x // d for x in range(largest + 1)
                 ), (d, largest)
+
+
+def test_bounded_divisions_of_every_8_bit_bound() -> None:
+    # Every divisor and every bound in 8 bits, those below d - 1 and 0
+    # included: there every quotient is 0.
+    for d in range(3, 256):
+        if is_power_of_two(d):
+            continue
+        for largest in range(256):
+            plan = bounded_unsigned_division(d, largest)
+            for x in range(largest + 1):
+                assert (x * plan.magic) >> plan.shift == x // d, (d, largest, x)
 
 
 def test_bounded_division_of_shootout_random() -> None:

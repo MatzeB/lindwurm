@@ -46,6 +46,7 @@ fixed registers or not).
 - `bounded_unsigned_division(d, largest)` returns a `BoundedDivision` for
   dividends known to be at most `largest`: `q = (x * magic) >> shift`, with
   the smallest shift, and so the smallest magic number, that works for them.
+  A bound below `d - 1` counts as `d - 1`, as in `unsigned_division()`.
   Where the product fits the multiplier, that is a multiplication and a
   shift, without the high half of a wider product.
 - The remainder is `x - q * d` in every case.
@@ -181,7 +182,12 @@ def bounded_unsigned_division(d: int, largest: int) -> BoundedDivision:
     Kaser holds for any largest dividend, not only `2^width - 1`, and a
     smaller one admits a smaller shift and magic number, as LLVM's
     `BuildUDIV` uses the dividend's known leading zeros."""
-    assert d >= 2 and not is_power_of_two(d) and largest >= 1
+    assert d >= 2 and not is_power_of_two(d) and largest >= 0
+    # As in _round_up(): a bound below d - 1 holds no dividend that leaves
+    # the remainder d - 1, and d - 1 stands in. Without it k is -1 below
+    # d - 1, the test below holds for any magic number, and the first
+    # shift is taken, wrongly.
+    largest = max(largest, d - 1)
     k = largest - (largest + 1) % d
     shift = d.bit_length() - 1
     while True:
