@@ -90,6 +90,7 @@ fn same_state(_: &Context, state: &i32, _: &[llparse::ir::OperationId]) -> i32 {
 fn tails(visits: f64) -> CommonTails<i32> {
     CommonTails {
         minimum: 3,
+        short_tails: 0,
         frequency: 0.5,
         visits: Box::new(move |cx, f| f.blocks(cx).iter().map(|&b| (b, visits)).collect()),
         state_after: same_state,
