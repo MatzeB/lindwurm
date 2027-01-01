@@ -317,7 +317,10 @@ A division or remainder by a constant becomes llc's sequence, without
 SDIV or UDIV, from the plans of isel/magic_division.py. A magic number of
 32 bits takes SMULL or UMULL and reads the high half by a shift, one of
 64 bits SMULH or UMULH; up to 16 bits, or where a bounded dividend keeps
-the product within a register, MUL and a shift. A signed magic number
+the product within a register, MUL and a shift. As on x86, a bound below
+the divisor is the quotient 0 and the remainder the dividend, before any
+plan: the bound of the product keeps the shift within the register only
+from the divisor up. A signed magic number
 whose sign differs from the divisor's adds or subtracts the dividend; at
 32 bits ADD adds the high half to the dividend's whole register, of which
 only the low half is read. An unsigned plan that rounds down increments

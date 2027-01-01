@@ -8146,9 +8146,15 @@ def _divide_by_constant(
         if remainder:
             return and_constant(x, divisor - 1)
         return shift_right(x, k, arithmetic=False, at=width)
+    if largest is not None and largest < divisor:
+        # Every dividend is below the divisor. No magic number either: for
+        # such a bound nothing keeps its shift below the register's width.
+        return x if remainder else _isel_int_constant(ctx, 0, width)
     if largest is not None and largest < (1 << width) - 1:
         bounded = bounded_unsigned_division(divisor, largest)
         if bounded.magic < 1 << 31 and largest * bounded.magic < 1 << 64:
+            # largest >= divisor: 2^shift <= divisor * magic < 2^64.
+            assert bounded.shift < 64, (divisor, largest)
             operand = x if wide else extend_to_64(x)
             product = binary(I_IMUL64rri32, operand, imm=bounded.magic)[0]
             return finish(shift_right(product, bounded.shift, arithmetic=False, at=64))

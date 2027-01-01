@@ -1315,9 +1315,13 @@ def _unsigned_magic(
     register, MUL and a shift (llc's narrow sequence). Otherwise at 32 bits
     UMULL, or UMADDL with the magic number as addend for the increment,
     `(x + 1) * m`; at 64 bits UMULH, the increment saturating by CMN and
-    CINC (the largest dividend keeps its quotient either way)."""
+    CINC (the largest dividend keeps its quotient either way). `largest` is
+    at least `divisor`: then `2^shift <= divisor * magic <= largest * magic`,
+    and the bound of the product bounds the shift."""
+    assert largest >= divisor, (divisor, largest)
     bounded = bounded_unsigned_division(divisor, largest)
     if width == 32 and bounded.magic * largest < 1 << 32:
+        assert bounded.shift < 32, (divisor, largest)
         magic = _materialize(ctx, bounded.magic, 32)
         product = _instruction(ctx, I_MADDWrrr, x, magic, None)
         return _right(ctx, product, bounded.shift, 32, signed=False)
@@ -1328,6 +1332,7 @@ def _unsigned_magic(
         else:
             magic = _materialize(ctx, bounded.magic, 64)
             product = _instruction(ctx, I_MADDXrrr, x, magic, None)
+        assert bounded.shift < 64, (divisor, largest)
         return _right(ctx, product, bounded.shift, 64, signed=False)
     plan = unsigned_division(divisor, width, largest)
     operand = _right(ctx, x, plan.pre_shift, width, signed=False)
@@ -1424,7 +1429,13 @@ def _divide_by_constant(ctx: Context, op: Operation) -> Value | None:
         quotient = _signed_magic(ctx, x, bits, divisor, width)
     else:
         largest = min(unsigned_upper_bound(lhs), (1 << bits) - 1)
-        quotient = _unsigned_magic(ctx, x, divisor, width, max(largest, 1))
+        if largest < divisor:
+            # Every dividend is below the divisor. No magic number either:
+            # for such a bound nothing keeps its shift below the width.
+            if remainder:
+                return _plus(ctx, None, x, width)
+            return _materialize(ctx, 0, width)
+        quotient = _unsigned_magic(ctx, x, divisor, width, largest)
     if remainder:
         return _remainder(ctx, x, quotient, divisor, width)
     return quotient

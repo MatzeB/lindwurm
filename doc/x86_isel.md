@@ -1840,7 +1840,11 @@ for one variable, which it does, where llc calls again.
   is one `imul` and a shift: Shootout/random's `(r * 3877 + 29573) % 139968`
   multiplies by `0x1df75681` and shifts by 46, as llc does. Otherwise the
   bound still goes into the choice of the high-half magic number, which may
-  then need no pre-shift or increment.
+  then need no pre-shift or increment. A bound below the divisor gives the
+  quotient 0 and the remainder the dividend, before any plan: from the
+  divisor up, `2^shift <= divisor * magic <= bound * magic < 2^64`, below it
+  nothing bounds the shift (2^64 + 1 = 274177 * 67280421310721: a dividend
+  below 2^45 would shift by 64). `test/x86/arith/cg.divisor_above_bound.t`.
   Vector divisions by constants run this scalar expansion per lane.
   `test/x86/arith/division_by_constant.mi` shows the sequences, and
   `test/x86/arith/cg.division_by_constant.t` checks every form against llc's build.

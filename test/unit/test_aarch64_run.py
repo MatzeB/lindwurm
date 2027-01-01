@@ -203,6 +203,14 @@ def test_all_bits_set(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_divisor_above_bound(tmp_path: Path) -> None:
+    """Divisions and remainders by a constant above every dividend the bound
+    admits, where the magic number of a bound below d - 1 was wrong or its
+    shift too wide for a register, give the quotient 0 and the dividend."""
+    _against_llc(tmp_path, "divisor_above_bound")
+
+
+@needs_tools
 def test_tested_zeros(tmp_path: Path) -> None:
     """A zero move into the register a CBZ or CBNZ proved zero goes, only
     where the test covers the width written, with llc's results."""
