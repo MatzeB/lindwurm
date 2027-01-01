@@ -154,6 +154,22 @@ def test_no_split_atomic_store() -> None:
 }""")
 
 
+@pytest.mark.parametrize(
+    ("kind", "body"),
+    [
+        ("load", "%r = load atomic i128, ptr %p unordered, align 16"),
+        ("store", "store atomic i128 0, ptr %p seq_cst, align 16"),
+    ],
+)
+def test_no_wide_atomic_access(kind: str, body: str) -> None:
+    """llc pairs exclusive accesses or, with LSE2, uses LDP and STP; wide
+    integer lowering must not split such an access into words."""
+    with pytest.raises(
+        RefusedInputError, match=f"@f: unsupported AArch64 atomic {kind} i128"
+    ):
+        compile_leaf(f"define void @f(ptr %p) {{\n  {body}\n  ret void\n}}")
+
+
 def test_musttail_jumps() -> None:
     assert "\tb\tf\n" in compile_leaf("""define i32 @f(i32 %v) {
   %r = musttail call i32 @f(i32 %v)

@@ -1103,7 +1103,10 @@ alignment, which the parser fills in as LLVM's does.
 
 Without LSE, where llc makes loops of exclusive accesses or calls the
 helpers of `-moutline-atomics`, and at 128 bits, atomic read-modify-writes
-and compare-exchanges are refused.
+and compare-exchanges are refused. So are atomic loads and stores wider
+than 64 bits, which llc makes pairs of exclusive accesses (LDXP, STXP) or,
+with LSE2, LDP and STP; wide integer lowering must not split them into
+words.
 
 What llc does better: around the CAS loops it keeps the loaded value and
 the exchanged one in one register, so the loop has no copy and one

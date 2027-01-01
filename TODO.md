@@ -134,6 +134,9 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   December 30 survey found 72 constant fills of at least 64 bytes and
   34 more with a variable length in the Darwin integer sample.
 - Measure AArch64 loop alignment on ARM hardware before enabling it.
+- AArch64 atomic i128: loads and stores as LDP/STP under LSE2, LDXP/STXP
+  loops otherwise, `cmpxchg` as CASP and the read-modify-writes as CASP
+  loops, as llc (doc/aarch64_isel.md, "Atomic operations"). All refuse now.
 - Add AArch64 sysreg stack guards for kernel builds if needed.
 - For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
   and FMOV with NEON and implicit FP enabled. Keep the integer fallback.

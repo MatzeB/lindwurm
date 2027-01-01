@@ -430,6 +430,12 @@ def _check_operation(
                 )
             return
         bits = access.memory_bits or _bits(data)
+        if access.ordering is not None and bits > 64:
+            # llc pairs exclusive accesses (LDXP/STXP) or uses LDP/STP with
+            # LSE2 and CASP; none is selected here yet.
+            raise RefusedInputError(
+                f"@{function.name}: unsupported AArch64 atomic {op.name.name} i{bits}"
+            )
         width = CARRIERS.memory_bits(bits) if before_legalization else bits
         if before_legalization and 64 < bits <= MAX_WIDE_BITS:
             # Wide integer lowering splits it into words.
