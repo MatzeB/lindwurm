@@ -156,6 +156,11 @@ pub struct X86Policy {
     /// the function jump to the one copy. 0 shares nothing.
     pub common_tails: usize,
     pub common_tail_frequency: f64,
+    /// Outside loops, shorter tails from this many instructions: those that end in a jump at any
+    /// frequency, at most one more jump per call where the copy ends in a jump of its own, and
+    /// those that end in a return for blocks a profile calls rare (`CommonTails::short_tails`).
+    /// 0 shares none.
+    pub common_short_tails: usize,
     /// Push spill stores that come before anything else uses the frame in the block setting it
     /// up, moving the frame's SUB below them (`x86/frame.rs`, `setup_stores`).
     pub prologue_spill_pushes: bool,
@@ -234,6 +239,7 @@ pub struct PolicyOverrides {
     /// `--common-tails`, `--common-tail-frequency`.
     pub common_tails: Option<usize>,
     pub common_tail_frequency: Option<f64>,
+    pub common_short_tails: Option<usize>,
     /// `--no-prologue-spill-pushes`, `--compact-frame`.
     pub prologue_spill_pushes: Option<bool>,
     pub compact_frame: Option<bool>,
@@ -383,6 +389,9 @@ impl PolicyOverrides {
         }
         if let Some(frequency) = self.common_tail_frequency {
             policy.common_tail_frequency = frequency;
+        }
+        if let Some(count) = self.common_short_tails {
+            policy.common_short_tails = count;
         }
         if let Some(on) = self.prologue_spill_pushes {
             policy.prologue_spill_pushes = on;
@@ -759,6 +768,7 @@ impl X86Policy {
             layout_ties: LayoutTies::Ladders,
             common_tails: 3,
             common_tail_frequency: 0.05,
+            common_short_tails: 2,
             prologue_spill_pushes: true,
             size_push_share: size_push_share(optsize, cold, profiled),
             compact_frame: false,

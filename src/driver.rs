@@ -743,6 +743,13 @@ pub fn parse_driver_options(
                     .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.common_tails = Some(count);
             }
+            "--common-short-tails" => {
+                let text = value(&mut iter)?;
+                let count = text
+                    .parse()
+                    .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
+                selection.policy.common_short_tails = Some(count);
+            }
             "--common-tail-frequency" => {
                 let text = value(&mut iter)?;
                 let frequency = text
@@ -2426,6 +2433,7 @@ fn run_stage(
                         &mut functions[function],
                         policy.common_tails,
                         policy.common_tail_frequency,
+                        policy.common_short_tails,
                         am,
                     )
                     .map_err(Message)?;

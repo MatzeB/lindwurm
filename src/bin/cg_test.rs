@@ -343,6 +343,9 @@ fn parse_arguments(
     if explicit_policy.common_tail_frequency.is_some() {
         options.selection.policy.common_tail_frequency = explicit_policy.common_tail_frequency;
     }
+    if explicit_policy.common_short_tails.is_some() {
+        options.selection.policy.common_short_tails = explicit_policy.common_short_tails;
+    }
     if explicit_policy.prologue_spill_pushes.is_some() {
         options.selection.policy.prologue_spill_pushes = explicit_policy.prologue_spill_pushes;
     }

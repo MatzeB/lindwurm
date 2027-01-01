@@ -664,6 +664,11 @@ pub struct CommonTails<S> {
     /// An entry state as it is behind the given operations.
     pub state_after: fn(&Context, &S, &[OperationId]) -> S,
     pub make_jump: MakeJump,
+    /// Nonzero: outside loops, tails of at least this many instructions that end in an
+    /// unconditional jump are shared at any frequency, at most one more jump per call where the
+    /// copy does not fall through to the old target after layout; tails that end in a return, in
+    /// a function with a profile, by rare blocks. Other tails keep `minimum`.
+    pub short_tails: usize,
 }
 
 fn emitted(cx: &Context, operation: OperationId) -> bool {
@@ -861,11 +866,17 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
     // Replacing a lone jump with a jump to a shared copy leaves the original blocks eligible to
     // share another copy in the next round.
     let minimum = tails.minimum.max(2);
+    let short = if tails.short_tails > 0 {
+        tails.short_tails.max(2)
+    } else {
+        minimum
+    };
+    let lowest = minimum.min(short);
     let mut groups: Vec<Vec<BlockId>> = Vec::new();
     let mut keys: HashMap<Vec<Signature>, usize> = HashMap::default();
     for &block in function.blocks(cx) {
         if ends_alike(cx, block, entry)
-            && let Some(key) = tail_signature(cx, block, minimum)
+            && let Some(key) = tail_signature(cx, block, lowest)
         {
             let index = *keys.entry(key).or_insert_with(|| {
                 groups.push(Vec::new());
@@ -884,6 +895,15 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
             known.visits = Some((tails.visits)(cx, function));
         }
         let rare = tails.frequency;
+        let shape = shape(cx, group[0]);
+        let jumps = tails.short_tails > 0 && shape == Some(ControlFlow::Jump);
+        // The block that keeps the tail falls into it; only its partners take a jump, to the copy
+        // instead of their old target. A partner that gives up its return for a jump must be rare
+        // by a profile: the static estimate can call the hot return rare.
+        let returns = shape == Some(ControlFlow::Exit)
+            && function.properties.contains(&FunctionProperty::Profiled);
+        let splits = tails.short_tails > 0 && (jumps || returns);
+        let length = if jumps || returns { short } else { minimum };
         // The one that runs most often first: layout puts the tail behind it if behind any.
         let mut left = group;
         {
@@ -896,14 +916,14 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
             let states = known.states.as_ref().expect("known");
             // One that runs often shares only what it holds as a whole: nothing says that it
             // would fall into a tail of its own.
-            let whole = visits[&keeper] > rare;
+            let whole = visits[&keeper] > rare && !(splits && visits[&keeper] < f64::INFINITY);
             let mut best = 0;
             let mut partners: Vec<BlockId> = Vec::new();
             for &block in &left {
-                if visits[&block] > rare {
+                if visits[&block] > rare && !(jumps && visits[&block] < f64::INFINITY) {
                     continue;
                 }
-                let count = common_tail(cx, function, keeper, block, minimum);
+                let count = common_tail(cx, function, keeper, block, length);
                 if count < best || count == 0 {
                     continue;
                 }
@@ -1177,6 +1197,7 @@ pub fn x86_merge_identical_blocks(
     function: &mut MIFunction,
     common_tails: usize,
     common_tail_frequency: f64,
+    common_short_tails: usize,
     am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     if !function
@@ -1191,6 +1212,7 @@ pub fn x86_merge_identical_blocks(
         visits: Box::new(block_visits),
         state_after: unwind_state_after,
         make_jump,
+        short_tails: common_short_tails,
     });
     let removed = merge_identical_blocks(
         cx,
