@@ -44,6 +44,9 @@ declare i64 @ref_other_block(i64, i64, i64)
 declare i64 @scan_loop(i64, i64, i64)
 declare i64 @ref_scan_loop(i64, i64, i64)
 @name_scan_loop = private constant [10 x i8] c"scan_loop\00"
+declare i64 @shared_leaf(i64, i64, i64)
+declare i64 @ref_shared_leaf(i64, i64, i64)
+@name_shared_leaf = private constant [12 x i8] c"shared_leaf\00"
 @values = private constant [29 x i64] [i64 0, i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 14, i64 15, i64 33, i64 34, i64 40, i64 41, i64 62, i64 63, i64 64, i64 99, i64 100, i64 999, i64 1000, i64 -1, i64 -4, i64 -5, i64 -6, i64 -64, i64 4294967296, i64 -9223372036854775808, i64 9223372036854775807]
 
 define void @check(ptr %failures, ptr %name, i1 %ok) {
@@ -111,6 +114,10 @@ define void @check_all(ptr %failures, i64 %x, i64 %y, i64 %z) {
   %b_scan_loop = call i64 @ref_scan_loop(i64 %x, i64 %y, i64 %z)
   %ok_scan_loop = icmp eq i64 %a_scan_loop, %b_scan_loop
   call void @check(ptr %failures, ptr @name_scan_loop, i1 %ok_scan_loop)
+  %a_shared_leaf = call i64 @shared_leaf(i64 %x, i64 %y, i64 %z)
+  %b_shared_leaf = call i64 @ref_shared_leaf(i64 %x, i64 %y, i64 %z)
+  %ok_shared_leaf = icmp eq i64 %a_shared_leaf, %b_shared_leaf
+  call void @check(ptr %failures, ptr @name_shared_leaf, i1 %ok_shared_leaf)
   ret void
 }
 

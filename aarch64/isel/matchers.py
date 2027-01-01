@@ -392,10 +392,11 @@ def _compare_chain(value: Value, depth: int = 0) -> _CompareChain | None:
 
 
 def _connective_chain(value: Value, depth: int) -> _CompareChain | None:
+    if depth and (g.matches(value, I_ICmp) or _chained_float_compare(value)):
+        # Whatever else reads it: the chain compares again.
+        return _CompareChain(g.operation(value))
     if len(value.uses) != 1:
         return None
-    if depth and (g.matches(value, I_ICmp) or _chained_float_compare(value)):
-        return _CompareChain(g.operation(value))
     if depth > 6:
         return None
     kind = value.owner.name

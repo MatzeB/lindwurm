@@ -4,7 +4,8 @@
 // that is 0 or 1 may follow as CCMP #0 after a compare whose immediate
 // CCMP cannot encode, and a compare of another block compares again. A
 // copy of the chain whose boolean is a constant tests the compare alone
-// (scan_loop). test/unit/aarch64_run/boolean_chains_check.ll runs them.
+// (scan_loop), and a compare that another block reads compares again
+// (shared_leaf). test/unit/aarch64_run/boolean_chains_check.ll runs them.
 target triple = "aarch64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 data {
@@ -21,6 +22,7 @@ declare i64 @dirty_trunc_or(i64, i64, i64)
 declare i64 @dirty_phi(i64, i64, i64)
 declare i64 @other_block(i64, i64, i64)
 declare i64 @scan_loop(i64, i64, i64)
+declare i64 @shared_leaf(i64, i64, i64)
 }
 g = import generic
 func @clean_and {
@@ -644,6 +646,49 @@ func @scan_loop {
 // 	b.ne	.LBB12_2
 // .LBB12_5:
 // 	add	x0, x3, x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shared_leaf {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>):
+    %1:llvm<i64> = g.iconst [63]
+    %start:llvm<i64> = g.and %y, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [1000]
+    %5:llvm<i1> = g.iconst [0]
+    g.br
+    > ^loop %0, %start, %2
+  ^loop(%6:state, %n:llvm<i64>, %acc:llvm<i64>):
+    %more:llvm<i1> = g.icmp [pred=$g.ugt] %n, %3
+    %acc1:llvm<i64> = g.add %acc, %x
+    %small:llvm<i1> = g.icmp [pred=$g.slt] %acc1, %4
+    %go:llvm<i1> = g.select %more, %small, %5
+    %n1:llvm<i64> = g.sub %n, %3
+    g.br [probabilities=(0x7c000000, 0x04000000)] %go
+    > ^loop %6, %n1, %acc1
+    > ^exit %6
+  ^exit(%7:state):
+    %r:llvm<i64> = g.select %more, %acc1, %z
+    g.return
+    > ^abi_exit %7, %r
+  ^abi_exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// shared_leaf:
+// 	.cfi_startproc
+// 	and	x1, x1, #0x3f
+// 	mov	x3, xzr
+// 	b	.LBB13_2
+// .LBB13_1:
+// 	sub	x1, x1, #1
+// .LBB13_2:
+// 	add	x3, x3, x0
+// 	cmp	x3, #1000
+// 	ccmp	x1, #1, #0, lt
+// 	b.hi	.LBB13_1
+// 	cmp	x1, #1
+// 	csel	x0, x3, x2, hi
 // 	ret
 // 	.cfi_endproc
 // ```

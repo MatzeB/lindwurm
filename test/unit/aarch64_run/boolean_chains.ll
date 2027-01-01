@@ -1,6 +1,7 @@
 ; Branches and selects on an AND or OR of a compare with a boolean of
 ; another block: an argument of the join that is 0 or 1, one whose upper
-; bits may be anything, a compare of another block, and in a loop.
+; bits may be anything, a compare of another block, and in a loop;
+; a compare that the chain and another block read.
 ; Each function takes three i64 and returns one.
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 target triple = "aarch64-unknown-linux-gnu"
@@ -254,5 +255,23 @@ latch:
   br i1 %go, label %loop, label %exit
 exit:
   %r = add i64 %n1, %w2
+  ret i64 %r
+}
+
+define i64 @shared_leaf(i64 %x, i64 %y, i64 %z) {
+entry:
+  %start = and i64 %y, 63
+  br label %loop
+loop:
+  %n = phi i64 [ %start, %entry ], [ %n1, %loop ]
+  %acc = phi i64 [ 0, %entry ], [ %acc1, %loop ]
+  %acc1 = add i64 %acc, %x
+  %n1 = sub i64 %n, 1
+  %more = icmp ugt i64 %n, 1
+  %small = icmp slt i64 %acc1, 1000
+  %go = select i1 %more, i1 %small, i1 false
+  br i1 %go, label %loop, label %exit
+exit:
+  %r = select i1 %more, i64 %acc1, i64 %z
   ret i64 %r
 }

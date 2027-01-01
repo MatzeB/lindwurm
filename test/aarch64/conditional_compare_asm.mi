@@ -120,11 +120,8 @@ func @shared {
 // 	.cfi_startproc
 // 	cmp	w0, #0
 // 	cset	w0, eq
-// 	cmp	w1, #18
-// 	cset	w2, lo
-// 	and	w2, w0, w2
-// 	tst	w2, #0x1
-// 	csel	w0, w1, w0, ne
+// 	ccmp	w1, #18, #2, eq
+// 	csel	w0, w1, w0, lo
 // 	ret
 // 	.cfi_endproc
 // ```

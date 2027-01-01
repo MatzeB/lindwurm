@@ -909,10 +909,13 @@ the guard ignores b, false AND b is false and true OR b is true, in
 either order. We infer no fact about b, move no operation computing
 its inputs out of a guard and keep the state dependencies of loads.
 
-**Booleans and compares of other blocks.** A compare of another block is
-a leaf too, whatever else reads it: the chain compares again, as LLVM's
-CodeGenPrepare sinks a compare into each block that reads it, where
-testing its CSET would cost as much and a register more. Its inputs
+**Booleans and compares of other blocks.** A compare is a leaf whatever
+else reads it, in the chain's block or another: the chain compares again,
+as LLVM's CodeGenPrepare sinks a compare into each block that reads it
+and so leaves it one reader there, where testing its CSET would cost as
+much and a register more. A loop branch on `n > 1 && acc < 1000` whose
+exit reads `n > 1` again is `cmp; ccmp; b.hi`, and the exit compares
+once more. Its inputs
 then live up to the chain instead of the boolean, which can cost a
 spill. Comparing again only where the compare has no other reader, or
 where each input is read in the chain's block anyway, and testing the
