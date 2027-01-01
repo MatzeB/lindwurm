@@ -462,7 +462,8 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
         .lines()
         .filter(|line| {
             let Some(rest) = line.trim_start().strip_prefix('@') else {
-                return true;
+                // The indentation in front of the closing brace of a parsed pool is no entry.
+                return !line.trim().is_empty();
             };
             let name = match rest.strip_prefix('"') {
                 Some(quoted) => quoted.split('"').next().unwrap_or(""),

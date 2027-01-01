@@ -398,7 +398,7 @@ impl Selector<'_> {
             // knows the byte is 0 or 1).
             let block = self.parent(cast);
             let flags = self.bit_test_by_count(block, by_count)?;
-            return Ok(Selected::Value(if self.byte_boolean(result, 0) {
+            return Ok(Selected::Value(if self.byte_boolean(result, 8) {
                 self.setcc_byte(block, flags, CondCode::BELOW)?
             } else {
                 self.setcc(block, flags, CondCode::BELOW)?
