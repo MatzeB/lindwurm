@@ -846,81 +846,102 @@ impl Selector<'_> {
         matchers::defining_op(self.cx, scalar)
     }
 
-    /// Supported floating splats of one ordinary scalar read: selected together at the load.
+    /// The width in bits of the splat `shuffle`.
+    fn splat_bits(&self, shuffle: OperationId) -> Option<u32> {
+        let result = matchers::result_value(self.cx, shuffle);
+        vector_bits(&matchers::value_type(self.cx, result)).ok()
+    }
+
+    /// Supported splats of one ordinary scalar read: selected together at the load, before its
+    /// state consumers can force a scalar materialization.
+    ///
+    /// Scalar floating-point users still read the original low lane. An integer's scalar users
+    /// need a general register, so an integer load broadcasts only where splats are all that read
+    /// it. Widen to YMM only for a same-block demand: a wide splat in a different path must not
+    /// force low-half extracts on the original narrow paths.
     pub(super) fn load_splats(&self, load: OperationId) -> Vec<OperationId> {
         let result = matchers::result_value(self.cx, load);
         let ty = matchers::value_type(self.cx, result);
+        let integer = matches!(ty, LlvmType::Integer(_));
         let volatile_or_atomic = match matchers::generic(self.cx, load) {
             crate::mir::GenericProps::Load(l) => l.volatile || l.ordering.is_some(),
             _ => true,
         };
-        if !matches!(ty, LlvmType::Float | LlvmType::Double) || volatile_or_atomic {
+        if !matches!(
+            ty,
+            LlvmType::Float | LlvmType::Double | LlvmType::Integer(8 | 16 | 32 | 64)
+        ) || volatile_or_atomic
+        {
             return Vec::new();
         }
         let mut splats: Vec<OperationId> = Vec::new();
         for &use_ in self.cx.value(result).uses() {
-            let crate::ir::OperandOwner::Operation(insert) = self.cx.operand(use_).owner else {
-                continue;
+            let insert = match self.cx.operand(use_).owner {
+                crate::ir::OperandOwner::Operation(insert)
+                    if GenericOp::from_id(self.cx.opcode(insert))
+                        == Some(GenericOp::InsertElement) =>
+                {
+                    insert
+                }
+                _ if integer => return Vec::new(),
+                _ => continue,
             };
-            if GenericOp::from_id(self.cx.opcode(insert)) != Some(GenericOp::InsertElement) {
-                continue;
-            }
             let inserted = matchers::result_value(self.cx, insert);
             for &reader in self.cx.value(inserted).uses() {
-                let crate::ir::OperandOwner::Operation(shuffle) = self.cx.operand(reader).owner
-                else {
-                    continue;
-                };
-                if self.splat_load(shuffle) != Some(load) {
-                    continue;
-                }
-                let shuffled = matchers::result_value(self.cx, shuffle);
-                if self.cx.value(shuffled).uses().is_empty() {
-                    continue;
-                }
-                let result_type = matchers::value_type(self.cx, shuffled);
-                let Ok(bits) = vector_bits(&result_type) else {
-                    continue;
-                };
-                let Some((_, lane)) = vector_shape(&result_type) else {
-                    continue;
-                };
-                let Ok(lane_bits) = element_bits(lane) else {
-                    continue;
-                };
-                if bits <= lane_bits || !matches!(bits, 64 | 128 | 256) {
-                    continue;
-                }
-                let features = &self.policy.features;
-                let supported = if ty == LlvmType::Double && bits <= 128 {
-                    features.contains(FeatureSSE3)
-                } else {
-                    features.contains(FeatureAVX)
-                };
-                if supported && !splats.contains(&shuffle) {
-                    splats.push(shuffle);
+                match self.covered_splat(load, &ty, reader) {
+                    Some(shuffle) if !splats.contains(&shuffle) => splats.push(shuffle),
+                    None if integer => return Vec::new(),
+                    _ => {}
                 }
             }
         }
         let wide_here = splats.iter().any(|&s| {
             self.cx.operation(s).block == self.cx.operation(load).block
-                && vector_bits(&matchers::value_type(
-                    self.cx,
-                    matchers::result_value(self.cx, s),
-                ))
-                .ok()
-                    == Some(256)
+                && self.splat_bits(s) == Some(256)
         });
         if !wide_here {
-            splats.retain(|&s| {
-                vector_bits(&matchers::value_type(
-                    self.cx,
-                    matchers::result_value(self.cx, s),
-                ))
-                .is_ok_and(|b| b <= 128)
-            });
+            let found = splats.len();
+            splats.retain(|&s| self.splat_bits(s).is_some_and(|b| b <= 128));
+            if integer && splats.len() < found {
+                return Vec::new();
+            }
         }
         splats
+    }
+
+    /// The splat of `load`, a read of type `ty`, that `reader` of the inserted lane belongs to,
+    /// if something reads it and one broadcast from memory makes it.
+    fn covered_splat(
+        &self,
+        load: OperationId,
+        ty: &LlvmType,
+        reader: crate::ir::OperandId,
+    ) -> Option<OperationId> {
+        let crate::ir::OperandOwner::Operation(shuffle) = self.cx.operand(reader).owner else {
+            return None;
+        };
+        if self.splat_load(shuffle) != Some(load) {
+            return None;
+        }
+        let shuffled = matchers::result_value(self.cx, shuffle);
+        if self.cx.value(shuffled).uses().is_empty() {
+            return None;
+        }
+        let result_type = matchers::value_type(self.cx, shuffled);
+        let bits = vector_bits(&result_type).ok()?;
+        let (_, lane) = vector_shape(&result_type)?;
+        let lane_bits = element_bits(lane).ok()?;
+        if bits <= lane_bits || !matches!(bits, 64 | 128 | 256) {
+            return None;
+        }
+        // `movddup` for a double up to 128 bits; `vmovddup`, `vbroadcastss` and `vbroadcastsd`
+        // for other 32- and 64-bit lanes; `vpbroadcastb` and `vpbroadcastw` for bytes and words.
+        let feature = match ty {
+            LlvmType::Double if bits <= 128 => FeatureSSE3,
+            LlvmType::Integer(8 | 16) => FeatureAVX2,
+            _ => FeatureAVX,
+        };
+        self.policy.features.contains(feature).then_some(shuffle)
     }
 
     /// Select the widest demanded splat at the scalar load's state position.
@@ -933,22 +954,19 @@ impl Selector<'_> {
         if splats.is_empty() {
             return Ok(None);
         }
-        let wide = splats.iter().any(|&s| {
-            vector_bits(&matchers::value_type(
-                self.cx,
-                matchers::result_value(self.cx, s),
-            ))
-            .ok()
-                == Some(256)
-        });
-        let double = matchers::value_type(self.cx, matchers::result_value(self.cx, load))
-            == LlvmType::Double;
-        let opcode = match (wide, double) {
-            (true, true) => VBROADCASTSDYrm,
-            (true, false) => VBROADCASTSSYrm,
-            (false, true) => MOVDDUPrm,
-            (false, false) => VBROADCASTSSrm,
+        let wide = splats.iter().any(|&s| self.splat_bits(s) == Some(256));
+        let ty = matchers::value_type(self.cx, matchers::result_value(self.cx, load));
+        // AVX alone has only the floating-point forms of 32 and 64 bits.
+        let avx2 = self.policy.features.contains(FeatureAVX2);
+        let (narrow_form, wide_form) = match ty {
+            LlvmType::Integer(8) => (VPBROADCASTBrm, VPBROADCASTBYrm),
+            LlvmType::Integer(16) => (VPBROADCASTWrm, VPBROADCASTWYrm),
+            LlvmType::Integer(32) if avx2 => (VPBROADCASTDrm, VPBROADCASTDYrm),
+            LlvmType::Integer(64) if avx2 => (VPBROADCASTQrm, VPBROADCASTQYrm),
+            LlvmType::Integer(64) | LlvmType::Double => (MOVDDUPrm, VBROADCASTSDYrm),
+            _ => (VBROADCASTSSrm, VBROADCASTSSYrm),
         };
+        let opcode = if wide { wide_form } else { narrow_form };
         let block = self.parent(load);
         let state_input = self.state_input(load);
         let builder = MachineBuilder::new(opcode, block).state(Input::Later(state_input));
@@ -958,7 +976,11 @@ impl Selector<'_> {
             built.state().expect("the load's state"),
             built.result("dst"),
         );
-        let low = if wide {
+        // Scalar users of a float and narrow splats read the low half; an integer read has no
+        // scalar users (`load_splats()`).
+        let only_wide = matches!(ty, LlvmType::Integer(_))
+            && splats.iter().all(|&s| self.splat_bits(s) == Some(256));
+        let low = if wide && !only_wide {
             self.extract_half(block, value, false)?
         } else {
             value

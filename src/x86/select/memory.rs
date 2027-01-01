@@ -828,9 +828,6 @@ impl Selector<'_> {
                 if props.ordering.is_some() {
                     return Err("Atomic floating-point loads are not implemented".into());
                 }
-                if let Some(splat) = self.select_splat_load(load, &found)? {
-                    return Ok(splat);
-                }
                 if source_type == LlvmType::Float {
                     32
                 } else {
@@ -844,6 +841,14 @@ impl Selector<'_> {
                 _ => return Err("TODO: load non-integer type".into()),
             },
         };
+        let splats = match &source_type {
+            LlvmType::Float | LlvmType::Double => true,
+            LlvmType::Integer(width) => props.extension.is_none() && bits == *width,
+            _ => false,
+        };
+        if splats && let Some(splat) = self.select_splat_load(load, &found)? {
+            return Ok(splat);
+        }
         if props.ordering.is_some()
             && !matches!(source_type, LlvmType::Integer(_) | LlvmType::Pointer { .. })
         {
