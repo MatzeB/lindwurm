@@ -218,6 +218,13 @@ def test_tested_zeros(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_narrow_division(tmp_path: Path) -> None:
+    """Narrow divisions, remainders and non-wrapping arithmetic whose
+    carriers stay zero-extended, beside wrapping ones, give llc's results."""
+    _against_llc(tmp_path, "narrow_division")
+
+
+@needs_tools
 def test_switch_trees(tmp_path: Path) -> None:
     """Switch trees whose equality tests read the flags of the compare in
     front of them compute llc's results."""

@@ -9,7 +9,11 @@ register (`produced`: a narrow load, a right shift, a constant as the
 target materializes it), else what its type declares (`value_extension()`,
 which assumes a constant's signed value), and what
 `and`, `or`, `xor`, `select`, `zext` and `sext` make of those, in the
-registers the target computes them in. Block arguments meet what their
+registers the target computes them in. `udiv` and `urem` of zero-extended
+carriers are zero-extended, as their result never exceeds the dividend,
+and so are `add`, `mul` and `shl` of such carriers where
+`unsigned_upper_bound()` proves that the result does not wrap at the
+source width: the carrier then holds the exact result. Block arguments meet what their
 edges pass, solved from the top as `declare_argument_extensions()` does,
 so that a loop's arguments may keep one.
 
@@ -30,12 +34,18 @@ from mir.mifunction import MIFunction
 
 from . import generic_ops as ops
 from .extensions import Extension, ExtensionKind
+from .generic_analysis.bounds import unsigned_upper_bound
 from .generic_ops import LegalizedScalarType, value_extension
 from .legalize import ANY_EXTENSION, may_declare_extension, meet_extensions
 
 _COMPUTED = frozenset(
     (ops.I_And, ops.I_Or, ops.I_Xor, ops.I_Select, ops.I_ZExt, ops.I_SExt)
 )
+# Exact on zero-extended carriers: a quotient or remainder never exceeds
+# its dividend; a sum, product or left shift where its bound rules out
+# wrapping at the source width.
+_UNSIGNED = frozenset((ops.I_UDiv, ops.I_URem))
+_BOUNDED = frozenset((ops.I_Add, ops.I_Mul, ops.I_Shl))
 
 
 def _narrow(value: Value) -> int | None:
@@ -71,6 +81,8 @@ def _computed(
     data = [operand.value for operand in operation.operands]
     if name is ops.I_Select:
         data = data[-2:]
+    elif name in _UNSIGNED:
+        data = data[:2]  # not the state
     extensions = []
     for value in data:
         extension = _of(solved, value)
@@ -83,6 +95,16 @@ def _computed(
             extension = None
         extensions.append(extension)
     first, second = extensions
+    if name in _UNSIGNED or name in _BOUNDED:
+        if not all(_zero_to(e, carrier) for e in extensions):
+            return None
+        if (
+            name in _BOUNDED
+            and unsigned_upper_bound(operation.results[0]) >= (1 << bits) - 1
+        ):
+            # The bound is the type's full range where it proves nothing.
+            return None
+        return Extension(ExtensionKind.ZERO, bits, carrier)
     met = meet_extensions(first, second)
     if name is ops.I_And and met is None:
         # Zero above the source in either operand clears the result there.
@@ -93,6 +115,11 @@ def _computed(
             ):
                 return Extension(ExtensionKind.ZERO, bits, extension.extent_bits)
     return met
+
+
+def _zero_to(extension: Extension | None, carrier: int) -> bool:
+    """Whether a carrier holds its source zero-extended over all of it."""
+    return extension is not None and extension.covers(ExtensionKind.ZERO, carrier)
 
 
 def carrier_extensions(
@@ -131,7 +158,11 @@ def carrier_extensions(
             if owner.name in _COMPUTED:
                 held = _computed(solved, owner, bits, typ.carrier_bits)
             else:
-                held = produced(owner)
+                held = None
+                if owner.name in _UNSIGNED or owner.name in _BOUNDED:
+                    held = _computed(solved, owner, bits, typ.carrier_bits)
+                if held is None:
+                    held = produced(owner)
             if held is None:
                 # What the type promises still holds.
                 held = value_extension(value)

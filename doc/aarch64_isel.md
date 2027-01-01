@@ -369,7 +369,14 @@ AND, BIC, ORR or ORN of the two registers only as far as those keep what the arm
 promise: a zero extension survives AND and BIC, ORR only with a clean
 condition, ORN never, a sign extension none of them
 (`_boolean_select()`). llc makes the same logic of a select with a
-constant arm. Nothing is declared in a type, so no generic rewrite has
+constant arm. UDIV and UREM of zero-extended carriers stay zero-extended,
+as a quotient or remainder never exceeds its dividend, and so do ADD, MUL
+and LSL of such carriers where `unsigned_upper_bound()` proves that the
+result does not wrap at the source width: the register then holds the
+exact result. Legalization drops `nuw` when it widens the operation, so
+the bound, not the flag, says so; an i16 product of a byte and a small
+constant divided on through a chain of UDIVs needs no mask between them,
+as with llc. Nothing is declared in a type, so no generic rewrite has
 anything to keep true; the question comes after the last one. llc keeps
 the same facts in ComputePHILiveOutRegInfo() and the known bits of its
 selection DAG. x86 answers it after selection on machine instructions

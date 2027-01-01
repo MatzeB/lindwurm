@@ -451,7 +451,6 @@ func @s2i9 {
 // 	umov	w2, v0.s[1]
 // 	and	w2, w2, #0x1ff
 // 	orr	w1, w1, w2, lsl #9
-// 	and	w1, w1, #0x3ffff
 // 	strh	w1, [x0]
 // 	ubfm	w1, w1, #16, #23
 // 	strb	w1, [x0, #2]
