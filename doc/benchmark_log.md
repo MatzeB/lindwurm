@@ -5,6 +5,41 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Tested bits, repeated integers and embedded broadcasts
+
+Compared the ports of Python fab296943 and 90197b677 (bit n of x by
+`trunc (x >> n)` with `bt`, and its sign extension with `sbb`), 22c9740a5 with
+fcfecd8f6 (an integer read into every lane straight from memory) and 0d08a36fd
+(embedded broadcasts, AVX-512 only) together with f7932afb5. At
+`-march=haswell -mtune=znver4`, 606 functions in 400 of 14,476 files change,
+from 731,106 to 730,103 instructions (-1,003, -0.14%): 322 are shorter and 53
+longer. Counting each function with equal sizes once, 101 are shorter by 394
+instructions and 16 longer by 54.
+
+| mode | files | functions | instructions | shorter | longer |
+|---|---:|---:|---:|---:|---:|
+| haswell, tuned for znver4 | 400 | 606 | -1,003 | 322 | 53 |
+| default | 750 | 1,267 | -471 | 270 | 57 |
+| static | 750 | 1,267 | -453 | 268 | 53 |
+| znver4 | 765 | 1,335 | -448 | 275 | 60 |
+
+The longer functions inspected combine a tested bit with others by `and` or
+`or`: a shift and the `and` are one instruction less there than `bt`, `setb`
+and the `and`.
+
+The allocation checker accepted all changed files, and the 808 distinct
+function changes are equal to Python's. Eight dist compilations took +0.018%
+user instructions. No cycles were measured.
+
+The first version of this set, with 22c9740a5 alone, refused valid code in
+Python and Rust: a vector shift by a splat of a loaded integer reads the scalar
+behind the splat, which the broadcast had put in a vector register (20 files at
+the work settings). Generated programs had missed it because they never shifted
+by a splat. 60 programs that read such splats in many more ways, and 48 with
+splats in packed arithmetic and tested bits, now equal Python and give the
+results of llc 23.1.5, except for the sign or payload of some NaNs, as before
+the change.
+
 ## Copied returns for tail calls and short shared tails
 
 Compared the ports of Python caa0eabff (returns copied for tail calls past
