@@ -25,6 +25,7 @@ from passes.run import managed_pass
 from .gen import registers as r
 from .gen.instructions import I_LDRDui, I_LDRQui, I_LDRSui
 from .instruction_lists import DIVISIONS, PURE
+from .moves import MOVimm, move_immediate_length
 from .operands import Displacement, MemoryProperties, PageReference
 
 
@@ -57,8 +58,16 @@ def aarch64_place_operations(
         _IntegerCSE(),
         merge_arguments=True,
         long_latency=_long_latency,
+        constant_cost=_constant_cost,
         am=am,
     )
+
+
+def _constant_cost(operation: Operation) -> int:
+    """A wide integer takes two to four instructions, anything else one."""
+    if operation.name in MOVimm:
+        return move_immediate_length(operation)
+    return 1
 
 
 def share_aarch64_literals(function: MIFunction) -> None:

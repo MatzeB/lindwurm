@@ -1,0 +1,167 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @tail(i64, ptr, i64)
+declare void @g()
+declare i64 @tail_call(i64, ptr, i64)
+}
+g = import generic
+func @tail {
+  ^entry(%0:state, %h:llvm<i64>, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %k:llvm<i64> = g.and %n, %1
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [-7046029288634856825]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [29]
+    g.switch [probabilities=(0x20000000, 0x20000000, 0x20000000, 0x20000000)] %k, %1, %2, %3
+    > ^c0 %0, %h
+    > ^c3 %0
+    > ^c2 %0, %h, %p
+    > ^c1 %0, %h, %p
+  ^c3(%7:state):
+    %v3:llvm<i64>, %8:state = g.load [align=8] %p, %7
+    %m3:llvm<i64> = g.mul %v3, %4
+    %x3:llvm<i64> = g.xor %h, %m3
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %5
+    g.br
+    > ^c2 %8, %x3, %p2
+  ^c2(%9:state, %h2:llvm<i64>, %q2:llvm<ptr>):
+    %v2:llvm<i64>, %10:state = g.load [align=8] %q2, %9
+    %m2:llvm<i64> = g.mul %v2, %4
+    %x2:llvm<i64> = g.xor %h2, %m2
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %q2, %5
+    g.br
+    > ^c1 %10, %x2, %p1
+  ^c1(%11:state, %h1:llvm<i64>, %q1:llvm<ptr>):
+    %v1:llvm<i64>, %12:state = g.load [align=8] %q1, %11
+    %m1:llvm<i64> = g.mul %v1, %4
+    %x1:llvm<i64> = g.xor %h1, %m1
+    g.br
+    > ^c0 %12, %x1
+  ^c0(%13:state, %h0:llvm<i64>):
+    %r:llvm<i64> = g.lshr %h0, %6
+    %s:llvm<i64> = g.xor %h0, %r
+    g.return
+    > ^exit %13, %s
+  ^exit(%14:state, %15:llvm<i64>):
+}
+// ```output
+// tail:
+// 	.cfi_startproc
+// 	movz	x3, #51847
+// 	movk	x3, #34283, lsl #16
+// 	movk	x3, #31153, lsl #32
+// 	movk	x3, #40503, lsl #48
+// 	and	x2, x2, #0x3
+// 	cmp	x2, #1
+// 	b.eq	.LBB0_5
+// 	cmp	x2, #2
+// 	b.eq	.LBB0_4
+// 	cmp	x2, #3
+// 	b.ne	.LBB0_6
+// 	ldr	x2, [x1], #8
+// 	madd	x2, x2, x3, xzr
+// 	eor	x0, x0, x2
+// .LBB0_4:
+// 	ldr	x2, [x1], #8
+// 	madd	x2, x2, x3, xzr
+// 	eor	x0, x0, x2
+// .LBB0_5:
+// 	ldr	x1, [x1]
+// 	madd	x1, x1, x3, xzr
+// 	eor	x0, x0, x1
+// .LBB0_6:
+// 	eor	x0, x0, x0, lsr #29
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tail_call {
+  ^entry(%0:state, %h:llvm<i64>, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [3]
+    %k:llvm<i64> = g.and %n, %1
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %g:llvm<ptr> = g.global [@g]
+    %4:llvm<i64> = g.iconst [-7046029288634856825]
+    g.switch [probabilities=(0x20000000, 0x20000000, 0x20000000, 0x20000000)] %k, %1, %2, %3
+    > ^c0 %0, %h
+    > ^c3 %0
+    > ^c2 %0, %h
+    > ^c1 %0, %h
+  ^c3(%5:state):
+    %v3:llvm<i64>, %6:state = g.load [align=8] %p, %5
+    %7:state = g.call [function_type=llvm<"void ()">] %g, %6
+    %m3:llvm<i64> = g.mul %v3, %4
+    %x3:llvm<i64> = g.xor %h, %m3
+    g.br
+    > ^c2 %7, %x3
+  ^c2(%8:state, %h2:llvm<i64>):
+    %v2:llvm<i64>, %9:state = g.load [align=8] %p, %8
+    %m2:llvm<i64> = g.mul %v2, %4
+    %x2:llvm<i64> = g.xor %h2, %m2
+    g.br
+    > ^c1 %9, %x2
+  ^c1(%10:state, %h1:llvm<i64>):
+    %v1:llvm<i64>, %11:state = g.load [align=8] %p, %10
+    %m1:llvm<i64> = g.mul %v1, %4
+    %x1:llvm<i64> = g.xor %h1, %m1
+    g.br
+    > ^c0 %11, %x1
+  ^c0(%12:state, %h0:llvm<i64>):
+    g.return
+    > ^exit %12, %h0
+  ^exit(%13:state, %14:llvm<i64>):
+}
+// ```output
+// tail_call:
+// 	.cfi_startproc
+// 	and	x2, x2, #0x3
+// 	cmp	x2, #1
+// 	b.eq	.LBB1_5
+// 	cmp	x2, #2
+// 	b.eq	.LBB1_4
+// 	cmp	x2, #3
+// 	b.ne	.LBB1_6
+// 	stp	x29, x30, [sp, #-48]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w19, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	ldr	x2, [x1]
+// 	movz	x3, #51847
+// 	movk	x3, #34283, lsl #16
+// 	movk	x3, #31153, lsl #32
+// 	movk	x3, #40503, lsl #48
+// 	madd	x2, x2, x3, xzr
+// 	eor	x19, x0, x2
+// 	str	x1, [sp, #32]
+// 	bl	g
+// 	mov	x0, x19
+// 	ldr	x1, [sp, #32]
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// .LBB1_4:
+// 	ldr	x2, [x1]
+// 	movz	x3, #51847
+// 	movk	x3, #34283, lsl #16
+// 	movk	x3, #31153, lsl #32
+// 	movk	x3, #40503, lsl #48
+// 	madd	x2, x2, x3, xzr
+// 	eor	x0, x0, x2
+// .LBB1_5:
+// 	ldr	x1, [x1]
+// 	movz	x2, #51847
+// 	movk	x2, #34283, lsl #16
+// 	movk	x2, #31153, lsl #32
+// 	movk	x2, #40503, lsl #48
+// 	madd	x1, x1, x2, xzr
+// 	eor	x0, x0, x1
+// .LBB1_6:
+// 	ret
+// 	.cfi_endproc
+// ```

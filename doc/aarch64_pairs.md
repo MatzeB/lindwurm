@@ -134,6 +134,10 @@ registers. LDPSW, sign-extending pairs, and pairs whose candidates lie
 beyond the search distance or across an access ordered against them
 are not formed.
 
+Zeroing used call registers (`zero-call-used-regs`) is refused on
+AArch64. Whoever adds it has to lower it after pairing: the constants
+for store pairs may take X9 to X15 or a Q register anew there.
+
 ## Updating the base register
 
 After placement and before scheduling, bring an imm9 pointer update back

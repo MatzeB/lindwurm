@@ -212,6 +212,24 @@ The cases, by what the paths below a block do:
   way. This is the one case where the earlier rules disagreed and left
   the constant as it came.
 
+**Constants of several instructions.** The last case counts every
+definition as one instruction, which holds for x86, where any integer is
+one move. A 64-bit constant on AArch64 takes up to four, and a switch
+whose cases fall through one into the next, as a hash's tail does, runs
+one copy per case left on the longest path while its empty case needs
+none: with the copies winning, the constant was built again in every
+case. A target that says what a constant costs (`constant_cost`) gets
+the one definition at the parting block, as the earlier rules would,
+where some path would run so many copies that all but one cost more than
+the definition and a register cost the path that needs none
+(`_copies_outweigh()`). The frequency condition above still has to hold:
+by the estimate, the copies together run more often than the parting
+block. The path count bounds what a wrong estimate costs: should the path
+that needs none be the hot one, it pays one definition and a register,
+where the other path saves several definitions each time it runs. Copies that follow each other are counted on the longest acyclic
+path through the parting block's dominance region, under the shared
+search budget. A constant of one instruction keeps the rule as it was.
+
 **What the allocator repairs and what it does not.** A definition far
 above its uses is not lost once it is there: the allocator drops a
 constant at no cost when it needs the register, recreates it in front of

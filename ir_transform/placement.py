@@ -814,6 +814,7 @@ def _sink(
     split_constants: bool,
     parked: frozenset[Operation] = frozenset(),
     long_latency: Callable[[Operation], bool] | None = None,
+    constant_cost: ConstantCost | None = None,
 ) -> None:
     """Move every operation down towards its uses, and out of loops.
 
@@ -823,7 +824,8 @@ def _sink(
     lowest of several that do. As late as possible would be the wrong aim by
     itself: it takes what a loop leaves unchanged into the loop. A constant
     gets a definition for each group of its uses that one definition above
-    would not serve on every path (`_constant_sites()`).
+    would not serve on every path, unless `constant_cost` says the copies on
+    one path cost more (`_constant_sites()`).
 
     Where blocks tie, an operation that `long_latency` says is slow, or one
     computing from such an operation, does not sink past the last call
@@ -886,7 +888,10 @@ def _sink(
                 else:
                     best = path_minimum.sink_below(early, late, unspillable)
                 if split_constants and not unspillable and _is_constant(operation):
-                    sites = _constant_sites(operation, tree, path_minimum, site_budget)
+                    price = constant_cost(operation) if constant_cost else 1
+                    sites = _constant_sites(
+                        operation, tree, path_minimum, site_budget, price
+                    )
                     if len(sites) == 1:
                         best = sites[0][0]
                     elif sites:
@@ -918,6 +923,9 @@ def _sink(
 
 
 type _Uses = list[Operand]
+# What defining a constant costs, in instructions: None where the target
+# does not say, which keeps every constant at one.
+type ConstantCost = Callable[[Operation], int]
 
 # How much less often than the definitions below it a block has to run to
 # hold one definition for them: sums of estimated frequencies that describe
@@ -950,6 +958,7 @@ def _constant_sites(
     tree: DominatorTree[Block],
     path_minimum: _DominatorPathMinimum,
     budget: list[int],
+    price: int = 1,
 ) -> list[tuple[Block, _Uses]]:
     """The blocks to define constant `operation` in, each with the uses its
     definition serves, in preorder of the dominator tree; none if a use is
@@ -966,7 +975,10 @@ def _constant_sites(
     - a block where the paths to several definitions part holds one for all
       of them if it runs less often than they do together and no path from
       it avoids them all (`_avoidable()`): if every path needs the constant
-      and some path would run two of the copies.
+      and some path would run two of the copies. A constant of `price`
+      instructions is held there all the same where some path would run so
+      many copies that they cost more than the definition and a register on
+      the path that needs none (`_copies_outweigh()`).
 
     A definition then runs on no path that needs none, below the block where
     the paths part, whatever the branch probabilities: the rule CSE has for
@@ -996,9 +1008,7 @@ def _constant_sites(
             frequency(block) < copies * (1.0 - _SITE_TOLERANCE)
             and (
                 len(below) == 1
-                or not _avoidable(
-                    block, _sites_below(block, children, holder), tree, budget
-                )
+                or _held_at_parting(block, children, holder, tree, budget, price)
             )
         )
         site = block if held else None
@@ -1068,6 +1078,99 @@ def _sites_below(
         else:
             stack.extend(children[block])
     return sites
+
+
+# What holding a constant's register from a parting block on costs a path
+# that needs none, in instructions: a copy or a recreation where the
+# register is taken on the way.
+_REGISTER_PRICE = 2
+
+
+def _held_at_parting(
+    block: Block,
+    children: dict[Block, list[Block]],
+    holder: dict[Block, Block | None],
+    tree: DominatorTree[Block],
+    budget: list[int],
+    cost: int,
+) -> bool:
+    """Whether `block`, where paths to several definitions part and which
+    runs less often than they do together, holds one definition for them."""
+    sites = _sites_below(block, children, holder)
+    if not _avoidable(block, sites, tree, budget):
+        return True
+    return _copies_outweigh(block, sites, tree, budget, cost)
+
+
+def _copies_outweigh(
+    top: Block,
+    sites: list[Block],
+    tree: DominatorTree[Block],
+    budget: list[int],
+    cost: int,
+) -> bool:
+    """Whether some path from `top` runs so many of the definitions at
+    `sites` that all but one cost more than a definition at `top` costs the
+    path that needs none: the definition and its register. This does not
+    depend on branch probabilities: a switch whose cases fall through one
+    into the next runs a constant of several instructions once per case
+    left on one path, while its empty case pays one definition. False for
+    a constant of one instruction, and once `budget` is spent."""
+    if cost < 2:
+        return False
+    # (copies - 1) * cost >= cost + _REGISTER_PRICE
+    need = 2 + (_REGISTER_PRICE + cost - 1) // cost
+    return _most_on_a_path(top, frozenset(sites), tree, budget) >= need
+
+
+def _most_on_a_path(
+    top: Block,
+    sites: frozenset[Block],
+    tree: DominatorTree[Block],
+    budget: list[int],
+) -> int:
+    """The most `sites` one path from `top` through its dominance region
+    passes, loops left out; 0 once `budget` is spent, and 0 where a block
+    of the region clobbers registers: across a call the one definition
+    would hold a callee-saved register or be recreated after it, and the
+    copies cost no more than that."""
+    # Depth first, successors in their own order, to order the region
+    # bottom up; an edge to a block still on the path closes a loop.
+    if any(op.has_trait(MI_CLOBBERS) for op in top.operations):
+        return 0
+    order: list[Block] = []
+    seen = {top}
+    stack: list[tuple[Block, Iterator[Block]]] = [(top, iter(successor_blocks(top)))]
+    while stack:
+        block, successors = stack[-1]
+        successor = next(successors, None)
+        if successor is None:
+            stack.pop()
+            order.append(block)
+            continue
+        if successor in seen:
+            continue
+        if not tree.dominates(top, successor):
+            continue
+        budget[0] -= 1
+        if budget[0] < 0:
+            return 0
+        if any(op.has_trait(MI_CLOBBERS) for op in successor.operations):
+            return 0
+        seen.add(successor)
+        stack.append((successor, iter(successor_blocks(successor))))
+    most: dict[Block, int] = {}
+    for block in order:
+        below = max(
+            (
+                most[successor]
+                for successor in successor_blocks(block)
+                if successor in most
+            ),
+            default=0,
+        )
+        most[block] = below + (block in sites)
+    return most[top]
 
 
 def _avoidable(
@@ -1385,6 +1488,7 @@ def place_operations(
     split_constants: bool = True,
     merge_arguments: bool = False,
     long_latency: Callable[[Operation], bool] | None = None,
+    constant_cost: ConstantCost | None = None,
     am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Put every operation that is free to move into the block that suits it.
@@ -1409,6 +1513,9 @@ def place_operations(
     read them. `long_latency` says which operations take long enough that
     neither they nor what computes from them should sink past a call where
     frequencies tie; without it, every operation sinks to the latest tie.
+    `constant_cost` says how many instructions a constant takes to define;
+    without it, one each, and copies of a constant never outweigh its
+    definition on a path that needs none (`_constant_sites()`).
     """
     if not isfinite(cse_frequency_factor) or cse_frequency_factor < 1.0:
         raise ValueError("cse_frequency_factor must be finite and at least 1.0")
@@ -1474,6 +1581,7 @@ def place_operations(
         split_constants,
         parked,
         long_latency,
+        constant_cost,
     )
     _unpark(parked_order)
     for block, operations in original.items():
