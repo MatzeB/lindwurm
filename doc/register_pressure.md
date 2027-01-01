@@ -1,7 +1,13 @@
 # Register pressure
 
 `analysis/register_pressure.py` measures scheduled SSA MIR before allocation.
-`x86/register_pressure.py` supplies the GPR, XMM and MASK banks. Enable the report with:
+The target supplies the banks. Both schedulers use pressure information,
+but only x86 runs the pressure search. See [the pipeline](scheduling.md)
+for where each target uses the counts.
+
+## x86 diagnostic
+
+To inspect the x86 GPR, XMM and MASK banks from `x86/register_pressure.py`, run
 
 ```sh
 uv run python cg_test.py --register-pressure test/inputs/euclid.ll
@@ -111,3 +117,17 @@ For context, LLVM's pressure tracker separately handles dead definitions and
 live-through pressure too; this analysis adds the bank-level instruction
 footprint needed for this compiler's fixed-register and clobber model.
 [LLVM RegisterPressure](https://llvm.org/docs/doxygen/classllvm_1_1RegPressureTracker.html)
+
+## AArch64 banks
+
+`aarch64_pressure_banks()` in `aarch64/regalloc.py` counts one GPR slot
+per W/X register number. Functions using the floating-point bank also
+get one FPR slot per register number shared by S, D and Q. A D value
+and a Q value occupying the same number overlap. The number of slots
+alone cannot tell whether a value survives a call. For example, a normal
+call preserves D8 while clobbering the upper half of Q8.
+
+The normal scheduler uses these banks to budget neighbouring loads and
+readers of loop-carried intermediates. It counts X16 as available unless
+already reserved by policy. Allocation can reserve it for frame accesses
+once the dynamic stack and scratch requirements are known.

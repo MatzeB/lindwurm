@@ -1,16 +1,24 @@
 # Instruction scheduling
 
-`schedule_function()` (`scheduler/schedule.py`) orders the operations within
-each block. It runs after code placement has decided the blocks and before
-register allocation, which takes the order as given. Two things happen per
-block: an order that keeps register pressure low, then the repair of flag
-lifetimes. The repair is in `scheduler/flag_repair_design.md`; this document
-covers the order.
+Scheduling decides when operations run within a block. Before allocation,
+both targets try to keep register demand low and protect flag lifetimes.
+After allocation, eligible loops get a second ordering based on instruction
+latencies. Start with the pipeline for the target you are debugging.
 
-The scheduler aims at low register pressure and honors target-requested
-instruction adjacency, such as macro-fused comparisons and branches. There is
-no general latency or throughput model; the adjacency policy identifies the
-specific pairs whose separation costs throughput.
+| In execution order | x86 | AArch64 |
+|---|---|---|
+| Normal order and flag repair | `schedule_function()` inside `x86_schedule()` | `schedule_function()` with NZCV and load neighbours |
+| Pressure search | Default. `--scheduler=current` skips it | No search. Bank counts guide the normal order |
+| Before allocation | Hoist flag producers, then reassociate eligible sums | Share literals, then reuse arithmetic flags |
+| Register allocation | Shared walk with x86 hooks | Shared walk with AArch64 hooks |
+| Late loop ordering | Default when tuning for `znver5`, optional elsewhere | Enabled by default |
+
+The rows show the relative order of these decisions. See
+`x86/passes.py` and `aarch64/passes.py` for the intervening passes.
+The normal scheduler uses operand dependencies and register demand.
+The [late loop pass](#loop-bodies-after-allocation) uses target latencies
+once the register assignments are fixed. For flag repair, see
+[the repair algorithm](../scheduler/flag_repair_design.md).
 
 ## The algorithm
 
@@ -339,7 +347,8 @@ back edge loses its copy and the jump into the loop.
 - **Values used in other blocks.** Roots with results go late, but an
   operation reached from the terminator can still compute a live-out value
   early. The pressure scheduler sees those lifetimes too, within its limits.
-- **Latency.** Nothing separates a load from its first use.
+- **Latency.** The normal scheduler has no latency objective. The late
+  loop pass can separate a load from its first use in eligible loops.
 - **Flag producers and `lea`.** Unsupported or pressure-blocked pairs can
   still have an edge-only value between a `cmp` and its branch. Late combine
   then cannot turn an `lea` into `inc`, because EFLAGS is live. The pressure scheduler does the
@@ -472,7 +481,7 @@ their order.
 
 ## The pressure scheduler
 
-`--scheduler=pressure`, the default, reorders the result of the scheduler
+On x86, `--scheduler=pressure` (the default) reorders the result of the scheduler
 described above: a bottom-up DAG ordering engine with live-value tracking,
 separate GPR/XMM demand and bounded beam search. The order above is its
 incumbent and fallback; it reorders only within blocks and protects flags and

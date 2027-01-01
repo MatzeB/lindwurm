@@ -8,8 +8,8 @@ operation in `regalloc/operation.py`, the edges in `regalloc/reconcile.py`,
 the spill stores in `regalloc/deferred_spills.py` and the passes around the
 walk over the blocks in `regalloc/post.py`; each module's docstring says what
 must run before it. The target supplies register classes, reserved units, and hooks for copies,
-spills, reloads, rematerialization, and operand commutation. GPR and XMM values
-use the same algorithm. Flag lifetime repair remains the scheduler's job.
+spills, reloads, rematerialization, and operand commutation. The same algorithm handles integer, floating-point and
+vector registers. Flag lifetime repair remains the scheduler's job.
 
 The original branch comparison is in [regalloc_plan.md](regalloc_plan.md).
 This implementation retains main's allocator and SSA reconstruction rather
@@ -1312,7 +1312,9 @@ scratch storage set it to true. MIR frame declarations preserve this as
 `does_not_escape=true`.
 Nonescape alone is not permission to reuse the slot: access completeness,
 contents liveness and special frame requirements also need to be checked.
-No alloca escape analysis or lifetime-marker handling runs yet.
+Both targets use `scoped_lifetime()` in `isel/alloca_lifetime.py` to check
+whole-object lifetime markers and track escape separately. An object can
+have a proven lifetime region even if its address escapes.
 
 `StackObject.model` separately records opaque, complete direct-access, or
 contents-SSA coverage. Spill slots start with complete direct accesses; the
@@ -1325,9 +1327,11 @@ and coloring algorithm.
 Spills and reloads consume `mir.mistack.frame_setup(function)`, creating the entry's
 `FrameSetup` if selection did not already need a frame. Entry spills are
 inserted after setup. The token guarantees that the frame exists; it does not
-chain stores to their reloads. Allocation runs after scheduling and its
-insertion points preserve that order, so rescheduling after allocation would
-require additional memory dependencies.
+chain stores to their reloads. The allocator preserves
+store and reload order by where it inserts them. The [late loop
+scheduler](scheduling.md#loop-bodies-after-allocation) adds memory
+dependencies before reordering allocated code. Loads can pass other loads,
+but a store stays ordered with respect to every other memory access.
 
 ## Edge reconciliation
 
