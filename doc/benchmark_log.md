@@ -5,6 +5,29 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Tested bits that AND, OR or XOR read
+
+Compared the port of Python 7730cf3e2 with 27ac2b4b2. A tested bit whose only
+reader is an i1 `and`, `or` or `xor` is one `shrx` with BMI2 instead of `bt`
+and `setb`, and an `and` with one operand of 0 or 1 counts as 0 or 1.
+
+| mode | files | functions | instructions | shorter | longer |
+|---|---:|---:|---:|---:|---:|
+| haswell, tuned for znver4 | 497 | 1,334 | -2,603 | 1,298 | 20 |
+| default | 497 | 1,334 | -2,622 | 1,296 | 20 |
+| static | 497 | 1,334 | -2,652 | 1,300 | 16 |
+| znver4 | 497 | 1,334 | -2,603 | 1,298 | 20 |
+
+At the first settings that is -0.15% of the 1,765,013 instructions of the
+changed functions. Counting each function with equal sizes once, 396 are
+shorter by 875 instructions and 8 longer by 22. 589 of the instructions saved
+in distinct functions are in loops.
+
+The allocation checker accepted all changed files, and the 593 distinct
+function changes are equal to Python's. 36 generated programs give the results
+of llc 23.1.5. Eight dist compilations took -0.014% user instructions. No
+cycles were measured.
+
 ## Tested bits, repeated integers and embedded broadcasts
 
 Compared the ports of Python fab296943 and 90197b677 (bit n of x by
