@@ -5,6 +5,31 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Join arguments kept in memory
+
+Compared the port of Python ba0f991ed (59f2cbb33) with de09f683c. At
+`-march=haswell -mtune=znver4`, 2,431 functions in 1,012 of 14,476 files
+change (471 distinct), from 3,156,676 to 3,148,856 instructions (-7,820,
+-0.25%): 1,404 are shorter and 167 longer.
+
+| mode | files | functions | instructions | shorter | longer |
+|---|---:|---:|---:|---:|---:|
+| haswell, tuned for znver4 | 1,012 | 2,431 | -7,820 | 1,404 | 167 |
+| default | 1,003 | 2,415 | -7,623 | 1,404 | 163 |
+| static | 961 | 2,366 | -7,425 | 1,358 | 155 |
+| znver4 | 1,001 | 2,411 | -7,641 | 1,401 | 166 |
+
+In one copy of each of 568 functions, compiled in the default mode, the code
+inside loops shrinks by 1,955 instructions. The allocation checker accepted
+all changed files, and the 7,095 comparisons of changed functions with Python
+are equal. No cycles were measured for the Rust port; those of the same change
+in Python are in its benchmark log.
+
+All 80 generated programs with joins, loops, switches and calls gave the
+results of llc 23.1.5, in 542,733 instructions against 543,196 before. The
+nine dist compilations used 272,619,699,974 user instructions against
+272,563,145,934 before (+0.021%).
+
 ## Register cycles at returns
 
 Compared the port of Python 484e894df (71d13de0a) with 6d8d142bd. In each of

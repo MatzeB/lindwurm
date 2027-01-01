@@ -5,15 +5,15 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,069 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
+All 1,070 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,159 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 10401, 10402 and 10403 each match on all 100 files
-(294 distinct files from the local corpus of 14,476), as do all 50 files of seed 10404
+With default debug verification, seeds 10501, 10502 and 10503 each match on all 100 files
+(296 distinct files from the local corpus of 14,476), as do all 50 files of seed 10504
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -21,7 +21,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-The allocation checker accepted every file that the last pin with changes in the corpus changed (`484e894df`),
+The allocation checker accepted every file that the last pin with changes in the corpus changed (`ba0f991ed`),
 and every changed function in the Haswell, default and znver4 modes matched Python. See the [benchmark log](doc/benchmark_log.md) for the counts.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
