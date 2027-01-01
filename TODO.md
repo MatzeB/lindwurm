@@ -7,13 +7,13 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 
 All 1,077 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,166 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,167 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 11001, 11002 and 11003 each match on all 100 files
-(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 11004
+With default debug verification, seeds 11101, 11102 and 11103 each match on all 100 files
+(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 11104
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
