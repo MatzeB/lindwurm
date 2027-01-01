@@ -857,7 +857,7 @@ impl Selector<'_> {
     ///
     /// Scalar floating-point users still read the original low lane. An integer's scalar users
     /// need a general register, so an integer load broadcasts only where splats are all that read
-    /// it. Widen to YMM only for a same-block demand: a wide splat in a different path must not
+    /// it and no shift takes its count from the scalar behind one. Widen to YMM only for a same-block demand: a wide splat in a different path must not
     /// force low-half extracts on the original narrow paths.
     pub(super) fn load_splats(&self, load: OperationId) -> Vec<OperationId> {
         let result = matchers::result_value(self.cx, load);
@@ -927,6 +927,9 @@ impl Selector<'_> {
         if self.cx.value(shuffled).uses().is_empty() {
             return None;
         }
+        if matches!(ty, LlvmType::Integer(_)) && self.counts_a_shift(shuffle) {
+            return None;
+        }
         let result_type = matchers::value_type(self.cx, shuffled);
         let bits = vector_bits(&result_type).ok()?;
         let (_, lane) = vector_shape(&result_type)?;
@@ -942,6 +945,36 @@ impl Selector<'_> {
             _ => FeatureAVX,
         };
         self.policy.features.contains(feature).then_some(shuffle)
+    }
+
+    /// Whether a shift may read its count through `splat`, directly or through more shuffles and
+    /// inserts: it then takes the scalar behind them, which has to be in a general register.
+    fn counts_a_shift(&self, splat: OperationId) -> bool {
+        let mut seen = vec![splat];
+        let mut next = 0;
+        while let Some(&operation) = seen.get(next) {
+            next += 1;
+            let value = matchers::result_value(self.cx, operation);
+            for &use_ in self.cx.value(value).uses() {
+                let crate::ir::OperandOwner::Operation(reader) = self.cx.operand(use_).owner else {
+                    continue;
+                };
+                match GenericOp::from_id(self.cx.opcode(reader)) {
+                    Some(GenericOp::Shl | GenericOp::Lshr | GenericOp::Ashr) => {
+                        if self.cx.operand(use_).number() == 1 {
+                            return true;
+                        }
+                    }
+                    Some(GenericOp::ShuffleVector | GenericOp::InsertElement)
+                        if !seen.contains(&reader) =>
+                    {
+                        seen.push(reader);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        false
     }
 
     /// Select the widest demanded splat at the scalar load's state position.
