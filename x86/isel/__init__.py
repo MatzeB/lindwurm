@@ -7487,6 +7487,34 @@ def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
             result = add_reg_res(operation, op.RES_dst)
             add_reg_res(operation, op.RES_EFLAGS)
             return result if carry else _not_carry_mask(block, result, to_bits)
+    if from_bits == 1 and to_bits in (32, 64):
+        # Bit n of x as a mask, or its negation: BT; SBB r, r (and NOT).
+        bit, carry = source_value, True
+        if (
+            g.matches(bit, generic_ops.I_Xor)
+            and g.value_block(bit) is g.value_block(llvm_sext)
+            and len(g.data_uses(bit)) == 1
+            and (g.int_constant(g.input_value(bit, 1)) or 0) & 1
+        ):
+            bit, carry = g.input_value(bit, 0), False
+        if (
+            g.value_block(bit) is g.value_block(llvm_sext)
+            and len(g.data_uses(bit)) == 1
+            and (by_count := _shifted_bit_by_count(bit)) is not None
+        ):
+            source, count = by_count
+            block = isel_parent(ctx, llvm_sext)
+            flags = _isel_bit_test(ctx, block, source, count, g.integer_bits(source))
+            op = (
+                x86_instructions.I_SETB_C64r
+                if to_bits == 64
+                else x86_instructions.I_SETB_C32r
+            )
+            operation = new_mi_operation(op, block)
+            add_reg_op(operation, op.OP_EFLAGS, flags)
+            result = add_reg_res(operation, op.RES_dst)
+            add_reg_res(operation, op.RES_EFLAGS)
+            return result if carry else _not_carry_mask(block, result, to_bits)
 
     op_r: MIOperationName | None = None
     op_m: MIOperationName | None = None

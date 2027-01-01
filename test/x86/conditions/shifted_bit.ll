@@ -1,6 +1,6 @@
 ; Bit n of x spelled as a truncation of x >> n to i1, with a variable n:
-; as a returned boolean, a branch, a select, a zero extension and behind
-; a freeze.
+; as a returned boolean, a branch, a select, a zero extension, behind
+; a freeze, and sign extended to a mask, also negated.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 
@@ -33,6 +33,28 @@ define i32 @zext_8(i8 %x, i8 %n) {
   %s = lshr i8 %x, %n
   %r = trunc i8 %s to i1
   %v = zext i1 %r to i32
+  ret i32 %v
+}
+
+define i32 @sext_8(i8 %x, i8 %n) {
+  %s = lshr i8 %x, %n
+  %r = trunc i8 %s to i1
+  %v = sext i1 %r to i32
+  ret i32 %v
+}
+
+define i64 @sext64_8(i8 %x, i8 %n) {
+  %s = lshr i8 %x, %n
+  %r = trunc i8 %s to i1
+  %v = sext i1 %r to i64
+  ret i64 %v
+}
+
+define i32 @sextnot_8(i8 %x, i8 %n) {
+  %s = lshr i8 %x, %n
+  %r = trunc i8 %s to i1
+  %c = xor i1 %r, true
+  %v = sext i1 %c to i32
   ret i32 %v
 }
 
@@ -81,6 +103,28 @@ define i32 @zext_16(i16 %x, i16 %n) {
   ret i32 %v
 }
 
+define i32 @sext_16(i16 %x, i16 %n) {
+  %s = lshr i16 %x, %n
+  %r = trunc i16 %s to i1
+  %v = sext i1 %r to i32
+  ret i32 %v
+}
+
+define i64 @sext64_16(i16 %x, i16 %n) {
+  %s = lshr i16 %x, %n
+  %r = trunc i16 %s to i1
+  %v = sext i1 %r to i64
+  ret i64 %v
+}
+
+define i32 @sextnot_16(i16 %x, i16 %n) {
+  %s = lshr i16 %x, %n
+  %r = trunc i16 %s to i1
+  %c = xor i1 %r, true
+  %v = sext i1 %c to i32
+  ret i32 %v
+}
+
 define i32 @freeze_16(i16 %x, i16 %n) {
 entry:
   %s = lshr i16 %x, %n
@@ -126,6 +170,28 @@ define i32 @zext_32(i32 %x, i32 %n) {
   ret i32 %v
 }
 
+define i32 @sext_32(i32 %x, i32 %n) {
+  %s = lshr i32 %x, %n
+  %r = trunc i32 %s to i1
+  %v = sext i1 %r to i32
+  ret i32 %v
+}
+
+define i64 @sext64_32(i32 %x, i32 %n) {
+  %s = lshr i32 %x, %n
+  %r = trunc i32 %s to i1
+  %v = sext i1 %r to i64
+  ret i64 %v
+}
+
+define i32 @sextnot_32(i32 %x, i32 %n) {
+  %s = lshr i32 %x, %n
+  %r = trunc i32 %s to i1
+  %c = xor i1 %r, true
+  %v = sext i1 %c to i32
+  ret i32 %v
+}
+
 define i32 @freeze_32(i32 %x, i32 %n) {
 entry:
   %s = lshr i32 %x, %n
@@ -168,6 +234,28 @@ define i32 @zext_64(i64 %x, i64 %n) {
   %s = lshr i64 %x, %n
   %r = trunc i64 %s to i1
   %v = zext i1 %r to i32
+  ret i32 %v
+}
+
+define i32 @sext_64(i64 %x, i64 %n) {
+  %s = lshr i64 %x, %n
+  %r = trunc i64 %s to i1
+  %v = sext i1 %r to i32
+  ret i32 %v
+}
+
+define i64 @sext64_64(i64 %x, i64 %n) {
+  %s = lshr i64 %x, %n
+  %r = trunc i64 %s to i1
+  %v = sext i1 %r to i64
+  ret i64 %v
+}
+
+define i32 @sextnot_64(i64 %x, i64 %n) {
+  %s = lshr i64 %x, %n
+  %r = trunc i64 %s to i1
+  %c = xor i1 %r, true
+  %v = sext i1 %c to i32
   ret i32 %v
 }
 

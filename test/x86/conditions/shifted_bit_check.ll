@@ -16,6 +16,12 @@ declare i32 @select_8(i8, i8, i32, i32)
 declare i32 @zext_8(i8, i8)
 @name_freeze_8 = private constant [9 x i8] c"freeze_8\00"
 declare i32 @freeze_8(i8, i8)
+@name_sext_8 = private constant [7 x i8] c"sext_8\00"
+declare i32 @sext_8(i8, i8)
+@name_sext64_8 = private constant [9 x i8] c"sext64_8\00"
+declare i64 @sext64_8(i8, i8)
+@name_sextnot_8 = private constant [10 x i8] c"sextnot_8\00"
+declare i32 @sextnot_8(i8, i8)
 @name_value_16 = private constant [9 x i8] c"value_16\00"
 declare zeroext i1 @value_16(i16, i16)
 @name_branch_16 = private constant [10 x i8] c"branch_16\00"
@@ -26,6 +32,12 @@ declare i32 @select_16(i16, i16, i32, i32)
 declare i32 @zext_16(i16, i16)
 @name_freeze_16 = private constant [10 x i8] c"freeze_16\00"
 declare i32 @freeze_16(i16, i16)
+@name_sext_16 = private constant [8 x i8] c"sext_16\00"
+declare i32 @sext_16(i16, i16)
+@name_sext64_16 = private constant [10 x i8] c"sext64_16\00"
+declare i64 @sext64_16(i16, i16)
+@name_sextnot_16 = private constant [11 x i8] c"sextnot_16\00"
+declare i32 @sextnot_16(i16, i16)
 @name_value_32 = private constant [9 x i8] c"value_32\00"
 declare zeroext i1 @value_32(i32, i32)
 @name_branch_32 = private constant [10 x i8] c"branch_32\00"
@@ -36,6 +48,12 @@ declare i32 @select_32(i32, i32, i32, i32)
 declare i32 @zext_32(i32, i32)
 @name_freeze_32 = private constant [10 x i8] c"freeze_32\00"
 declare i32 @freeze_32(i32, i32)
+@name_sext_32 = private constant [8 x i8] c"sext_32\00"
+declare i32 @sext_32(i32, i32)
+@name_sext64_32 = private constant [10 x i8] c"sext64_32\00"
+declare i64 @sext64_32(i32, i32)
+@name_sextnot_32 = private constant [11 x i8] c"sextnot_32\00"
+declare i32 @sextnot_32(i32, i32)
 @name_value_64 = private constant [9 x i8] c"value_64\00"
 declare zeroext i1 @value_64(i64, i64)
 @name_branch_64 = private constant [10 x i8] c"branch_64\00"
@@ -46,6 +64,12 @@ declare i32 @select_64(i64, i64, i32, i32)
 declare i32 @zext_64(i64, i64)
 @name_freeze_64 = private constant [10 x i8] c"freeze_64\00"
 declare i32 @freeze_64(i64, i64)
+@name_sext_64 = private constant [8 x i8] c"sext_64\00"
+declare i32 @sext_64(i64, i64)
+@name_sext64_64 = private constant [10 x i8] c"sext64_64\00"
+declare i64 @sext64_64(i64, i64)
+@name_sextnot_64 = private constant [11 x i8] c"sextnot_64\00"
+declare i32 @sextnot_64(i64, i64)
 
 define i32 @observe(i32 %v) {
   ret i32 %v
@@ -103,6 +127,18 @@ define void @check_8(ptr %failures, i64 %wide, i64 %n64) {
   %f = call i32 @freeze_8(i8 %x, i8 %n)
   %ok_f = icmp eq i32 %f, %want
   call void @check(ptr %failures, ptr @name_freeze_8, i1 %ok_f)
+  %mask = select i1 %set, i32 -1, i32 0
+  %m = call i32 @sext_8(i8 %x, i8 %n)
+  %ok_m = icmp eq i32 %m, %mask
+  call void @check(ptr %failures, ptr @name_sext_8, i1 %ok_m)
+  %mask64 = select i1 %set, i64 -1, i64 0
+  %m64 = call i64 @sext64_8(i8 %x, i8 %n)
+  %ok_m64 = icmp eq i64 %m64, %mask64
+  call void @check(ptr %failures, ptr @name_sext64_8, i1 %ok_m64)
+  %notmask = xor i32 %mask, -1
+  %nm = call i32 @sextnot_8(i8 %x, i8 %n)
+  %ok_nm = icmp eq i32 %nm, %notmask
+  call void @check(ptr %failures, ptr @name_sextnot_8, i1 %ok_nm)
   ret void
 }
 
@@ -131,6 +167,18 @@ define void @check_16(ptr %failures, i64 %wide, i64 %n64) {
   %f = call i32 @freeze_16(i16 %x, i16 %n)
   %ok_f = icmp eq i32 %f, %want
   call void @check(ptr %failures, ptr @name_freeze_16, i1 %ok_f)
+  %mask = select i1 %set, i32 -1, i32 0
+  %m = call i32 @sext_16(i16 %x, i16 %n)
+  %ok_m = icmp eq i32 %m, %mask
+  call void @check(ptr %failures, ptr @name_sext_16, i1 %ok_m)
+  %mask64 = select i1 %set, i64 -1, i64 0
+  %m64 = call i64 @sext64_16(i16 %x, i16 %n)
+  %ok_m64 = icmp eq i64 %m64, %mask64
+  call void @check(ptr %failures, ptr @name_sext64_16, i1 %ok_m64)
+  %notmask = xor i32 %mask, -1
+  %nm = call i32 @sextnot_16(i16 %x, i16 %n)
+  %ok_nm = icmp eq i32 %nm, %notmask
+  call void @check(ptr %failures, ptr @name_sextnot_16, i1 %ok_nm)
   ret void
 }
 
@@ -159,6 +207,18 @@ define void @check_32(ptr %failures, i64 %wide, i64 %n64) {
   %f = call i32 @freeze_32(i32 %x, i32 %n)
   %ok_f = icmp eq i32 %f, %want
   call void @check(ptr %failures, ptr @name_freeze_32, i1 %ok_f)
+  %mask = select i1 %set, i32 -1, i32 0
+  %m = call i32 @sext_32(i32 %x, i32 %n)
+  %ok_m = icmp eq i32 %m, %mask
+  call void @check(ptr %failures, ptr @name_sext_32, i1 %ok_m)
+  %mask64 = select i1 %set, i64 -1, i64 0
+  %m64 = call i64 @sext64_32(i32 %x, i32 %n)
+  %ok_m64 = icmp eq i64 %m64, %mask64
+  call void @check(ptr %failures, ptr @name_sext64_32, i1 %ok_m64)
+  %notmask = xor i32 %mask, -1
+  %nm = call i32 @sextnot_32(i32 %x, i32 %n)
+  %ok_nm = icmp eq i32 %nm, %notmask
+  call void @check(ptr %failures, ptr @name_sextnot_32, i1 %ok_nm)
   ret void
 }
 
@@ -187,6 +247,18 @@ define void @check_64(ptr %failures, i64 %wide, i64 %n64) {
   %f = call i32 @freeze_64(i64 %x, i64 %n)
   %ok_f = icmp eq i32 %f, %want
   call void @check(ptr %failures, ptr @name_freeze_64, i1 %ok_f)
+  %mask = select i1 %set, i32 -1, i32 0
+  %m = call i32 @sext_64(i64 %x, i64 %n)
+  %ok_m = icmp eq i32 %m, %mask
+  call void @check(ptr %failures, ptr @name_sext_64, i1 %ok_m)
+  %mask64 = select i1 %set, i64 -1, i64 0
+  %m64 = call i64 @sext64_64(i64 %x, i64 %n)
+  %ok_m64 = icmp eq i64 %m64, %mask64
+  call void @check(ptr %failures, ptr @name_sext64_64, i1 %ok_m64)
+  %notmask = xor i32 %mask, -1
+  %nm = call i32 @sextnot_64(i64 %x, i64 %n)
+  %ok_nm = icmp eq i32 %nm, %notmask
+  call void @check(ptr %failures, ptr @name_sextnot_64, i1 %ok_nm)
   ret void
 }
 

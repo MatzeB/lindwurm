@@ -1,8 +1,9 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
 // Bit n of x spelled `trunc (x >> n) to i1` with a variable n is one `bt`
 // of x by n, as the spelling `(x >> n) & 1 != 0` is: `setb` for a value,
-// `jb`, `cmovb` or a freeze's branch otherwise, for every width and for
-// `trunc nuw`. A shift that something else reads stays a shift, and a
+// `jb`, `cmovb` or a freeze's branch otherwise, `sbb` of a register with
+// itself for its sign extension to a mask (and `xor $-1` when negated),
+// for every width and for `trunc nuw`. A shift that something else reads stays a shift, and a
 // constant count keeps its `test` of the mask.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
@@ -11,21 +12,33 @@ declare zeroext i1 @value_8(i8, i8)
 declare i32 @branch_8(i8, i8)
 declare i32 @select_8(i8, i8, i32, i32)
 declare i32 @zext_8(i8, i8)
+declare i32 @sext_8(i8, i8)
+declare i64 @sext64_8(i8, i8)
+declare i32 @sextnot_8(i8, i8)
 declare i32 @freeze_8(i8, i8)
 declare zeroext i1 @value_16(i16, i16)
 declare i32 @branch_16(i16, i16)
 declare i32 @select_16(i16, i16, i32, i32)
 declare i32 @zext_16(i16, i16)
+declare i32 @sext_16(i16, i16)
+declare i64 @sext64_16(i16, i16)
+declare i32 @sextnot_16(i16, i16)
 declare i32 @freeze_16(i16, i16)
 declare zeroext i1 @value_32(i32, i32)
 declare i32 @branch_32(i32, i32)
 declare i32 @select_32(i32, i32, i32, i32)
 declare i32 @zext_32(i32, i32)
+declare i32 @sext_32(i32, i32)
+declare i64 @sext64_32(i32, i32)
+declare i32 @sextnot_32(i32, i32)
 declare i32 @freeze_32(i32, i32)
 declare zeroext i1 @value_64(i64, i64)
 declare i32 @branch_64(i64, i64)
 declare i32 @select_64(i64, i64, i32, i32)
 declare i32 @zext_64(i64, i64)
+declare i32 @sext_64(i64, i64)
+declare i64 @sext64_64(i64, i64)
+declare i32 @sextnot_64(i64, i64)
 declare i32 @freeze_64(i64, i64)
 declare zeroext i1 @value_nuw_16(i16, i16)
 declare i32 @branch_nuw_64(i64, i64)
@@ -117,6 +130,60 @@ func @zext_8 {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @sext_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// sext_8:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sext64_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sext64_8:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sextnot_8 {
+  ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
+    %s:llvm<i8> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %1:llvm<i1> = g.iconst [1]
+    %c:llvm<i1> = g.xor %r, %1
+    %v:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sextnot_8:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
 func @freeze_8 {
   ^entry(%0:state, %x:llvm<i8>, %n:llvm<i8>):
     %s:llvm<i8> = g.lshr %x, %n
@@ -141,10 +208,10 @@ func @freeze_8 {
 // freeze_8:
 // 	.cfi_startproc
 // 	btl	%esi, %edi
-// 	jb	.LBB4_2
+// 	jb	.LBB7_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB4_2:
+// .LBB7_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -188,10 +255,10 @@ func @branch_16 {
 // branch_16:
 // 	.cfi_startproc
 // 	btl	%esi, %edi
-// 	jb	.LBB6_2
+// 	jb	.LBB9_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB6_2:
+// .LBB9_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -232,6 +299,60 @@ func @zext_16 {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @sext_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// sext_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sext64_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sext64_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sextnot_16 {
+  ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
+    %s:llvm<i16> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %1:llvm<i1> = g.iconst [1]
+    %c:llvm<i1> = g.xor %r, %1
+    %v:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sextnot_16:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
 func @freeze_16 {
   ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
     %s:llvm<i16> = g.lshr %x, %n
@@ -256,10 +377,10 @@ func @freeze_16 {
 // freeze_16:
 // 	.cfi_startproc
 // 	btl	%esi, %edi
-// 	jb	.LBB9_2
+// 	jb	.LBB15_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB9_2:
+// .LBB15_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -303,10 +424,10 @@ func @branch_32 {
 // branch_32:
 // 	.cfi_startproc
 // 	btl	%esi, %edi
-// 	jb	.LBB11_2
+// 	jb	.LBB17_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB11_2:
+// .LBB17_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -347,6 +468,60 @@ func @zext_32 {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @sext_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// sext_32:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sext64_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sext64_32:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sextnot_32 {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
+    %s:llvm<i32> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %1:llvm<i1> = g.iconst [1]
+    %c:llvm<i1> = g.xor %r, %1
+    %v:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sextnot_32:
+// 	.cfi_startproc
+// 	btl	%esi, %edi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
 func @freeze_32 {
   ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
     %s:llvm<i32> = g.lshr %x, %n
@@ -371,10 +546,10 @@ func @freeze_32 {
 // freeze_32:
 // 	.cfi_startproc
 // 	btl	%esi, %edi
-// 	jb	.LBB14_2
+// 	jb	.LBB23_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB14_2:
+// .LBB23_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -418,10 +593,10 @@ func @branch_64 {
 // branch_64:
 // 	.cfi_startproc
 // 	btq	%rsi, %rdi
-// 	jb	.LBB16_2
+// 	jb	.LBB25_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB16_2:
+// .LBB25_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -462,6 +637,60 @@ func @zext_64 {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @sext_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i32> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// sext_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	sbbl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sext64_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %v:llvm<i64> = g.sext %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sext64_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	sbbq	%rax, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sextnot_64 {
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
+    %s:llvm<i64> = g.lshr %x, %n
+    %r:llvm<i1> = g.trunc %s
+    %1:llvm<i1> = g.iconst [1]
+    %c:llvm<i1> = g.xor %r, %1
+    %v:llvm<i32> = g.sext %c
+    g.return
+    > ^exit %0, %v
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// sextnot_64:
+// 	.cfi_startproc
+// 	btq	%rsi, %rdi
+// 	sbbl	%eax, %eax
+// 	xorl	$-1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
 func @freeze_64 {
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
     %s:llvm<i64> = g.lshr %x, %n
@@ -486,10 +715,10 @@ func @freeze_64 {
 // freeze_64:
 // 	.cfi_startproc
 // 	btq	%rsi, %rdi
-// 	jb	.LBB19_2
+// 	jb	.LBB31_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB19_2:
+// .LBB31_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -533,10 +762,10 @@ func @branch_nuw_64 {
 // branch_nuw_64:
 // 	.cfi_startproc
 // 	btq	%rsi, %rdi
-// 	jb	.LBB21_2
+// 	jb	.LBB33_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB21_2:
+// .LBB33_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
@@ -587,10 +816,10 @@ func @constant_count_32 {
 // constant_count_32:
 // 	.cfi_startproc
 // 	testb	$32, %dil
-// 	jne	.LBB23_2
+// 	jne	.LBB35_2
 // 	movl	$3, %eax
 // 	retq
-// .LBB23_2:
+// .LBB35_2:
 // 	movl	$7, %edi
 // 	jmp	observe@PLT
 // 	.cfi_endproc
