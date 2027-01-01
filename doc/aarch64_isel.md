@@ -874,6 +874,36 @@ register operand where it is a shift, and its result goes to the zero
 register, as llc writes it. A single bit `1 << n` read by nothing else is
 again bit n of x, tested with the opposite condition.
 
+### Zeros a branch proves
+
+On the zero side of CBZ or CBNZ the tested register holds zero until an
+instruction writes it. After allocation, `drop_known_zeros()`
+(aarch64/known_zeros.py) follows that fact forward over the blocks and
+drops a zero move into such a register; its readers take the tested
+value, which is in the same register. This is llc's
+AArch64RedundantCopyElimination. A zero move that stays is such a fact
+for its own register. Where ways into a block meet, all of them must
+bring the fact for the same value, so the value dominates its new
+readers. Any write of the register or a part of it ends the fact, calls
+and inline assembly by their clobber masks, and so does a block argument
+in it. Edges out of a call or inline assembly, an invoke's landing pad
+and the targets of a callbr, bring none, nor does a back edge: it is
+visited after its header. A TBZ or a compare with zero is not taken: it
+proves a bit or sets flags, not the register.
+
+The IR keeps the constant. Passing the tested value to the join instead
+(tried) makes it live along the edge; where allocation cannot give the
+join its register, a copy replaces the zero move and other values move
+with it, so many functions grow for the ones that shrink. After
+allocation nothing lives longer. A vote for the tested register at the
+definition of such a zero, as light as a constant's at a join, found
+almost no case allocation did not already place there.
+
+A W test proves only the low half. It removes a W zero move only of a
+value in a W register class, whose instruction cleared the upper half; a
+W argument of the function, whose upper half is undefined, keeps its
+move. An X zero move needs an X test.
+
 **Possible extension across blocks.** LLVM's AArch64ConditionalCompares
 recognizes a head branching to a second comparison or a common exit.
 Only the head may reach the second block. That block must branch to

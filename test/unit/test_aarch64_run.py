@@ -203,6 +203,13 @@ def test_all_bits_set(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_tested_zeros(tmp_path: Path) -> None:
+    """A zero move into the register a CBZ or CBNZ proved zero goes, only
+    where the test covers the width written, with llc's results."""
+    _against_llc(tmp_path, "tested_zeros")
+
+
+@needs_tools
 def test_switch_trees(tmp_path: Path) -> None:
     """Switch trees whose equality tests read the flags of the compare in
     front of them compute llc's results."""

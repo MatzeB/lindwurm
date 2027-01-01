@@ -143,6 +143,7 @@ from .isel.overflow import OVERFLOW_REWRITES
 from .isel.reductions import reduction
 from .isel.tail_calls import aarch64_tail_obstacle
 from .isel.vectors import FLOAT_INTRINSICS, expand_address_lanes
+from .known_zeros import drop_known_zeros
 from .loop_order import aarch64_order_loop_bodies
 from .merging import duplicate_aarch64_branch_tails, merge_aarch64_blocks
 from .moves import expand_aarch64_moves
@@ -986,6 +987,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
                 "no_speculation": DIVISIONS,
             },
         ),
+        Stage(drop_known_zeros, StageContext.mir),
         Stage(expand_aarch64_moves, StageContext.mir),
         Stage(lower_aarch64_frame, StageContext.mir, full_after=True),
         # Again: a move into a callee-saved register waited behind its

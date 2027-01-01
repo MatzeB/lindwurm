@@ -97,12 +97,9 @@ func @async {
 // 	.cfi_offset w30, -8
 // 	add	x29, sp, #0
 // 	.cfi_def_cfa w29, 16
-// 	cbnz	x0, LBB1_2
-// 	mov	x0, xzr
-// 	b	LBB1_3
-// LBB1_2:
+// 	cbz	x0, LBB1_2
 // 	bl	_inc
-// LBB1_3:
+// LBB1_2:
 // 	ldp	x29, x30, [sp], #16
 // 	.cfi_def_cfa wsp, 0
 // 	ret

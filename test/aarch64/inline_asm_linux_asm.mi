@@ -291,7 +291,6 @@ func @frame {
 // 	.cfi_restore w30
 // 	ret
 // .LBB8_2:
-// 	mov	x0, xzr
 // 	ret
 // .Lfunc_end8:
 // .size	frame, .Lfunc_end8-frame
