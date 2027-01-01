@@ -40,6 +40,9 @@ from .gen import registers as r
 @dataclass(slots=True, unsafe_hash=True)
 class StackProperties(MIOperationProperties):
     slot: StackObject = field(init=False)
+    # Bytes added to the slot's address; only a stack_address has any
+    # (fold_frame_offsets()).
+    displacement: int = field(default=0, init=False)
 
     def frame_objects(self) -> tuple[StackObject]:
         return (self.slot,)

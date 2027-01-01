@@ -29,26 +29,24 @@ func @none {
 // 	.cfi_startproc
 // 	sub	sp, sp, #192
 // 	.cfi_def_cfa_offset 192
-// 	add	x8, sp, #0
 // 	stp	x0, x1, [sp]
 // 	stp	x2, x3, [sp, #16]
 // 	stp	x4, x5, [sp, #32]
 // 	stp	x6, x7, [sp, #48]
-// 	add	x0, sp, #64
 // 	stp	q0, q1, [sp, #64]
 // 	stp	q2, q3, [sp, #96]
 // 	stp	q4, q5, [sp, #128]
 // 	stp	q6, q7, [sp, #160]
-// 	add	x1, sp, #192
-// 	adrp	x2, :got:list
-// 	ldr	x2, [x2, :got_lo12:list]
-// 	add	x8, x8, #64
-// 	stp	x1, x8, [x2]
-// 	add	x0, x0, #128
-// 	str	x0, [x2, #16]
+// 	add	x0, sp, #192
+// 	adrp	x1, :got:list
+// 	ldr	x1, [x1, :got_lo12:list]
+// 	add	x2, sp, #64
+// 	stp	x0, x2, [x1]
+// 	add	x0, sp, #192
+// 	str	x0, [x1, #16]
 // 	movn	w0, #63
-// 	movn	w1, #127
-// 	stp	w0, w1, [x2, #24]
+// 	movn	w2, #127
+// 	stp	w0, w2, [x1, #24]
 // 	add	sp, sp, #192
 // 	ret
 // 	.cfi_endproc
@@ -82,12 +80,10 @@ func @three {
 // 	stp	x1, x0, [sp, #16]
 // 	bl	touch
 // 	add	x0, sp, #208
-// 	add	x1, sp, #32
-// 	add	x1, x1, #40
+// 	add	x1, sp, #72
 // 	ldp	x2, x4, [sp, #16]
 // 	stp	x0, x1, [x2]
-// 	add	x0, sp, #80
-// 	add	x0, x0, #128
+// 	add	x0, sp, #208
 // 	str	x0, [x2, #16]
 // 	movn	w0, #39
 // 	movn	w1, #127
@@ -112,14 +108,13 @@ func @eight {
 // 	.cfi_startproc
 // 	sub	sp, sp, #128
 // 	.cfi_def_cfa_offset 128
-// 	add	x1, sp, #0
 // 	stp	q0, q1, [sp]
 // 	stp	q2, q3, [sp, #32]
 // 	stp	q4, q5, [sp, #64]
 // 	stp	q6, q7, [sp, #96]
-// 	add	x2, sp, #128
-// 	str	x2, [x0]
-// 	add	x1, x1, #128
+// 	add	x1, sp, #128
+// 	str	x1, [x0]
+// 	add	x1, sp, #128
 // 	str	x1, [x0, #16]
 // 	movn	w1, #127
 // 	stp	wzr, w1, [x0, #24]
@@ -157,14 +152,13 @@ func @no_neon {
 // 	.cfi_startproc
 // 	sub	sp, sp, #128
 // 	.cfi_def_cfa_offset 128
-// 	add	x1, sp, #0
 // 	stp	q0, q1, [sp]
 // 	stp	q2, q3, [sp, #32]
 // 	stp	q4, q5, [sp, #64]
 // 	stp	q6, q7, [sp, #96]
-// 	add	x2, sp, #128
-// 	str	x2, [x0]
-// 	add	x1, x1, #128
+// 	add	x1, sp, #128
+// 	str	x1, [x0]
+// 	add	x1, sp, #128
 // 	str	x1, [x0, #16]
 // 	movn	w1, #127
 // 	stp	wzr, w1, [x0, #24]
@@ -185,14 +179,13 @@ func @implicit {
 // 	.cfi_startproc
 // 	sub	sp, sp, #128
 // 	.cfi_def_cfa_offset 128
-// 	add	x1, sp, #0
 // 	stp	q0, q1, [sp]
 // 	stp	q2, q3, [sp, #32]
 // 	stp	q4, q5, [sp, #64]
 // 	stp	q6, q7, [sp, #96]
-// 	add	x2, sp, #128
-// 	str	x2, [x0]
-// 	add	x1, x1, #128
+// 	add	x1, sp, #128
+// 	str	x1, [x0]
+// 	add	x1, sp, #128
 // 	str	x1, [x0, #16]
 // 	movn	w1, #127
 // 	stp	wzr, w1, [x0, #24]
@@ -213,14 +206,13 @@ func @sret {
 // 	.cfi_startproc
 // 	sub	sp, sp, #64
 // 	.cfi_def_cfa_offset 64
-// 	add	x8, sp, #0
 // 	stp	x1, x2, [sp]
 // 	stp	x3, x4, [sp, #16]
 // 	stp	x5, x6, [sp, #32]
 // 	str	x7, [sp, #48]
 // 	add	x1, sp, #64
-// 	add	x8, x8, #56
-// 	stp	x1, x8, [x0]
+// 	add	x2, sp, #56
+// 	stp	x1, x2, [x0]
 // 	movn	w1, #55
 // 	stp	w1, wzr, [x0, #24]
 // 	add	sp, sp, #64

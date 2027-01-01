@@ -110,22 +110,20 @@ func @named_vector {
 // 	fmul	s0, s0, s1
 // 	fmul	s16, s16, s0
 // 	fmov	w8, s16
-// 	add	x9, sp, #16
-// 	add	x10, sp, #48
-// 	stp	x0, x1, [sp, #48]
-// 	stp	x2, x3, [sp, #64]
-// 	stp	x4, x5, [sp, #80]
-// 	stp	x6, x7, [sp, #96]
-// 	add	x0, sp, #112
-// 	stp	q4, q5, [sp, #112]
-// 	stp	q6, q7, [sp, #144]
-// 	add	x1, sp, #176
-// 	add	x10, x10, #64
-// 	stp	x1, x10, [sp, #16]
-// 	add	x0, x0, #64
-// 	str	x0, [sp, #32]
+// 	add	x9, sp, #144
+// 	stp	x0, x1, [sp, #16]
+// 	stp	x2, x3, [sp, #32]
+// 	stp	x4, x5, [sp, #48]
+// 	stp	x6, x7, [sp, #64]
+// 	stp	q4, q5, [sp, #80]
+// 	stp	q6, q7, [sp, #112]
+// 	add	x0, sp, #176
+// 	add	x1, sp, #80
+// 	stp	x0, x1, [sp, #144]
+// 	add	x0, sp, #144
+// 	str	x0, [sp, #160]
 // 	movn	w0, #63
-// 	stp	w0, w0, [sp, #40]
+// 	stp	w0, w0, [sp, #168]
 // 	mov	x0, x9
 // 	mov	w1, w8
 // 	bl	consume

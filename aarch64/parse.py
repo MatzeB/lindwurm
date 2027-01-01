@@ -202,8 +202,10 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
     if name.properties_type is StackProperties:
         parse.expect(LBRACKET)
         key = parse.expect_name("stack slot")
-        parse.expect(RBRACKET)
         props = StackProperties()
+        if name is STACK_ADDRESS and parse.maybe(COMMA):
+            props.displacement = parse.expect_number("a displacement")
+        parse.expect(RBRACKET)
         parse.defer(
             lambda: _resolve_slot(
                 parse,

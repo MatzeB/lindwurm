@@ -1,0 +1,65 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc
+// One frame object whose fields are the first arguments of successive
+// calls. Each constant ADD of its address becomes an address of its own
+// (fold_frame_offsets()), so every field is `add x0, sp, #N` and the
+// object's address does not live across the calls in a register.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @mul(ptr, ptr, ptr)
+declare void @fields(ptr, ptr)
+}
+g = import generic
+func @fields {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %mul:llvm<ptr> = g.global [@mul]
+    %1:llvm<i32> = g.iconst [1]
+    %t:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<[160 x i8]>] %1
+    %2:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %mul, %t, %a, %b, %0
+    %3:llvm<i64> = g.iconst [40]
+    %f40:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %t, %3
+    %4:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %mul, %f40, %t, %b, %2
+    %5:llvm<i64> = g.iconst [80]
+    %f80:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %t, %5
+    %6:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %mul, %f80, %f40, %a, %4
+    %7:llvm<i64> = g.iconst [120]
+    %f120:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %t, %7
+    %8:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %mul, %f120, %f80, %t, %6
+    %9:state = g.call [function_type=llvm<"void (ptr, ptr, ptr)">] %mul, %a, %t, %f120, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// fields:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-192]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 192
+// 	.cfi_offset w30, -184
+// 	.cfi_offset w29, -192
+// 	stp	x0, x1, [sp, #16]
+// 	add	x0, sp, #32
+// 	mov	x2, x1
+// 	ldr	x1, [sp, #16]
+// 	bl	mul
+// 	add	x0, sp, #72
+// 	add	x1, sp, #32
+// 	ldr	x2, [sp, #24]
+// 	bl	mul
+// 	add	x0, sp, #112
+// 	add	x1, sp, #72
+// 	ldr	x2, [sp, #16]
+// 	bl	mul
+// 	add	x0, sp, #152
+// 	add	x1, sp, #112
+// 	add	x2, sp, #32
+// 	bl	mul
+// 	ldr	x0, [sp, #16]
+// 	add	x1, sp, #32
+// 	add	x2, sp, #152
+// 	bl	mul
+// 	ldp	x29, x30, [sp], #192
+// 	ret
+// 	.cfi_endproc
+// ```

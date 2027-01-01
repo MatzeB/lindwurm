@@ -826,7 +826,8 @@ def _fold_address(address: Value, base: Value, offset: int) -> None:
 def _lower(op: Operation, sp: Value, scratch: Register | None, origin: int) -> None:
     block = op.block
     ops: list[Operation] = []
-    offset = _offset(op.props(StackProperties).slot) - origin
+    props = op.props(StackProperties)
+    offset = _offset(props.slot) - origin + props.displacement
     if op.name is STACK_ADDRESS:
         _fold_address(op.results[0], sp, offset)
         if not op.results[0].uses:

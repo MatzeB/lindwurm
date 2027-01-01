@@ -1,6 +1,8 @@
 """Place selected operations after critical edge splitting.
 
-Only listed register calculations participate in placement CSE.
+First fold a constant ADD of a stack address into an address of its own
+(fold_frame_offsets()). Only listed register calculations participate in
+placement CSE.
 Share pool reads after scheduling, when the calls between them are known.
 Keep flags local to their consumer.
 """
@@ -13,22 +15,39 @@ from typing import cast
 
 from graph.dominance import DominatorTree
 from graph.loops import Loop, LoopInfo
-from ir.ir import Block, BlockEdgeOperand, Operation
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand
+from ir.mutate import invalidate_operation, replace_uses_with
 from ir_transform.cse import StructuralCSE, replace_operation_with
 from ir_transform.placement import place_operations
+from isel.rewrite_utils import append_operation
 from llvm_ir.globals import GlobalVariable
 from mir import analyses
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
-from mir.mioperation import MI_CLOBBERS, RegisterClassResult, clobbered_register_units
+from mir.mioperation import (
+    MI_CLOBBERS,
+    RegisterClassResult,
+    add_mi_operand,
+    clobbered_register_units,
+)
+from mir.mistate import type_state
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 
 from .gen import registers as r
-from .gen.instructions import I_ANDWri, I_ANDXri, I_LDRDui, I_LDRQui, I_LDRSui
+from .gen.instructions import (
+    ADDXriProperties,
+    I_ADDXri,
+    I_ANDWri,
+    I_ANDXri,
+    I_LDRDui,
+    I_LDRQui,
+    I_LDRSui,
+)
 from .instruction_lists import DIVISIONS, PURE
 from .moves import MOVimm, move_immediate_length
 from .operands import Displacement, MemoryProperties, PageReference
+from .stack import STACK_ADDRESS, StackProperties
 
 
 @dataclass(slots=True)
@@ -122,11 +141,64 @@ def _long_latency(op: Operation) -> bool:
     return op.name in DIVISIONS
 
 
+# The largest displacement a stack address takes from folded ADDs: one
+# unshifted ADD immediate, so that the frame offset beside it stays one or
+# two instructions as the ADD from the shared address would.
+_MAX_DISPLACEMENT = 4095
+
+
+def fold_frame_offsets(function: MIFunction) -> None:
+    """Make each ADD of a constant to a stack address an address of its own.
+
+    An ADD from SP costs what the ADD from the shared address does, and the
+    shared address then need not live across the readers: before a call
+    that takes both in argument registers, it held the register the other
+    wanted. The address lives on for its other readers. An ADD of such an
+    ADD folds as well, whatever the order of the operation lists.
+    """
+    pending = [
+        op
+        for block in function.blocks
+        for op in block.operations
+        if op.name is STACK_ADDRESS
+    ]
+    while pending:
+        source = pending.pop()
+        base = source.results[0]
+        for use in list(base.uses):
+            if not isinstance(use, OpOperand) or use.number != 0:
+                continue
+            add = use.owner
+            if add.name is not I_ADDXri:
+                continue
+            props = add.props(ADDXriProperties)
+            if not isinstance(props.imm, int):
+                continue
+            displacement = source.props(StackProperties).displacement + (
+                props.imm << props.shift
+            )
+            if displacement > _MAX_DISPLACEMENT:
+                continue
+            address_props = StackProperties()
+            address_props.slot = source.props(StackProperties).slot
+            address_props.displacement = displacement
+            address = Operation(STACK_ADDRESS, add.block, address_props)
+            add_mi_operand(address, type_state, source.operands[0].value)
+            append_operation(add.block, address)
+            result = address.add_result(RegisterClassResult(r.CLS_GPR64))
+            replace_uses_with(add.results[0], result)
+            invalidate_operation(add)
+            pending.append(address)
+        if not base.uses:
+            invalidate_operation(source)
+
+
 @managed_pass
 def aarch64_place_operations(
     function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
 ) -> None:
     analyses.preserve_flow(am)
+    fold_frame_offsets(function)
     place_operations(
         function,
         frozenset({r.R_NZCV}),

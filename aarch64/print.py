@@ -78,6 +78,8 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         values.append(
             format_stack_object_name(operation_function(operation), props.slot)
         )
+        if props.displacement:
+            values.append(str(props.displacement))
     probabilities = format_successor_probabilities(operation)
     if probabilities is not None:
         values.append(probabilities)

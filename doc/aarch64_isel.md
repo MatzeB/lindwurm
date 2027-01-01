@@ -1123,6 +1123,20 @@ an address stored as data or an access outside the immediate range.
 When the address stays, keep it as the base of a possible pair if the
 new displacement is not a multiple of the element size.
 
+Before placement, a constant ADD of a slot address becomes an address of
+its own, the slot's with a displacement (`fold_frame_offsets()` in
+aarch64/placement.py), up to one unshifted ADD immediate. An ADD from SP
+costs what the ADD from the shared address does, and the shared address
+then need not live across its readers. Before a call taking both the
+address and a field of it in argument registers, the live address held
+the register the field wanted, and the field was computed elsewhere and
+copied; llc computes `add x0, sp, #520` directly. The address stays for
+its other readers. Frame lowering adds the slot offset as for any
+address, with two instructions where the sum no longer fits one, as the
+shared address would have needed. Folding only where every reader is
+such an ADD reaches almost nothing: a slot address nearly always has a
+call, a store or an access beside it.
+
 In the December 30 L2 sample at da5517591, 17,199 of 21,588 slot
 addresses were live across a call, but only 19 were spilled. The
 allocator rebuilt 15,491 addresses at their uses, where frame lowering

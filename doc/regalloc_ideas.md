@@ -566,6 +566,24 @@ values it does not read out of the registers the loop's addresses want, or
 evicting by the encoding cost of the loop's uses. Both are spill decisions,
 with the ledger below, not tie-breaks.
 
+### 9. A hint that displaces a recreatable value
+
+A result's fixed-register hint never takes a register from a live value,
+even one that costs nothing to give up: a recipe, which its next reader
+can recreate wherever it is free. In curve25519's
+`ge_double_scalarmult_vartime` on AArch64, one frame address was the
+first argument of a call and the base of the first arguments of the next
+calls (`add x0, sp, #440` for one call, then `add x3, x0, #80; mov x0,
+x3` for the next): the address sat in x0 for a later reader, so the sum
+wanted in x0 went elsewhere and was copied there. Letting a fixed hint
+evict a recipe, when the recipe's next read is not before the hinted
+use, would save the copy. Whether it pays is a cost question in the
+shared preference code (`regalloc/operation.py`): the recipe is recreated
+later, perhaps more than once. AArch64 now folds such constant ADDs into
+addresses of their own before allocation (`fold_frame_offsets()` in
+aarch64/placement.py), which removes this example; the general case
+remains.
+
 ## Call preservation: sqlite3 and zstd investigation
 
 The sqlite3-on-Genoa investigation in `doc/benchmark_log.md` distinguishes
