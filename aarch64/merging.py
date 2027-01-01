@@ -33,7 +33,7 @@ from .unwind import unwind_entry_states, unwind_state_after
 COMMON_TAILS = 3
 COMMON_TAIL_FREQUENCY = 0.05
 # Outside loops, tails that end in B from two instructions at any frequency,
-# and those that end in RET for rare blocks: no path takes another jump.
+# and those that end in RET for blocks a profile calls rare.
 SHORT_TAILS = 2
 
 

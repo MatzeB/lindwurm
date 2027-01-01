@@ -41,20 +41,20 @@ func @dispatch {
 // 	.cfi_offset w29, -16
 // 	//APP
 // 	add x1, x0, #7
-// 	cbz x0, .LBB0_4
-// 	tbnz x0, #0, .LBB0_3
+// 	cbz x0, .LBB0_3
+// 	tbnz x0, #0, .LBB0_2
 // 	//NO_APP
 // 	sub	x0, x1, #3
-// .LBB0_2:
 // 	ldp	x29, x30, [sp], #16
 // 	ret
-// .LBB0_3:
+// .LBB0_2:
 // 	add	x0, x1, #3
 // 	ldp	x29, x30, [sp], #16
 // 	ret
-// .LBB0_4:
+// .LBB0_3:
 // 	mov	x0, x1
-// 	b	.LBB0_2
+// 	ldp	x29, x30, [sp], #16
+// 	ret
 // .Lfunc_end0:
 // .size	dispatch, .Lfunc_end0-dispatch
 // 	.cfi_endproc

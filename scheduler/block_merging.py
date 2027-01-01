@@ -105,6 +105,7 @@ from mir.infinite_loops import never_reached
 from mir.jump_table import block_jump_table, remap_jump_table_edges
 from mir.mifunction import (
     FRAME_LOWERED,
+    PROFILED,
     REGISTERS_ASSIGNED,
     MIFunction,
     block_address,
@@ -152,7 +153,8 @@ class CommonTails:
     # Nonzero: outside loops, tails of at least this many instructions
     # that end in an unconditional jump are shared at any frequency, since
     # the blocks that give theirs up only jump somewhere else; tails that
-    # end otherwise, by rare blocks. Conditional tails keep `minimum`.
+    # end in a return, in a function with a profile, by rare blocks. Other
+    # tails keep `minimum`.
     short_tails: int = 0
 
 
@@ -699,11 +701,11 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
         jumps = bool(tails.short_tails) and shape is ControlFlowShape.JUMP
         # The block that keeps the tail falls into it; only its partners
         # take a jump, to the copy instead of their old target.
-        splits = bool(tails.short_tails) and shape in (
-            ControlFlowShape.JUMP,
-            ControlFlowShape.EXIT,
-        )
-        length = short if shape is not ControlFlowShape.CONDITIONAL else minimum
+        # A partner that gives up its return for a jump must be rare by a
+        # profile: the static estimate can call the hot return rare.
+        returns = shape is ControlFlowShape.EXIT and function.has_property(PROFILED)
+        splits = bool(tails.short_tails) and (jumps or returns)
+        length = short if jumps or returns else minimum
         # The one that runs most often first: layout puts the tail behind
         # it if behind any.
         left = sorted(group, key=visits.__getitem__, reverse=True)

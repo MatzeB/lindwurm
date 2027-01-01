@@ -2,7 +2,9 @@
 // Outside loops, blocks that end in the same two instructions and B to
 // the same block share one copy at any frequency: those that give theirs
 // up still jump, only to the copy. A tail that ends in RET is shared only
-// by a block that runs rarely; in a loop the copies stay.
+// by a block that a profile calls rare (@rare_return): without a profile
+// the estimate may be wrong about a hot return (@estimated_return). In a
+// loop the copies stay.
 target triple = "aarch64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 data {
@@ -12,6 +14,7 @@ declare void @jump_tail(i32, i1)
 declare void @loop_tail(i32, i32)
 declare i32 @hot_returns(i32, i1, i32)
 declare i32 @rare_return(i32, i1, i32)
+declare i32 @estimated_return(i32, i1, i32)
 }
 g = import generic
 func @jump_tail {
@@ -210,7 +213,7 @@ func @hot_returns {
 // .size	hot_returns, .Lfunc_end2-hot_returns
 // 	.cfi_endproc
 // ```
-func @rare_return {
+func @rare_return profiled {
   ^entry(%0:state, %a:llvm<i32>, %c:llvm<i1>, %d:llvm<i32>):
     %1:llvm<i32> = g.iconst [0]
     %z:llvm<i1> = g.icmp [pred=$g.eq] %d, %1
@@ -266,5 +269,63 @@ func @rare_return {
 // 	b	.LBB3_3
 // .Lfunc_end3:
 // .size	rare_return, .Lfunc_end3-rare_return
+// 	.cfi_endproc
+// ```
+func @estimated_return {
+  ^entry(%0:state, %a:llvm<i32>, %c:llvm<i1>, %d:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %d, %1
+    %k:llvm<ptr> = g.global [@k]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i32> = g.iconst [9]
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^done %0
+    > ^split %0
+  ^done(%4:state):
+    g.return
+    > ^exit %4, %a
+  ^split(%5:state):
+    g.br [probabilities=(0x0020bc3a, 0x7fdf43c6)] %c
+    > ^left %5
+    > ^right %5
+  ^left(%6:state):
+    %x:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %k, %a, %6
+    %x1:llvm<i32> = g.add %x, %2
+    g.return
+    > ^exit %7, %x1
+  ^right(%8:state):
+    %y:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %k, %a, %8
+    %y1:llvm<i32> = g.sub %y, %3
+    g.return
+    > ^exit %9, %y1
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	estimated_return
+// .p2align	2
+// .type	estimated_return,@function
+// estimated_return:
+// 	.cfi_startproc
+// 	cbz	w2, .LBB4_3
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	tbnz	w1, #0, .LBB4_4
+// 	bl	k
+// 	sub	w0, w0, #9
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .LBB4_3:
+// 	ret
+// .LBB4_4:
+// 	bl	k
+// 	add	w0, w0, #7
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// .Lfunc_end4:
+// .size	estimated_return, .Lfunc_end4-estimated_return
 // 	.cfi_endproc
 // ```

@@ -161,9 +161,10 @@ as those do, block arguments for values in the same home included.
 ### Tails without a new jump
 
 A target can also set `CommonTails.short_tails`, as AArch64 does with
-two. This shares tails that cost no path another taken jump, as LLVM's
-BranchFolder does when it takes shorter tails, at any frequency outside
-loops:
+two. Outside loops this shares tails that end in a jump at any frequency
+without giving any path another taken jump, and tails that end in a
+return where only returns a profile calls rare take one, as LLVM's
+BranchFolder does when it takes shorter tails:
 
 - **Tails that end in an unconditional jump.** Every block of the group
   jumps to the same block. At most one of them falls through to that
@@ -172,7 +173,11 @@ loops:
   The keeper may split, because it falls into its tail, which layout
   places behind it.
 - **Tails that end in a return.** The keeper splits the same way, but a
-  partner gives up its return for a jump, so only rare partners share.
+  partner gives up its return for a jump, so only partners that a profile
+  calls rare share. Without a profile such tails keep `minimum` and the
+  rare blocks: the static estimate can call a hot return rare, as it did
+  for the return of true in snappy's `SnappyIOVecWriter::AppendFromSelf`
+  in a build without a profile.
 - **Conditional tails** keep `minimum` and the rare blocks. The branch
   would follow a new jump in each partner.
 
