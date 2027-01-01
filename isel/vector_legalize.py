@@ -2586,8 +2586,21 @@ def _scalarized_bitcast(
     floating-point one through an integer of its width, zero-extended,
     shifted to its place (lane 0 lowest, little-endian) and or-ed in.
     Full LTO leaves `bitcast <12 x double> to i768` that a shift and a
-    truncation then take two lanes from (n-body)."""
+    truncation then take two lanes from (n-body). A floating-point `typ`
+    is that integer of its width, bitcast (`bitcast <2 x i16> to float`
+    where the target splits `<2 x i16>`)."""
     vt = g.value_type(vector)
+    if is_floating_point_type(typ):
+        bits = _scalarized_bitcast(
+            ctx, operation, vector, IntegerType(float_type_bits(typ))
+        )
+        return build_value(
+            operation.block,
+            ops.I_BitCast,
+            typ,
+            [bits],
+            piece_properties(ops.I_BitCast, operation),
+        )
     if not (
         ctx.layout.little_endian
         and isinstance(vt, VectorType)

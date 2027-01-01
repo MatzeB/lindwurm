@@ -548,3 +548,11 @@ def test_bit_fields(tmp_path: Path) -> None:
     """Bit-field inserts, BFXIL and BFI, of fields whose width and lowest
     bit sit at the boundaries, in W and X, give llc's values."""
     _against_llc(tmp_path, "bit_fields")
+
+
+@needs_tools
+def test_short_vector_bitcasts(tmp_path: Path) -> None:
+    """Bitcasts between float and vectors split into lanes, `<2 x i16>` and
+    `<4 x i8>`, built from integers, taken apart and loaded, give llc's
+    values."""
+    _against_llc(tmp_path, "short_vector_bitcasts")
