@@ -49,6 +49,26 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2027-01-01 — AArch64: compares of other blocks compare again, kept
+
+On `4e41bd034` (compares of other blocks compare again in a CCMP chain) a
+narrower rule was counted: compare again only where the chain is the
+compare's only reader or each input is read in the chain's block anyway,
+else test the CSET's boolean. Instruction counts against `4e41bd034`,
+with `l2s_compare.py`, `l2v_compare.py` and `l2f_compare.py`:
+
+| Sample | Functions | Before | After | Longer | Shorter |
+|---|---|---|---|---|---|
+| L2 (integer) | 4,093 | 353,917 | 353,949 | 21 (+132) | 19 (-100) |
+| L2V (vector) | 5,763 | 762,774 | 762,843 | 32 (+145) | 19 (-76) |
+| L2F (float) | 5,842 | 812,398 | 812,363 | 23 (+78) | 24 (-113) |
+
+`readMotionInfoFromNAL` got 17 shorter, but `find_splittable_regs` (+29),
+`initJumpLookups` (+40), `type_ready` (+17) and `type_new` (+15) longer,
+where the boolean then held a register across a loop. Not landed; the
+rule stays as it is (doc/aarch64_isel.md, "Booleans and compares of
+other blocks").
+
 ## 2027-01-01 — Short tails on x86; offsets do not separate code from placement
 
 x86 sets `common_short_tails` to 2, as AArch64 does: outside loops, tails

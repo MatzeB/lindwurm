@@ -914,7 +914,12 @@ a leaf too, whatever else reads it: the chain compares again, as LLVM's
 CodeGenPrepare sinks a compare into each block that reads it, where
 testing its CSET would cost as much and a register more. Its inputs
 then live up to the chain instead of the boolean, which can cost a
-spill. Other i1 leaves are booleans already in a register: an argument
+spill. Comparing again only where the compare has no other reader, or
+where each input is read in the chain's block anyway, and testing the
+CSET's boolean otherwise, does not pay: it moves those spills to other
+functions, which then keep the boolean and a register across a loop,
+and lengthens more code than it shortens on the integer, vector and
+float samples (doc/benchmark_log.md). Other i1 leaves are booleans already in a register: an argument
 of the block, an AND, OR or select of another block, or an i1 that is
 neither a compare nor chains itself, such as a truncation. Its bits
 above bit 0 may be anything, so TST #1 tests it, and only first, as
