@@ -207,3 +207,96 @@ def test_bounded_division_of_shootout_random() -> None:
     rng = random.Random(1)  # noqa: S311
     for x in [largest, *(rng.randrange(largest + 1) for _ in range(20000))]:
         assert (x * plan.magic) >> plan.shift == x // 139968
+
+
+def test_bounded_shift_within_the_product() -> None:
+    # What keeps a target's shift within its register: from the divisor up,
+    # 2^shift <= divisor * magic <= largest * magic, so a product known to
+    # fit n bits has a shift below n. Below the divisor nothing does, and
+    # the targets take the quotient 0 there.
+    for d in range(3, 256):
+        if is_power_of_two(d):
+            continue
+        for largest in range(d, 256):
+            plan = bounded_unsigned_division(d, largest)
+            assert 1 << plan.shift <= d * plan.magic <= largest * plan.magic
+    plan = bounded_unsigned_division(67280421310721, (1 << 45) - 1)
+    assert (plan.magic, plan.shift) == (274177, 64)
+
+
+def _boundary_divisors(width: int) -> list[int]:
+    """Unsigned divisors at the edges of `width` bits, factors of 2^32 + 1
+    and 2^64 + 1 among them, without powers of two."""
+    half = 1 << (width - 1)
+    candidates = [
+        3, 5, 6, 7, 10, 641, 274177, 6700417, 67280421310721,
+        half - 3, half - 1, half + 1, half + 3, 3 << (width - 3),
+        (1 << width) - 3, (1 << width) - 2, (1 << width) - 1,
+    ]  # fmt: skip
+    return sorted(
+        {d for d in candidates if 3 <= d < 1 << width and not is_power_of_two(d)}
+    )
+
+
+def _boundary_dividends(d: int, width: int) -> list[int]:
+    top = (1 << width) - 1
+    half = 1 << (width - 1)
+    values = [0, 1, d - 2, d - 1, d, d + 1, 2 * d - 1, 2 * d, half - 1, half, top]
+    values += [top - top % d, top - top % d - 1, top - 1]
+    return sorted({x for x in values if 0 <= x <= top})
+
+
+@pytest.mark.parametrize("width", (16, 32, 64))
+def test_unsigned_plans_at_boundaries(width: int) -> None:
+    # Bounds below, at and above the divisor, for the plan of the whole width
+    # and the bounded one, at every boundary dividend the bound admits.
+    top = (1 << width) - 1
+    for d in _boundary_divisors(width):
+        dividends = _boundary_dividends(d, width)
+        for largest in sorted({0, 1, d - 2, d - 1, d, d + 1, 2 * d - 1, top - 1, top}):
+            if not 0 <= largest <= top:
+                continue
+            admitted = [x for x in dividends if x <= largest] + [largest]
+            k = largest - (largest + 1) % d
+            admitted += [x for x in (k, k - d) if 0 <= x <= largest]
+            plan = unsigned_division(d, width, largest)
+            bounded = bounded_unsigned_division(d, largest)
+            for x in admitted:
+                for saturate in (False, True):
+                    got = evaluate_unsigned(x, plan, width, saturate=saturate)
+                    assert got == x // d, (d, largest, x)
+                assert (x * bounded.magic) >> bounded.shift == x // d, (d, largest, x)
+
+
+@pytest.mark.parametrize("width", (16, 32, 64))
+def test_signed_and_exact_plans_at_boundaries(width: int) -> None:
+    low, high = -(1 << (width - 1)), (1 << (width - 1)) - 1
+    divisors = [d for d in _boundary_divisors(width) if d <= high]
+    divisors += [2, 4, 1 << (width - 2)]
+    for magnitude in divisors:
+        for d in (magnitude, -magnitude):
+            plan = signed_division(d, width)
+            dividends = {0, 1, -1, low, low + 1, high, high - 1}
+            for q in (1, 2, high // magnitude, -(high // magnitude)):
+                dividends |= {q * d - 1, q * d, q * d + 1}
+            for x in sorted(v for v in dividends if low <= v <= high):
+                assert evaluate_signed(x, plan, d, width) == _truncating(x, d), (d, x)
+    plan = signed_division(low, width)
+    for x in (low, low + 1, -1, 0, 1, high):
+        assert evaluate_signed(x, plan, low, width) == _truncating(x, low), x
+    top = (1 << width) - 1
+    for d in [1, *_boundary_divisors(width), 1 << (width - 1)]:
+        unsigned = exact_division(d, width)
+        for q in sorted({0, 1, 2, top // d, top // d - 1}):
+            if 0 <= q * d <= top:
+                assert evaluate_exact(q * d, unsigned, width, signed=False) == q
+        if d > high + 1:
+            continue
+        for s in (d, -d):
+            signed = exact_division(s, width)
+            bound = (high + 1) // d
+            for q in (0, 1, -1, bound - 1, -bound, 1 - bound):
+                x = q * s
+                if low <= x <= high:
+                    got = evaluate_exact(x, signed, width, signed=True)
+                    assert got == q, (s, x)
