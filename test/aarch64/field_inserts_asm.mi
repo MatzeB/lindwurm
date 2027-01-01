@@ -14,6 +14,7 @@ declare i32 @overlap(i32, i32)
 declare i64 @constant(i64)
 declare i32 @accumulate(ptr, i32)
 declare i16 @narrow(i16, i16)
+declare i32 @kept_shared(i32, i32, ptr)
 }
 g = import generic
 // A low field under complementary masks: BFXIL, the two ANDs die.
@@ -262,6 +263,29 @@ func @narrow {
 // 	and	w0, w0, #0xffffff00
 // 	and	w1, w1, #0xff
 // 	orr	w0, w0, w1
+// 	ret
+// 	.cfi_endproc
+// ```
+// The kept AND has another reader, its source does not: BFXIL into the
+// source, the AND stays for the store.
+func @kept_shared {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-256]
+    %k:llvm<i32> = g.and %a, %1
+    %2:state = g.store %k, %p, %0
+    %3:llvm<i32> = g.iconst [255]
+    %y:llvm<i32> = g.and %b, %3
+    %r:llvm<i32> = g.or %k, %y
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// kept_shared:
+// 	.cfi_startproc
+// 	and	w3, w0, #0xffffff00
+// 	str	w3, [x2]
+// 	bfxil	w0, w1, #0, #8
 // 	ret
 // 	.cfi_endproc
 // ```

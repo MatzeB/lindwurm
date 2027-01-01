@@ -4,7 +4,14 @@ carry chains, intrinsics, and the constants and addresses of operands."""
 
 from __future__ import annotations
 
-from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
+from ir.ir import (
+    Block,
+    BlockEdgeOperand,
+    Operation,
+    OperationName,
+    OpOperand,
+    Value,
+)
 from isel import matchers as g
 from isel.carry_chain import chained_carry
 from isel.generic_analysis.bounds import unsigned_upper_bound
@@ -414,14 +421,6 @@ def _logical(
     return _instruction(ctx, name, tmp, imm=b)
 
 
-def _one_use_mask(value: Value) -> tuple[Value, int] | None:
-    """A one-use AND of a variable with a constant: the variable and the
-    mask at the value's width."""
-    if len(value.uses) != 1:
-        return None
-    return _constant_mask(value)
-
-
 def _constant_mask(value: Value) -> tuple[Value, int] | None:
     """An AND of a variable with a constant: the variable and the mask at
     the value's width."""
@@ -531,15 +530,16 @@ def _bit_field_insert(
 ) -> Value | None:
     """BFM for `k | v` where `v` holds exactly the field F of some register
     and `k` is clear in F, as llc's BFI and BFXIL: the operands are
-    disjoint, so OR, ADD and XOR are the same. `k` is a one-use AND of `a`
-    with the complement of F, which BFM replaces by inserting into `a`, or
-    any value known clear in F. BFM replaces ORR and what `v` takes; it
-    ties the register it inserts into, which costs a copy where that lives
-    on, and takes two cycles on Neoverse V2 where AND and ORR take one
-    each. It is chosen only where it takes fewer instructions, so a field
-    inserted with a shift into a value already clear there, two
-    instructions either way, stays ORR, and so does a field of an
-    accumulator the result is carried back to (doc/aarch64_isel.md)."""
+    disjoint, so OR, ADD and XOR are the same. `k` is an AND of `a` with
+    the complement of F, where BFM inserts into `a` and the AND dies
+    unless other readers keep it, or any value known clear in F. BFM
+    replaces ORR and what `v` takes; it ties the register it inserts into,
+    which costs a copy where that lives on, and takes two cycles on
+    Neoverse V2 where AND and ORR take one each. It is chosen only where
+    it takes fewer instructions, so a field inserted with a shift into a
+    value already clear there, two instructions either way, stays ORR,
+    and so does a field of an accumulator the result is carried back to
+    (doc/aarch64_isel.md)."""
     width = _width(lhs)
     if _bits(lhs) != width:
         return None
@@ -556,10 +556,11 @@ def _bit_field_insert(
         source, immr, imms, shift, alone = field
         if _carried(result, source):
             continue
-        masked = _one_use_mask(kept)
+        masked = _constant_mask(kept)
         if masked is not None and masked[1] == full & ~mask:
-            # The AND of the kept value dies with ORR.
-            target, old = masked[0], 2 + alone
+            # Insert into the AND's source; the AND dies with ORR, unless
+            # other readers keep it.
+            target, old = masked[0], 1 + int(len(kept.uses) == 1) + alone
         elif g.int_constant(kept) is not None:
             # ORR takes it as an immediate; BFM needs it in a register.
             continue
@@ -850,7 +851,7 @@ def _shift_left(ctx: Context, value: Value, width: int, n: int) -> Value:
         size = min(size, width - n)
         name = I_UBFMWri if width == 32 else I_UBFMXri
         return _instruction(ctx, name, source, immr=(-n) % width, imms=size - 1)
-    if (extended := _dying_sign_extension(ctx, value, width)) is not None:
+    if (extended := _dying_sign_extension(ctx, value, width, n)) is not None:
         source, size = extended
         if width - n <= size:
             return _lsl(ctx, source, width, n)
@@ -859,18 +860,43 @@ def _shift_left(ctx: Context, value: Value, width: int, n: int) -> Value:
     return _lsl(ctx, value, width, n)
 
 
+def _shifted_by(value: Value, n: int) -> bool:
+    """Whether a reader of `value` shifts it left by `n`."""
+    return any(
+        isinstance(use, OpOperand)
+        and use.owner.results
+        and left_shift(use.owner.results[0]) == (value, n)
+        for use in value.uses
+    )
+
+
 def _dying_sign_extension(
-    ctx: Context, value: Value, width: int
+    ctx: Context, value: Value, width: int, n: int
 ) -> tuple[Value, int] | None:
     """A sign extension read by nothing else that takes an instruction of
     its own: its source and the source's width. One the carrier already
     holds, or a load gives as LDRSW, costs nothing, and SBFIZ would only
-    replace LSL."""
+    replace LSL. One with a twin stays: another extension of the same
+    source with other readers, which stays SXTW, shifted left by `n` too."""
     if not g.matches(value, I_SExt) or len(value.uses) != 1:
         return None
     (source,) = g.data_inputs(g.operation(value))
     if g.matches(source, I_Load):
         return None
+    for use in source.uses:
+        if not isinstance(use, OpOperand) or use.owner.name is not I_SExt:
+            continue
+        twin = use.owner.results[0]
+        if (
+            twin is not value
+            and twin.type == value.type
+            and len(twin.uses) > 1
+            and _shifted_by(twin, n)
+        ):
+            # Another extension of the source, kept by other readers and
+            # shifted alike, shares SXTW and LSL with this one after CSE,
+            # where SBFIZ would keep the source alive beside them.
+            return None
     bits = g.integer_bits(source)
     if bits >= width or _holds_extension(ctx, source, bits, width, True):
         return None

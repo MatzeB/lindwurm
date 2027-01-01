@@ -561,9 +561,12 @@ llc's, the field cut at the register width (`_low_field()`). A sign
 extension read only by a left shift, or by a multiplication by a power of
 two, is SBFIZ (`_shift_left()`), unless it costs nothing already: the
 carrier holds it, or a load gives it as LDRSW, where SBFIZ would only
-replace LSL. A sign extension with other readers stays, and so does an
-index the address mode takes with its extension (`[x, w, sxtw #3]`),
-which is selected before. Where the shift leaves no bit of the
+replace LSL. A sign extension with other readers stays, and so does one
+with a twin: another extension of the same source to the same type,
+kept as SXTW by other readers and shifted alike, with which it would
+share SXTW and LSL after CSE, where SBFIZ keeps the narrow source alive
+beside them. Twins that both become SBFIZ share that instead. An index the address mode takes
+with its extension (`[x, w, sxtw #3]`) is selected before and stays. Where the shift leaves no bit of the
 extension, LSL of the narrow value does, as llc's.
 
 A bit field inserted into another value is BFM, printed as llc's BFXIL
@@ -573,11 +576,11 @@ disjoint, so ADD and XOR are the same as OR. `v` is an AND with the run,
 optionally of a right shift (a field taken down, BFXIL) or of a left
 shift by F's lowest bit, a left shift (of a low field, the UBFIZ shape),
 or a logical right shift that leaves the low bits up to the top. Where
-`k` is an AND of some `a` with the complement of F and has no other
-reader, BFM inserts into `a` and the AND dies; otherwise into `k`
-itself, when its known bits are clear in F. A field that lies above bit
-zero and is not shifted into place is brought down first, an LSR that
-makes two instructions of AND, AND and ORR.
+`k` is an AND of some `a` with the complement of F, BFM inserts into
+`a`, and the AND dies unless other readers keep it; otherwise BFM
+inserts into `k` itself, when its known bits are clear in F. A field
+that lies above bit zero and is not shifted into place is brought down
+first, an LSR that makes two instructions of AND, AND and ORR.
 BFM ties the register it inserts into, which costs a copy where that
 value lives on, and takes two cycles on Neoverse V2 where AND and ORR
 take one each. So it is chosen only where it saves instructions,
