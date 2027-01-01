@@ -187,8 +187,8 @@ func @unpack11 {
 // 	mov	w26, wzr
 // 	mov	x0, xzr
 // 	rev16	w19, w1
-// 	cbz	w19, .LBB0_14
-// 	b	.LBB0_8
+// 	cbnz	w19, .LBB0_8
+// 	b	.LBB0_14
 // .LBB0_1:
 // 	sub	w4, w2, #5
 // 	lsl	w3, w3, w4

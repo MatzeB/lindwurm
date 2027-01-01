@@ -153,7 +153,7 @@ func @join_read_twice {
 // 	ldp	x29, x30, [sp], #32
 // 	ret
 // .LBB1_4:
-// 	tbnz	w2, #0, .LBB1_3
-// 	b	.LBB1_2
+// 	tbz	w2, #0, .LBB1_2
+// 	b	.LBB1_3
 // 	.cfi_endproc
 // ```

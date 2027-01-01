@@ -1,5 +1,8 @@
 """Plan fallthroughs and relax conditional branches in instruction units.
 
+A conditional branch whose targets both need a jump branches to the
+likelier one, by the block's probabilities or the static estimate.
+
 No padding or literal pools inside a function yet. Each non-pseudo operation
 emits one instruction except direct branches, whose expansions are counted here.
 An invoke continues on its normal edge. The abnormal dispatch emits no code.
@@ -9,11 +12,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ir.ir import Block, Operation
+from analysis.block_frequency import BranchProbabilityInfo
+from graph.loops import compute_loopinfo
+from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
 from mir.arbitrary import ARBITRARY_STATE
+from mir.branch_probability import mir_branch_probabilities, prefers_second
 from mir.emitted_blocks import emitted_blocks
 from mir.infinite_loops import LOOP_INFINITE
-from mir.mifunction import MIFunction
+from mir.mifunction import MIFunction, successor_probabilities
 from mir.mioperation import operand_constraints
 from mir.registers import assigned_register
 from mir.traits import NO_CODE
@@ -56,7 +62,33 @@ class Branch:
     expanded: bool = False
 
 
-def _branches(block: Block, following: Block) -> list[Branch]:
+class _Estimates:
+    """The static probabilities of a function's blocks, computed the first
+    time a branch without its own needs them."""
+
+    __slots__ = ("function", "info")
+
+    def __init__(self, function: MIFunction) -> None:
+        self.function = function
+        self.info: BranchProbabilityInfo[Block] | None = None
+
+    def get(self) -> BranchProbabilityInfo[Block]:
+        if self.info is None:
+            function = self.function
+            loops = compute_loopinfo(
+                function.entry(), predecessor_blocks, successor_blocks
+            )
+            self.info = mir_branch_probabilities(loops)
+        return self.info
+
+
+def _prefers_second(block: Block, estimates: _Estimates) -> bool:
+    if successor_probabilities(block) is not None:
+        return prefers_second(block)
+    return prefers_second(block, estimates.get())
+
+
+def _branches(block: Block, following: Block, estimates: _Estimates) -> list[Branch]:
     term = block.terminator()
     if term.name in (i.I_RET, i.I_BR, *TAIL_JUMPS) or not block.outs:
         return []
@@ -71,7 +103,11 @@ def _branches(block: Block, following: Block) -> list[Branch]:
         )
         # AL and NV both branch unconditionally.
         if target is not other and cond < 14:
-            if target is following:
+            # Neither falls through: branch to the likelier target, such as
+            # a loop's back edge, and jump to the other.
+            if target is following or (
+                other is not following and _prefers_second(block, estimates)
+            ):
                 target, other = other, target
                 cond ^= 1
             result.append(Branch(target, cond))
@@ -110,7 +146,10 @@ def plan_branches(
     branch out of range, so recompute positions until none grow."""
     layout = emitted_blocks(function.blocks)
     blocks = layout[:-1]
-    branches = {b: _branches(b, n) for b, n in zip(blocks, layout[1:], strict=True)}
+    estimates = _Estimates(function)
+    branches = {
+        b: _branches(b, n, estimates) for b, n in zip(blocks, layout[1:], strict=True)
+    }
     sizes = {b: _body_size(b) for b in blocks}
     limit = 1 << (conditional_bits - 1)
     reach = 1 << (jump_bits - 1)

@@ -54,6 +54,7 @@ from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, is_arbitrary
 from mir.block_address import block_address_symbol
+from mir.branch_probability import prefers_second
 from mir.emitted_blocks import is_empty, landing_block
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
@@ -64,7 +65,6 @@ from mir.mifunction import (
     MIFunction,
     block_address,
     block_alignment,
-    successor_probabilities,
 )
 from mir.mioperation import (
     IS_CALL,
@@ -824,15 +824,13 @@ def _emit_operation(
     if shape is ControlFlowShape.CONDITIONAL:
         condition = getattr(operation.properties, "cond", None)
         assert isinstance(condition, CCODE)
-        probabilities = successor_probabilities(operation.block)
         _emit_conditional(
             ctx,
             condition,
             targets[0],
             targets[1],
             next_block,
-            prefer_not_taken=probabilities is not None
-            and probabilities[1] > probabilities[0],
+            prefer_not_taken=prefers_second(operation.block),
         )
         return
 

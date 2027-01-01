@@ -887,8 +887,12 @@ functions, functions compiled for size and jumps from or to blocks the
 profile calls cold. Plan branches at emission on the final layout.
 
 Conditional branches take edge zero when true. At emission invert
-the condition if that edge can fall through. An unconditional edge to the
-next block costs no instruction. Count all remaining instructions after
+the condition if that edge can fall through. When neither edge can,
+branch to the likelier one and jump to the other, as x86 does, so that a
+latch whose exit lies elsewhere branches back and jumps out: by the
+block's probabilities, or where a pass left it none by the static estimate
+(`prefers_second()` of mir/branch_probability.py). An unconditional edge
+to the next block costs no instruction. Count all remaining instructions after
 allocation, with no internal padding or pools. Measure displacements from
 the branch itself in four-byte units. If a signed offset overflows
 (14 bits for TBZ and TBNZ, 19 for the other conditional branches),

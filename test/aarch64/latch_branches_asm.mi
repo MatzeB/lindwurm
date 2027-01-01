@@ -1,0 +1,145 @@
+// RUN: --run-pass=aarch64.emit.aarch64_emit_function --asm=body
+// Neither successor of the loop's latch falls through, since the return is
+// above the loop. The branch goes to the likelier target and the jump to
+// the other: the back edge by the probabilities in @latch and by the
+// static estimate in @estimate, which has none; in @likely_exit the
+// probabilities make the exit likelier.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @latch(i1, i1)
+declare i64 @estimate(i1, i1)
+declare i64 @likely_exit(i1, i1)
+}
+a = import aarch64
+func @latch scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:a.x0<sub_32>, %2:a.x1<sub_32>, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+    a.TBNZW [0, probabilities=(0x40000000, 0x40000000)] %1:a.gpr64<sub_32>
+    > ^loop.preheader %0
+    > ^entry_done
+  ^entry_done:
+    %17:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+    a.B
+    > ^done %0, %17
+  ^done(%18:state, %19:a.gpr64[a.x0]):
+    a.RET %14:a.lr
+    > ^exit %18, %19, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15
+  ^loop.preheader(%20:state):
+    %21:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+    a.B
+    > ^loop %20, %21, %2
+  ^loop_loop:
+    %22:a.gpr64<sub_32>[a.x0] = a.MOVZWi [1, 0]
+    a.B
+    > ^loop %23, %22, %25
+  ^loop(%23:state, %24:a.gpr64[a.x0], %25:a.gpr64<sub_32>[a.x1]):
+    a.TBNZW [0, probabilities=(0x04000000, 0x7c000000)] %25:a.gpr64<sub_32>
+    > ^done %23, %24
+    > ^loop_loop
+  ^exit(%26:state, %27:a.x0, %28:a.x19, %29:a.x20, %30:a.x21, %31:a.x22, %32:a.x23, %33:a.x24, %34:a.x25, %35:a.x26, %36:a.x27, %37:a.x28, %38:a.fp, %39:a.lr, %40:a.sp):
+}
+// ```output
+// latch:
+// 	.cfi_startproc
+// 	tbnz	w0, #0, .LBB0_3
+// 	mov	x0, xzr
+// .LBB0_2:
+// 	ret
+// .LBB0_3:
+// 	mov	x0, xzr
+// 	b	.LBB0_5
+// .LBB0_4:
+// 	movz	w0, #1
+// .LBB0_5:
+// 	tbz	w1, #0, .LBB0_4
+// 	ret
+// 	.cfi_endproc
+// ```
+
+func @estimate scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:a.x0<sub_32>, %2:a.x1<sub_32>, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+    a.TBNZW [0, probabilities=(0x40000000, 0x40000000)] %1:a.gpr64<sub_32>
+    > ^loop.preheader %0
+    > ^entry_done
+  ^entry_done:
+    %17:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+    a.B
+    > ^done %0, %17
+  ^done(%18:state, %19:a.gpr64[a.x0]):
+    a.RET %14:a.lr
+    > ^exit %18, %19, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15
+  ^loop.preheader(%20:state):
+    %21:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+    a.B
+    > ^loop %20, %21, %2
+  ^loop_loop:
+    %22:a.gpr64<sub_32>[a.x0] = a.MOVZWi [1, 0]
+    a.B
+    > ^loop %23, %22, %25
+  ^loop(%23:state, %24:a.gpr64[a.x0], %25:a.gpr64<sub_32>[a.x1]):
+    a.TBNZW [0] %25:a.gpr64<sub_32>
+    > ^done %23, %24
+    > ^loop_loop
+  ^exit(%26:state, %27:a.x0, %28:a.x19, %29:a.x20, %30:a.x21, %31:a.x22, %32:a.x23, %33:a.x24, %34:a.x25, %35:a.x26, %36:a.x27, %37:a.x28, %38:a.fp, %39:a.lr, %40:a.sp):
+}
+// ```output
+// estimate:
+// 	.cfi_startproc
+// 	tbnz	w0, #0, .LBB1_3
+// 	mov	x0, xzr
+// .LBB1_2:
+// 	ret
+// .LBB1_3:
+// 	mov	x0, xzr
+// 	b	.LBB1_5
+// .LBB1_4:
+// 	movz	w0, #1
+// .LBB1_5:
+// 	tbz	w1, #0, .LBB1_4
+// 	ret
+// 	.cfi_endproc
+// ```
+
+func @likely_exit scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  ^entry(%0:state, %1:a.x0<sub_32>, %2:a.x1<sub_32>, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+    a.TBNZW [0, probabilities=(0x40000000, 0x40000000)] %1:a.gpr64<sub_32>
+    > ^loop.preheader %0
+    > ^entry_done
+  ^entry_done:
+    %17:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+    a.B
+    > ^done %0, %17
+  ^done(%18:state, %19:a.gpr64[a.x0]):
+    a.RET %14:a.lr
+    > ^exit %18, %19, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15
+  ^loop.preheader(%20:state):
+    %21:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+    a.B
+    > ^loop %20, %21, %2
+  ^loop_loop:
+    %22:a.gpr64<sub_32>[a.x0] = a.MOVZWi [1, 0]
+    a.B
+    > ^loop %23, %22, %25
+  ^loop(%23:state, %24:a.gpr64[a.x0], %25:a.gpr64<sub_32>[a.x1]):
+    a.TBNZW [0, probabilities=(0x7c000000, 0x04000000)] %25:a.gpr64<sub_32>
+    > ^done %23, %24
+    > ^loop_loop
+  ^exit(%26:state, %27:a.x0, %28:a.x19, %29:a.x20, %30:a.x21, %31:a.x22, %32:a.x23, %33:a.x24, %34:a.x25, %35:a.x26, %36:a.x27, %37:a.x28, %38:a.fp, %39:a.lr, %40:a.sp):
+}
+// ```output
+// likely_exit:
+// 	.cfi_startproc
+// 	tbnz	w0, #0, .LBB2_3
+// 	mov	x0, xzr
+// .LBB2_2:
+// 	ret
+// .LBB2_3:
+// 	mov	x0, xzr
+// 	b	.LBB2_5
+// .LBB2_4:
+// 	movz	w0, #1
+// .LBB2_5:
+// 	tbnz	w1, #0, .LBB2_2
+// 	b	.LBB2_4
+// 	.cfi_endproc
+// ```

@@ -11,6 +11,10 @@ does not return) and a landing pad the lowest, and an edge leaving the
 block's loop its weight divided by the trip count of the loop branch
 heuristic. See doc/branch_probability.md.
 
+`prefers_second(block, estimates)` says whether a branch whose targets
+both need a jump should branch to the second: the likelier target takes
+the conditional branch, the other the jump.
+
 `estimate_zero_back_edges(loops)` replaces a profile's zero on a loop back
 edge by the estimate, for block layout and emission only.
 
@@ -178,3 +182,21 @@ def mir_branch_probabilities(loops: LoopInfo[Block]) -> BranchProbabilityInfo[Bl
         total = sum(weights)
         probabilities[block] = tuple(weight / total for weight in weights)
     return BranchProbabilityInfo(successors, probabilities, header_weights)
+
+
+def prefers_second(
+    block: Block, estimates: BranchProbabilityInfo[Block] | None = None
+) -> bool:
+    """Whether the second of the two successors of `block` is likelier than
+    the first, by its probabilities, or without those by `estimates` (from
+    `mir_branch_probabilities()`); with neither, no."""
+    probabilities: tuple[float, ...] | tuple[int, ...] | None = successor_probabilities(
+        block
+    )
+    if probabilities is None and estimates is not None:
+        probabilities = estimates.probabilities.get(block)
+    return (
+        probabilities is not None
+        and len(probabilities) == 2
+        and probabilities[1] > probabilities[0]
+    )
