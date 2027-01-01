@@ -163,8 +163,11 @@ def _element_at(layout: DataLayout, constant: Constant, offset: int) -> Constant
             constant, ConstantArray | ConstantVector
         ):
             stride = layout.alloc_size(typ.element_type)
+            if stride == 0:
+                # Elements of no size: none starts past offset 0.
+                return None
             index, remainder = divmod(offset, stride)
-            if stride == 0 or not 0 <= index < len(constant.operands):
+            if not 0 <= index < len(constant.operands):
                 return None
             element = constant.operands[index]
             assert isinstance(element, Constant)

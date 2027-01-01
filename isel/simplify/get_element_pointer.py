@@ -137,7 +137,8 @@ def _pointer_difference(
     """gep.pointer-difference, -shift and -div."""
     pointer = scalar(term_type(base) or typ)
     index_bits = _bits(term_type(index))
-    if not isinstance(pointer, PointerType) or index_bits is None:
+    if size == 0 or not isinstance(pointer, PointerType) or index_bits is None:
+        # Elements of no size: no difference divides by their size.
         return None
     if index_bits < ctx.layout.index_size_bits(pointer.address_space_id):
         return None
