@@ -1955,7 +1955,9 @@ argument count. MIR text and LLVM transfer decode their fields separately.
 target may use or not: that is the registry. A target opts in by listing the
 rule's `R_*` constant in its `rewrites_of()` call, and out by leaving it
 out; there is no flag in the context for it. `GENERIC_RULES` is the set
-every current target takes, so a `target-dependent` rule in it, such as
+every current target takes, AArch64 without the few that cost it
+instructions, each named with the reason in aarch64/passes.py
+(`_COSTLY_RULES`), so a `target-dependent` rule in it, such as
 `R_ICMP_MERGE_BIT_TESTS`, `R_SHIFT_FREE_WIDTH_MASK` or
 `R_MUL_CHEAP_FACTOR_SPLIT`, is no deviation from the specification: a
 target that prefers the other form builds a registry without it. What the

@@ -41,10 +41,14 @@ from isel.generic_build import (
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BinOpProperties, CastProperties, CompareProperties
 from isel.generic_rewrite import (
+    GENERIC_RULES,
     R_ABS,
-    R_GEP,
+    R_COMBINE_CONSTANT_ADDS,
+    R_EXTEND_THROUGH_ADD,
+    R_FOLD_EXTENSION_CHAIN,
     R_NARROW_DEMANDED_REMAINDER,
-    R_RELATIVE_LOAD,
+    R_NARROW_LOADED_BITS,
+    R_PEEL_PTRADD_OFFSET,
     GenericRewriteContext,
 )
 from isel.generic_simplify import simplify_legalized_mir
@@ -216,10 +220,31 @@ def _split_memory(ctx: GenericRewriteContext, op: Operation) -> bool:
 
 
 R_CONSTANT_EXPRESSION = RewriteRule(_constant_expression, operations=(ops.I_Constant,))
+
+# The shared rules that cost AArch64 instructions, where its addressing
+# and extended operands already do better than the rewritten form.
+_COSTLY_RULES = (
+    # A bit test of a loaded word becomes a byte load at an offset; LDRB
+    # scales a register index by one, so a word index loses its
+    # `[x, w, uxtw #2]` and takes an extension and a shift.
+    R_NARROW_LOADED_BITS,
+    # Peeling the constant out of a sign-extended index makes an extended
+    # ADD and an offset load of `[x, w, sxtw #3]` with the index already
+    # incremented.
+    R_PEEL_PTRADD_OFFSET,
+    # Merging constant additions across a loop's increment removes the
+    # step post-indexed accesses take and adds copies at the latch.
+    R_COMBINE_CONSTANT_ADDS,
+    # Extending the operands of an addition rather than its sum moves the
+    # extension out of ADD and addresses, which take it as `w, sxtw`.
+    R_EXTEND_THROUGH_ADD,
+    # Only changes what the allocator gets, as often worse as better;
+    # together with the others, leaving it out saves more.
+    R_FOLD_EXTENSION_CHAIN,
+)
 _ADDRESSES = rewrites_of(
     R_CONSTANT_EXPRESSION,
-    R_GEP,
-    R_RELATIVE_LOAD,
+    *(rule for rule in GENERIC_RULES if all(rule is not c for c in _COSTLY_RULES)),
     RewriteRule(_split_memory, operations=(ops.I_Load, ops.I_Store)),
 )
 

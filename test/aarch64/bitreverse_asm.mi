@@ -121,9 +121,8 @@ func @abs16 {
 }
 // ```output
 // abs16:
-// 	sbfm	w0, w0, #0, #15
-// 	cmp	w0, #0
-// 	csneg	w0, w0, w0, ge
+// 	tst	w0, #0x8000
+// 	csneg	w0, w0, w0, eq
 // 	ret
 // ```
 func @from_load {

@@ -473,6 +473,15 @@ above, read in its block as a compare is (LO, HS, LT, GE), else CSET.
 
 ### Combining one-use operands
 
+Before selection, the AArch64 stage that lowers addresses and constant
+expressions also runs the shared generic rewrites (`GENERIC_RULES`,
+doc/isel.md) but for those that cost AArch64 instructions
+(`_COSTLY_RULES` in aarch64/passes.py): rules that trade a scaled or
+extended register index for a narrower access or an extension of their
+own, or take the step of post-indexed accesses out of a loop. The others
+give the forms selection below expects, such as `x & -16` for the trip
+count strength reduction writes as a truncation and two shifts.
+
 ADD, SUB and the logical operations can absorb a constant shift of one
 input. A right shift must already be at carrier width. Only commute when
 the operation permits it. An immediate ADD or SUB takes either twelve
@@ -592,7 +601,11 @@ which ORR takes as an immediate, or take the field of an accumulator the
 result is carried back to on an edge, `acc = (acc << 1) | bit`, where
 tying the other register makes the loop copy. Integers narrower than 32
 bits stay AND and ORR, which carrier extensions
-(isel/carrier_extensions.py) take as computed on whole registers.
+(isel/carrier_extensions.py) take as computed on whole registers: BFM
+keeps the padding of the value it inserts into where a dying AND may
+have cleared it, and narrow inserts are too rare to teach that padding
+reasoning, a source of wrong code before, a second way to compute AND
+and ORR.
 
 Before CMP, CCMP or a zero branch, a byte or halfword load already
 clears the upper bits of W. For equality and unsigned comparisons,
