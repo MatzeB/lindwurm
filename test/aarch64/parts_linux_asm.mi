@@ -122,31 +122,32 @@ func @calls {
 // 	.cfi_def_cfa w29, 16
 // 	.cfi_offset w30, -8
 // 	.cfi_offset w29, -16
-// 	stp	x0, x1, [sp, #48]
+// 	stp	x2, x0, [sp, #40]
 // 	mov	x3, x0
 // 	movz	w0, #1
-// 	str	x2, [sp, #24]
 // 	mov	x2, x3
 // 	mov	x3, x1
+// 	str	x1, [sp, #56]
 // 	bl	wide
-// 	stp	x0, x1, [sp, #32]
+// 	stp	x1, x0, [sp, #24]
 // 	movz	w0, #2
 // 	movz	w1, #3
 // 	movz	w2, #4
 // 	movz	w3, #5
-// 	ldr	x6, [sp, #24]
+// 	ldr	x6, [sp, #40]
 // 	blr	x6
 // 	ldr	x0, [sp, #32]
 // 	adds	x0, x0, x1
-// 	ldp	x1, x7, [sp, #40]
+// 	ldr	x1, [sp, #24]
 // 	adcs	x1, x1, x2
 // 	movz	w5, #6
 // 	movz	w6, #7
 // 	movz	w4, #9
+// 	ldr	x7, [sp, #48]
 // 	str	x7, [sp]
 // 	ldr	x7, [sp, #56]
 // 	stp	x7, x4, [sp, #8]
-// 	stp	x0, x1, [sp, #24]
+// 	stp	x1, x0, [sp, #32]
 // 	movz	w0, #1
 // 	movz	w1, #2
 // 	movz	w2, #3
@@ -193,7 +194,7 @@ func @calls {
 // 	movz	w6, #7
 // 	movz	w7, #8
 // 	bl	narrow
-// 	ldp	x0, x1, [sp, #24]
+// 	ldp	x1, x0, [sp, #32]
 // 	ldp	x29, x30, [sp, #64]
 // 	add	sp, sp, #80
 // 	ret

@@ -137,9 +137,9 @@ func @spills {
 // 	.cfi_offset w19, -24
 // 	.cfi_offset w20, -32
 // 	bl	_opaque
-// 	str	x0, [sp, #8]
-// 	bl	_opaque
 // 	str	x0, [sp, #16]
+// 	bl	_opaque
+// 	str	x0, [sp, #8]
 // 	bl	_opaque
 // 	str	x0, [sp, #24]
 // 	bl	_opaque
@@ -160,11 +160,11 @@ func @spills {
 // 	str	x0, [sp, #88]
 // 	bl	_opaque
 // 	str	x0, [sp]
-// 	ldr	x0, [sp, #8]
+// 	ldr	x0, [sp, #16]
 // 	bl	_opaque
 // 	ldr	x1, [sp]
 // 	add	x19, x1, x0
-// 	ldr	x0, [sp, #16]
+// 	ldr	x0, [sp, #8]
 // 	bl	_opaque
 // 	add	x19, x19, x0
 // 	ldr	x0, [sp, #24]
@@ -201,11 +201,11 @@ func @spills {
 // 	bl	_opaque
 // 	mov	w20, w0
 // 	bl	_opaque
-// 	str	x0, [sp, #8]
+// 	str	x0, [sp, #16]
 // 	bl	_opaque
 // 	str	x0, [sp]
 // 	bl	_opaque
-// 	str	x0, [sp, #16]
+// 	str	x0, [sp, #8]
 // 	bl	_opaque
 // 	str	x0, [sp, #24]
 // 	bl	_opaque
@@ -224,7 +224,7 @@ func @spills {
 // 	str	x0, [sp, #80]
 // 	mov	w0, w20
 // 	bl	_opaque
-// 	ldr	x1, [sp, #8]
+// 	ldr	x1, [sp, #16]
 // 	mov	x20, x0
 // 	mov	w0, w1
 // 	bl	_opaque
@@ -233,7 +233,7 @@ func @spills {
 // 	mov	w0, w0
 // 	bl	_opaque
 // 	eor	w20, w20, w0
-// 	ldr	x0, [sp, #16]
+// 	ldr	x0, [sp, #8]
 // 	mov	w0, w0
 // 	bl	_opaque
 // 	eor	w20, w20, w0

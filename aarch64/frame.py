@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from analysis.block_frequency import BlockFrequencyInfo
 from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir import analyses
@@ -98,6 +99,14 @@ from .stack import (
     LIFETIME_START,
     READ_FP,
     STACK_ADDRESS,
+    STACK_LOAD,
+    STACK_LOAD_D,
+    STACK_LOAD_Q,
+    STACK_LOAD_S,
+    STACK_STORE,
+    STACK_STORE_D,
+    STACK_STORE_Q,
+    STACK_STORE_S,
     StackProperties,
 )
 
@@ -288,8 +297,9 @@ def _place_locals(
     am: AnalysisManager[MIFunction],
 ) -> int:
     """Give the locals and spill slots offsets from `offset` up, the most
-    densely accessed first, nearest SP; slots that never hold contents at
-    the same time share one (regalloc/frame_layout.py). The end."""
+    densely accessed first, nearest SP, with slots whose accesses pair
+    made neighbours (`_pair_neighbours()`); slots that never hold contents
+    at the same time share one (regalloc/frame_layout.py). The end."""
     local = [
         slot
         for slot in function.stack_objects
@@ -312,6 +322,7 @@ def _place_locals(
     if len(units) > 1:
         frequencies = am.get_analysis(analyses.frequencies)
         units = density_order(units, colors, references, frequencies, False)
+        units = _pair_neighbours(function, units, local, colors, frequencies)
     offsets, end = place_units(units, offset)
     for slot in local:
         slot.offset = offsets[colors.get(slot, slot)]
@@ -319,6 +330,145 @@ def _place_locals(
         slot.offset = (end + slot.alignment - 1) & -slot.alignment
         end = slot.offset + slot.size_bytes
     return end
+
+
+# Stack accesses that pair once their slots are neighbours, by direction
+# and register bank; the slot's size gives the width.
+_PAIR_KINDS = {
+    STACK_LOAD: (True, False),
+    STACK_STORE: (False, False),
+    STACK_LOAD_S: (True, True),
+    STACK_STORE_S: (False, True),
+    STACK_LOAD_D: (True, True),
+    STACK_STORE_D: (False, True),
+    STACK_LOAD_Q: (True, True),
+    STACK_STORE_Q: (False, True),
+}
+# How far apart two accesses may stand and still pair (aarch64/pairs.py).
+_PAIR_DISTANCE = 20
+
+
+@dataclass(slots=True)
+class _Pending:
+    position: int
+    kind: tuple[bool, bool, int]
+    unit: int
+    register: Register | None
+
+
+def _pair_weights(
+    function: MIFunction,
+    index: dict[StackColor | StackObject, int],
+    colors: dict[StackObject, StackColor],
+    frequencies: BlockFrequencyInfo,
+) -> dict[tuple[int, int], float]:
+    """For two units by their index: how often, by static frequency, an
+    access of one and one of the other could pair were they neighbours.
+    Each access pairs once, with the first earlier one it can pair with."""
+    weights: dict[tuple[int, int], float] = {}
+    for block in function.blocks:
+        pending: list[_Pending] = []
+        frequency = frequencies.bounded_weight(block)
+        for position, op in enumerate(block.operations):
+            if op.has_trait(IS_CALL):
+                pending.clear()
+                continue
+            kind = _PAIR_KINDS.get(op.name)
+            if kind is None:
+                continue
+            slot = op.props(StackProperties).slot
+            unit = colors.get(slot, slot)
+            number = index.get(unit)
+            if number is None or slot.size_bytes != unit.size_bytes:
+                continue
+            load = kind[0]
+            register = assigned_register(op.results[0]) if load else None
+            key = (*kind, unit.size_bytes)
+            pending = [p for p in pending if position - p.position <= _PAIR_DISTANCE]
+            for other in pending:
+                if (
+                    other.kind == key
+                    and other.unit != number
+                    and (not load or other.register is not register)
+                ):
+                    pending.remove(other)
+                    pair = (min(number, other.unit), max(number, other.unit))
+                    weights[pair] = weights.get(pair, 0.0) + frequency
+                    break
+            else:
+                pending.append(_Pending(position, key, number, register))
+    return weights
+
+
+def _root(parent: list[int], node: int) -> int:
+    while parent[node] != node:
+        parent[node] = parent[parent[node]]
+        node = parent[node]
+    return node
+
+
+def _pair_neighbours(
+    function: MIFunction,
+    units: list[StackColor | StackObject],
+    local: list[StackObject],
+    colors: dict[StackObject, StackColor],
+    frequencies: BlockFrequencyInfo,
+) -> list[StackColor | StackObject]:
+    """`units` in density order with slots whose accesses pair made
+    neighbours: the heaviest pairs first, each unit in a line of at most
+    two neighbours, and each line placed whole where its densest unit
+    stands. A unit holding a slot whose address escapes stays alone."""
+    movable = dict.fromkeys(units, True)
+    for slot in local:
+        if not slot.does_not_escape:
+            movable[colors.get(slot, slot)] = False
+    index = {unit: n for n, unit in enumerate(units) if movable[unit]}
+    weights = _pair_weights(function, index, colors, frequencies)
+    if not weights:
+        return units
+    parent = list(range(len(units)))
+    links: list[list[int]] = [[] for _ in units]
+    for (a, b), _ in sorted(weights.items(), key=lambda item: (-item[1], item[0])):
+        if len(links[a]) == 2 or len(links[b]) == 2:
+            continue
+        root_a, root_b = _root(parent, a), _root(parent, b)
+        if root_a == root_b:
+            continue
+        parent[root_a] = root_b
+        links[a].append(b)
+        links[b].append(a)
+    order: list[StackColor | StackObject] = []
+    placed = [False] * len(units)
+    for start in range(len(units)):
+        if placed[start]:
+            continue
+        # Walk to both ends of the line; begin at the denser one.
+        line = _line(links, start)
+        if line[-1] < line[0]:
+            line.reverse()
+        for n in line:
+            placed[n] = True
+            order.append(units[n])
+    return order
+
+
+def _line(links: list[list[int]], start: int) -> list[int]:
+    """The line of `links` through `start`, from one end to the other."""
+    end, previous = start, -1
+    while True:
+        step = [n for n in links[end] if n != previous]
+        if not step:
+            break
+        previous, end = end, step[0]
+    line = [end]
+    previous = -1
+    while True:
+        step = [n for n in links[line[-1]] if n != previous]
+        if not step:
+            break
+        previous = line[-1]
+        line.append(step[0])
+    return line
 
 
 def _overwrites_link(op: Operation) -> bool:

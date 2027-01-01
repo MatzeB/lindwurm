@@ -514,16 +514,16 @@ func @live {
 // 	.cfi_def_cfa w29, 48
 // 	.cfi_offset w30, -40
 // 	.cfi_offset w29, -48
-// 	stp	d1, d0, [sp, #16]
+// 	stp	d0, d1, [sp, #16]
 // 	bl	sin
-// 	ldr	d1, [sp, #16]
+// 	ldr	d1, [sp, #24]
 // 	bl	fmod
 // 	str	d0, [sp, #32]
-// 	ldr	d0, [sp, #24]
+// 	ldr	d0, [sp, #16]
 // 	bl	cos
 // 	ldr	d1, [sp, #32]
 // 	fadd	d1, d1, d0
-// 	ldr	d0, [sp, #16]
+// 	ldr	d0, [sp, #24]
 // 	fmul	d0, d1, d0
 // 	ldp	x29, x30, [sp], #48
 // 	ret

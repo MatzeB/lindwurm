@@ -1,0 +1,184 @@
+// RUN: --start-before=aarch64.frame.lower_aarch64_frame
+// Frame layout makes neighbours of slots whose accesses pair: the spills
+// store stack.4 and stack.2, stack.0 and stack.5, stack.3 and stack.1 side
+// by side, and the reloads read them in the same pairs, so each pair gets
+// adjacent slots and the three reload pairs become LDP, where the order
+// of first reference alone leaves all six reloads single.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @g()
+declare void @use(i64, i64)
+declare void @f(ptr)
+}
+g = import generic
+a = import aarch64
+func @f scheduled registers_assigned {
+  ^entry(%0:state, %1:a.x0, %2:a.x19, %3:a.x20, %4:a.x21, %5:a.x22, %6:a.x23, %7:a.x24, %8:a.x25, %9:a.x26, %10:a.x27, %11:a.x28, %12:a.fp, %13:a.lr, %14:a.sp, %15:a.xzr):
+    %16:state = g.frame_setup %0:state
+    %17:state = a.stack_store [stack] %13:a.lr, %16:state
+    %18:state = a.stack_store [stack.6] %2:a.gpr64, %16:state
+    %19:a.gpr64[a.x19], %20:state = a.LDRXui [0, align 8, volatile] %1:a.gpr64sp, %17:state
+    %21:state = a.stack_store [stack.7] %3:a.gpr64, %16:state
+    %22:a.gpr64[a.x20], %23:state = a.LDRXui [8, align 8, volatile] %1:a.gpr64sp, %20:state
+    %24:state = a.stack_store [stack.8] %4:a.gpr64, %16:state
+    %25:a.gpr64[a.x21], %26:state = a.LDRXui [16, align 8, volatile] %1:a.gpr64sp, %23:state
+    %27:state = a.stack_store [stack.9] %5:a.gpr64, %16:state
+    %28:a.gpr64[a.x22], %29:state = a.LDRXui [24, align 8, volatile] %1:a.gpr64sp, %26:state
+    %30:state = a.stack_store [stack.10] %6:a.gpr64, %16:state
+    %31:a.gpr64[a.x23], %32:state = a.LDRXui [32, align 8, volatile] %1:a.gpr64sp, %29:state
+    %33:state = a.stack_store [stack.11] %7:a.gpr64, %16:state
+    %34:a.gpr64[a.x24], %35:state = a.LDRXui [40, align 8, volatile] %1:a.gpr64sp, %32:state
+    %36:state = a.stack_store [stack.12] %8:a.gpr64, %16:state
+    %37:a.gpr64[a.x25], %38:state = a.LDRXui [48, align 8, volatile] %1:a.gpr64sp, %35:state
+    %39:state = a.stack_store [stack.13] %9:a.gpr64, %16:state
+    %40:a.gpr64[a.x26], %41:state = a.LDRXui [56, align 8, volatile] %1:a.gpr64sp, %38:state
+    %42:state = a.stack_store [stack.14] %10:a.gpr64, %16:state
+    %43:a.gpr64[a.x27], %44:state = a.LDRXui [64, align 8, volatile] %1:a.gpr64sp, %41:state
+    %45:state = a.stack_store [stack.15] %11:a.gpr64, %16:state
+    %46:a.gpr64[a.x28], %47:state = a.LDRXui [72, align 8, volatile] %1:a.gpr64sp, %44:state
+    %48:state = a.stack_store [stack.4] %40:a.gpr64, %16:state
+    %49:a.gpr64[a.x26], %50:state = a.LDRXui [80, align 8, volatile] %1:a.gpr64sp, %47:state
+    %51:state = a.stack_store [stack.2] %37:a.gpr64, %16:state
+    %52:a.gpr64[a.x25], %53:state = a.LDRXui [88, align 8, volatile] %1:a.gpr64sp, %50:state
+    %54:state = a.stack_store [stack.0] %34:a.gpr64, %16:state
+    %55:a.gpr64[a.x24], %56:state = a.LDRXui [96, align 8, volatile] %1:a.gpr64sp, %53:state
+    %57:a.gpr64[a.x1], %58:state = a.LDRXui [104, align 8, volatile] %1:a.gpr64sp, %56:state
+    %59:a.gpr64[a.x2], %60:state = a.LDRXui [112, align 8, volatile] %1:a.gpr64sp, %58:state
+    %61:a.gpr64[a.x0], %62:state = a.LDRXui [120, align 8, volatile] %1:a.gpr64sp, %60:state
+    %63:state = g.state_join %62:state, %17:state
+    %64:state = a.stack_store [stack.5] %61:a.gpr64, %16:state
+    %65:state = a.stack_store [stack.3] %59:a.gpr64, %16:state
+    %66:state = a.stack_store [stack.1] %57:a.gpr64, %16:state
+    %67:state, %68:a.lr = a.BL [@g] %63:state
+    %69:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %19:a.gpr64
+    %70:a.gpr64[a.x1] = a.ORRXrs [0] %15:a.xzr, %43:a.gpr64
+    %71:state, %72:a.lr = a.BL [@use] %67:state, %69:a.x0, %70:a.x1
+    %73:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %22:a.gpr64
+    %74:a.gpr64[a.x1] = a.ORRXrs [0] %15:a.xzr, %46:a.gpr64
+    %75:state, %76:a.lr = a.BL [@use] %71:state, %73:a.x0, %74:a.x1
+    %77:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %25:a.gpr64
+    %78:a.gpr64[a.x1] = a.ORRXrs [0] %15:a.xzr, %49:a.gpr64
+    %79:state, %80:a.lr = a.BL [@use] %75:state, %77:a.x0, %78:a.x1
+    %81:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %28:a.gpr64
+    %82:a.gpr64[a.x1] = a.ORRXrs [0] %15:a.xzr, %52:a.gpr64
+    %83:state, %84:a.lr = a.BL [@use] %79:state, %81:a.x0, %82:a.x1
+    %85:a.gpr64[a.x0] = a.ORRXrs [0] %15:a.xzr, %31:a.gpr64
+    %86:a.gpr64[a.x1] = a.ORRXrs [0] %15:a.xzr, %55:a.gpr64
+    %87:state, %88:a.lr = a.BL [@use] %83:state, %85:a.x0, %86:a.x1
+    %89:a.gpr64[a.x0], %90:state = a.stack_load [stack.4] %16:state
+    %91:a.gpr64[a.x1], %92:state = a.stack_load [stack.2] %16:state
+    %93:state, %94:a.lr = a.BL [@use] %87:state, %89:a.x0, %91:a.x1
+    %95:a.gpr64[a.x0], %96:state = a.stack_load [stack.0] %16:state
+    %97:a.gpr64[a.x1], %98:state = a.stack_load [stack.5] %16:state
+    %99:state, %100:a.lr = a.BL [@use] %93:state, %95:a.x0, %97:a.x1
+    %101:a.lr, %102:state = a.stack_load [stack] %99:state
+    %103:a.gpr64[a.x0], %104:state = a.stack_load [stack.3] %16:state
+    %105:a.gpr64[a.x1], %106:state = a.stack_load [stack.1] %16:state
+    %107:a.gpr64[a.x19], %108:state = a.stack_load [stack.6] %16:state
+    %109:a.gpr64[a.x20], %110:state = a.stack_load [stack.7] %16:state
+    %111:a.gpr64[a.x21], %112:state = a.stack_load [stack.8] %16:state
+    %113:a.gpr64[a.x22], %114:state = a.stack_load [stack.9] %16:state
+    %115:a.gpr64[a.x23], %116:state = a.stack_load [stack.10] %16:state
+    %117:a.gpr64[a.x24], %118:state = a.stack_load [stack.11] %16:state
+    %119:a.gpr64[a.x25], %120:state = a.stack_load [stack.12] %16:state
+    %121:a.gpr64[a.x26], %122:state = a.stack_load [stack.13] %16:state
+    %123:a.gpr64[a.x27], %124:state = a.stack_load [stack.14] %16:state
+    %125:a.gpr64[a.x28], %126:state = a.stack_load [stack.15] %16:state
+    a.TCRETURNdi [@use] %101:a.lr, %103:a.x0, %105:a.x1
+    > ^exit %102, %107, %109, %111, %113, %115, %117, %119, %121, %123, %125, %12, %101, %14
+  ^exit(%127:state, %128:a.x19, %129:a.x20, %130:a.x21, %131:a.x22, %132:a.x23, %133:a.x24, %134:a.x25, %135:a.x26, %136:a.x27, %137:a.x28, %138:a.fp, %139:a.lr, %140:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct
+    stack.0: size=8, align=8, does_not_escape=true, model=direct
+    stack.1: size=8, align=8, does_not_escape=true, model=direct
+    stack.2: size=8, align=8, does_not_escape=true, model=direct
+    stack.3: size=8, align=8, does_not_escape=true, model=direct
+    stack.4: size=8, align=8, does_not_escape=true, model=direct
+    stack.5: size=8, align=8, does_not_escape=true, model=direct
+    stack.6: size=8, align=8, does_not_escape=true, model=direct
+    stack.7: size=8, align=8, does_not_escape=true, model=direct
+    stack.8: size=8, align=8, does_not_escape=true, model=direct
+    stack.9: size=8, align=8, does_not_escape=true, model=direct
+    stack.10: size=8, align=8, does_not_escape=true, model=direct
+    stack.11: size=8, align=8, does_not_escape=true, model=direct
+    stack.12: size=8, align=8, does_not_escape=true, model=direct
+    stack.13: size=8, align=8, does_not_escape=true, model=direct
+    stack.14: size=8, align=8, does_not_escape=true, model=direct
+    stack.15: size=8, align=8, does_not_escape=true, model=direct
+  }
+}
+// ```output
+// f:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-144]!
+// 	stp	x19, x20, [sp, #16]
+// 	stp	x21, x22, [sp, #32]
+// 	stp	x23, x24, [sp, #48]
+// 	stp	x25, x26, [sp, #64]
+// 	stp	x27, x28, [sp, #80]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 144
+// 	.cfi_offset w28, -56
+// 	.cfi_offset w27, -64
+// 	.cfi_offset w26, -72
+// 	.cfi_offset w25, -80
+// 	.cfi_offset w24, -88
+// 	.cfi_offset w23, -96
+// 	.cfi_offset w22, -104
+// 	.cfi_offset w21, -112
+// 	.cfi_offset w20, -120
+// 	.cfi_offset w19, -128
+// 	.cfi_offset w30, -136
+// 	.cfi_offset w29, -144
+// 	ldr	x19, [x0]
+// 	ldr	x20, [x0, #8]
+// 	ldr	x21, [x0, #16]
+// 	ldr	x22, [x0, #24]
+// 	ldr	x23, [x0, #32]
+// 	ldr	x24, [x0, #40]
+// 	ldr	x25, [x0, #48]
+// 	ldr	x26, [x0, #56]
+// 	ldr	x27, [x0, #64]
+// 	ldr	x28, [x0, #72]
+// 	str	x26, [sp, #136]
+// 	ldr	x26, [x0, #80]
+// 	str	x25, [sp, #128]
+// 	ldr	x25, [x0, #88]
+// 	str	x24, [sp, #96]
+// 	ldr	x24, [x0, #96]
+// 	ldr	x1, [x0, #104]
+// 	ldr	x2, [x0, #112]
+// 	ldr	x0, [x0, #120]
+// 	stp	x0, x1, [sp, #104]
+// 	str	x2, [sp, #120]
+// 	bl	g
+// 	mov	x0, x19
+// 	mov	x1, x27
+// 	bl	use
+// 	mov	x0, x20
+// 	mov	x1, x28
+// 	bl	use
+// 	mov	x0, x21
+// 	mov	x1, x26
+// 	bl	use
+// 	mov	x0, x22
+// 	mov	x1, x25
+// 	bl	use
+// 	mov	x0, x23
+// 	mov	x1, x24
+// 	bl	use
+// 	ldp	x1, x0, [sp, #128]
+// 	bl	use
+// 	ldp	x0, x1, [sp, #96]
+// 	bl	use
+// 	ldp	x1, x0, [sp, #112]
+// 	ldp	x27, x28, [sp, #80]
+// 	ldp	x25, x26, [sp, #64]
+// 	ldp	x23, x24, [sp, #48]
+// 	ldp	x21, x22, [sp, #32]
+// 	ldp	x19, x20, [sp, #16]
+// 	ldp	x29, x30, [sp], #144
+// 	b	use
+// 	.cfi_endproc
+// ```

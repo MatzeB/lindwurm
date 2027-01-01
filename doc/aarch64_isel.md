@@ -1233,7 +1233,20 @@ Keep SP fixed and 16-byte aligned in the body. Put locals and ordinary
 spills below the save area, above the outgoing area, with the placement
 x86 uses (`regalloc/frame_layout.py`, doc/stack_coloring.md): the most
 densely accessed slots nearest SP, so that they stay within the scaled
-offset range, and smaller ones in the holes alignment leaves. Allocas
+offset range, and smaller ones in the holes alignment leaves. Then make
+neighbours of slots whose spills or reloads would pair
+(`_pair_neighbours()`): two accesses of one block in the same direction
+and width, to different whole slots, at most 20 instructions apart with
+no call between (the pairs pass's search distance), count with the
+block's static frequency. The heaviest slot pairs link first, each slot
+to at most two others and without a cycle, and each line of linked slots
+takes the place of its most densely accessed slot in the density order,
+so hot lines stay near SP and the frame does not grow. A slot whose
+address escapes stays where density puts it. Where one block holds all
+of a line, the pairs pass pairs from the run's start and uses every
+other link only; allowing one neighbour per slot avoids that but found
+fewer pairs. Running block merging before pairing, so that a pair cannot
+make two mergeable tails differ, changed little. Allocas
 whose lifetime regions are disjoint share storage, and so do spill slots
 whose contents are never live at the same time: frame lowering rebuilds
 their contents SSA (`regalloc/stack_ssa.py`) from the spills and reloads
