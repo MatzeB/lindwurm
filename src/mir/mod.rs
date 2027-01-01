@@ -551,6 +551,12 @@ pub fn successor_probabilities(context: &Context, block: ir::BlockId) -> Option<
         .as_deref()
 }
 
+/// Whether the second of the two successors of `block` is likelier than the first by its
+/// probabilities; without those, no (Python's `prefers_second` without estimates).
+pub fn prefers_second(context: &Context, block: ir::BlockId) -> bool {
+    matches!(successor_probabilities(context, block), Some(&[first, second]) if second > first)
+}
+
 /// Whether the block's probabilities come from `!prof` weights rather than from the static
 /// estimate (Python's `has_profiled_probabilities`).
 pub fn has_profiled_probabilities(context: &Context, block: ir::BlockId) -> bool {

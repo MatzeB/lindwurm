@@ -1092,8 +1092,7 @@ impl<'a> Emitter<'a> {
                 return Err("a conditional without condition".into());
             };
             let block = cx.operation(operation).block.ok_or("a placed terminator")?;
-            let probabilities = crate::mir::successor_probabilities(cx, block);
-            let prefer_not_taken = probabilities.is_some_and(|p| p.len() > 1 && p[1] > p[0]);
+            let prefer_not_taken = crate::mir::prefers_second(cx, block);
             return self.emit_conditional(
                 *condition,
                 self.edge_target(edges[0]),

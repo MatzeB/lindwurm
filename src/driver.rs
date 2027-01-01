@@ -2036,13 +2036,25 @@ fn run_stage(
             let mir::Module {
                 contexts,
                 functions,
+                data,
                 ..
             } = module;
             let context = &mut contexts[function];
+            let source = &functions[function];
             crate::isel::tail_returns::duplicate_returns_for_tail_calls(
                 context,
-                &functions[function],
+                source,
                 policy.tail_calls,
+                |context, block, call| {
+                    crate::isel::tail_calls::shared_tail_obstacle(
+                        context,
+                        data.as_ref(),
+                        source,
+                        policy.tail_calls,
+                        block,
+                        call,
+                    )
+                },
             );
         }
         "x86.combine.x86_combine" => {

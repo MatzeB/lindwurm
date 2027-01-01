@@ -8,7 +8,7 @@ use crate::llvm_ir::{Function, Module};
 use crate::mir::generic::TailCallKind;
 use crate::mir::{Context, GenericOp, LlvmType, MIFunction, Type};
 
-fn ends_lifetime(cx: &Context, owner: OperationId) -> bool {
+pub(crate) fn ends_lifetime(cx: &Context, owner: OperationId) -> bool {
     cx.opcode(owner) == GenericOp::BuiltinCall.id()
         && matchers::builtin_record(cx, owner).is_some_and(|call| {
             call.callee_name
@@ -298,4 +298,52 @@ pub(crate) fn tail_call_obstacle(
         return Some("the call does not pass on the function's own sret pointer");
     }
     None
+}
+
+/// The shared reasons alone, for a target whose own need selection's context: x86, whose
+/// callers trust only `i1` extensions.
+pub(crate) fn shared_tail_obstacle(
+    cx: &Context,
+    data: Option<&Module>,
+    function: &MIFunction,
+    enabled: bool,
+    block: BlockId,
+    call: OperationId,
+) -> Option<&'static str> {
+    let exit = function.exit(cx).expect("an exit block");
+    let own = data.and_then(|data| {
+        data.function(super::calls::declared_function(data, &function.name)?)
+            .ok()
+    });
+    let result = data.zip(own).and_then(|(data, own)| {
+        LlvmType::from_llvm_identified(Some(data))(data.ty(own.return_type))
+    });
+    let returns_void = result.as_ref().map_or_else(
+        || cx.block(exit).arguments().len() == 1,
+        |ty| *ty == LlvmType::Void,
+    );
+    // The function's own `sret` pointer where it returns nothing, which a tail call may pass on.
+    let sret = own.filter(|_| returns_void).and_then(|own| {
+        (0..own.arguments().len()).find(|&i| {
+            llvm_names(own.argument_attributes(i).unwrap_or_default())
+                .iter()
+                .any(|(name, string)| !string && name == "sret")
+        })
+    });
+    let entry = function.entry(cx).expect("an entry block");
+    tail_call_obstacle(
+        cx,
+        data,
+        function,
+        block,
+        call,
+        TailCaller {
+            enabled,
+            sret_argument: sret.map(|i| cx.block(entry).arguments()[1 + i]),
+            checked_extension_bits: 1,
+            variadic: own.is_some_and(|own| own.variadic),
+            result: result.as_ref(),
+            returns_void,
+        },
+    )
 }
