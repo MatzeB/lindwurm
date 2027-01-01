@@ -867,7 +867,12 @@ B.cond. A constant mask must exclude carrier padding, and a register
 mask requires full-width operands. For a private variable bit mask
 `1 << n`, shift the data right by n and test bit zero with TBZ or TBNZ;
 for another reader of the flags, such as CSEL, TST that bit zero. A mask
-used again stays available for the TST.
+used again stays available for the TST. A private AND compared with one
+of its own operands, `(x & m) == m`, asks whether x has every bit of m:
+BICS of m and x (m & ~x) sets Z exactly then, with x as a shifted
+register operand where it is a shift, and its result goes to the zero
+register, as llc writes it. A single bit `1 << n` read by nothing else is
+again bit n of x, tested with the opposite condition.
 
 **Possible extension across blocks.** LLVM's AArch64ConditionalCompares
 recognizes a head branching to a second comparison or a common exit.

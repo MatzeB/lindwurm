@@ -629,6 +629,9 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
     if not op.results[0].uses and mnemonic in ("subs", "adds", "ands"):
         mnemonic = {"subs": "cmp", "adds": "cmn", "ands": "tst"}[mnemonic]
         args.pop(0)
+    elif not op.results[0].uses and mnemonic == "bics":
+        # No alias: the flags alone, written to the zero register.
+        args[0] = "xzr" if args[0].startswith("x") else "wzr"
     return f"{mnemonic}\t{', '.join(args)}"
 
 

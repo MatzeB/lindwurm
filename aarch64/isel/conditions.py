@@ -69,6 +69,8 @@ from ..gen.instructions import (
     I_ANDWrs,
     I_ANDXrs,
     I_Bcc,
+    I_BICSWrs,
+    I_BICSXrs,
     I_BICWrs,
     I_BICXrs,
     I_CCMNWi,
@@ -345,6 +347,8 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
         flags = _test_and(ctx, *g.data_inputs(g.operation(lhs)))
         if flags is not None:
             return flags, _CONDITIONS[pred]
+    if (tested := _test_all_set(ctx, pred, lhs, rhs)) is not None:
+        return tested
     extended = None
     if bits < width:
         if _sign_test(pred, number):
@@ -448,12 +452,50 @@ def _test_and(ctx: Context, source: Value, mask: Value) -> Value | None:
     return _flags(result)
 
 
-def _shifted_down(ctx: Context, source: Value, mask: Value) -> Value | None:
+def _test_all_set(
+    ctx: Context, pred: Predicate, lhs: Value, rhs: Value
+) -> tuple[Value, int] | None:
+    """`(x & m) == m` or `!=`, with the AND read by nothing else: BICS of
+    m and x sets Z where m has no bit that x lacks, as llc's, for two
+    registers. x may be a shifted register operand. A single bit `1 << n`
+    that nothing else reads is bit n of x, tested as the AND with zero is."""
+    if pred not in (Predicate.EQ, Predicate.NE) or _bits(lhs) != _width(lhs):
+        return None
+    for both, mask in ((lhs, rhs), (rhs, lhs)):
+        if len(both.uses) != 1 or not g.matches(both, I_And):
+            continue
+        first, second = g.data_inputs(g.operation(both))
+        if mask is not first and mask is not second:
+            continue
+        source = second if mask is first else first
+        if g.int_constant(mask) is not None or g.int_constant(source) is not None:
+            # A constant would need a register; AND takes it as immediate.
+            return None
+        if len(mask.uses) == 2 and (low := _shifted_down(ctx, source, mask, 2)):
+            one = encode_logical(1, _width(lhs))
+            assert one is not None
+            name = I_ANDSWri if _width(lhs) == 32 else I_ANDSXri
+            flags = _flags(_instruction(ctx, name, low, imm=one))
+            return flags, _CONDITIONS[pred] ^ 1
+        amount = 0
+        if folded := _shifted(source):
+            source, amount = folded
+        name = I_BICSWrs if _width(lhs) == 32 else I_BICSXrs
+        return _flags(_instruction(ctx, name, mask, source, shift=amount)), _CONDITIONS[
+            pred
+        ]
+    return None
+
+
+def _shifted_down(
+    ctx: Context, source: Value, mask: Value, readers: int = 1
+) -> Value | None:
     """A private 1 << count needs no one in a register: the other operand
-    shifted right by count, to test bit zero."""
+    shifted right by count, to test bit zero. `readers` counts the
+    instructions this test replaces that read the shift."""
     width = _width(source)
     for data, bit in ((source, mask), (mask, source)):
-        if len(bit.uses) == 1 and g.matches(bit, I_Shl):
+        if len(bit.uses) == readers and g.matches(bit, I_Shl):
             one, count = g.data_inputs(g.operation(bit))
             if g.int_constant(one) == 1 and g.int_constant(count) is None:
                 shift = _SHIFT[I_LShr][int(width == 64)]

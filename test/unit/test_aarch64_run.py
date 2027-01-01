@@ -196,6 +196,13 @@ def test_boolean_selects(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_all_bits_set(tmp_path: Path) -> None:
+    """`(x & m) == m` and `!=` as BICS, also with a shifted x, beside a
+    narrow compare and a shared AND, give llc's results."""
+    _against_llc(tmp_path, "all_bits_set")
+
+
+@needs_tools
 def test_switch_trees(tmp_path: Path) -> None:
     """Switch trees whose equality tests read the flags of the compare in
     front of them compute llc's results."""

@@ -438,6 +438,8 @@ OPCODES = (
     "ANDSXri",
     "ANDSWrs",
     "ANDSXrs",
+    "BICSWrs",
+    "BICSXrs",
     "ADDSWrs",
     "ADDSXrs",
     "ADCSWr",
