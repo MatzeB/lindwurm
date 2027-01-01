@@ -93,8 +93,9 @@ mode: the four suites of the second round):
 - jemalloc kernels plain stays worse (kernels-test +1.1%, kernels-train
   +0.7% instructions): in `je_eset_fit` a shared jump tail joins the loop
   test in front of the search loop with the loop's own copy, and the loop
-  is laid out differently; no path takes another jump. PGO+ThinLTO wins
-  there (kernels-ref −1.8%).
+  is laid out differently (whether a path takes another jump there was
+  not checked in the final layout). PGO+ThinLTO wins there (kernels-ref
+  −1.8%).
 
 Cycles, CPU 10, `-r 3` (bench.py keeps one mean per configuration),
 tails to base:

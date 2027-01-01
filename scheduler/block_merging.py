@@ -151,10 +151,10 @@ class CommonTails:
     # Appends a jump to a block without a terminator.
     make_jump: Callable[[Block], object]
     # Nonzero: outside loops, tails of at least this many instructions
-    # that end in an unconditional jump are shared at any frequency, since
-    # the blocks that give theirs up only jump somewhere else; tails that
-    # end in a return, in a function with a profile, by rare blocks. Other
-    # tails keep `minimum`.
+    # that end in an unconditional jump are shared at any frequency, at
+    # most one more jump per call where the copy does not fall through to
+    # the old target after layout; tails that end in a return, in a
+    # function with a profile, by rare blocks. Other tails keep `minimum`.
     short_tails: int = 0
 
 

@@ -158,19 +158,22 @@ last instructions and the edges out to a new block and leaves a jump; the
 new block and the tail of the other block are then equal blocks and merge
 as those do, block arguments for values in the same home included.
 
-### Tails without a new jump
+### Shorter tails outside loops
 
 A target can also set `CommonTails.short_tails`, as both targets do with
 two (`X86Policy.common_short_tails`, `SHORT_TAILS` of aarch64/merging.py).
-Outside loops this shares tails that end in a jump at any frequency
-without giving any path another taken jump, and tails that end in a
-return where only returns a profile calls rare take one, as LLVM's
-BranchFolder does when it takes shorter tails:
+Outside loops this shares tails that end in a jump at any frequency,
+and tails that end in a return where only returns a profile calls rare
+take one, as LLVM's BranchFolder does when it takes shorter tails:
 
 - **Tails that end in an unconditional jump.** Every block of the group
   jumps to the same block. At most one of them falls through to that
   block after layout, and the one that runs most often keeps the tail, so
   the others already take a jump and now take it to the copy instead.
+  That costs no jump only if the copy falls through to the old target
+  after layout. If the copy ends in its own jump, a partner takes two
+  (jump to T; X; Y; jump to L) where it took one; outside loops that is at most one
+  more per call.
   The keeper may split, because it falls into its tail, which layout
   places behind it.
 - **Tails that end in a return.** The keeper splits the same way, but a

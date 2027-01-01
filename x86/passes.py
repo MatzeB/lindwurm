@@ -199,8 +199,10 @@ def x86_merge_identical_blocks(
     the same blocks and are described the same to the unwinder; of blocks
     that only end the same, one copy of at least `common_tails` such
     instructions for those that run at most `common_tail_frequency` times
-    per call, and outside loops of at least `common_short_tails` that no
-    path takes another jump for, or only a return a profile calls rare."""
+    per call, and outside loops of at least `common_short_tails` that end
+    in a jump, or in a return only for blocks a profile calls rare; a
+    partner takes one more jump per call where the copy does not fall
+    through to the old target."""
     if not enabled:
         if am is not None:
             am.mark_all_analyses_preserved()
