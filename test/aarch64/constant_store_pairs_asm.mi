@@ -88,9 +88,9 @@ func @after_call {
 // 	bl	g
 // 	adrp	x0, .Lconst.after_call.v128.00000004000000030000000200000001
 // 	ldr	q0, [x0, :lo12:.Lconst.after_call.v128.00000004000000030000000200000001]
+// 	adrp	x0, .Lconst.after_call.v128.00000008000000070000000600000005
+// 	ldr	q1, [x0, :lo12:.Lconst.after_call.v128.00000008000000070000000600000005]
 // 	ldr	x0, [sp, #16]
-// 	adrp	x1, .Lconst.after_call.v128.00000008000000070000000600000005
-// 	ldr	q1, [x1, :lo12:.Lconst.after_call.v128.00000008000000070000000600000005]
 // 	stp	q0, q1, [x0]
 // 	ldp	x29, x30, [sp], #32
 // 	ret

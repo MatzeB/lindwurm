@@ -26,10 +26,9 @@ func @eight {
 // 	adrp	x2, .Lconst.eight.v128.00000000000000000000000000001000
 // 	ldr	q0, [x2, :lo12:.Lconst.eight.v128.00000000000000000000000000001000]
 // 	ins	v0.d[1], x1
-// 	str	q0, [x0]
-// 	movi	v0.16b, #0
-// 	stp	q0, q0, [x0, #16]
-// 	str	q0, [x0, #48]
+// 	movi	v1.16b, #0
+// 	stp	q0, q1, [x0]
+// 	stp	q1, q1, [x0, #32]
 // 	ret
 // 	.cfi_endproc
 // .section	.rodata

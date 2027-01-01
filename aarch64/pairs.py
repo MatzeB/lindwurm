@@ -13,13 +13,13 @@ a moved result's register; a load from the function's constant pool
 does not conflict with two stores, nor does a plain non-volatile access
 that no state orders against either, unless both it and the pair are
 off SP or X29 (spills and reloads are not ordered by state). The state
-operands order the pair with
-what came before either access. Before pairing, the second of two
-neighbouring stores of pool constants that share a register gets a
-caller-saved Q register free over its span (_spread_constant_stores()). Then fold
-in-place updates into single or paired transfers without moving the
-access or changing its state. Frame saves and restores stay as they are
-for unwinding. See doc/aarch64_pairs.md.
+operands order the pair with what came before either access. Before
+pairing, the second of two neighbouring stores whose constant (a pool Q
+load or a one-instruction integer) was built between them in the first's
+register gets a caller-saved register free over its span
+(_spread_constant_stores()). Then fold in-place updates into single or
+paired transfers without moving the access or changing its state. Frame
+saves and restores stay as they are for unwinding. See doc/aarch64_pairs.md.
 """
 
 from __future__ import annotations
@@ -499,17 +499,22 @@ def _save_slots(function: MIFunction) -> set[tuple[int, int]]:
 
 
 def neighbour_key(op: Operation) -> tuple[Hashable, int, int] | None:
-    """For a load that may pair once next to another: its base value, state
-    and pair opcode as group, its offset and width (`NeighbourKey`)."""
-    if op.name not in UNORDERED_LOADS:
+    """For a load or store that may pair once next to another: its base
+    value, pair opcode and, for a load, its state as group, its offset and
+    width (`NeighbourKey`). Stores follow each other in state, so theirs
+    differs; the first moves down to the second past what computes the
+    second's data, which then needs a register of its own."""
+    if op.name not in UNORDERED_LOADS and op.name not in UNORDERED_STORES:
         return None
     access = _access(op, set())
-    if access is None or not access.load:
+    if access is None:
         return None
     size, offset = access.size, access.offset
     # Either partner of a pair whose lower offset the pair reaches.
     if offset % size or not -64 * size <= offset <= 64 * size:
         return None
+    if not access.load:
+        return (access.base, access.pair), offset, size
     return (access.base, access.state_in, access.pair), offset, size
 
 
@@ -681,6 +686,10 @@ def _writebacks(block: Block) -> None:
 # Caller-saved Q registers: a constant held only from its load to its store
 # needs no save.
 _SCRATCH_Q = tuple(getattr(r, f"R_Q{n}") for n in (*range(8), *range(16, 32)))
+# Caller-saved X registers outside the argument and intra-call ones.
+_SCRATCH_X = tuple(getattr(r, f"R_X{n}") for n in range(9, 16))
+_MOVES = frozenset((i.I_MOVZWi, i.I_MOVZXi, i.I_MOVNWi, i.I_MOVNXi))
+_LOGICAL = frozenset((i.I_ORRWri, i.I_ORRXri))
 
 
 def _pool_load(op: Operation, pool: frozenset[str]) -> bool:
@@ -708,6 +717,21 @@ def _constant_load(value: Value, pool: frozenset[str]) -> Operation | None:
     return op
 
 
+def _built_constant(value: Value) -> Operation | None:
+    """The one instruction that builds the integer constant `value`, read
+    only by one store: MOVZ, MOVN or ORR of the zero register."""
+    op = value.owner
+    if not isinstance(op, Operation) or len(value.uses) != 1:
+        return None
+    if op.name in _MOVES:
+        return op
+    if op.name in _LOGICAL and all(
+        assigned_register(o.value) in (r.R_XZR, r.R_WZR) for o in op.operands
+    ):
+        return op
+    return None
+
+
 def _reassign(value: Value, register: Register) -> None:
     old = value.type
     assert isinstance(old, RegisterClassResult)
@@ -723,11 +747,12 @@ def _spread_constant_stores(
     liveness: RegisterLivenessQuery,
     pool: frozenset[str],
 ) -> None:
-    """Two stores of loaded Q constants off one base at neighbouring offsets
-    whose loads got the same register cannot pair: the second load writes it
-    between them. Give the second constant a caller-saved Q register that
-    nothing reads or writes from its load to its store and that is dead
-    after the store, so that pairing finds two."""
+    """Two stores off one base at neighbouring offsets cannot pair when the
+    second's constant is built between them in the first's register: a
+    loaded Q constant, or an integer one that the allocator rebuilt in the
+    register the first store freed. Give the second constant a caller-saved
+    register that nothing reads or writes from its definition to its store
+    and that is dead after the store, so that pairing finds two."""
     operations = block.operations
     positions = {op: n for n, op in enumerate(operations)}
     # Scratch units live after each operation, from the block's end back.
@@ -739,28 +764,37 @@ def _spread_constant_stores(
     busy_until = -1
     for k, op in enumerate(operations):
         first = _access(op, saves)
-        if first is None or first.load or first.size != 16:
+        if first is None or first.load:
             continue
-        if _constant_load(first.data, pool) is None:
+        if first.size == 16:
+            if _constant_load(first.data, pool) is None:
+                continue
+            scratch = _SCRATCH_Q
+        elif first.pair in (i.I_STPWi, i.I_STPXi):
+            scratch = _SCRATCH_X
+        else:
             continue
         register = assigned_register(first.data)
         for n in range(k + 1, min(k + 1 + SEARCH_LIMIT, len(operations))):
             second = _access(operations[n], saves)
             if second is None or not _in_reach(first, second):
                 continue
-            load = _constant_load(second.data, pool)
-            if load is None or assigned_register(second.data) is not register:
+            if scratch is _SCRATCH_Q:
+                build = _constant_load(second.data, pool)
+            else:
+                build = _built_constant(second.data)
+            if build is None or assigned_register(second.data) is not register:
                 break
-            start = positions[load]
+            start = positions[build]
             if not k < start < n or start <= busy_until:
                 break
             span = operations[start + 1 : n + 1]
-            # Untouched between the load and the store and dead after the
-            # store, the register is free over the whole span.
+            # Untouched between the definition and the store and dead after
+            # the store, the register is free over the whole span.
             units = live_after[n]
             for other in span:
                 units |= _reads(other) | _writes(other)
-            for candidate in _SCRATCH_Q:
+            for candidate in scratch:
                 if not candidate.register_units & units:
                     _reassign(second.data, candidate)
                     busy_until = n
@@ -775,9 +809,8 @@ def pair_aarch64_accesses(function: MIFunction) -> None:
         for entry in function.constant_pool
         if isinstance(entry, GlobalVariable)
     )
-    liveness = RegisterLivenessQuery(function, frozenset(_SCRATCH_Q)) if pool else None
+    liveness = RegisterLivenessQuery(function, frozenset((*_SCRATCH_Q, *_SCRATCH_X)))
     for block in function.blocks:
-        if liveness is not None:
-            _spread_constant_stores(block, saves, liveness, pool)
+        _spread_constant_stores(block, saves, liveness, pool)
         _pair_block(block, saves, pool)
         _writebacks(block)

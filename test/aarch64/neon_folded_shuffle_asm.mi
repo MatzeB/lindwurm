@@ -21,10 +21,9 @@ func @roundtrip {
 // 	ldp	q0, q1, [x0]
 // 	xtn	v0.8b, v0.8h
 // 	sshll	v0.8h, v0.8b, #0
-// 	str	q0, [x1]
-// 	xtn	v0.8b, v1.8h
-// 	sshll	v0.8h, v0.8b, #0
-// 	str	q0, [x1, #16]
+// 	xtn	v1.8b, v1.8h
+// 	sshll	v1.8h, v1.8b, #0
+// 	stp	q0, q1, [x1]
 // 	ret
 // 	.cfi_endproc
 // ```

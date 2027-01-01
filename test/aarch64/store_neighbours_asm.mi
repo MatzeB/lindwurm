@@ -1,0 +1,91 @@
+// RUN: --start-after=llvm2mir --asm=body --verify-each --check-regalloc --reparse-after=all
+target triple = "aarch64-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @quotients(ptr, <4 x i32>, <4 x float>)
+declare void @value_and_constant(ptr, i32)
+}
+g = import generic
+func @quotients {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<4 x i32>>, %a:llvm<<4 x float>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 1, i32 1, i32 1>"]
+    %i0:llvm<<4 x i32>> = g.add %v, %1
+    %s0:llvm<<4 x i32>> = g.mul %i0, %i0
+    %f0:llvm<<4 x float>> = g.uitofp %s0
+    %q0:llvm<<4 x float>> = g.fdiv %a, %f0
+    %2:state = g.store [align=16] %q0, %p, %0
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 5, i32 5, i32 5, i32 5>"]
+    %i1:llvm<<4 x i32>> = g.add %v, %3
+    %s1:llvm<<4 x i32>> = g.mul %i1, %i1
+    %f1:llvm<<4 x float>> = g.uitofp %s1
+    %q1:llvm<<4 x float>> = g.fdiv %a, %f1
+    %4:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store [align=16, min_object_offset=16] %q1, %p1, %2
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 9, i32 9, i32 9, i32 9>"]
+    %i2:llvm<<4 x i32>> = g.add %v, %6
+    %s2:llvm<<4 x i32>> = g.mul %i2, %i2
+    %f2:llvm<<4 x float>> = g.uitofp %s2
+    %q2:llvm<<4 x float>> = g.fdiv %a, %f2
+    %7:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %7
+    %8:state = g.store [align=16, min_object_offset=32] %q2, %p2, %5
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 13, i32 13, i32 13, i32 13>"]
+    %i3:llvm<<4 x i32>> = g.add %v, %9
+    %s3:llvm<<4 x i32>> = g.mul %i3, %i3
+    %f3:llvm<<4 x float>> = g.uitofp %s3
+    %q3:llvm<<4 x float>> = g.fdiv %a, %f3
+    %10:llvm<i64> = g.iconst [48]
+    %p3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %10
+    %11:state = g.store [align=16, min_object_offset=48] %q3, %p3, %8
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// quotients:
+// 	.cfi_startproc
+// 	movi	v2.4s, #1
+// 	add	v2.4s, v0.4s, v2.4s
+// 	mul	v2.4s, v2.4s, v2.4s
+// 	ucvtf	v2.4s, v2.4s
+// 	fdiv	v2.4s, v1.4s, v2.4s
+// 	movi	v3.4s, #5
+// 	add	v3.4s, v0.4s, v3.4s
+// 	mul	v3.4s, v3.4s, v3.4s
+// 	ucvtf	v3.4s, v3.4s
+// 	fdiv	v3.4s, v1.4s, v3.4s
+// 	stp	q2, q3, [x0]
+// 	movi	v2.4s, #9
+// 	add	v2.4s, v0.4s, v2.4s
+// 	mul	v2.4s, v2.4s, v2.4s
+// 	ucvtf	v2.4s, v2.4s
+// 	fdiv	v2.4s, v1.4s, v2.4s
+// 	movi	v3.4s, #13
+// 	add	v0.4s, v0.4s, v3.4s
+// 	mul	v0.4s, v0.4s, v0.4s
+// 	ucvtf	v0.4s, v0.4s
+// 	fdiv	v1.4s, v1.4s, v0.4s
+// 	stp	q2, q1, [x0, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @value_and_constant {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:state = g.store [align=4] %x, %p, %0
+    %2:llvm<i32> = g.iconst [-128]
+    %3:llvm<i64> = g.iconst [4]
+    %p1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %3
+    %4:state = g.store [align=4, min_object_offset=4] %2, %p1, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// value_and_constant:
+// 	.cfi_startproc
+// 	movn	w2, #127
+// 	stp	w1, w2, [x0]
+// 	ret
+// 	.cfi_endproc
+// ```

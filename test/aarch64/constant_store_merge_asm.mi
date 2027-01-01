@@ -362,9 +362,8 @@ func @repeated_floats {
 // 	.cfi_startproc
 // 	movz	w1, #16000, lsl #16
 // 	stp	w1, w1, [x0]
-// 	str	w1, [x0, #8]
-// 	movz	w1, #16128, lsl #16
-// 	str	w1, [x0, #12]
+// 	movz	w2, #16128, lsl #16
+// 	stp	w1, w2, [x0, #8]
 // 	orr	x1, xzr, #0x3f8000003f800000
 // 	stp	x1, x1, [x0, #32]
 // 	ret

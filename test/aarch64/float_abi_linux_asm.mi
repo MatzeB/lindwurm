@@ -262,9 +262,8 @@ func @named_floats {
 // 	add	x1, x1, #96
 // 	str	x1, [sp, #32]
 // 	movn	w1, #55
-// 	str	w1, [sp, #40]
-// 	movn	w1, #95
-// 	str	w1, [sp, #44]
+// 	movn	w2, #95
+// 	stp	w1, w2, [sp, #40]
 // 	bl	use
 // 	ldp	x29, x30, [sp], #208
 // 	ret

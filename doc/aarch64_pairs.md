@@ -64,7 +64,12 @@ or of the second, with the first moved down.
   selection, where addresses and alias metadata are gone. It must not be
   volatile, and not both it and the pair off SP or X29: spill stores and
   reloads all follow the frame setup rather than each other, so state
-  says nothing between two frame accesses. Anything else with a state
+  says nothing between two frame accesses. This test is enough because
+  spill slots are colored only among themselves, never into the space of
+  a local that is read through a register, and two locals sharing a place
+  are kept in order by their lifetime markers, which are barriers to
+  every chain: whoever lets spills and locals share storage has to extend
+  the test to every access of such a local. Anything else with a state
   operand or result (a call, a barrier, an atomic, an access through
   another pointer ordered against the two) ends the search for that
   pair.
@@ -77,8 +82,8 @@ or of the second, with the first moved down.
   first's state follows the pair, and the second's readers follow the
   pair joined with the second's own state, which keeps whatever lay
   between ordered before them; if the second followed a state from before
-  the first on another chain, the pair follows that state too. Moved down, readers of the first's state
-  up to the second take the first's input instead, and the pair takes the
+  the first on another chain, the pair follows that state too. Moved down,
+  readers of the first's state up to the second take the first's input instead, and the pair takes the
   join of both inputs.
 
 ## Neighbours before allocation
@@ -86,9 +91,16 @@ or of the second, with the first moved down.
 The scheduler puts each load next to its reader, and the allocator may
 then give the next load the register just read, so two loads at adjacent
 offsets end up with a reader of the first between them and a register
-in the way. `neighbour_key()` names loads that would pair, by base value,
-state and width, offset and width, and the scheduler brings them together
-where the pressure estimate allows (doc/scheduling.md, "Neighbours without
+in the way. Stores meet the mirror image: each computed value is stored
+right after its definition, the allocator gives the next value the
+register the store just read, and the two stores have that definition
+between them, as in an unrolled loop that stores a quotient per
+iteration. `neighbour_key()` names loads and stores that would pair, by
+base value, pair opcode and, for loads, state, with offset and width, and
+the scheduler brings them together where the pressure estimate allows:
+for stores, the first moves down to the second past what computes the
+second's data, which then holds a register of its own. Stores follow
+each other in state, so a store's group leaves the state out (doc/scheduling.md, "Neighbours without
 an edge"). The GPR bank it passes for this budget is not used by the walk
 itself. Passing it to the whole scheduling as well, as x86 does (the
 loop-carried reader rule and the pressure scheduler), was measured on the
@@ -106,11 +118,14 @@ register between the two stores and they cannot pair. Before pairing,
 caller-saved Q register that nothing reads or writes between its load
 and its store (a call clobbers it) and that is dead after the store
 (post-allocation liveness), so the pair forms as llc's: two loads, then
-STP Q. This is done after allocation rather than as an order before it,
-because only then is it known which register is free, and it changes
-nothing else. When the scheduler has placed many constant loads far
-ahead of their stores, every Q register is busy and no pair forms; that
-needs the loads placed next to their stores.
+STP Q. The same holds for an integer constant of one instruction (MOVZ,
+MOVN, ORR of the zero register) stored next to another value: the
+allocator builds it in the register the first store just read, and it
+gets one of X9 to X15 instead. This is done after allocation rather than
+as an order before it, because only then is it known which register is
+free, and it changes nothing else. When the scheduler has placed many
+constant loads far ahead of their stores, every Q register is busy and
+no pair forms; that needs the loads placed next to their stores.
 
 ## Left out
 

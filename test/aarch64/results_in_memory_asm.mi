@@ -45,18 +45,16 @@ func @nine {
 // 	add	x1, x0, #1
 // 	stp	x0, x1, [x8]
 // 	add	x1, x0, x0, lsl #1
-// 	str	x1, [x8, #16]
-// 	movz	w1, #4
-// 	str	x1, [x8, #24]
+// 	movz	w2, #4
+// 	stp	x1, x2, [x8, #16]
 // 	movz	w1, #5
-// 	str	x1, [x8, #32]
-// 	movz	w1, #6
-// 	str	x1, [x8, #40]
+// 	movz	w2, #6
+// 	stp	x1, x2, [x8, #32]
 // 	movz	w1, #7
-// 	str	x1, [x8, #48]
-// 	movz	w1, #8
+// 	movz	w2, #8
+// 	stp	x1, x2, [x8, #48]
 // 	orn	x0, xzr, x0
-// 	stp	x1, x0, [x8, #56]
+// 	str	x0, [x8, #64]
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -87,8 +85,8 @@ func @wide {
 // 	stp	x0, x1, [x8, #32]
 // 	movn	x0, #0
 // 	stp	x0, x0, [x8, #48]
-// 	movz	w0, #12345
-// 	stp	x0, xzr, [x8, #64]
+// 	movz	w9, #12345
+// 	stp	x9, xzr, [x8, #64]
 // 	ret
 // 	.cfi_endproc
 // ```

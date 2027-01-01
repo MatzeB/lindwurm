@@ -303,10 +303,8 @@ func @float_singletons {
 // ```output
 // float_singletons:
 // 	.cfi_startproc
-// 	ldr	d0, [sp, #16]
-// 	str	s0, [x1]
-// 	ldr	d0, [sp, #24]
-// 	str	s0, [x1, #4]
+// 	ldp	d0, d1, [sp, #16]
+// 	stp	s0, s1, [x1]
 // 	ret
 // 	.cfi_endproc
 // ```

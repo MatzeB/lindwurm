@@ -179,9 +179,8 @@ func @calls {
 // 	movz	w7, #8
 // 	bl	_split
 // 	movz	w0, #9
-// 	str	w0, [sp]
-// 	movz	w0, #10
-// 	str	w0, [sp, #4]
+// 	movz	w9, #10
+// 	stp	w0, w9, [sp]
 // 	movz	w0, #11
 // 	strb	w0, [sp, #8]
 // 	movz	w0, #1
