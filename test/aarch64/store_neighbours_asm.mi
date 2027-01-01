@@ -6,6 +6,8 @@ declare void @quotients(ptr, <4 x i32>, <4 x float>)
 declare void @value_and_constant(ptr, i32)
 }
 g = import generic
+// Quotients stored one by one, as an unrolled loop does: the first store
+// waits for the second quotient, and the two pair.
 func @quotients {
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<4 x i32>>, %a:llvm<<4 x float>>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 1, i32 1, i32 1>"]
@@ -70,6 +72,8 @@ func @quotients {
 // 	ret
 // 	.cfi_endproc
 // ```
+// A constant built between two neighbouring stores gets a register of
+// its own, and the stores pair.
 func @value_and_constant {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
     %1:state = g.store [align=4] %x, %p, %0

@@ -166,6 +166,13 @@ def test_constant_stores(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_global_offsets(tmp_path: Path) -> None:
+    """Addresses far into a global, built as ADRP and ADD of symbol+offset,
+    off the global's address, or folded into a lone access, are llc's."""
+    _against_llc(tmp_path, "global_offsets")
+
+
+@needs_tools
 def test_jump_table_loop(tmp_path: Path) -> None:
     """A switch in a loop on a value the loop does not change sends every
     case where llc's does."""

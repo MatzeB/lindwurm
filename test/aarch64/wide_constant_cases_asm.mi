@@ -7,6 +7,8 @@ declare void @g()
 declare i64 @tail_call(i64, ptr, i64)
 }
 g = import generic
+// Switch cases that fall through one into the next multiply by one
+// prime of four instructions: it is built once in the switch block.
 func @tail {
   ^entry(%0:state, %h:llvm<i64>, %p:llvm<ptr>, %n:llvm<i64>):
     %1:llvm<i64> = g.iconst [3]
@@ -78,6 +80,7 @@ func @tail {
 // 	ret
 // 	.cfi_endproc
 // ```
+// The same with a call in a case: the copies stay.
 func @tail_call {
   ^entry(%0:state, %h:llvm<i64>, %p:llvm<ptr>, %n:llvm<i64>):
     %1:llvm<i64> = g.iconst [3]

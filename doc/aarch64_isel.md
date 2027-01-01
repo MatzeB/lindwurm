@@ -740,6 +740,21 @@ register. Executed-instruction counts decided these rules; they say
 nothing about ADRP and LDR fusion or about the cost of the extra
 registers on real hardware.
 
+A global plus a constant offset as a value, where no access takes it,
+is built off the global's address where one ADD encodes the offset. For
+a larger offset there are three ways: ADRP and ADD of symbol+offset, two
+instructions that need neither the global's address nor the constant;
+two ADDs off the global's address, the high part shifted by twelve; and
+the constant in a register and an ADD, never cheaper than the first. The
+first is taken, as llc does, within the limits of the page folding:
+a positive offset below 2^20 and within the object, never for a GOT
+entry. Where another offset of the same global lies on the same 4 KiB,
+the two ADDs win instead: placement shares the high part, and each value
+then costs one ADD. A large constant that only additions to the same
+base read splits into the two ADDs as a constant of one use does
+(LLVM's `splitAddSubImm()`): the constant addresses of a global are all
+built in the entry block, and those additions merge into one.
+
 Refuse nonzero module flags for branch target enforcement, return address
 signing and the guarded control stack. Zero leaves these protections off.
 

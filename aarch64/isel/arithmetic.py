@@ -193,7 +193,7 @@ from .matchers import (
     left_shift,
     native_funnel,
 )
-from .pages import direct_page
+from .pages import direct_page, offset_reference
 from .reductions import horizontal, reduction
 from .vectors import (
     funnel_width,
@@ -308,8 +308,15 @@ def _inverted(
     )
 
 
+_ADDITIONS = (I_Add, I_PtrAdd)
+
+
 def _arithmetic(
-    ctx: Context, kind: OperationName, lhs: Value, rhs: Value, number: int
+    ctx: Context,
+    kind: OperationName,
+    lhs: Value,
+    rhs: Value,
+    number: int,
 ) -> Value | None:
     width = _width(lhs)
     x = int(width == 64)
@@ -320,7 +327,15 @@ def _arithmetic(
         return _instruction(ctx, name, lhs, imm=magnitude, shift=0)
     if magnitude < 1 << 24 and not magnitude & 4095:
         return _instruction(ctx, name, lhs, imm=magnitude >> 12, shift=12)
-    if len(rhs.uses) != 1:
+    # LLVM's splitAddSubImm asks for one use. Additions of the constant to
+    # the same base count as one: they merge, as constant addresses of one
+    # global, all built in the entry block, do.
+    if len(rhs.uses) != 1 and not all(
+        isinstance(use, OpOperand)
+        and use.owner.name in _ADDITIONS
+        and any(operand.value is lhs for operand in use.owner.operands)
+        for use in rhs.uses
+    ):
         return None
     # LLVM's splitAddSubImm: check the positive magnitude at the
     # instruction width, before considering the W form of a constant.
@@ -474,12 +489,42 @@ def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | N
     return None
 
 
+def _far_symbol(ctx: Context, op: Operation) -> PageReference | None:
+    """A global plus an offset that one ADD does not encode, taken as ADRP
+    and ADD of symbol+offset: two instructions, where two ADDs off the
+    global's address need that address, and a constant in a register
+    three (doc/aarch64_isel.md, "Global addresses")."""
+    offset = g.int_constant(op.operands[1].value)
+    if offset is None or offset < 4096 or (not offset & 4095 and offset < 1 << 24):
+        return None
+    # Another offset of the global on the same 4 KiB shares the high ADD,
+    # after which each costs one instruction.
+    base = op.operands[0].value
+    for use in base.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        other = use.owner
+        if other is op or other.name is not I_PtrAdd:
+            continue
+        other_offset = g.int_constant(other.operands[1].value)
+        if (
+            other_offset is not None
+            and other_offset != offset
+            and other_offset >> 12 == offset >> 12
+        ):
+            return None
+    return offset_reference(ctx, op.results[0])
+
+
 def _binary(ctx: Context, op: Operation) -> Value:
     if (pair := _conditional_compare(ctx, op.results[0], op.block)) is not None:
         flags, cond = pair
         return _instruction(ctx, I_CSINCWr, None, None, flags, cond=cond ^ 1)
     if op.name is I_PtrAdd and (pages := direct_page(ctx, op.results[0], 1)):
         ref = pages[1]
+        page = _instruction(ctx, I_ADRP, label=ref)
+        return _instruction(ctx, I_ADDXri, page, imm=ref, shift=0)
+    if op.name is I_PtrAdd and (ref := _far_symbol(ctx, op)) is not None:
         page = _instruction(ctx, I_ADRP, label=ref)
         return _instruction(ctx, I_ADDXri, page, imm=ref, shift=0)
     lhs, rhs = g.data_inputs(op)
@@ -499,8 +544,11 @@ def _binary(ctx: Context, op: Operation) -> Value:
     if kind is not I_Sub and g.int_constant(lhs) is not None:
         lhs, rhs = rhs, lhs
     if (number := g.int_constant(rhs)) is not None:
-        immediate = _arithmetic if kind in (I_Add, I_Sub) else _logical
-        if (result := immediate(ctx, kind, lhs, rhs, number)) is not None:
+        if kind in (I_Add, I_Sub):
+            result = _arithmetic(ctx, kind, lhs, rhs, number)
+        else:
+            result = _logical(ctx, kind, lhs, rhs, number)
+        if result is not None:
             return result
     elif kind in (I_Add, I_Sub) and g.int_constant(lhs) is None:
         extended = _extended(rhs)

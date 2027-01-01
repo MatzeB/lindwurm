@@ -103,6 +103,31 @@ def _full_address_above(ctx: Context, address: Value, block: Block) -> bool:
     return False
 
 
+def offset_reference(ctx: Context, pointer: Value) -> PageReference | None:
+    """The reference to a direct global plus the constant offset of the
+    `ptr_add` `pointer`, for ADRP and ADD of symbol+offset, where the offset
+    is positive, below the twenty-bit relocation limit and within the
+    object (one past allowed), as llc's performGlobalAddressCombine; None
+    for a GOT entry or anything else."""
+    if not g.matches(pointer, I_PtrAdd):
+        return None
+    base, index = g.data_inputs(g.operation(pointer))
+    offset = g.int_constant(index)
+    if offset is None or not 0 < offset < 1 << 20 or not g.matches(base, I_Global):
+        return None
+    source = g.operation(base)
+    ref = _reference(ctx, source)
+    symbol = source.props(LLVMSourceProperties).value
+    if ref.got or not isinstance(symbol, GlobalVariable):
+        return None
+    try:
+        if offset > ctx.source.data_layout.alloc_size(symbol.value_type):
+            return None
+    except LayoutError:
+        return None
+    return replace(ref, addend=offset)
+
+
 def direct_page(
     ctx: Context, pointer: Value, size: int, block: Block | None = None
 ) -> tuple[PageReference, PageReference] | None:
