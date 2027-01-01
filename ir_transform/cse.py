@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from graph.dominance import DominatorTree, compute_dominator_tree
+from graph.loops import LoopInfo
 from ir.ir import (
     INVALID_BLOCK,
     KEEP,
@@ -59,6 +60,20 @@ class CSEPolicy(Protocol):
 
     def merge(self, existing: Operation, new: Operation) -> Operation | None: ...
 
+    def keep_apart(
+        self,
+        existing: Operation,
+        new: Operation,
+        blocks: tuple[Block, Block],
+        tree: DominatorTree[Block],
+        loops: LoopInfo[Block],
+    ) -> bool:
+        """Whether placement CSE (ir_transform/placement.py) leaves two equal
+        operations apart, given the blocks they would sink to: where
+        recomputing is cheaper than what sharing costs the allocator. A
+        policy that does not know says no."""
+        return False
+
 
 def replace_operation_with(operation: Operation, replacement: Operation) -> None:
     """Let every use of a result of `operation` use the result of
@@ -73,7 +88,7 @@ def replace_operation_with(operation: Operation, replacement: Operation) -> None
 
 
 @dataclass(slots=True)
-class StructuralCSE:
+class StructuralCSE(CSEPolicy):
     """Operations with the same opcode, operand values and properties are the
     same; the one seen first stays."""
 

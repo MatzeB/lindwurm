@@ -11,7 +11,9 @@ from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import cast
 
-from ir.ir import Operation
+from graph.dominance import DominatorTree
+from graph.loops import Loop, LoopInfo
+from ir.ir import Block, BlockEdgeOperand, Operation
 from ir_transform.cse import StructuralCSE, replace_operation_with
 from ir_transform.placement import place_operations
 from llvm_ir.globals import GlobalVariable
@@ -23,7 +25,7 @@ from passes.analysis import AnalysisManager
 from passes.run import managed_pass
 
 from .gen import registers as r
-from .gen.instructions import I_LDRDui, I_LDRQui, I_LDRSui
+from .gen.instructions import I_ANDWri, I_ANDXri, I_LDRDui, I_LDRQui, I_LDRSui
 from .instruction_lists import DIVISIONS, PURE
 from .moves import MOVimm, move_immediate_length
 from .operands import Displacement, MemoryProperties, PageReference
@@ -31,6 +33,30 @@ from .operands import Displacement, MemoryProperties, PageReference
 
 @dataclass(slots=True)
 class _IntegerCSE(StructuralCSE):
+    def keep_apart(
+        self,
+        existing: Operation,
+        new: Operation,
+        blocks: tuple[Block, Block],
+        tree: DominatorTree[Block],
+        loops: LoopInfo[Block],
+    ) -> bool:
+        """Keep two ANDs of a value with the same immediate apart where the
+        shared one would live through a loop that one of them starts a
+        loop-changed value of: recomputing costs one instruction, sharing
+        costs a register over the loop plus the copy that starts the
+        value. The same rule for every one-input immediate instruction
+        (ORR, EOR, ADD, SUB, UBFM, SBFM) saves less and makes functions
+        longer that AND alone leaves alone."""
+        if existing.name not in (I_ANDWri, I_ANDXri):
+            return False
+        crossed = _crossed_loops(blocks, tree, loops)
+        return any(
+            loop in crossed
+            for operation in (existing, new)
+            for loop in _started(operation, loops)
+        )
+
     def key(self, operation: Operation) -> Hashable | None:
         if operation.name not in PURE or len(operation.results) != 1:
             return None
@@ -41,6 +67,55 @@ class _IntegerCSE(StructuralCSE):
         if key is None:
             return None
         return key, result.register_class, result.subregister_index
+
+
+def _inside(loop: Loop[Block], block: Block, loops: LoopInfo[Block]) -> bool:
+    """Whether `block` lies in `loop` or one nested in it."""
+    inner: Loop[Block] | None = loops.node2loop.get(block)
+    while inner is not None:
+        if inner is loop:
+            return True
+        inner = inner.parent
+    return False
+
+
+def _crossed_loops(
+    blocks: tuple[Block, Block], tree: DominatorTree[Block], loops: LoopInfo[Block]
+) -> list[Loop[Block]]:
+    """The loops that hold neither of `blocks` and whose header lies on the
+    dominator path from either up to their common dominator: a value
+    defined there stays live through them."""
+    a, b = blocks
+    top = tree.nearest_common_dominator(a, b)
+    crossed: list[Loop[Block]] = []
+    for start in blocks:
+        block: Block | None = start
+        while block is not None and block is not top:
+            loop = loops.node2loop.get(block)
+            if (
+                loop is not None
+                and loop.depth
+                and loop.members[0] is block
+                and not _inside(loop, a, loops)
+                and not _inside(loop, b, loops)
+            ):
+                crossed.append(loop)
+            block = tree.immediate_dominator(block)
+    return crossed
+
+
+def _started(operation: Operation, loops: LoopInfo[Block]) -> list[Loop[Block]]:
+    """The loops whose header the result enters on an edge: the start of a
+    value the loop changes, which a definition shared with a reader past
+    the loop must copy."""
+    started: list[Loop[Block]] = []
+    for use in operation.results[0].uses:
+        if isinstance(use, BlockEdgeOperand):
+            header = use.owner.dest
+            loop = loops.node2loop.get(header)
+            if loop is not None and loop.depth and loop.members[0] is header:
+                started.append(loop)
+    return started
 
 
 def _long_latency(op: Operation) -> bool:

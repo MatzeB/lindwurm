@@ -56,7 +56,7 @@ from typing import cast
 
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from ir_transform.cse import StructuralCSE, replace_operation_with
+from ir_transform.cse import CSEPolicy, StructuralCSE, replace_operation_with
 from mir.mioperation import (
     MIOperationName,
     MIOperationProperties,
@@ -138,7 +138,7 @@ def _commutative_key(operation: Operation) -> Hashable | None:
 
 
 @dataclass(slots=True)
-class X86CSE:
+class X86CSE(CSEPolicy):
     structural: StructuralCSE = field(default_factory=StructuralCSE)
 
     def key(self, operation: Operation) -> Hashable | None:

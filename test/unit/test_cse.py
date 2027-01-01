@@ -3,7 +3,12 @@ from __future__ import annotations
 from collections.abc import Hashable
 
 from ir.ir import INVALID_BLOCK, TERMINATOR, Block, Operation, OperationName, Value
-from ir_transform.cse import StructuralCSE, cse_function, replace_operation_with
+from ir_transform.cse import (
+    CSEPolicy,
+    StructuralCSE,
+    cse_function,
+    replace_operation_with,
+)
 from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
 from mir.mistate import type_state
@@ -96,7 +101,7 @@ def test_merged_operands_make_their_users_equal() -> None:
     assert (use_a.block is INVALID_BLOCK) != (use_b.block is INVALID_BLOCK)
 
 
-class _Picky:
+class _Picky(CSEPolicy):
     """PURE and OTHER share a key; OTHER absorbs PURE, but only in the same
     block, and two OTHERs are never merged."""
 

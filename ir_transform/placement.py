@@ -30,6 +30,7 @@ from math import inf, isfinite, isnan
 from analysis.block_frequency import BlockFrequencyInfo
 from graph.demand_placement import DemandPlacementIndex, PlacementBudget
 from graph.dominance import DominatorTree
+from graph.loops import LoopInfo
 from ir.ir import (
     INVALID_BLOCK,
     KEEP,
@@ -534,7 +535,7 @@ class _SiblingDemands:
 
 
 @dataclass(slots=True)
-class _PlacementCSE:
+class _PlacementCSE(CSEPolicy):
     """Price merges using a lazy preview of single-definition sinking.
 
     Predictions follow users to their eventual blocks, not their hoisted ones.
@@ -551,6 +552,7 @@ class _PlacementCSE:
     factor: float
     path_minimum: _DominatorPathMinimum
     parked: frozenset[Operation] = frozenset()
+    loops: LoopInfo[Block] | None = field(default=None, repr=False)
     # Whether equal constants merge without the preview: `_sink()` chooses
     # their definitions for all their uses together (`_constant_sites()`),
     # which must not depend on how many definitions they came as.
@@ -731,6 +733,15 @@ class _PlacementCSE:
             self.survivor_moved = False
             return self.policy.merge(existing, new)
         first, second = self._predict(existing), self._predict(new)
+        if (
+            first is not None
+            and second is not None
+            and self.loops is not None
+            and self.policy.keep_apart(
+                existing, new, (first, second), self.tree, self.loops
+            )
+        ):
+            return None
         separate = sum(
             self.frequencies.frequency(block)
             for block in (first, second)
@@ -1540,6 +1551,7 @@ def place_operations(
             cse_frequency_factor,
             path_minimum,
             parked=parked,
+            loops=loops,
             constants=split_constants,
             reconsider=reconsider,
         )
