@@ -10,7 +10,10 @@ place of the first or the second; both search directions stop after
 pair needs distinct registers. Between the two, no conflicting memory
 access and no write of a moved operand's register or read or write of
 a moved result's register; a load from the function's constant pool
-does not conflict with two stores. The state operands order the pair with
+does not conflict with two stores, nor does a plain non-volatile access
+that no state orders against either, unless both it and the pair are
+off SP or X29 (spills and reloads are not ordered by state). The state
+operands order the pair with
 what came before either access. Before pairing, the second of two
 neighbouring stores of pool constants that share a register gets a
 caller-saved Q register free over its span (_spread_constant_stores()). Then fold
@@ -58,9 +61,12 @@ from .instruction_lists import (
     PAIRED,
     PLAIN_ACCESS_BYTES,
     UNORDERED_LOADS,
+    UNORDERED_STORES,
     WRITEBACK_FORMS,
 )
 from .operands import Displacement, ImmediateOperand, MemoryProperties, PageReference
+
+_UNORDERED = UNORDERED_LOADS | UNORDERED_STORES
 
 # llc's aarch64-load-store-scan-limit.
 SEARCH_LIMIT = 20
@@ -200,12 +206,27 @@ def _memory_allows(
     pool: frozenset[str],
 ) -> bool:
     before_second: set[Operation] | None = None
+    ordered: set[Operation] | None = None
     for op in between:
         if not any(isinstance(v.type, StateType) for v in op.results) and not any(
             isinstance(o.value.type, StateType) for o in op.operands
         ):
             continue
         if op.name is STATE_JOIN:
+            continue
+        if ordered is None:
+            ordered = _state_ancestors(
+                second.state_in, positions, positions[first.op]
+            ) | _state_descendants(first.state_out, positions, positions[second.op])
+        if (
+            op not in ordered
+            and op.name in _UNORDERED
+            and not _memory(op).volatile
+            and not (_frame_base(_base(op)) and _frame_base(first.base))
+        ):
+            # No state orders this plain access against either of the two:
+            # both may pass it. Spills and reloads all follow the frame
+            # setup, not each other, so two frame accesses are checked.
             continue
         if first.load and op.name in UNORDERED_LOADS:
             if before_second is None:
@@ -220,6 +241,32 @@ def _memory_allows(
         if not _disjoint(op, first, second):
             return False
     return True
+
+
+def _frame_base(base: Value) -> bool:
+    """Whether `base` is SP or X29, through which spill slots, which state
+    does not order, are accessed."""
+    register = assigned_register(base)
+    return register in (r.R_SP, r.R_FP)
+
+
+def _state_descendants(
+    value: Value, positions: dict[Operation, float], high: float
+) -> set[Operation]:
+    """The operations before position `high` that follow the state
+    `value`."""
+    found: set[Operation] = set()
+    pending = [value]
+    while pending:
+        for use in pending.pop().uses:
+            if not isinstance(use, OpOperand):
+                continue
+            owner = use.owner
+            if owner in found or positions.get(owner, high) >= high:
+                continue
+            found.add(owner)
+            pending.extend(v for v in owner.results if isinstance(v.type, StateType))
+    return found
 
 
 def _position(block: Block, positions: dict[Operation, float], value: Value) -> float:
@@ -342,8 +389,20 @@ def _pair(
     add_mi_operand(pair, FixedRegisterOperand(base), first.base)
     if at is first:
         # What lay between in the state chain now follows the pair; the
-        # second's readers follow both.
+        # second's readers follow both. A state from before the first on
+        # another chain, which the second followed, the pair follows too.
         state_in = first.state_in
+        if (
+            second.state_in
+            not in (
+                first.state_in,
+                first.state_out,
+            )
+            and _position(block, positions, second.state_in) < positions[first.op]
+        ):
+            state_in = _join(
+                block, positions, (first.state_in, second.state_in), first.op
+            )
     else:
         # What read the first's state up to the second, the second too,
         # no longer follows it; what reads it later follows the pair.

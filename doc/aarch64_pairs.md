@@ -56,9 +56,18 @@ or of the second, with the first moved down.
   loads are other instructions and conflict. An access off the same base
   at other bytes never conflicts, and neither does a non-volatile load
   from the function's private constant pool between two stores: no
-  store writes it and its state is arbitrary. Anything else with a state
-  operand or result (a call, a barrier, an access through another
-  pointer) ends the search for that pair.
+  store writes it and its state is arbitrary. A plain load or store
+  through another pointer that no state orders against the two, neither
+  following the first's state nor followed by the second's, stays
+  between as well: memory disambiguation before selection left their
+  states apart because the accesses are disjoint, and that holds after
+  selection, where addresses and alias metadata are gone. It must not be
+  volatile, and not both it and the pair off SP or X29: spill stores and
+  reloads all follow the frame setup rather than each other, so state
+  says nothing between two frame accesses. Anything else with a state
+  operand or result (a call, a barrier, an atomic, an access through
+  another pointer ordered against the two) ends the search for that
+  pair.
 - Registers: a load moved up must find its result register neither read
   nor written between, and a load moved down must have no reader between
   and its register untouched as well. A store moved up needs its data
@@ -67,7 +76,8 @@ or of the second, with the first moved down.
 - State: moved up, the pair takes the first's state; what read the
   first's state follows the pair, and the second's readers follow the
   pair joined with the second's own state, which keeps whatever lay
-  between ordered before them. Moved down, readers of the first's state
+  between ordered before them; if the second followed a state from before
+  the first on another chain, the pair follows that state too. Moved down, readers of the first's state
   up to the second take the first's input instead, and the pair takes the
   join of both inputs.
 
@@ -106,7 +116,8 @@ needs the loads placed next to their stores.
 
 Pairs of 16-byte vector registers and struct copies wait for vector
 registers. LDPSW, sign-extending pairs, and pairs whose candidates lie
-beyond the search distance or across an aliasing access are not formed.
+beyond the search distance or across an access ordered against them
+are not formed.
 
 ## Updating the base register
 

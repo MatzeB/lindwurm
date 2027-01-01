@@ -112,9 +112,8 @@ func @split_late {
 // ```output
 // split_late:
 // 	.cfi_startproc
-// 	str	q7, [x0]
 // 	ldr	q0, [sp]
-// 	str	q0, [x0, #16]
+// 	stp	q7, q0, [x0]
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -216,11 +215,10 @@ func @block_align_double {
 // 	.cfi_startproc
 // 	ldp	d0, d1, [sp, #40]
 // 	ins	v0.d[1], v1.d[0]
-// 	ldr	x0, [sp, #72]
+// 	ldp	x1, x0, [sp, #64]
 // 	str	q0, [x0]
 // 	ldr	d0, [sp, #56]
 // 	str	d0, [x0, #16]
-// 	ldr	x1, [sp, #64]
 // 	str	x1, [x0, #32]
 // 	ret
 // 	.cfi_endproc
@@ -246,12 +244,11 @@ func @block_align_float {
 // 	ins	v0.s[2], v1.s[0]
 // 	ldr	s1, [sp, #100]
 // 	ins	v0.s[3], v1.s[0]
-// 	ldr	x0, [sp, #120]
+// 	ldp	x1, x0, [sp, #112]
 // 	str	q0, [x0]
 // 	ldp	s0, s1, [sp, #104]
 // 	ins	v0.s[1], v1.s[0]
 // 	str	d0, [x0, #16]
-// 	ldr	x1, [sp, #112]
 // 	str	x1, [x0, #32]
 // 	ret
 // 	.cfi_endproc

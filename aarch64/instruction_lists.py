@@ -1029,6 +1029,13 @@ UNORDERED_LOADS = frozenset(
     if isinstance(name, MIOperationName)
     and re.fullmatch(r"LD(R|UR|P)[A-Z]*(ui|i|roW|roX)", name.name)
 )
+# Stores without ordering of every addressing form, likewise.
+UNORDERED_STORES = frozenset(
+    name
+    for name in vars(instructions).values()
+    if isinstance(name, MIOperationName)
+    and re.fullmatch(r"ST(R|UR|P)[A-Z]*(ui|i|roW|roX)", name.name)
+)
 
 STACK_LOADS = (STACK_LOAD, STACK_LOAD_H, STACK_LOAD_S, STACK_LOAD_D, STACK_LOAD_Q)
 STACK_STORES = (
