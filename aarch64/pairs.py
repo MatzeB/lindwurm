@@ -17,15 +17,18 @@ operands order the pair with what came before either access. Before
 pairing, the second of two neighbouring stores whose constant (a pool Q
 load or a one-instruction integer) was built between them in the first's
 register gets a caller-saved register free over its span
-(_spread_constant_stores()). Then fold in-place updates into single or
-paired transfers without moving the access or changing its state. Frame
-saves and restores stay as they are for unwinding. See doc/aarch64_pairs.md.
+(_spread_constant_stores()). Neighbours out of a pair's offset range
+that would pair otherwise get a nearer base by an ADD into a free
+register where at least two pairs form (_rebase_far_pairs()). Then fold
+in-place updates into single or paired transfers without moving the
+access or changing its state. Frame saves and restores stay as they are
+for unwinding. See doc/aarch64_pairs.md.
 """
 
 from __future__ import annotations
 
 from collections.abc import Hashable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import cast
 
 from ir.ir import INVALID_BLOCK, Block, BlockEdgeOperand, Operation, OpOperand, Value
@@ -151,15 +154,39 @@ def _writes(op: Operation) -> int:
     return units
 
 
+def _rooted(base: Value) -> tuple[Value, int]:
+    """`base` as the value an ADD immediate chain starts from and the sum
+    of the chain's immediates (_rebase_far_pairs() makes one)."""
+    delta = 0
+    for _ in range(4):
+        owner = base.owner
+        if not isinstance(owner, Operation) or owner.name is not i.I_ADDXri:
+            break
+        add = owner.props(i.ADDXriProperties)
+        if not isinstance(add.imm, int):
+            break
+        delta += add.imm << add.shift
+        base = owner.operands[0].value
+    return base, delta
+
+
 def _disjoint(op: Operation, first: _Access, second: _Access) -> bool:
-    """Whether `op`, a memory access, stays apart from both."""
+    """Whether `op`, a memory access, stays apart from both: off the same
+    base, or off one that ADD immediates relate to it."""
     size = PLAIN_ACCESS_BYTES.get(op.name)
     if size is None:
         return False
     offset = _plain_offset(op)
-    if offset is None or _base(op) is not first.base:
+    if offset is None:
         return False
     low = min(first.offset, second.offset)
+    if _base(op) is not first.base:
+        root, shift = _rooted(_base(op))
+        first_root, delta = _rooted(first.base)
+        if root is not first_root:
+            return False
+        offset += shift
+        low += delta
     return offset + size <= low or low + first.size * 2 <= offset
 
 
@@ -246,7 +273,7 @@ def _memory_allows(
 def _frame_base(base: Value) -> bool:
     """Whether `base` is SP or X29, through which spill slots, which state
     does not order, are accessed."""
-    register = assigned_register(base)
+    register = assigned_register(_rooted(base)[0])
     return register in (r.R_SP, r.R_FP)
 
 
@@ -686,6 +713,8 @@ def _writebacks(block: Block) -> None:
 # Caller-saved Q registers: a constant held only from its load to its store
 # needs no save.
 _SCRATCH_Q = tuple(getattr(r, f"R_Q{n}") for n in (*range(8), *range(16, 32)))
+# Groups of far pairs one block may rebase (_rebase_far_pairs()).
+_REBASE_ROUNDS = 8
 # Caller-saved X registers outside the argument and intra-call ones.
 _SCRATCH_X = tuple(getattr(r, f"R_X{n}") for n in range(9, 16))
 _MOVES = frozenset((i.I_MOVZWi, i.I_MOVZXi, i.I_MOVNWi, i.I_MOVNXi))
@@ -802,6 +831,152 @@ def _spread_constant_stores(
             break
 
 
+def _far_reach(first: _Access, second: _Access) -> int | None:
+    """For neighbours that `_in_reach()` refuses only for the pair's
+    offset range: the low offset, positive, that an access off a new base
+    reaches; None otherwise."""
+    if first.pair is not second.pair or first.base is not second.base:
+        return None
+    if abs(first.offset - second.offset) != first.size:
+        return None
+    low = min(first.offset, second.offset)
+    if low % first.size or low < 64 * first.size or low >= 1 << 24:
+        return None
+    return low
+
+
+def _far_candidates(
+    block: Block, saves: set[tuple[int, int]], pool: frozenset[str]
+) -> list[tuple[int, _Access, _Access]]:
+    """Neighbour pairs out of the pair's offset range that would pair
+    otherwise, by the checks of `_pair_block()`, each access in one."""
+    operations = block.operations
+    positions: dict[Operation, float] = {op: n for n, op in enumerate(operations)}
+    found: list[tuple[int, _Access, _Access]] = []
+    used: set[Operation] = set()
+    for k, op in enumerate(operations):
+        first = _access(op, saves)
+        if first is None or op in used:
+            continue
+        for n in range(k + 1, min(k + 1 + SEARCH_LIMIT, len(operations))):
+            second = _access(operations[n], saves)
+            if second is None or operations[n] in used:
+                continue
+            low = _far_reach(first, second)
+            if low is None:
+                continue
+            if first.load and assigned_register(first.data) is assigned_register(
+                second.data
+            ):
+                continue
+            between = operations[k + 1 : n]
+            if not _memory_allows(between, first, second, positions, pool):
+                continue
+            if _placement(block, positions, between, first, second) is None:
+                continue
+            found.append((low, first, second))
+            used.update((op, operations[n]))
+            break
+    return found
+
+
+def _new_base(low: int) -> int | None:
+    """The offset of a new base for pairs from `low` up: an ADD immediate,
+    a multiple of sixteen so that every pair size divides it."""
+    base = low & ~15
+    if base < 4096:
+        return base
+    high = low & ~4095
+    return high if high < 1 << 24 else None
+
+
+def _rebase_far_pairs(
+    block: Block,
+    saves: set[tuple[int, int]],
+    liveness: RegisterLivenessQuery,
+    pool: frozenset[str],
+) -> bool:
+    """Give neighbours that only their offset keeps from pairing a base
+    nearer to them: ADD of a free caller-saved register to the old base,
+    where at least two pairs then form, each saving an instruction where
+    the ADD costs one. The register must be free from the ADD to the last
+    access and dead after it, as for `_spread_constant_stores()`."""
+    candidates = _far_candidates(block, saves, pool)
+    if len(candidates) < 2:
+        return False
+    operations = block.operations
+    positions = {op: n for n, op in enumerate(operations)}
+    live_after: list[int] = [0] * len(operations)
+    live = liveness.live_out(block)
+    for n in range(len(operations) - 1, -1, -1):
+        live_after[n] = live
+        live = step_backward(operations[n], live)
+    live_in = live
+    groups: dict[Value, list[tuple[int, _Access, _Access]]] = {}
+    for candidate in candidates:
+        groups.setdefault(candidate[1].base, []).append(candidate)
+    changed = False
+    for base, group in groups.items():
+        group.sort(key=lambda candidate: candidate[0])
+        while len(group) >= 2:
+            start = _new_base(group[0][0])
+            if start is None:
+                group.pop(0)
+                continue
+            window = [c for c in group if 0 <= c[0] - start < 64 * c[1].size]
+            # The lowest leaves the group whether a window holds it or not.
+            taken = {c[1].op for c in window} | {group[0][1].op}
+            group = [c for c in group if c[1].op not in taken]
+            if len(window) < 2:
+                continue
+            ops = [access.op for c in window for access in c[1:]]
+            first_at = min(positions[op] for op in ops)
+            last_at = max(positions[op] for op in ops)
+            units = live_after[last_at] | (
+                live_after[first_at - 1] if first_at else live_in
+            )
+            for op in operations[first_at : last_at + 1]:
+                units |= _reads(op) | _writes(op)
+            register = next(
+                (x for x in _SCRATCH_X if not x.register_units & units), None
+            )
+            if register is None:
+                continue
+            base_register = assigned_register(base)
+            assert base_register is not None
+            add = Operation(
+                i.I_ADDXri,
+                block,
+                i.ADDXriProperties(
+                    imm=start >> 12 if start >= 4096 else start,
+                    shift=12 if start >= 4096 else 0,
+                ),
+            )
+            add_mi_operand(add, FixedRegisterOperand(base_register), base)
+            new_base = add.add_result(FixedRegisterResult(register))
+            operations.insert(operations.index(operations[first_at]), add)
+            for op in ops:
+                _move_base(op, new_base, register, start)
+            positions = {op: n for n, op in enumerate(operations)}
+            # The block changed: stop here; what else could gain waits.
+            return True
+    return changed
+
+
+def _move_base(op: Operation, base: Value, register: Register, delta: int) -> None:
+    """Let the access `op` read `base`, `delta` bytes above its old one."""
+    rn = op.name.OP_Rn  # ty: ignore[unresolved-attribute]
+    index = rn.operand_index
+    op.operands[index].set(base)
+    old = _memory(op)
+    offset = _plain_offset(op)
+    assert offset is not None
+    props = replace(old, offset=offset - delta)
+    props.operand_constraints = list(old.operand_constraints)
+    props.operand_constraints[index] = FixedRegisterOperand(register)
+    op.properties = props
+
+
 def pair_aarch64_accesses(function: MIFunction) -> None:
     saves = _save_slots(function)
     pool = frozenset(
@@ -813,4 +988,9 @@ def pair_aarch64_accesses(function: MIFunction) -> None:
     for block in function.blocks:
         _spread_constant_stores(block, saves, liveness, pool)
         _pair_block(block, saves, pool)
+        # Each round rebases one group of far pairs, then pairs again.
+        for _ in range(_REBASE_ROUNDS):
+            if not _rebase_far_pairs(block, saves, liveness, pool):
+                break
+            _pair_block(block, saves, pool)
         _writebacks(block)

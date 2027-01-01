@@ -127,12 +127,28 @@ free, and it changes nothing else. When the scheduler has placed many
 constant loads far ahead of their stores, every Q register is busy and
 no pair forms; that needs the loads placed next to their stores.
 
+## Far neighbours
+
+A pair reaches 64 registers either way of its base, 256 bytes for W,
+and the single accesses reach much further: the fields of a large
+structure stay single there. After pairing, `_rebase_far_pairs()` finds
+the neighbours that every check of the pass but the range lets pair,
+with the same dry run, and gives those of one base whose low offsets lie
+within one pair's reach an ADD of a free caller-saved register (X9 to
+X15, free from the ADD to the last access and dead after it, as for the
+constants above) to the old base, at a multiple of sixteen that one
+immediate encodes; then the block pairs again. It takes at least two
+pairs: each saves an instruction and the ADD costs one. An access off
+the new base and one off the old stay comparable: both bases are traced
+through ADD immediates to one root (`_rooted()`), for the overlap test
+and for the rule that two frame accesses are checked.
+
 ## Left out
 
 Pairs of 16-byte vector registers and struct copies wait for vector
 registers. LDPSW, sign-extending pairs, and pairs whose candidates lie
 beyond the search distance or across an access ordered against them
-are not formed.
+are not formed; a single far pair keeps its two accesses.
 
 Alias facts carried past selection would let about 140 more pairs form
 over the corpus (most blocked pairs may really alias), too few to count
