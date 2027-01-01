@@ -135,7 +135,10 @@ def _broadcast(
     old = operation.name
     if not isinstance(old, MIOperationName):
         return False
-    if old is ins.I_VMOVUPSYrm or old is ins.I_VMOVUPSZrm:
+    # A plain load becomes a broadcast load; other readers, whose memory
+    # operand may be named `src` too (VSQRTPSYm), an embedded broadcast.
+    plain = old is ins.I_VMOVUPSYrm or old is ins.I_VMOVUPSZrm
+    if plain:
         address_field = "src"
     else:
         memory = [
@@ -163,7 +166,7 @@ def _broadcast(
 
     period, bits = splat
     name: MIOperationName | None
-    if address_field == "src":
+    if plain:
         register = assigned_register(operation.results[1])
         if register is None:
             return False

@@ -1,0 +1,97 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+// Late combining reads a pool entry that repeats a dword once: a plain
+// load as a broadcast load, another reader as its embedded broadcast. A
+// unary reader whose memory operand is named `src` like the load's
+// (VSQRTPSYm) keeps its operation: VSQRTPSZ256mb, not a broadcast load.
+// No fold makes that square root of a pool constant today; its MXCSR
+// read is an argument here.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @load_splat(ptr) #0
+declare <8 x float> @mul_splat(<8 x float>) #0
+declare <8 x float> @sqrt_splat(<8 x float>) #0
+attributes #0 = { "target-cpu"="znver4" }
+}
+g = import generic
+x = import x86
+func @load_splat scheduled registers_assigned frame_layouted frame_lowered {
+  attributes "target-cpu"="znver4"
+  constant_pool {
+    @const.load_splat.v256.4000000040000000400000004000000040000000400000004000000040000000 = private unnamed_addr constant <4 x i64> <i64 4611686019501129728, i64 4611686019501129728, i64 4611686019501129728, i64 4611686019501129728>, align 32
+  }
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.arbitrary_state
+    %10:state, %11:x.vr256x[x.ymm0] = x.VMOVUPSYrm [@const.load_splat.v256.4000000040000000400000004000000040000000400000004000000040000000@RIPREL] %9:state
+    %12:state = x.VMOVUPSYmr [(#2)] %0:state, %11:x.vr256x, %1:x.gr64
+    x.RET64
+    > ^exit %12, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+// ```output
+// func @load_splat scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-cpu"="znver4"
+//   constant_pool {
+//     @const.load_splat.f32.40000000 = private unnamed_addr constant float 2.000000e+00, align 4
+//   }
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.arbitrary_state
+//     %10:state, %11:x.vr256x[x.ymm0] = x.VPBROADCASTDYrm [@const.load_splat.f32.40000000@RIPREL] %9:state
+//     %12:state = x.VMOVUPSYmr [(#2)] %0:state, %11:x.vr256x, %1:x.gr64
+//     x.RET64
+//     > ^exit %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @mul_splat scheduled registers_assigned frame_layouted frame_lowered {
+  attributes "target-cpu"="znver4"
+  constant_pool {
+    @const.mul_splat.v256.4040000040400000404000004040000040400000404000004040000040400000 = private unnamed_addr constant <4 x i64> <i64 4629700418014806016, i64 4629700418014806016, i64 4629700418014806016, i64 4629700418014806016>, align 32
+  }
+  ^entry(%0:state, %1:x.ymm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.arbitrary_state
+    %10:state, %11:x.vr256x[x.ymm0] = x.VMULPSYrm [@const.mul_splat.v256.4040000040400000404000004040000040400000404000004040000040400000@RIPREL] %9:state, %1:x.vr256x
+    x.RET64
+    > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%12:state, %13:x.ymm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+// ```output
+// func @mul_splat scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-cpu"="znver4"
+//   constant_pool {
+//     @const.mul_splat.f32.40400000 = private unnamed_addr constant float 3.000000e+00, align 4
+//   }
+//   ^entry(%0:state, %1:x.ymm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.arbitrary_state
+//     %10:state, %11:x.vr256x[x.ymm0] = x.VMULPSZ256rmb [@const.mul_splat.f32.40400000@RIPREL] %9:state, %1:x.vr256x
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.ymm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @sqrt_splat scheduled registers_assigned frame_layouted frame_lowered {
+  attributes "target-cpu"="znver4"
+  constant_pool {
+    @const.sqrt_splat.v256.4040000040400000404000004040000040400000404000004040000040400000 = private unnamed_addr constant <4 x i64> <i64 4629700418014806016, i64 4629700418014806016, i64 4629700418014806016, i64 4629700418014806016>, align 32
+  }
+  ^entry(%0:state, %1:x.ymm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15, %30:x.mxcsr):
+    %9:state = g.arbitrary_state
+    %10:state, %11:x.vr256x[x.ymm0] = x.VSQRTPSYm [@const.sqrt_splat.v256.4040000040400000404000004040000040400000404000004040000040400000@RIPREL] %9:state, %30:x.mxcsr
+    x.RET64
+    > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%12:state, %13:x.ymm0, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+// ```output
+// func @sqrt_splat scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes "target-cpu"="znver4"
+//   constant_pool {
+//     @const.sqrt_splat.f32.40400000 = private unnamed_addr constant float 3.000000e+00, align 4
+//   }
+//   ^entry(%0:state, %1:x.ymm0, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15, %9:x.mxcsr):
+//     %10:state = g.arbitrary_state
+//     %11:state, %12:x.vr256x[x.ymm0] = x.VSQRTPSZ256mb [@const.sqrt_splat.f32.40400000@RIPREL] %10:state, %9:x.mxcsr
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.ymm0, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
