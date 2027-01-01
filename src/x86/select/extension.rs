@@ -8,6 +8,7 @@ pub use crate::mir::ExtensionKind;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
+use crate::x86::operands::CondCode;
 
 impl Selector<'_> {
     /// Whether the register of a selected value is extended from `bits` to `width`, as `kind`
@@ -357,6 +358,20 @@ impl Selector<'_> {
 
     pub(super) fn select_trunc(&mut self, cast: OperationId) -> Result<Selected> {
         self.refuse_special_types(cast)?;
+        let result = matchers::result_value(self.cx, cast);
+        if matchers::value_type(self.cx, result) == LlvmType::Integer(1)
+            && let Some(by_count) = self.shifted_bit_by_count(result)
+        {
+            // Bit n of x as a boolean: `bt; setb`, not a shift by CL and a mask (`zero_or_one()`
+            // knows the byte is 0 or 1).
+            let block = self.parent(cast);
+            let flags = self.bit_test_by_count(block, by_count)?;
+            return Ok(Selected::Value(if self.byte_boolean(result, 0) {
+                self.setcc_byte(block, flags, CondCode::BELOW)?
+            } else {
+                self.setcc(block, flags, CondCode::BELOW)?
+            }));
+        }
         let source = matchers::operand_value(self.cx, self.cx.operation(cast).operands()[0]);
         Ok(Selected::Forward(source))
     }

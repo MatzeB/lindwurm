@@ -5,6 +5,7 @@ use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type, add_mi_operand};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::{JCC_1, JMP_1, JMP64m, JMP64r, NEG8r, RET64};
+use crate::x86::operands::CondCode;
 
 impl Selector<'_> {
     pub(super) fn select_br(&mut self, branch: OperationId) -> Result<Selected> {
@@ -545,9 +546,10 @@ impl Selector<'_> {
         Ok(None)
     }
 
-    /// The `setcc` byte alone for a returned `i1` or `i8` that a comparison computes, zero-extended
-    /// or, negated, sign-extended: what the caller reads of such a result is AL. None for anything
-    /// else, which keeps its register value.
+    /// The `setcc` byte alone for a returned `i1` or `i8` that a comparison or a bit test of
+    /// `trunc (x >> n)` (`shifted_bit_by_count()`) computes, zero-extended or, negated,
+    /// sign-extended: what the caller reads of such a result is AL. None for anything else, which
+    /// keeps its register value.
     fn returned_condition_byte(
         &mut self,
         block: crate::ir::BlockId,
@@ -582,7 +584,7 @@ impl Selector<'_> {
         if matchers::value_type(self.cx, condition) != LlvmType::Integer(1) {
             return Ok(None);
         }
-        if matchers::matches(self.cx, condition, &[GenericOp::Fcmp]) {
+        let (ccode, flags) = if matchers::matches(self.cx, condition, &[GenericOp::Fcmp]) {
             // One `setcc` for the conditions a single test decides, not those that also look at
             // the parity flag, nor x87 comparisons.
             let fcmp = matchers::defining_op(self.cx, condition).expect("a comparison");
@@ -593,22 +595,19 @@ impl Selector<'_> {
             if !single || !self.fcmp_uses_flags(fcmp) {
                 return Ok(None);
             }
-            let (ccode, flags) = self.condition(condition, block)?;
-            let byte = self.setcc_byte(block, flags, ccode)?;
-            if !negate {
-                return Ok(Some(byte));
-            }
-            let negation = self.build(MachineBuilder::new(NEG8r, block).reg("src1", byte))?;
-            return Ok(Some(negation.result("dst")));
-        }
-        if !matchers::matches(self.cx, condition, &[GenericOp::Icmp]) {
+            self.condition(condition, block)?
+        } else if let Some(by_count) = self.shifted_bit_by_count(condition) {
+            // Bit n of x by `trunc (x >> n)`, as `(x >> n) & 1 != 0` is.
+            (CondCode::BELOW, self.bit_test_by_count(block, by_count)?)
+        } else if matchers::matches(self.cx, condition, &[GenericOp::Icmp]) {
+            // Read in the comparison's own block, its flags may fold a load, as the `setcc` of its
+            // value does.
+            let icmp = matchers::defining_op(self.cx, condition).expect("a comparison");
+            let local = self.cx.operation(icmp).block == Some(source_block);
+            self.icmp_flags(icmp, local)?
+        } else {
             return Ok(None);
-        }
-        // Read in the comparison's own block, its flags may fold a load, as the `setcc` of its
-        // value does.
-        let icmp = matchers::defining_op(self.cx, condition).expect("a comparison");
-        let local = self.cx.operation(icmp).block == Some(source_block);
-        let (ccode, flags) = self.icmp_flags(icmp, local)?;
+        };
         let byte = self.setcc_byte(block, flags, ccode)?;
         if !negate {
             return Ok(Some(byte));

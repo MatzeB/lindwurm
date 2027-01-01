@@ -821,6 +821,44 @@ impl Selector<'_> {
         Some((source, bit as u32, bits))
     }
 
+    /// `(x, n, width)` where the i1 `condition` is a `trunc (x >> n)` of an integer x of 8 to 64
+    /// bits, n not a constant, and nothing else reads the shift: bit n of x, one register `bt`. A
+    /// count of the width or more makes the shift poison, so the index `bt` wraps modulo 32 or 64
+    /// may read any bit, and the bits of a narrow x's register above its width too (Python
+    /// `_shifted_bit_by_count`).
+    pub(super) fn shifted_bit_by_count(
+        &self,
+        condition: ValueId,
+    ) -> Option<(ValueId, ValueId, u32)> {
+        if !matchers::matches(self.cx, condition, &[GenericOp::Trunc]) {
+            return None;
+        }
+        let shifted = matchers::input_value(self.cx, condition, 0);
+        if !matchers::matches(self.cx, shifted, &[GenericOp::Lshr])
+            || matchers::data_uses(self.cx, shifted).len() != 1
+        {
+            return None;
+        }
+        let source = matchers::input_value(self.cx, shifted, 0);
+        let count = matchers::input_value(self.cx, shifted, 1);
+        if self.immediate_simple(count).is_some() {
+            return None;
+        }
+        match matchers::value_type(self.cx, source) {
+            LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Some((source, count, bits)),
+            _ => None,
+        }
+    }
+
+    /// The flags of the `bt` that tests what `shifted_bit_by_count()` found; the bit is in CF.
+    pub(super) fn bit_test_by_count(
+        &mut self,
+        block: crate::ir::BlockId,
+        (source, count, bits): (ValueId, ValueId, u32),
+    ) -> Result<ValueId> {
+        self.bit_test(block, source, BitIndex::Value(count), bits)
+    }
+
     /// Equality flags for a word compared with an extracted bit: BT; SBB $0 (Python
     /// `_isel_bit_equality`).
     ///
@@ -1388,6 +1426,11 @@ impl Selector<'_> {
                 // loaded with range [0,2), a zext of i1) keeps the bits above bit 0 clear too:
                 // `test r, r` as LLVM, not `test $1`. Only for a source of a byte or more: the
                 // carrier of a narrower one may hold other bits in the rest of its low byte.
+                if matchers::value_type(self.cx, value) == LlvmType::Integer(1)
+                    && self.shifted_bit_by_count(value).is_some()
+                {
+                    return true; // `bt; setb` (`select_trunc()`)
+                }
                 let source = matchers::data_inputs(self.cx, owner)[0];
                 let nuw = match matchers::generic(self.cx, owner) {
                     GenericProps::Cast(record) => {
@@ -1502,6 +1545,7 @@ impl Selector<'_> {
                 )
                 || crate::isel::branch_conditions::logical_parts(self.cx, inner).is_some()
                 || self.private_shifted_bit(inner).is_some()
+                || self.shifted_bit_by_count(inner).is_some()
             {
                 value = inner;
             }
@@ -1557,6 +1601,13 @@ impl Selector<'_> {
             {
                 return Ok(setcc);
             }
+        }
+        if matchers::data_uses(self.cx, value).len() == 1
+            && let Some(by_count) = self.shifted_bit_by_count(value)
+        {
+            // `trunc i1 (x >> n)` is bit n of x, in CF after `bt` as for the spelling
+            // `(x >> n) & 1 != 0`, also where `trunc nuw` says the shift is 0 or 1.
+            return Ok((CondCode::BELOW, self.bit_test_by_count(block, by_count)?));
         }
         if !self.zero_or_one(value, 0) {
             if let Some((source, bit, bits)) = self.private_shifted_bit(value) {
