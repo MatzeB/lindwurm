@@ -170,6 +170,18 @@ def test_no_wide_atomic_access(kind: str, body: str) -> None:
         compile_leaf(f"define void @f(ptr %p) {{\n  {body}\n  ret void\n}}")
 
 
+def test_min_legal_vector_width_ignored() -> None:
+    """Only llc's x86 backend reads it; x86 IR retargeted to AArch64 keeps
+    it and compiles as without it."""
+    body = "define i32 @f(i32 %a) {attributes} {{\n  ret i32 %a\n}}\n"
+    plain = compile_leaf(body.format(attributes=""))
+    marked = compile_leaf(
+        body.format(attributes="#0")
+        + 'attributes #0 = { "min-legal-vector-width"="512" }'
+    )
+    assert marked == plain
+
+
 def test_musttail_jumps() -> None:
     assert "\tb\tf\n" in compile_leaf("""define i32 @f(i32 %v) {
   %r = musttail call i32 @f(i32 %v)

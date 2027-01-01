@@ -70,6 +70,9 @@ _NO_EFFECT = FACT_FUNCTION_ATTRIBUTES | frozenset(
         "noundef",
         # llvm2mir has made the second return explicit in the CFG.
         "returns_twice",
+        # Only llc's x86 backend reads it, for the vector registers it may
+        # use; Clang writes it into x86 code, whose IR may be retargeted.
+        "min-legal-vector-width",
     }
 )
 
