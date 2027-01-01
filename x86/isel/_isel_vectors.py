@@ -1102,18 +1102,21 @@ def _splat_load(shuffle: Operation) -> Operation | None:
 
 
 def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
-    """Supported floating splats of one ordinary scalar read.
+    """Supported splats of one ordinary scalar read.
 
     Select them together at the load, before its state consumers can force
     a scalar materialization. Broadcasting changes neither access width nor
-    state dependencies; scalar users still read the original low lane.
+    state dependencies; scalar floating-point users still read the original
+    low lane. An integer's scalar users need a general register, so an
+    integer load broadcasts only where splats are all that read it.
     The read dominates its users, including splats in successor blocks.
     Widen to YMM only for a same-block demand: a wide splat in a different
     path must not force low-half extracts on the original narrow paths.
     """
     typ = g.value_type(load.results[0])
+    integer = isinstance(typ, IntegerType)
     if (
-        typ not in (typ_float, typ_double)
+        not (typ in (typ_float, typ_double) or _integer_splat_width(typ))
         or load.props(MemoryAccessProperties).volatile
         or load.props(MemoryAccessProperties).ordering is not None
     ):
@@ -1124,36 +1127,79 @@ def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
             not isinstance(use, OpOperand)
             or use.owner.name is not generic_ops.I_InsertElement
         ):
+            if integer:
+                return []
             continue
         for reader in g.data_uses(use.owner):
             if not isinstance(reader, OpOperand):
+                if integer:
+                    return []
                 continue
             shuffle = reader.owner
             if _splat_load(shuffle) is not load or not shuffle.results[0].uses:
+                if integer:
+                    return []
                 continue
             result_type = g.value_type(shuffle.results[0])
             assert isinstance(result_type, VectorType)
             bits = vector_bits(result_type)
-            if bits <= element_bits(result_type) or bits not in (64, 128, 256):
+            if (
+                bits <= element_bits(result_type)
+                or bits not in (64, 128, 256)
+                or _splat_feature(typ, bits) not in ctx.policy.features
+            ):
+                if integer:
+                    return []
                 continue
-            feature = (
-                X86Feature.FeatureSSE3
-                if typ is typ_double and bits <= 128
-                else X86Feature.FeatureAVX
-            )
-            if feature in ctx.policy.features and shuffle not in splats:
+            if shuffle not in splats:
                 splats.append(shuffle)
     if not any(
         shuffle.block is load.block
         and vector_bits(g.value_type(shuffle.results[0])) == 256
         for shuffle in splats
     ):
-        splats = [
+        narrow = [
             shuffle
             for shuffle in splats
             if vector_bits(g.value_type(shuffle.results[0])) <= 128
         ]
+        if integer and len(narrow) < len(splats):
+            return []
+        splats = narrow
     return splats
+
+
+def _integer_splat_width(typ: object) -> bool:
+    return isinstance(typ, IntegerType) and typ.bits in (8, 16, 32, 64)
+
+
+def _splat_feature(typ: object, bits: int) -> X86Feature:
+    """What a broadcast of a `typ` read into `bits` bits needs: `movddup`
+    for a double up to 128 bits, `vmovddup`, `vbroadcastss` and
+    `vbroadcastsd` for other 32- and 64-bit lanes, `vpbroadcastb` and
+    `vpbroadcastw` for bytes and words."""
+    if typ is typ_double and bits <= 128:
+        return X86Feature.FeatureSSE3
+    if isinstance(typ, IntegerType) and typ.bits < 32:
+        return X86Feature.FeatureAVX2
+    return X86Feature.FeatureAVX
+
+
+# Broadcasts of an integer from memory by lane width, into an XMM and a YMM
+# register, with AVX2 and with AVX alone, which has only the floating-point
+# forms of 32 and 64 bits.
+_INTEGER_SPLAT_LOADS = {
+    8: ((ins.I_VPBROADCASTBrm, ins.I_VPBROADCASTBYrm), None),
+    16: ((ins.I_VPBROADCASTWrm, ins.I_VPBROADCASTWYrm), None),
+    32: (
+        (ins.I_VPBROADCASTDrm, ins.I_VPBROADCASTDYrm),
+        (ins.I_VBROADCASTSSrm, ins.I_VBROADCASTSSYrm),
+    ),
+    64: (
+        (ins.I_VPBROADCASTQrm, ins.I_VPBROADCASTQYrm),
+        (ins.I_MOVDDUPrm, ins.I_VBROADCASTSDYrm),
+    ),
+}
 
 
 def select_splat_load(
@@ -1164,19 +1210,28 @@ def select_splat_load(
     if not splats:
         return None
     wide = any(vector_bits(g.value_type(s.results[0])) == 256 for s in splats)
-    double = g.value_type(load.results[0]) is typ_double
-    op = (
-        (ins.I_VBROADCASTSDYrm if double else ins.I_VBROADCASTSSYrm)
-        if wide
-        else (ins.I_MOVDDUPrm if double else ins.I_VBROADCASTSSrm)
-    )
+    typ = g.value_type(load.results[0])
+    if isinstance(typ, IntegerType):
+        avx2, avx = _INTEGER_SPLAT_LOADS[typ.bits]
+        forms = avx2 if X86Feature.FeatureAVX2 in ctx.policy.features else avx
+        assert forms is not None
+        op = forms[wide]
+    elif wide:
+        op = ins.I_VBROADCASTSDYrm if typ is typ_double else ins.I_VBROADCASTSSYrm
+    else:
+        op = ins.I_MOVDDUPrm if typ is typ_double else ins.I_VBROADCASTSSrm
     block = isel_parent(ctx, load)
     operation = new_mi_operation(op, block)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
     isel._isel_address_op(ctx, operation, op.OP_src, address)
     state = add_state_res(operation, op.RES_state)
     value = add_reg_res(operation, op.RES_dst)
-    low = _extract_half(ctx, block, value, False) if wide else value
+    # Scalar users of a float and narrow splats read the low half; an
+    # integer read has no scalar users (`_load_splats()`).
+    only_wide = isinstance(typ, IntegerType) and all(
+        vector_bits(g.value_type(s.results[0])) == 256 for s in splats
+    )
+    low = _extract_half(ctx, block, value, False) if wide and not only_wide else value
     isel_map_state(ctx, load, state)
     isel_map_value(ctx, load, low)
     for shuffle in splats:

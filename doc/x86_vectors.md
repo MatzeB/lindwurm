@@ -1836,12 +1836,17 @@ folds, and without AVX only an access aligned to 16, since SSE memory operands
 fault otherwise; the VEX forms of AVX functions take any alignment.
 
 With SSE3, a splat of lane 0 of 64-bit lanes is `movddup`, which unlike
-`shufpd` is not tied to an input that may live on. Floating scalar loads
-with lane-zero splat users are selected together with those users
+`shufpd` is not tied to an input that may live on. Scalar loads with
+lane-zero splat users are selected together with those users
 (`select_splat_load()` in `_isel_vectors.py`). The widest supported splat
 determines the memory instruction: `movddup` for XMM doubles, AVX
 `vbroadcastss` for short/XMM floats, and `vbroadcastss` or `vbroadcastsd`
-for YMM values. A short vector may leave the unused register lanes filled
+for YMM values. Integers take `vpbroadcastb` to `vpbroadcastq` with AVX2,
+and with AVX alone the floating-point forms of 32 and 64 bits, `vmovddup`
+for an XMM qword; bytes and words need AVX2, and SSE keeps `movd`/`movq`
+and a shuffle, as llc does. An integer's scalar users need a general
+register, so an integer load broadcasts only where splats are all that
+read it. A short vector may leave the unused register lanes filled
 with the same scalar; its memory stores still use only the LLVM width.
 
 The broadcast reads exactly the original scalar bytes and retains the
@@ -1856,8 +1861,8 @@ its low XMM half. Existing low-half combines let untied consumers read
 that half in place; scalar users observe only their original low lane.
 The matched splats need no additional memory access, and aliasing writes
 remain after the original read. Atomic/volatile loads and unsupported feature
-sets retain their ordinary selection paths. Integer broadcasts and lane
-splats of whole vector loads retain their existing matching rules.
+sets retain their ordinary selection paths. Lane splats of whole vector
+loads retain their existing matching rules.
 
 `load_splats.ll` and its selection/emission MIR captures cover shared
 widths, successor blocks, intervening writes/calls, feature gates and

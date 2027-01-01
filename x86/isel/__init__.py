@@ -8679,7 +8679,11 @@ def _select_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     else:
         raise Exception("TODO: load non-integer type")
 
-    if source_type in (typ_float, typ_double):
+    if source_type in (typ_float, typ_double) or (
+        isinstance(source_type, LLVMIntegerType)
+        and access.extension is None
+        and bits == source_type.bits
+    ):
         splat = _isel_vectors.select_splat_load(ctx, llvm_load, address)
         if splat is not None:
             return splat
