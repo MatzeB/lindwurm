@@ -21,6 +21,7 @@ from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction, get_value_name
 from mir.mistate import STATE_JOIN, type_state
 from mir.verify import MIVerifyContext, check_function
+from passes.refusal import RefusedInputError
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.vector_legalize import legalize_x86_vectors
@@ -225,7 +226,7 @@ def test_division_lanes_remain_in_the_state_chain() -> None:
 )
 def test_rejected_memory_forms(body: str, match: str) -> None:
     source, function = _transfer(f"define void @f(ptr %p) {{ {body} }}")
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(RefusedInputError, match=match):
         _legalize(source, function)
 
 
