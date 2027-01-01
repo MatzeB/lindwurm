@@ -304,3 +304,25 @@ def test_allocsize_arguments(capsys: pytest.CaptureFixture[str]) -> None:
         "@pointer: 'allocsize' number of elements argument must refer to an "
         "integer parameter",
     ]
+
+
+def test_allocsize_call_arguments(capsys: pytest.CaptureFixture[str]) -> None:
+    """At a call site the index names a parameter of the called function
+    type, directly or through a group, as llvm-as checks it."""
+    assert _errors(
+        """
+        declare ptr @f(i64, ptr)
+        define void @g(i64 %n, ptr %q) {
+          %ok = call ptr @f(i64 %n, ptr %q) allocsize(0)
+          %far = call ptr @f(i64 %n, ptr %q) allocsize(2)
+          %pointer = call ptr @f(i64 %n, ptr %q) #0
+          ret void
+        }
+        attributes #0 = { allocsize(0, 1) }
+    """,
+        capsys,
+    ) == [
+        "call in @g: 'allocsize' element size argument is out of bounds",
+        "call in @g: 'allocsize' number of elements argument must refer to "
+        "an integer parameter",
+    ]

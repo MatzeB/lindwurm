@@ -4357,15 +4357,31 @@ class Parser:
         self._check_module_flags()
         self._check_alias_targets()
         for function in self._module.functions:
-            self._check_allocsize(function, function.attributes)
+            parameters = [argument.type for argument in function.arguments]
+            where = f"@{function.name}"
+            self._check_allocsize(where, parameters, function.attributes)
             for group in function.attribute_groups:
-                self._check_allocsize(function, group.attributes)
+                self._check_allocsize(where, parameters, group.attributes)
+            for block in function.basic_blocks:
+                for instruction in block.instructions:
+                    if isinstance(instruction, CallBase):
+                        self._check_call_allocsize(function, instruction)
+
+    def _check_call_allocsize(self, function: Function, call: CallBase) -> None:
+        """A call site's allocsize, checked against the called function
+        type, as LLVM's verifier does."""
+        parameters = list(call.function_type.parameter_types)
+        where = f"call in @{function.name}"
+        self._check_allocsize(where, parameters, call.attributes)
+        for group in call.attribute_groups:
+            self._check_allocsize(where, parameters, group.attributes)
 
     def _check_allocsize(
-        self, function: Function, attributes: tuple[Attribute, ...]
+        self, where: str, parameters: list[Type], attributes: tuple[Attribute, ...]
     ) -> None:
-        """An allocsize index must name an integer parameter of this function.
-        A group may be defined later and shared by different signatures."""
+        """An allocsize index must name an integer parameter of the function
+        or called function type `where` names. A group may be defined later
+        and shared by different signatures."""
         for attr in attributes:
             if attr.name != "allocsize" or attr.is_string:
                 continue
@@ -4373,20 +4389,20 @@ class Parser:
             if not 1 <= len(parts) <= 2 or not all(
                 x.strip().isdecimal() for x in parts
             ):
-                self._error(f"Invalid allocsize on @{function.name}", at_token=False)
+                self._error(f"Invalid allocsize on {where}", at_token=False)
                 continue
             for field, part in zip(
                 ("element size", "number of elements"), parts, strict=False
             ):
                 index = int(part)
-                if index >= len(function.arguments):
+                if index >= len(parameters):
                     reason = "is out of bounds"
-                elif not isinstance(function.arguments[index].type, IntegerType):
+                elif not isinstance(parameters[index], IntegerType):
                     reason = "must refer to an integer parameter"
                 else:
                     continue
                 self._error(
-                    f"@{function.name}: 'allocsize' {field} argument {reason}",
+                    f"{where}: 'allocsize' {field} argument {reason}",
                     at_token=False,
                 )
                 break
