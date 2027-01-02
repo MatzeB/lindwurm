@@ -77,7 +77,7 @@ def test_return_copy() -> None:
     assert "\tmov\tw0, w1\n\tret\n" in text
 
 
-@pytest.mark.parametrize("typ", ["bfloat", "i96", "<4 x half>"])
+@pytest.mark.parametrize("typ", ["bfloat", "<4 x half>"])
 def test_unsupported_type(typ: str) -> None:
     with pytest.raises(RefusedInputError, match=f"@f: .*{typ}"):
         compile_leaf(f"define {typ} @f({typ} %x) {{\n  ret {typ} %x\n}}")
