@@ -166,7 +166,7 @@ def _arithmetic_step(
     return build_value(block, name, g.value_type(low), (low, high), replace(properties))
 
 
-def _halving_reduction(
+def halving_reduction(
     block: Block, step: Callable[[Value, Value], Value], vector: Value
 ) -> Value:
     """The lanes of `vector` combined by `step`, the high half with the low
@@ -208,7 +208,7 @@ def expand_float_reduction(operation: Operation) -> Value:
         # What holds for the lanes and the result need not hold for the sums
         # in between.
         properties = BinOpProperties(flags=flags & ~(FLAG_NNAN | FLAG_NINF))
-        result = _halving_reduction(
+        result = halving_reduction(
             operation.block,
             partial(_arithmetic_step, operation.block, step, properties),
             vector,
@@ -252,7 +252,7 @@ def _mul_reduction(_ctx: RewriteContext, operation: Operation) -> bool:
         return False
     block = operation.block
     step = partial(_arithmetic_step, block, ops.I_Mul, BinOpProperties())
-    replace_pure(operation, _halving_reduction(block, step, vector))
+    replace_pure(operation, halving_reduction(block, step, vector))
     return True
 
 
@@ -317,7 +317,7 @@ def _float_minmax_reduction(_ctx: RewriteContext, operation: Operation) -> bool:
         FLOAT_MINMAX_OPERATIONS[kind],
         g.call_properties(operation).flags,
     )
-    replace_pure(operation, _halving_reduction(operation.block, step, vector))
+    replace_pure(operation, halving_reduction(operation.block, step, vector))
     return True
 
 

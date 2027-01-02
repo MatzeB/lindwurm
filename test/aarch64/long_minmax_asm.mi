@@ -1,0 +1,296 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// Minimum and maximum reductions of 64-bit lanes, which SMINV and its kin
+// do not take: halves compared and selected until one lane is left, the
+// last pair as scalars, as llc without SVE.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @smin_2(ptr)
+declare i64 @smin_3(ptr)
+declare i64 @smin_4(ptr)
+declare i64 @smax_2(ptr)
+declare i64 @smax_3(ptr)
+declare i64 @smax_4(ptr)
+declare i64 @umin_2(ptr)
+declare i64 @umin_3(ptr)
+declare i64 @umin_4(ptr)
+declare i64 @umax_2(ptr)
+declare i64 @umax_3(ptr)
+declare i64 @umax_4(ptr)
+declare i64 @llvm.vector.reduce.smin.v3i64(<3 x i64>)
+declare i64 @llvm.vector.reduce.smin.v4i64(<4 x i64>)
+declare i64 @llvm.vector.reduce.smax.v2i64(<2 x i64>)
+declare i64 @llvm.vector.reduce.smax.v3i64(<3 x i64>)
+declare i64 @llvm.vector.reduce.smax.v4i64(<4 x i64>)
+declare i64 @llvm.vector.reduce.umin.v2i64(<2 x i64>)
+declare i64 @llvm.vector.reduce.umin.v3i64(<3 x i64>)
+declare i64 @llvm.vector.reduce.umin.v4i64(<4 x i64>)
+declare i64 @llvm.vector.reduce.umax.v2i64(<2 x i64>)
+declare i64 @llvm.vector.reduce.umax.v3i64(<3 x i64>)
+declare i64 @llvm.vector.reduce.umax.v4i64(<4 x i64>)
+}
+g = import generic
+func @smin_2 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.smin.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// smin_2:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x0, v0.d[0]
+// 	umov	x1, v0.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smin_3 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<3 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.smin.v3i64", function_type=llvm<"i64 (<3 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// smin_3:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x1, v0.d[0]
+// 	umov	x2, v0.d[1]
+// 	cmp	x1, x2
+// 	csel	x1, x1, x2, lt
+// 	ldr	d0, [x0, #16]
+// 	umov	x0, v0.d[0]
+// 	cmp	x1, x0
+// 	csel	x0, x1, x0, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smin_4 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.smin.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// smin_4:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	cmgt	v2.2d, v1.2d, v0.2d
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	umov	x0, v2.d[0]
+// 	umov	x1, v2.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, lt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smax_2 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.smax.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// smax_2:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x0, v0.d[0]
+// 	umov	x1, v0.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smax_3 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<3 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.smax.v3i64", function_type=llvm<"i64 (<3 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// smax_3:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x1, v0.d[0]
+// 	umov	x2, v0.d[1]
+// 	cmp	x1, x2
+// 	csel	x1, x1, x2, gt
+// 	ldr	d0, [x0, #16]
+// 	umov	x0, v0.d[0]
+// 	cmp	x1, x0
+// 	csel	x0, x1, x0, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smax_4 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.smax.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// smax_4:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	cmgt	v2.2d, v0.2d, v1.2d
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	umov	x0, v2.d[0]
+// 	umov	x1, v2.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, gt
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_2 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.umin.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// umin_2:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x0, v0.d[0]
+// 	umov	x1, v0.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_3 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<3 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.umin.v3i64", function_type=llvm<"i64 (<3 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// umin_3:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x1, v0.d[0]
+// 	umov	x2, v0.d[1]
+// 	cmp	x1, x2
+// 	csel	x1, x1, x2, lo
+// 	ldr	d0, [x0, #16]
+// 	umov	x0, v0.d[0]
+// 	cmp	x1, x0
+// 	csel	x0, x1, x0, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umin_4 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.umin.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// umin_4:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	cmhi	v2.2d, v1.2d, v0.2d
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	umov	x0, v2.d[0]
+// 	umov	x1, v2.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_2 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.umax.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// umax_2:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x0, v0.d[0]
+// 	umov	x1, v0.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, hi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_3 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<3 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.umax.v3i64", function_type=llvm<"i64 (<3 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// umax_3:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	x1, v0.d[0]
+// 	umov	x2, v0.d[1]
+// 	cmp	x1, x2
+// 	csel	x1, x1, x2, hi
+// 	ldr	d0, [x0, #16]
+// 	umov	x0, v0.d[0]
+// 	cmp	x1, x0
+// 	csel	x0, x1, x0, hi
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umax_4 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.umax.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// umax_4:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	cmhi	v2.2d, v0.2d, v1.2d
+// 	bsl	v2.16b, v0.16b, v1.16b
+// 	umov	x0, v2.d[0]
+// 	umov	x1, v2.d[1]
+// 	cmp	x0, x1
+// 	csel	x0, x0, x1, hi
+// 	ret
+// 	.cfi_endproc
+// ```

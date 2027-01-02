@@ -9,7 +9,7 @@ from functools import partial
 
 from asm_emit.elf_sections import ELFSections, SectionOptions, function_section_prefix
 from asm_emit.lsda import ModuleExceptions
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -86,6 +86,7 @@ from isel.vector_intrinsics import (
     R_FIRST_SET_LANE,
     R_INTEGER_REDUCTIONS,
     expand_float_reduction,
+    halving_reduction,
 )
 from isel.wide_integers import (
     WideIntegerPolicy,
@@ -851,6 +852,35 @@ def _population_count(_ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+def _long_minmax_reduction(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """A minimum or maximum of 64-bit lanes, which SMINV and its kin do not
+    take: halves until one lane is left, as llc without SVE. The vector
+    steps and the last, scalar one are compares and selects."""
+    if g.call_properties(op).bundles:
+        return False
+    (vector,) = g.call_arguments(op)
+    typ = g.value_type(vector)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or typ.element_type != IntegerType(64)
+    ):
+        return False
+    kind = op.props(ops.BuiltinCallProperties).callee_name.split(".")[3]
+    replace_pure(
+        op,
+        halving_reduction(op.block, partial(_minmax_step, op.block, kind), vector),
+    )
+    return True
+
+
+def _minmax_step(block: Block, kind: str, low: Value, high: Value) -> Value:
+    typ = g.value_type(low)
+    assert isinstance(typ, (IntegerType, VectorType))
+    lanes = f"v{typ.num_elements}i64" if isinstance(typ, VectorType) else "i64"
+    return pure_builtin_call(block, f"llvm.{kind}.{lanes}", typ, low, high)
+
+
 _POPULATION_COUNT = RewriteRule(_population_count, callee_prefixes=("llvm.ctpop.",))
 
 _INTEGER_LANES = RewriteRule(
@@ -886,6 +916,12 @@ _INTRINSICS = rewrites_of(
     R_FIRST_SET_LANE,
     # No NEON product across lanes or partial sum: halves and pieces.
     *R_INTEGER_REDUCTIONS,
+    RewriteRule(
+        _long_minmax_reduction,
+        callee_prefixes=tuple(
+            f"llvm.vector.reduce.{kind}." for kind in ("smin", "smax", "umin", "umax")
+        ),
+    ),
     # Without SVE every masked access goes lane by lane.
     *masked_memory_rules(),
     RewriteRule(_i128_division, operations=tuple(I128_DIVISION)),

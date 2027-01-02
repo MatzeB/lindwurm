@@ -2219,7 +2219,9 @@ and maxima up to word lanes. Keep a scalar B, H or S result in a D
 register through its low-lane transfer. LLVM's V2 model gives ADDP
 two cycles, ADDV of 16 bytes six and UMAXV of eight bytes five.
 Without SVE, reduce logical operations by combining halves with EXT
-and the corresponding bitwise operation.
+and the corresponding bitwise operation. Minima and maxima of 64-bit
+lanes, which no NEON reduction takes, combine halves too, with compares
+and selects, the last pair as scalars (`_long_minmax_reduction()`).
 
 The mask reader takes a single lane by UMOV and truncation. For any,
 all and equality tests of the packed bits against zero or minus one,

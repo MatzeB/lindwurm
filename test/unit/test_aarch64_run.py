@@ -558,6 +558,13 @@ def test_bit_fields(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_long_minmax(tmp_path: Path) -> None:
+    """Minimum and maximum reductions of two to four 64-bit lanes give
+    llc's values."""
+    _against_llc(tmp_path, "long_minmax")
+
+
+@needs_tools
 def test_get_rounding(tmp_path: Path) -> None:
     """llvm.get.rounding reads each mode fesetround sets, as llc's code."""
     _against_llc(tmp_path, "get_rounding")
