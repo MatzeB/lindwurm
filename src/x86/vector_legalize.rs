@@ -22,6 +22,7 @@ use crate::mir::generic::Fields;
 use crate::mir::generic::Plain;
 use crate::mir::generic::{BinOp, Cast, Select};
 use crate::mir::{GenericOp, LlvmType, Module};
+use crate::raise::{Raised, catch, raise, value_error};
 use num_bigint::BigInt;
 
 /// Recover a scalar word from its bytes before wide vector legalization (Python
@@ -450,17 +451,38 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     changed |= extend_mask_arguments(&mut cx, &target);
     changed |= crate::isel::masked_memory::lower_masked_memory_masks(&mut cx)?;
     changed |= super::vector_zmm::narrow_target_intrinsics(&mut cx, &mut vectors)?;
-    // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
-    changed |= expand_vector_operations(&mut cx, &policy.features);
+    // What can go neither in pieces nor lane by lane, such as a call of an intrinsic with no
+    // lane-wise form, is refused with its name.
+    changed |= match catch(|| legalize_vectors(&mut cx, &mut vectors, &policy.features)) {
+        Ok(outcome) => outcome?,
+        Err(Raised::Value(error)) => raise(Raised::RefusedInput(format!(
+            "@{}: {error}",
+            functions[function].name.escaped()
+        ))),
+        Err(other) => raise(other),
+    };
+    changed |= apply_rewrites(&rewrites_of(vec![rule_join_movmsk_pairs()]), &mut cx, false)?;
+    Ok(changed)
+}
+
+/// Python's `_legalize_vectors()`: expansions again (masks may have made min/max), then each graph
+/// of vectors. Raises the `ValueError` of what it cannot legalize; a failure of the legalizer
+/// itself is an `Err`.
+fn legalize_vectors(
+    cx: &mut RewriteContext<'_, ()>,
+    vectors: &mut X86VectorLegalization,
+    features: &Features,
+) -> Result<bool, String> {
+    let mut changed = expand_vector_operations(cx, features);
     let operations: Vec<_> = cx
         .blocks()
         .into_iter()
         .flat_map(|b| cx.context.block(b).operations().to_vec())
         .collect();
-    let components = crate::isel::vector_components::vector_components(&cx, &vectors.cuts.bridges);
+    let components = crate::isel::vector_components::vector_components(cx, &vectors.cuts.bridges);
     let loops = crate::isel::vector_legalize::SharedLoopFacts::default();
     for (component, arguments) in components {
-        let chosen = vectors.component_policy(&cx, &component, &arguments);
+        let chosen = vectors.component_policy(cx, &component, &arguments);
         let mut legalizer = Legalizer::new(&chosen);
         legalizer.loops = loops.clone();
         legalizer.stacked = component
@@ -470,13 +492,13 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
                 let opcode = cx.context.opcode(op);
                 (opcode == GenericOp::ExtractElement.id()
                     || opcode == GenericOp::InsertElement.id())
-                    && chosen.operation_action(&cx, op) == OperationAction::Stack
+                    && chosen.operation_action(cx, op) == OperationAction::Stack
             })
             .collect();
-        check_target_intrinsics(&cx, &chosen, &component)?;
-        legalizer.decide(&cx, &component, &arguments);
+        check_target_intrinsics(cx, &chosen, &component);
+        legalizer.decide(cx, &component, &arguments);
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            legalizer.run(&mut cx, &component, &arguments)
+            legalizer.run(cx, &component, &arguments)
         }));
         match outcome {
             Ok(did) => changed |= did,
@@ -507,7 +529,6 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             changed = true;
         }
     }
-    changed |= apply_rewrites(&rewrites_of(vec![rule_join_movmsk_pairs()]), &mut cx, false)?;
     Ok(changed)
 }
 
@@ -1624,7 +1645,7 @@ fn check_target_intrinsics(
     cx: &RewriteContext<'_, ()>,
     policy: &X86VectorLegalization,
     component: &[OperationId],
-) -> Result<(), String> {
+) {
     for &operation in component {
         if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
             continue;
@@ -1643,9 +1664,8 @@ fn check_target_intrinsics(
                 continue;
             };
             if *scalable || policy.type_action(&ty) != TypeAction::Legal {
-                return Err(format!("Target intrinsic {name} takes illegal type {ty}"));
+                value_error(format!("Target intrinsic {name} takes illegal type {ty}"));
             }
         }
     }
-    Ok(())
 }

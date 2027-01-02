@@ -2,8 +2,9 @@
 //! (`llparse::raise`): the drivers report them and exit with status 1, without a panic.
 //!
 //! A vector of `ppc_fp128` lanes reaches `element_bits` in the vector legalization, where Python
-//! raises `ValueError("Unsupported X86 vector element type: ppc_fp128")`. (`half` lanes no longer do:
-//! `isel/half_promotion.rs` converts them, with F16C or lane by lane.)
+//! raises `ValueError("Unsupported X86 vector element type: ppc_fp128")`, which `legalize_vectors()`
+//! makes a refusal with the function's name. (`half` lanes no longer do: `isel/half_promotion.rs`
+//! converts them, with F16C or lane by lane.)
 //!
 //! An `inalloca` or `swifterror` allocation of a dynamic size or an over-alignment reaches the
 //! dynamic stack lowering (`x86/lower_generic.rs`), where Python raises a `ValueError` too.
@@ -30,9 +31,10 @@ fn inputs() -> [&'static str; 2] {
 
 #[test]
 fn ppc_fp128_vectors_are_an_error_of_the_driver() {
-    for input in inputs() {
+    for (name, input) in ["copy", "sum"].into_iter().zip(inputs()) {
         let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
-        assert_eq!(error.to_string(), MESSAGE);
+        assert!(matches!(error, driver::DriverError::RefusedInput(_)));
+        assert_eq!(error.to_string(), format!("@{name}: {MESSAGE}"));
     }
 }
 
@@ -40,12 +42,16 @@ fn ppc_fp128_vectors_are_an_error_of_the_driver() {
 fn ppc_fp128_vectors_exit_with_a_diagnostic() {
     let directory = std::env::temp_dir().join(format!("raised_errors_{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
-    for (index, input) in inputs().iter().enumerate() {
-        let path: PathBuf = directory.join(format!("ppc_fp128_{index}.ll"));
+    for (name, input) in ["copy", "sum"].into_iter().zip(inputs()) {
+        let path: PathBuf = directory.join(format!("ppc_fp128_{name}.ll"));
         std::fs::write(&path, input).unwrap();
-        for (tool, binary) in [
-            ("cg_test", env!("CARGO_BIN_EXE_cg_test")),
-            ("llpc_backend", env!("CARGO_BIN_EXE_llpc_backend")),
+        for (tool, prefix, binary) in [
+            ("cg_test", "error", env!("CARGO_BIN_EXE_cg_test")),
+            (
+                "llpc_backend",
+                "llpc_backend",
+                env!("CARGO_BIN_EXE_llpc_backend"),
+            ),
         ] {
             let output = Command::new(binary)
                 .arg(&path)
@@ -53,11 +59,11 @@ fn ppc_fp128_vectors_exit_with_a_diagnostic() {
                 .arg(directory.join("out.s"))
                 .output()
                 .unwrap();
-            assert_eq!(output.status.code(), Some(1), "{tool} {index}");
+            assert_eq!(output.status.code(), Some(1), "{tool} {name}");
             assert_eq!(
                 String::from_utf8_lossy(&output.stderr),
-                format!("{tool}: {MESSAGE}\n"),
-                "{tool} {index}"
+                format!("{prefix}: @{name}: {MESSAGE}\n"),
+                "{tool} {name}"
             );
         }
     }
@@ -88,7 +94,7 @@ fn an_earlier_function_fails_first() {
         inputs()[0]
     );
     let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
-    assert_eq!(error.to_string(), MESSAGE);
+    assert_eq!(error.to_string(), format!("@copy: {MESSAGE}"));
 }
 
 /// The inline assembly constraint `^Ws` takes a symbol or a block label, no other pointer and no
@@ -454,4 +460,85 @@ fn split_vectors_bitcast_to_floating_point_types() {
         driver::compile_llvm(&input, &Options::default())
             .unwrap_or_else(|error| panic!("{vector} to {scalar}: {error}"));
     }
+}
+
+/// Vector calls of intrinsics with no lane-wise form (Python's `test_vector_refusals.py`): refused
+/// with the names of the function and the intrinsic.
+#[test]
+fn calls_without_lanes_are_refused_by_name() {
+    for (result, callee, arguments) in [
+        (
+            "<8 x i32>",
+            "llvm.vector.interleave2.v8i32",
+            "<4 x i32> %v, <4 x i32> %v",
+        ),
+        (
+            "<4 x i1>",
+            "llvm.get.active.lane.mask.v4i1.i64",
+            "i64 %i, i64 %i",
+        ),
+        (
+            "<16 x i1>",
+            "llvm.experimental.vector.match.v16i8.v16i8",
+            "<16 x i8> %b, <16 x i8> %b, <16 x i1> %n",
+        ),
+        (
+            "<4 x i32>",
+            "llvm.experimental.vector.compress.v4i32",
+            "<4 x i32> %v, <4 x i1> %m, <4 x i32> %v",
+        ),
+        (
+            "<4 x i32>",
+            "llvm.masked.udiv.v4i32",
+            "<4 x i32> %v, <4 x i32> %v, <4 x i1> %m",
+        ),
+        (
+            "<4 x float>",
+            "llvm.vector.partial.reduce.fadd.v4f32.v8f32",
+            "<4 x float> %f, <8 x float> %g",
+        ),
+    ] {
+        let types: Vec<&str> = arguments
+            .split(", ")
+            .map(|argument| argument.rsplit_once(' ').unwrap().0)
+            .collect();
+        let types = types.join(", ");
+        let (stored, store) = match result.strip_suffix("i1>") {
+            Some(lanes) => (format!("{lanes}i8>"), "sext"),
+            None => (result.to_string(), "bitcast"),
+        };
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\n\
+             declare {result} @{callee}({types})\n\
+             define void @f(ptr %p, i64 %i) {{\n  \
+             %v = load <4 x i32>, ptr %p\n  %m = icmp slt <4 x i32> %v, zeroinitializer\n  \
+             %b = load <16 x i8>, ptr %p\n  %n = icmp slt <16 x i8> %b, zeroinitializer\n  \
+             %f = load <4 x float>, ptr %p\n  %g = load <8 x float>, ptr %p\n  \
+             %r = call {result} @{callee}({arguments})\n  \
+             %s = {store} {result} %r to {stored}\n  \
+             store {stored} %s, ptr %p\n  ret void\n}}\n"
+        );
+        let error = driver::compile_llvm(&input, &Options::default()).unwrap_err();
+        assert!(
+            matches!(&error, driver::DriverError::RefusedInput(text)
+                if *text == format!("@f: Cannot scalarize vector call {callee}")),
+            "{callee}: {error}"
+        );
+    }
+}
+
+/// The scalar expansion of `scmp` leaves a vector it does not take to the target, which refuses
+/// the scalable type.
+#[test]
+fn a_scalable_three_way_comparison_is_refused() {
+    let input = "target triple = \"x86_64-unknown-linux-gnu\"\n\
+                 declare <vscale x 4 x i32> @llvm.scmp.nxv4i32.nxv4i32(<vscale x 4 x i32>, \
+                 <vscale x 4 x i32>)\n\
+                 define void @f(ptr %p) {\n  %v = load <vscale x 4 x i32>, ptr %p\n  \
+                 %r = call <vscale x 4 x i32> @llvm.scmp.nxv4i32.nxv4i32(<vscale x 4 x i32> %v, \
+                 <vscale x 4 x i32> %v)\n  \
+                 store <vscale x 4 x i32> %r, ptr %p\n  ret void\n}\n";
+    let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
+    assert!(matches!(error, driver::DriverError::RefusedInput(_)));
+    assert_eq!(error.to_string(), "x86 does not support scalable vectors");
 }

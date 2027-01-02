@@ -12,6 +12,7 @@ use crate::isel::generic_type_verify::float_bits;
 use crate::mir::generic::piece_properties;
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::{GenericOp, LlvmType, Type};
+use crate::raise::value_error;
 use crate::x86::lower_generic::GepLanes;
 use num_bigint::BigInt;
 
@@ -1487,14 +1488,14 @@ fn read_constant_lane(
         // A constant expression's lane is the expression of its operands' lanes.
         let op = matchers::defining_op(cx.context, value).expect("a constant");
         let GenericProps::LlvmSource(source) = matchers::generic(cx.context, op) else {
-            panic!("Cannot take apart vector constant")
+            value_error("Cannot take apart vector constant")
         };
         let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
-            panic!("Cannot take apart vector constant")
+            value_error("Cannot take apart vector constant")
         };
         let decode = || {
             GepLanes::decode(text.to_str().unwrap_or_default())
-                .unwrap_or_else(|| panic!("Cannot take apart vector constant"))
+                .unwrap_or_else(|| value_error("Cannot take apart vector constant"))
         };
         let lane = match geps {
             Some(cache) => cache
@@ -2090,7 +2091,7 @@ impl Legalizer<'_> {
                 .filter_map(|&v| vector_type(cx, v))
                 .any(|t| lanes_of_vector(&t) != total)
             {
-                panic!("Cannot scalarize a vector cast that changes lane count");
+                value_error("Cannot scalarize a vector cast that changes lane count");
             }
             let state = self.piece_state(cx, anchor);
             let lane_inputs: Vec<ValueId> = inputs
@@ -2107,7 +2108,7 @@ impl Legalizer<'_> {
                 Fields::new(),
             )
         } else {
-            panic!("Cannot legalize vector source {name:?}");
+            value_error(format!("Cannot legalize vector source {}", name.spelling()));
         };
         self.cache.insert(key, result);
         result
@@ -2115,8 +2116,8 @@ impl Legalizer<'_> {
 }
 
 fn index_of(cx: &RewriteContext<'_, ()>, value: ValueId) -> u64 {
-    let number =
-        matchers::int_constant(cx.context, value).expect("Vector indices must be constant");
+    let number = matchers::int_constant(cx.context, value)
+        .unwrap_or_else(|| value_error("Vector indices must be constant"));
     let LlvmType::Integer(bits) = cx.value_type(value) else {
         panic!("an integer index")
     };
@@ -2141,7 +2142,7 @@ fn size_in_bits(cx: &RewriteContext<'_, ()>, ty: &LlvmType) -> u32 {
         LlvmType::Pointer { address_space } => {
             cx.layout.pointer_size_bits(*address_space).unwrap_or(64) as u32
         }
-        other => panic!("Cannot scalarize a bitcast of {other} lanes"),
+        other => value_error(format!("Cannot scalarize a bitcast of {other} lanes")),
     }
 }
 
@@ -2181,10 +2182,9 @@ impl Legalizer<'_> {
         ty: &LlvmType,
         number: u64,
     ) -> ValueId {
-        assert!(
-            cx.layout.little_endian(),
-            "Cannot scalarize a big-endian vector bitcast"
-        );
+        if !cx.layout.little_endian() {
+            value_error("Cannot scalarize a big-endian vector bitcast");
+        }
         let source_type = cx.value_type(source);
         let element = if matches!(source_type, LlvmType::Vector { .. }) {
             element_type_of(&source_type)
@@ -2199,10 +2199,9 @@ impl Legalizer<'_> {
         let source_int = LlvmType::Integer(source_bits);
         let result;
         if lane_bits <= source_bits {
-            assert!(
-                source_bits.is_multiple_of(lane_bits),
-                "Cannot scalarize a bitcast of unaligned lanes"
-            );
+            if !source_bits.is_multiple_of(lane_bits) {
+                value_error("Cannot scalarize a bitcast of unaligned lanes");
+            }
             let lane = self.get_lane(cx, anchor, source, (first / u64::from(source_bits)) as i64);
             let mut part = self.as_integer(cx, anchor, lane, &source_int);
             if !first.is_multiple_of(u64::from(source_bits)) {
@@ -2233,10 +2232,9 @@ impl Legalizer<'_> {
             }
             result = part;
         } else {
-            assert!(
-                lane_bits.is_multiple_of(source_bits),
-                "Cannot scalarize a bitcast of unaligned lanes"
-            );
+            if !lane_bits.is_multiple_of(source_bits) {
+                value_error("Cannot scalarize a bitcast of unaligned lanes");
+            }
             let mut accumulated = integer(cx, anchor, 0, lane_bits);
             for index in 0..u64::from(lane_bits / source_bits) {
                 let lane = self.get_lane(
@@ -3046,18 +3044,21 @@ impl Legalizer<'_> {
             let vt = cx.value_type(vector);
             let bits = match ty {
                 LlvmType::Integer(bits) => bits,
-                _ => float_bits(&ty).expect("Cannot scalarize this vector-to-scalar bitcast"),
+                _ => float_bits(&ty).unwrap_or_else(|| {
+                    value_error("Cannot scalarize this vector-to-scalar bitcast")
+                }),
             };
             let result_type = ty;
             let ty = LlvmType::Integer(bits);
-            assert!(
-                cx.layout.little_endian() && matches!(&vt, LlvmType::Vector { .. }),
-                "Cannot scalarize this vector-to-scalar bitcast"
-            );
+            if !cx.layout.little_endian() || !matches!(&vt, LlvmType::Vector { .. }) {
+                value_error("Cannot scalarize this vector-to-scalar bitcast");
+            }
             let element = element_type_of(&vt);
             let width: u32 = match element {
                 LlvmType::Integer(width) => width,
-                _ => float_bits(&element).expect("Cannot scalarize this vector-to-scalar bitcast"),
+                _ => float_bits(&element).unwrap_or_else(|| {
+                    value_error("Cannot scalarize this vector-to-scalar bitcast")
+                }),
             };
             let floating = !matches!(element, LlvmType::Integer(_));
             let lane_type = LlvmType::Integer(width);
@@ -3117,7 +3118,7 @@ impl Legalizer<'_> {
                 )
             };
         } else {
-            panic!("Cannot legalize vector user {name:?}");
+            value_error(format!("Cannot legalize vector user {}", name.spelling()));
         }
         cx.context.replace_uses_with(result0, Some(result));
     }
@@ -3201,14 +3202,13 @@ impl Legalizer<'_> {
             let ValueProducer::Block(b) = cx.context.value(argument).owner else {
                 unreachable!()
             };
-            assert!(
-                Some(b) != blocks.first().copied() && Some(b) != blocks.last().copied(),
-                "Vector ABI values cannot be scalarized or split"
-            );
+            if Some(b) == blocks.first().copied() || Some(b) == blocks.last().copied() {
+                value_error("Vector ABI values cannot be scalarized or split");
+            }
         }
         for &operation in &affected {
             if let Some(problem) = self.problem(cx, operation, self.unrolled.contains(&operation)) {
-                panic!("{problem}");
+                value_error(problem);
             }
         }
         // Publish all block argument parts before following any loop backedge.

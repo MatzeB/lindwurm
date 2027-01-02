@@ -737,7 +737,8 @@ pub fn expand_shift_saturating<X>(
 
 /// Expand scalar `llvm.scmp`/`llvm.ucmp` to `zext(a > b) - zext(a < b)`: 1, 0 or -1 in the result
 /// type, as LLVM's expandCMP() does. Both comparisons must see the same choice for undef, so
-/// non-constant operands are frozen. Width legalization follows this expansion.
+/// non-constant operands are frozen. Width legalization follows this expansion. Vector forms are not
+/// its (None).
 pub fn expand_three_way_compare<X>(
     cx: &mut RewriteContext<'_, X>,
     value: OperationId,
@@ -746,6 +747,10 @@ pub fn expand_three_way_compare<X>(
         return Ok(None);
     };
     if !info.name.starts_with("llvm.scmp.") && !info.name.starts_with("llvm.ucmp.") {
+        return Ok(None);
+    }
+    if matches!(info.result, LlvmType::Vector { .. }) {
+        // A rule of vectors takes it, or the target refuses the call.
         return Ok(None);
     }
     let signed = info.name.starts_with("llvm.scmp.");

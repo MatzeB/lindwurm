@@ -139,6 +139,8 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `23ffe7fe5` adds `side_exit_homes` (experiment `homes-side-exits`): joins get shared homes also where paths leave the region,
   of up to 256 blocks there (`c5e6b36a3`).
   It stays off on x86 and goes into `hammock_joins()` and `record_join_preferences()` of `src/regalloc/driver.rs`.
+- `c43f957c2` lets blocks of one innermost loop share a tail that holds a call (`CommonTails.calls`, `frequencies`, `block_frequencies()` in `scheduler/block_merging.py`).
+  It stays off on x86 and goes into `share_tails()` of `src/scheduler/block_merging.rs`.
 - `caa0eabff` asks `aarch64_tail_obstacle()` before it copies a return for a tail call; x86 asks `shared_tail_obstacle()` in `src/isel/tail_calls.rs`.
 - `980ede1a7` shares dynamic stack lowering. For AArch64 add the size_error override and explicit_state option in `src/isel/dynamic_stack.rs`.
 - `857c1d82c` and `cdd902455` add `isel/raise_load_states.py` to move loads across disjoint stores for pairing. Port it alongside `src/isel/mir_state.rs` when adding the AArch64 pipeline.
