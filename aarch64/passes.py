@@ -169,6 +169,7 @@ from .policy import AArch64Policy, aarch64_protect_stack
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
 from .strength_reduction import aarch64_strength_reduce
 from .thread_local import fast_tls
+from .zero_call_used_regs import zero_aarch64_call_used_registers
 
 
 @dataclass(slots=True)
@@ -1306,6 +1307,9 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
         Stage(duplicate_aarch64_branch_tails, StageContext.mir, full_after=True),
         Stage(aarch64_order_loop_bodies, StageContext.mir),
         Stage(reuse_surviving_aarch64_compares, StageContext.mir),
+        # Last: after pairing, which may take a scratch register anew, and
+        # after every pass that moves or copies instructions.
+        Stage(zero_aarch64_call_used_registers, StageContext.mir),
         emit_stage(aarch64_emit_function),
     )
 )

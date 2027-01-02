@@ -640,13 +640,28 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
                 args.append(f"lsl #{field}")
         else:
             args.append(f"#{field}")
-    if not op.results[0].uses and mnemonic in ("subs", "adds", "ands"):
+    if writes_zero_register(op) and mnemonic != "bics":
         mnemonic = {"subs": "cmp", "adds": "cmn", "ands": "tst"}[mnemonic]
         args.pop(0)
-    elif not op.results[0].uses and mnemonic == "bics":
+    elif writes_zero_register(op):
         # No alias: the flags alone, written to the zero register.
         args[0] = "xzr" if args[0].startswith("x") else "wzr"
     return f"{mnemonic}\t{', '.join(args)}"
+
+
+def writes_zero_register(op: Operation) -> bool:
+    """Whether `op` sets flags and its register result, which nothing
+    reads, is emitted as the zero register instead of the one it was
+    given."""
+    name = op.name
+    if not isinstance(name, MIOperationName) or name.asmstring is None:
+        return False
+    mnemonic = name.asmstring.split("\t", 1)[0]
+    return (
+        mnemonic in ("subs", "adds", "ands", "bics")
+        and bool(op.results)
+        and not op.results[0].uses
+    )
 
 
 def _conditional(term: Operation, cond: int, target: str) -> str:

@@ -18,6 +18,7 @@ from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.module import Module
 from llvm_ir.target import is_darwin
 from llvm_ir.target_features import apply_target_features
+from llvm_ir.zero_call_used_regs import ZERO_CALL_USED_REGS_KINDS
 from llvm_transform.stack_protector import StackGuard, protect_stack
 from passes.refusal import RefusedInputError
 
@@ -53,6 +54,9 @@ class AArch64Policy:
     tail_calls: bool = True
     fp_registers: bool = True
     optimize_size: bool = False
+    # `"zero-call-used-regs"` (aarch64/zero_call_used_regs.py): "skip" for
+    # none.
+    zero_call_used_regs: str = "skip"
 
     @property
     def neon(self) -> bool:
@@ -161,6 +165,7 @@ def policy_from_attributes(
     nounwind = uwtable = async_unwind = minimum_size = False
     tail_calls = implicit = True
     optimize_size = False
+    zero_call_used_regs = "skip"
     for attr in attributes:
         key, value = attr.name, attr.argument
         if key == "noimplicitfloat" and not attr.is_string:
@@ -184,6 +189,12 @@ def policy_from_attributes(
             continue
         if key == "disable-tail-calls" and attr.is_string:
             tail_calls = value != "true"
+        elif (
+            key == "zero-call-used-regs"
+            and attr.is_string
+            and value in ZERO_CALL_USED_REGS_KINDS
+        ):
+            zero_call_used_regs = str(value)
         elif key == "nounwind" and not attr.is_string:
             nounwind = True
         elif key == "uwtable" and not attr.is_string:
@@ -216,6 +227,17 @@ def policy_from_attributes(
             raise UnsupportedAttributeError(
                 f"@{name}: unsupported target feature '+{feature}'"
             )
+    # llc clears SVE predicate registers under "all" and "all-arg", which
+    # nothing here generates, and FP registers with NEON.
+    vectors = zero_call_used_regs != "skip" and "gpr" not in zero_call_used_regs
+    if vectors and (
+        ("sve" in features and zero_call_used_regs.startswith("all"))
+        or "neon" not in features
+    ):
+        raise UnsupportedAttributeError(
+            f'@{name}: unsupported "zero-call-used-regs"='
+            f'"{zero_call_used_regs}" on this CPU'
+        )
     return AArch64Policy(
         darwin,
         cpu,
@@ -230,6 +252,7 @@ def policy_from_attributes(
         tail_calls,
         fp_registers=implicit and "fp-armv8" in features,
         optimize_size=minimum_size or (optimize_size and not darwin),
+        zero_call_used_regs=zero_call_used_regs,
     )
 
 

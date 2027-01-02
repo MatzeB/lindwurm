@@ -180,9 +180,9 @@ Alias facts carried past selection would let about 140 more pairs form
 over the corpus (most blocked pairs may really alias), too few to count
 again.
 
-Zeroing used call registers (`zero-call-used-regs`) is refused on
-AArch64. Whoever adds it has to lower it after pairing: the constants
-for store pairs may take X9 to X15 or a Q register anew there.
+Zeroing used call registers (`zero-call-used-regs`,
+doc/aarch64_isel.md) runs after pairing: the constants for store pairs
+may take X9 to X15 or a Q register anew there.
 
 ## Updating the base register
 

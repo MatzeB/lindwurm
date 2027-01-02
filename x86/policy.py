@@ -39,6 +39,7 @@ from llvm_ir.types import (
     typ_half,
     typ_x86_fp80,
 )
+from llvm_ir.zero_call_used_regs import ZERO_CALL_USED_REGS_KINDS
 from mir.mifunction import (
     COLD,
     DYNAMIC_STACK,
@@ -323,22 +324,6 @@ class X86Policy:
             "the frame pointer is decided by instruction selection"
         )
         return self.frame_pointer is not FramePointerKind.NONE
-
-
-# The kinds clang and LLVM know (llvm::ZeroCallUsedRegs).
-ZERO_CALL_USED_REGS_KINDS = frozenset(
-    (
-        "skip",
-        "used-gpr-arg",
-        "used-gpr",
-        "used-arg",
-        "used",
-        "all-gpr-arg",
-        "all-gpr",
-        "all-arg",
-        "all",
-    )
-)
 
 
 class UnsupportedAttributeError(RefusedInputError):

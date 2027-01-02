@@ -719,3 +719,11 @@ def test_odd_bit_counts(tmp_path: Path) -> None:
     aarch64_run.link(TOOLS, [check, _ours(module, tmp_path / "counts.s")], program)
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_zero_call_used_regs(tmp_path: Path) -> None:
+    """Functions of every "zero-call-used-regs" kind return in X0, X0 and
+    X1, D0 and D1, Q0, through X8 and through sibling calls llc's values,
+    whatever they zero before the exit."""
+    _against_llc(tmp_path, "zero_call_used_regs")

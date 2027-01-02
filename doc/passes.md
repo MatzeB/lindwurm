@@ -521,7 +521,8 @@ The surrounding passes and callee-save value model make allocation tractable:
   BreakFalseDeps) run after layout: an instruction writing only part of its
   register, such as `cvtsi2sd`, gets a zeroing `xorps` in front where the
   register was written less than 64 instructions before on some path.
-- **Zeroing call-used registers** (`x86/zero_call_used_regs.py`, LLVM's
+- **Zeroing call-used registers** (`x86/zero_call_used_regs.py`,
+  `aarch64/zero_call_used_regs.py`, LLVM's
   `PEI::insertZeroCallUsedRegs()`): a function with
   `"zero-call-used-regs"`, clang's `-fzero-call-used-regs`, zeroes the
   caller-saved registers it used, or all of them, or its argument

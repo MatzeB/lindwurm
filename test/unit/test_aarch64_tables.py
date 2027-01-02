@@ -113,7 +113,7 @@ def test_target_attributes() -> None:
 @pytest.mark.parametrize(
     "attribute",
     [
-        '"zero-call-used-regs"="used-gpr"',
+        # The default CPU has SVE, whose predicate registers "all" clears.
         '"zero-call-used-regs"="all"',
         '"probe-stack"="inline-asm"',
     ],

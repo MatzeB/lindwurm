@@ -1,0 +1,468 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// "zero-call-used-regs" of every kind: the registers zeroed in front of
+// each return and sibling call are those llc zeroes, less what the exit
+// passes on. The used kinds zero what the allocation here used; the all
+// kinds run on a CPU without SVE, whose predicate registers llc clears.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @callee(i64, i64)
+declare i64 @used_gpr_arg(i64, i64, double) #0
+declare i64 @used_gpr(i64, i64, double) #1
+declare i64 @used_arg(i64, i64, double) #2
+declare i64 @used(i64, i64, double) #3
+declare double @all_gpr_arg(double, i64) #4
+declare double @all_gpr(double, i64) #5
+declare double @all_arg(double, i64) #6
+declare double @all(double, i64) #7
+declare i64 @tail_used(i64, i64) #3
+declare i64 @tail_all_gpr(i64, i64) #5
+declare i64 @tail_indirect_all_gpr_arg(ptr, i64, i64) #4
+declare i64 @call_used_gpr(i64, i64) #1
+declare i64 @two_returns_used_gpr(i64, i64, i1) #1
+declare void @zeroed_already_all(ptr) #7
+attributes #0 = { "zero-call-used-regs"="used-gpr-arg" }
+attributes #1 = { "zero-call-used-regs"="used-gpr" }
+attributes #2 = { "zero-call-used-regs"="used-arg" }
+attributes #3 = { "zero-call-used-regs"="used" }
+attributes #4 = { "zero-call-used-regs"="all-gpr-arg" }
+attributes #5 = { "zero-call-used-regs"="all-gpr" }
+attributes #6 = { "target-cpu"="neoverse-n1" "zero-call-used-regs"="all-arg" }
+attributes #7 = { "target-cpu"="neoverse-n1" "zero-call-used-regs"="all" }
+}
+g = import generic
+func @used_gpr_arg {
+  attributes "zero-call-used-regs"="used-gpr-arg"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %d:llvm<double>):
+    %m:llvm<i64> = g.mul %a, %b
+    %c:llvm<i64> = g.fptosi %d
+    %s:llvm<i64> = g.add %m, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// used_gpr_arg:
+// 	.cfi_startproc
+// 	fcvtzs	x2, d0
+// 	madd	x0, x0, x1, x2
+// 	movz	x1, #0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @used_gpr {
+  attributes "zero-call-used-regs"="used-gpr"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %d:llvm<double>):
+    %m:llvm<i64> = g.mul %a, %b
+    %c:llvm<i64> = g.fptosi %d
+    %s:llvm<i64> = g.add %m, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// used_gpr:
+// 	.cfi_startproc
+// 	fcvtzs	x2, d0
+// 	madd	x0, x0, x1, x2
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @used_arg {
+  attributes "zero-call-used-regs"="used-arg"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %d:llvm<double>):
+    %m:llvm<i64> = g.mul %a, %b
+    %c:llvm<i64> = g.fptosi %d
+    %s:llvm<i64> = g.add %m, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// used_arg:
+// 	.cfi_startproc
+// 	fcvtzs	x2, d0
+// 	madd	x0, x0, x1, x2
+// 	movz	x1, #0
+// 	movi	v0.2d, #0x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @used {
+  attributes "zero-call-used-regs"="used"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %d:llvm<double>):
+    %m:llvm<i64> = g.mul %a, %b
+    %c:llvm<i64> = g.fptosi %d
+    %s:llvm<i64> = g.add %m, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// used:
+// 	.cfi_startproc
+// 	fcvtzs	x2, d0
+// 	madd	x0, x0, x1, x2
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	movi	v0.2d, #0x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @all_gpr_arg {
+  attributes "zero-call-used-regs"="all-gpr-arg"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<i64>):
+    %c:llvm<double> = g.sitofp %b
+    %s:llvm<double> = g.fadd %a, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// all_gpr_arg:
+// 	.cfi_startproc
+// 	scvtf	d1, x0
+// 	fadd	d0, d0, d1
+// 	movz	x0, #0
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	movz	x3, #0
+// 	movz	x4, #0
+// 	movz	x5, #0
+// 	movz	x6, #0
+// 	movz	x7, #0
+// 	movz	x8, #0
+// 	movz	x15, #0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @all_gpr {
+  attributes "zero-call-used-regs"="all-gpr"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<i64>):
+    %c:llvm<double> = g.sitofp %b
+    %s:llvm<double> = g.fadd %a, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// all_gpr:
+// 	.cfi_startproc
+// 	scvtf	d1, x0
+// 	fadd	d0, d0, d1
+// 	movz	x0, #0
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	movz	x3, #0
+// 	movz	x4, #0
+// 	movz	x5, #0
+// 	movz	x6, #0
+// 	movz	x7, #0
+// 	movz	x8, #0
+// 	movz	x9, #0
+// 	movz	x10, #0
+// 	movz	x11, #0
+// 	movz	x12, #0
+// 	movz	x13, #0
+// 	movz	x14, #0
+// 	movz	x15, #0
+// 	movz	x16, #0
+// 	movz	x17, #0
+// 	movz	x18, #0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @all_arg {
+  attributes "target-cpu"="neoverse-n1" "zero-call-used-regs"="all-arg"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<i64>):
+    %c:llvm<double> = g.sitofp %b
+    %s:llvm<double> = g.fadd %a, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// all_arg:
+// 	.cfi_startproc
+// 	scvtf	d1, x0
+// 	fadd	d0, d0, d1
+// 	movz	x0, #0
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	movz	x3, #0
+// 	movz	x4, #0
+// 	movz	x5, #0
+// 	movz	x6, #0
+// 	movz	x7, #0
+// 	movz	x8, #0
+// 	movz	x15, #0
+// 	movi	v1.2d, #0x0
+// 	movi	v2.2d, #0x0
+// 	movi	v3.2d, #0x0
+// 	movi	v4.2d, #0x0
+// 	movi	v5.2d, #0x0
+// 	movi	v6.2d, #0x0
+// 	movi	v7.2d, #0x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @all {
+  attributes "target-cpu"="neoverse-n1" "zero-call-used-regs"="all"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<i64>):
+    %c:llvm<double> = g.sitofp %b
+    %s:llvm<double> = g.fadd %a, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// all:
+// 	.cfi_startproc
+// 	scvtf	d1, x0
+// 	fadd	d0, d0, d1
+// 	movz	x0, #0
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	movz	x3, #0
+// 	movz	x4, #0
+// 	movz	x5, #0
+// 	movz	x6, #0
+// 	movz	x7, #0
+// 	movz	x8, #0
+// 	movz	x9, #0
+// 	movz	x10, #0
+// 	movz	x11, #0
+// 	movz	x12, #0
+// 	movz	x13, #0
+// 	movz	x14, #0
+// 	movz	x15, #0
+// 	movz	x16, #0
+// 	movz	x17, #0
+// 	movz	x18, #0
+// 	movi	v1.2d, #0x0
+// 	movi	v2.2d, #0x0
+// 	movi	v3.2d, #0x0
+// 	movi	v4.2d, #0x0
+// 	movi	v5.2d, #0x0
+// 	movi	v6.2d, #0x0
+// 	movi	v7.2d, #0x0
+// 	movi	v16.2d, #0x0
+// 	movi	v17.2d, #0x0
+// 	movi	v18.2d, #0x0
+// 	movi	v19.2d, #0x0
+// 	movi	v20.2d, #0x0
+// 	movi	v21.2d, #0x0
+// 	movi	v22.2d, #0x0
+// 	movi	v23.2d, #0x0
+// 	movi	v24.2d, #0x0
+// 	movi	v25.2d, #0x0
+// 	movi	v26.2d, #0x0
+// 	movi	v27.2d, #0x0
+// 	movi	v28.2d, #0x0
+// 	movi	v29.2d, #0x0
+// 	movi	v30.2d, #0x0
+// 	movi	v31.2d, #0x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @tail_used {
+  attributes "zero-call-used-regs"="used"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %callee:llvm<ptr> = g.global [@callee]
+    %1:llvm<i64> = g.iconst [1]
+    %x:llvm<i64> = g.add %a, %1
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %callee, %x, %b, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// tail_used:
+// 	.cfi_startproc
+// 	add	x0, x0, #1
+// 	b	callee
+// 	.cfi_endproc
+// ```
+func @tail_all_gpr {
+  attributes "zero-call-used-regs"="all-gpr"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %callee:llvm<ptr> = g.global [@callee]
+    %1:llvm<i64> = g.iconst [1]
+    %x:llvm<i64> = g.add %a, %1
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %callee, %x, %b, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// tail_all_gpr:
+// 	.cfi_startproc
+// 	add	x0, x0, #1
+// 	movz	x2, #0
+// 	movz	x3, #0
+// 	movz	x4, #0
+// 	movz	x5, #0
+// 	movz	x6, #0
+// 	movz	x7, #0
+// 	movz	x8, #0
+// 	movz	x9, #0
+// 	movz	x10, #0
+// 	movz	x11, #0
+// 	movz	x12, #0
+// 	movz	x13, #0
+// 	movz	x14, #0
+// 	movz	x15, #0
+// 	movz	x16, #0
+// 	movz	x17, #0
+// 	movz	x18, #0
+// 	b	callee
+// 	.cfi_endproc
+// ```
+func @tail_indirect_all_gpr_arg {
+  attributes "zero-call-used-regs"="all-gpr-arg"
+  ^entry(%0:state, %f:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64)">, tail_kind=$g.tail_call.tail] %f, %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// tail_indirect_all_gpr_arg:
+// 	.cfi_startproc
+// 	mov	x3, x0
+// 	mov	x0, x1
+// 	mov	x1, x2
+// 	movz	x2, #0
+// 	movz	x4, #0
+// 	movz	x5, #0
+// 	movz	x6, #0
+// 	movz	x7, #0
+// 	movz	x8, #0
+// 	movz	x15, #0
+// 	br	x3
+// 	.cfi_endproc
+// ```
+func @call_used_gpr {
+  attributes "zero-call-used-regs"="used-gpr"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %callee:llvm<ptr> = g.global [@callee]
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64)">] %callee, %a, %b, %0
+    %s:llvm<i64> = g.add %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// call_used_gpr:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	x0, [sp, #16]
+// 	bl	callee
+// 	ldr	x1, [sp, #16]
+// 	add	x0, x0, x1
+// 	ldp	x29, x30, [sp], #32
+// 	movz	x1, #0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_returns_used_gpr {
+  attributes "zero-call-used-regs"="used-gpr"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i1>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%1:state):
+    %m:llvm<i64> = g.mul %a, %b
+    g.return
+    > ^exit %1, %m
+  ^f(%2:state):
+    %d:llvm<i64>, %3:state = g.udiv %a, %b, %2
+    g.return
+    > ^exit %3, %d
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// two_returns_used_gpr:
+// 	.cfi_startproc
+// 	tbnz	w2, #0, .LBB12_2
+// 	udiv	x0, x0, x1
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	ret
+// .LBB12_2:
+// 	madd	x0, x0, x1, xzr
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @zeroed_already_all {
+  attributes "target-cpu"="neoverse-n1" "zero-call-used-regs"="all"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:state = g.store %1, %p, %0
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [16]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %5:state = g.store %3, %q, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// zeroed_already_all:
+// 	.cfi_startproc
+// 	movi	v0.16b, #0
+// 	str	q0, [x0]
+// 	str	xzr, [x0, #16]
+// 	movz	x0, #0
+// 	movz	x1, #0
+// 	movz	x2, #0
+// 	movz	x3, #0
+// 	movz	x4, #0
+// 	movz	x5, #0
+// 	movz	x6, #0
+// 	movz	x7, #0
+// 	movz	x8, #0
+// 	movz	x9, #0
+// 	movz	x10, #0
+// 	movz	x11, #0
+// 	movz	x12, #0
+// 	movz	x13, #0
+// 	movz	x14, #0
+// 	movz	x15, #0
+// 	movz	x16, #0
+// 	movz	x17, #0
+// 	movz	x18, #0
+// 	movi	v1.2d, #0x0
+// 	movi	v2.2d, #0x0
+// 	movi	v3.2d, #0x0
+// 	movi	v4.2d, #0x0
+// 	movi	v5.2d, #0x0
+// 	movi	v6.2d, #0x0
+// 	movi	v7.2d, #0x0
+// 	movi	v16.2d, #0x0
+// 	movi	v17.2d, #0x0
+// 	movi	v18.2d, #0x0
+// 	movi	v19.2d, #0x0
+// 	movi	v20.2d, #0x0
+// 	movi	v21.2d, #0x0
+// 	movi	v22.2d, #0x0
+// 	movi	v23.2d, #0x0
+// 	movi	v24.2d, #0x0
+// 	movi	v25.2d, #0x0
+// 	movi	v26.2d, #0x0
+// 	movi	v27.2d, #0x0
+// 	movi	v28.2d, #0x0
+// 	movi	v29.2d, #0x0
+// 	movi	v30.2d, #0x0
+// 	movi	v31.2d, #0x0
+// 	ret
+// 	.cfi_endproc
+// ```

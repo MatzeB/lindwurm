@@ -38,8 +38,8 @@ as `sanitize_memtag`, which AArch64 code generation would act on.
 
 Integer functions accept `optnone`, `optsize` and `minsize`
 without acting on all their preferences yet. Stack probing
-(`probe-stack`) and register clearing (`zero-call-used-regs`) are
-refused by name. For `ssp`, `sspstrong` and `sspreq` see Stack protection.
+(`probe-stack`) is refused by name. For `ssp`, `sspstrong` and `sspreq`
+see Stack protection, for `zero-call-used-regs` Register clearing.
 
 Intrinsics that make no code, `llvm.assume` and the others of
 `isel/discarded_intrinsics.py`, are dropped as on x86: selection passes
@@ -1493,6 +1493,39 @@ locals (including address-taken scalars), small arrays, large arrays,
 the guard, then the saves. The local copy uses the usual symbolic stack
 access from SP or, with dynamic allocation, FP. Out-of-range offsets
 use reserved X16.
+
+## Register clearing
+
+`"zero-call-used-regs"` (clang's `-fzero-call-used-regs`) zeroes, in
+front of every return and sibling call, the registers LLVM's
+`PEI::insertZeroCallUsedRegs()` picks: of X0 to X18 and the vector
+registers a callee may change, those the kind asks for, less what the
+exit passes on (aarch64/zero_call_used_regs.py). The pass runs last,
+after pairing, which may take a scratch register for a store pair anew,
+and after the passes that move or copy instructions, so that nothing
+writes a register behind the zeroing. Its pieces:
+
+- Used registers are those the function's instructions name after
+  allocation, as LLVM counts only explicit operands: a call's arguments,
+  results and clobbers do not count, nor the register of a compare's
+  unread result, which is written as the zero register. So a used kind
+  zeroes what this allocation chose, which is not llc's set.
+- Argument registers are X0 to X8, X15 and Q0 to Q7, as llc's
+  `isArgumentRegister()`: X8 of an indirect result and X15 of `nest`
+  count on Linux and Darwin. With a used kind only the arguments the
+  function reads.
+- X18 stays where the platform reserves it.
+- A sibling call keeps its arguments and its target; a value it returns
+  is the callee's.
+- `mov xN, #0` and `movi vN.2d, #0` are llc's instructions without SVE.
+  With SVE llc writes `mov zN.d, #0`, which a NEON write equals, and
+  under `all` and `all-arg` it clears the predicate registers too;
+  those two kinds are refused on CPUs with SVE, and every kind that
+  clears vectors is refused without NEON.
+
+Every return zeroes for itself, as in llc, so returns that tail
+duplication copied carry one sequence each where llc may share one
+return block.
 
 ## ELF section layout
 
