@@ -385,3 +385,53 @@ define <vscale x 2 x i64> @cast() {
         "x86 does not support scalable vector arguments or results"
     );
 }
+
+/// The expansions of `isel/vector_intrinsics.rs` take fixed vectors apart lane by lane. A scalable
+/// operand leaves the call to the target, which refuses the type.
+#[test]
+fn intrinsics_of_scalable_vectors_are_refused() {
+    for (result, callee, arguments, types) in [
+        (
+            "i32",
+            "llvm.experimental.cttz.elts.i32.nxv16i1",
+            "<vscale x 16 x i1> zeroinitializer, i1 true",
+            "<vscale x 16 x i1>, i1",
+        ),
+        (
+            "float",
+            "llvm.vector.reduce.fadd.nxv4f32",
+            "float 0.0, <vscale x 4 x float> zeroinitializer",
+            "float, <vscale x 4 x float>",
+        ),
+        (
+            "float",
+            "llvm.vector.reduce.fmax.nxv4f32",
+            "<vscale x 4 x float> zeroinitializer",
+            "<vscale x 4 x float>",
+        ),
+        (
+            "i32",
+            "llvm.vector.reduce.mul.nxv4i32",
+            "<vscale x 4 x i32> zeroinitializer",
+            "<vscale x 4 x i32>",
+        ),
+        (
+            "i32",
+            "llvm.experimental.vector.extract.last.active.nxv4i32",
+            "<vscale x 4 x i32> zeroinitializer, <vscale x 4 x i1> zeroinitializer, i32 7",
+            "<vscale x 4 x i32>, <vscale x 4 x i1>, i32",
+        ),
+    ] {
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\ndefine {result} @f() {{\n  \
+             %r = call {result} @{callee}({arguments})\n  ret {result} %r\n}}\n\
+             declare {result} @{callee}({types})\n"
+        );
+        let error = driver::compile_llvm(&input, &Options::default()).unwrap_err();
+        assert!(
+            matches!(&error, driver::DriverError::RefusedInput(text)
+                if text == "x86 does not support scalable vectors"),
+            "{callee}: {error}"
+        );
+    }
+}

@@ -41,6 +41,25 @@ fn call_result_type(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Llvm
     }
 }
 
+fn scalable(ty: &LlvmType) -> bool {
+    match ty {
+        LlvmType::Vector { scalable, .. } => *scalable,
+        LlvmType::Struct { fields, .. } => fields.iter().any(scalable),
+        _ => false,
+    }
+}
+
+/// Whether `call` takes or gives a scalable vector. The expansions here take fixed vectors apart
+/// lane by lane, so they leave such a call alone, and the target refuses its type as it refuses
+/// every other scalable value.
+fn reads_or_returns_scalable(cx: &RewriteContext<'_, ()>, call: OperationId) -> bool {
+    scalable(&call_result_type(cx, call))
+        || cx
+            .call_arguments(call)
+            .into_iter()
+            .any(|argument| scalable(&cx.value_type(argument)))
+}
+
 /// A call of intrinsic `name` in front of `anchor`; the callee's address is a definition nothing
 /// reads.
 pub fn builtin(
@@ -270,6 +289,9 @@ fn minmax_vector(ty: &LlvmType) -> bool {
 }
 
 fn float_minmax_reduction(cx: Cx<'_, '_>, op: OperationId) -> bool {
+    if reads_or_returns_scalable(cx, op) {
+        return false;
+    }
     let vector = cx.call_arguments(op)[0];
     if !minmax_vector(&cx.value_type(vector)) {
         return false;
@@ -295,6 +317,9 @@ fn float_minmax_reduction(cx: Cx<'_, '_>, op: OperationId) -> bool {
 }
 
 fn float_minmax(cx: Cx<'_, '_>, op: OperationId) -> bool {
+    if reads_or_returns_scalable(cx, op) {
+        return false;
+    }
     let ty = cx.value_type(cx.result(op));
     if !minmax_vector(&ty) {
         return false;
@@ -923,6 +948,9 @@ fn fixed_vector_splice(cx: &mut RewriteContext<'_, ()>, operation: OperationId) 
 /// `llvm.scmp` and `llvm.ucmp` of vectors: -1, 0 or 1 in each lane, the mask of `a < b` minus that of
 /// `a > b`, whose lanes are 0 and -1. Both comparisons read one choice of an undefined lane.
 fn three_way_compare(cx: Cx<'_, '_>, call: OperationId) -> bool {
+    if reads_or_returns_scalable(cx, call) {
+        return false;
+    }
     let name = cx.callee_name(call).unwrap_or_default();
     let result_type = cx.value_type(cx.result(call));
     let arguments = cx.call_arguments(call);
@@ -993,6 +1021,9 @@ fn three_way_compare(cx: Cx<'_, '_>, call: OperationId) -> bool {
 
 pub fn float_reductions() -> RewriteRule<()> {
     RewriteRule::new("R_FLOAT_REDUCTIONS", |cx, op| {
+        if reads_or_returns_scalable(cx, op) {
+            return false;
+        }
         let replacement = expand_float_reduction(cx, op);
         replace_pure(cx.context, op, replacement);
         true
@@ -1023,18 +1054,27 @@ pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
             "llvm.minimumnum.",
         ]),
         RewriteRule::new("R_LAST_ACTIVE_LANE", |cx, op| {
+            if reads_or_returns_scalable(cx, op) {
+                return false;
+            }
             let replacement = last_active_lane(cx, op).expect("lanes");
             replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.experimental.vector.extract.last.active."]),
         RewriteRule::new("R_FIRST_SET_LANE", |cx, op| {
+            if reads_or_returns_scalable(cx, op) {
+                return false;
+            }
             let replacement = first_set_lane(cx, op).expect("a count");
             replace_pure(cx.context, op, replacement);
             true
         })
         .on_callee_prefixes(&["llvm.experimental.cttz.elts."]),
         RewriteRule::new("R_VECTOR_WITH_OVERFLOW", |cx, op| {
+            if reads_or_returns_scalable(cx, op) {
+                return false;
+            }
             let arguments = cx.call_arguments(op);
             if !matches!(cx.value_type(arguments[0]), LlvmType::Vector { .. }) {
                 return false;

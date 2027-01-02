@@ -472,6 +472,13 @@ pub fn lane_only(ty: &LlvmType) -> bool {
             || matches!(**element, LlvmType::Integer(bits) if bits != 1 && ![8, 16, 32, 64].contains(&bits)))
 }
 
+/// Refuse input with a scalable vector.
+pub(super) fn refuse_scalable() -> ! {
+    crate::raise::raise(crate::raise::Raised::RefusedInput(
+        "x86 does not support scalable vectors".into(),
+    ))
+}
+
 /// The bits of a lane of an x86 vector.
 pub fn element_bits(ty: &LlvmType) -> u32 {
     let LlvmType::Vector {
@@ -480,10 +487,10 @@ pub fn element_bits(ty: &LlvmType) -> u32 {
     else {
         panic!("a vector type")
     };
-    // Python's ValueErrors, which the drivers report.
     if *scalable {
-        crate::raise::value_error("X86 scalable vectors are not supported");
+        refuse_scalable();
     }
+    // Python's ValueErrors, which the drivers report.
     match **element {
         LlvmType::Float => 32,
         LlvmType::Double => 64,

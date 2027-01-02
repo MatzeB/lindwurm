@@ -480,7 +480,9 @@ impl X86VectorLegalization {
             else {
                 continue;
             };
-            assert!(!scalable, "X86 scalable vectors are not supported");
+            if *scalable {
+                super::vector_policy::refuse_scalable();
+            }
             if **element == LlvmType::Integer(1) {
                 if mask {
                     continue; // The mask has the lanes of the compare's operands.
