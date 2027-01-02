@@ -182,6 +182,15 @@ def test_min_legal_vector_width_ignored() -> None:
     assert marked == plain
 
 
+def test_no_va_arg_quad() -> None:
+    """llc cannot select `va_arg` of fp128 on AArch64; Clang expands it."""
+    with pytest.raises(RefusedInputError, match="@f: unsupported AArch64 va_arg fp128"):
+        compile_leaf("""define fp128 @f(ptr %ap) {
+  %v = va_arg ptr %ap, fp128
+  ret fp128 %v
+}""")
+
+
 def test_musttail_jumps() -> None:
     assert "\tb\tf\n" in compile_leaf("""define i32 @f(i32 %v) {
   %r = musttail call i32 @f(i32 %v)

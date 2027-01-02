@@ -59,6 +59,7 @@ from isel.math_intrinsics import build_math_call, lower_float_pair
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION
 from isel.odd_memory import R_SPLIT_ODD_MEMORY
 from isel.phases import GenericPhase
+from isel.quad import lower_fp128
 from isel.raise_load_states import raise_load_states
 from isel.rewrite import RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import replace_pure
@@ -102,7 +103,14 @@ from llvm_ir.constants import (
 )
 from llvm_ir.float_format import FORMATS
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_half
+from llvm_ir.types import (
+    IntegerType,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_fp128,
+    typ_half,
+)
 from llvm_transform.memset_pattern import expand_memset_pattern
 from mir.critical_edges import split_critical_edges, split_edges
 from mir.dead_code import remove_dead_code
@@ -283,6 +291,21 @@ def merge_aarch64_constant_stores(function: MIFunction) -> None:
 # As llc: a remainder compared with a constant is a divisibility test, and
 # one read only in its low bits narrows, unless minsize keeps the division.
 _REMAINDERS = rewrites_of(R_NARROW_DEMANDED_REMAINDER, R_DIVISIBILITY_TEST)
+
+
+def lower_aarch64_fp128(function: MIFunction) -> None:
+    """`fp128` as the bits of a Q register and calls of the runtime library
+    (isel/quad.py), before the boundaries are split: Linux's `long double`
+    is `fp128`, so the C library's functions of it end in `l`, which llc
+    calls on macOS too."""
+    for block in function.blocks:
+        for op in block.operations:
+            if op.name is ops.I_VAArg and g.value_type(op.results[0]) is typ_fp128:
+                # llc cannot select it either; Clang expands va_arg itself.
+                raise RefusedInputError(
+                    f"@{function.name}: unsupported AArch64 va_arg fp128"
+                )
+    lower_fp128(function, "l")
 
 
 def lower_aarch64_remainders(function: MIFunction) -> None:
@@ -927,6 +950,7 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             StageContext.mir,
             keywords=lambda _: {"obstacle": aarch64_tail_obstacle},
         ),
+        Stage(lower_aarch64_fp128, StageContext.mir),
         Stage(split_aarch64_boundaries, StageContext.mir),
         Stage(split_aggregates, StageContext.mir, phase=GenericPhase.AGGREGATES_SPLIT),
         # After aggregate constants are taken apart, before address lowering.

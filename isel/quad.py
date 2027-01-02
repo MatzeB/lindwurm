@@ -44,6 +44,7 @@ from isel.generic_ops import (
     FConstProperties,
     LLVMValueType,
 )
+from isel.math_intrinsics import lower_float_pair
 from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -84,7 +85,6 @@ _ARITHMETIC: dict[OperationName, str] = {
     ops.I_FSub: "__subtf3",
     ops.I_FMul: "__multf3",
     ops.I_FDiv: "__divtf3",
-    ops.I_FRem: "fmodf128",
 }
 # The letters of the other formats in the names of conversions.
 _FORMATS = {
@@ -112,7 +112,8 @@ _COMPARISONS = {
     Predicate.ULT: ("__getf2", Predicate.SLT),
     Predicate.ULE: ("__gttf2", Predicate.SLE),
 }
-# Intrinsics by the C function without its suffix `f128`.
+# Intrinsics by the C function without its suffix (`f128`, `l` where `long
+# double` is fp128).
 _MATH = {
     "acos": "acos",
     "asin": "asin",
@@ -146,8 +147,10 @@ _MATH = {
 _TO_INTEGER = ("lrint", "llrint", "lround", "llround")
 
 
-def lower_fp128(function: MIFunction) -> bool:
-    """Replace the `fp128` values of `function`."""
+def lower_fp128(function: MIFunction, suffix: str = "f128") -> bool:
+    """Replace the `fp128` values of `function`; the C library's functions
+    of `fp128` end in `suffix`, `sinf128` on x86 and `sinl` where `long
+    double` is `fp128`, as on AArch64 Linux."""
     operations = [op for block in function for op in block]
     arguments = [value for block in function.blocks for value in block.arguments]
     if not any(
@@ -155,7 +158,7 @@ def lower_fp128(function: MIFunction) -> bool:
     ) and not any(_holds_quad(value) for value in arguments):
         return False
     for operation in operations:
-        _lower_operation(operation)
+        _lower_operation(operation, suffix)
     # What is left has the semantics of its bits.
     bitcasts = []
     for block in function.blocks:
@@ -280,7 +283,7 @@ def _call(block: Block, name: str, result: Type, arguments: list[Value]) -> Valu
     return call.results[0]
 
 
-def _lower_operation(operation: Operation) -> None:
+def _lower_operation(operation: Operation, suffix: str) -> None:
     name = operation.name
     block = operation.block
     inputs = _inputs(operation)
@@ -288,6 +291,11 @@ def _lower_operation(operation: Operation) -> None:
         if _quad(inputs[0]):
             replace_pure(
                 operation, _call(block, _ARITHMETIC[name], typ_fp128, inputs[:2])
+            )
+    elif name is ops.I_FRem:
+        if _quad(inputs[0]):
+            replace_pure(
+                operation, _call(block, f"fmod{suffix}", typ_fp128, inputs[:2])
             )
     elif name is ops.I_FCmp:
         if _quad(inputs[0]):
@@ -317,7 +325,7 @@ def _lower_operation(operation: Operation) -> None:
             operation, _bits(block, ops.I_Xor, inputs[0], _words(block, 0, -1 << 63))
         )
     elif name is ops.I_BuiltinCall:
-        _lower_intrinsic(operation)
+        _lower_intrinsic(operation, suffix)
 
 
 def _compare(operation: Operation) -> Value:
@@ -434,7 +442,7 @@ def _number(block: Block, lanes: Value) -> Value:
     return build_value(block, ops.I_BitCast, typ_fp128, (lanes,), CastProperties())
 
 
-def _lower_intrinsic(call: Operation) -> None:
+def _lower_intrinsic(call: Operation, suffix: str) -> None:
     arguments = g.call_arguments(call)
     if not any(_quad(value) for value in arguments):
         return
@@ -457,7 +465,7 @@ def _lower_intrinsic(call: Operation) -> None:
         product = _call(block, "__multf3", typ_fp128, arguments[:2])
         result = _call(block, "__addtf3", typ_fp128, [product, arguments[2]])
     elif name in ("ldexp", "powi"):
-        function = "ldexpf128" if name == "ldexp" else "__powitf2"
+        function = f"ldexp{suffix}" if name == "ldexp" else "__powitf2"
         if g.value_type(arguments[1]) != _I32:
             raise ValueError(f"Unsupported fp128 intrinsic {full}")
         result = _call(block, function, typ_fp128, arguments)
@@ -465,15 +473,20 @@ def _lower_intrinsic(call: Operation) -> None:
         typ = g.value_type(call.results[0])
         if typ == _I32 and name in ("lrint", "lround"):
             # The C function returns a long.
-            wide = _call(block, f"{name}f128", _I64, arguments)
+            wide = _call(block, f"{name}{suffix}", _I64, arguments)
             result = build_value(block, ops.I_Trunc, typ, (wide,), CastProperties())
             replace_pure(call, result)
             return
         if typ != _I64:
             raise ValueError(f"Unsupported fp128 intrinsic {full}")
-        result = _call(block, f"{name}f128", typ, arguments)
+        result = _call(block, f"{name}{suffix}", typ, arguments)
     elif name in _MATH:
-        result = _call(block, f"{_MATH[name]}f128", typ_fp128, arguments)
+        result = _call(block, f"{_MATH[name]}{suffix}", typ_fp128, arguments)
+    elif name in ("frexp", "modf", "sincos"):
+        # What the call writes lands in slots of fp128 values, which the
+        # retyping below gives their bits. x86 expands these earlier.
+        lower_float_pair(call, extracts=True, suffix=suffix)
+        return
     else:
         raise ValueError(f"Unsupported fp128 intrinsic {full}")
     replace_pure(call, result)

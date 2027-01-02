@@ -134,7 +134,7 @@ def _against_llc(tmp_path: Path, stem: str) -> None:
     source = INPUTS / f"{stem}.ll"
     ours = _ours(source, tmp_path / f"{stem}.s")
     text = source.read_text()
-    names = re.findall(r"^define \S+ @(\w+)", text, re.MULTILINE)
+    names = re.findall(r"^define [^@]*@(\w+)\(", text, re.MULTILINE)
     reference = tmp_path / f"{stem}_ref.ll"
     reference.write_text(re.sub(rf"@({'|'.join(names)})\(", r"@ref_\1(", text))
     program = tmp_path / stem
@@ -564,3 +564,11 @@ def test_float_pairs(tmp_path: Path) -> None:
     calls of the C library with slots for the values it writes, give llc's
     values, infinities, NaN and subnormals included."""
     _against_llc(tmp_path, "float_pairs")
+
+
+@needs_tools
+def test_quad(tmp_path: Path) -> None:
+    """fp128, Linux's long double, through the runtime library: arithmetic,
+    compares, conversions, constants, memory, joins, calls with arguments
+    on the stack and a pair in Q registers give llc's values."""
+    _against_llc(tmp_path, "quad")

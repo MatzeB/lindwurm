@@ -238,7 +238,11 @@ def call_float_pair(
 
 
 def _call_float_pair(
-    block: Block, stem: str, argument: Value, state: Value | None
+    block: Block,
+    stem: str,
+    argument: Value,
+    state: Value | None,
+    suffix: str | None = None,
 ) -> tuple[Value, Value, Value, Operation]:
     function = function_of(block)
     typ = g.value_type(argument)
@@ -259,7 +263,7 @@ def _call_float_pair(
     signature = FunctionType(
         result, (typ, *(PointerType(0) for _ in range(stored))), False
     )
-    symbol = stem + _LIBM_SUFFIXES[typ]
+    symbol = stem + (_LIBM_SUFFIXES[typ] if suffix is None else suffix)
     call = build_call(
         block,
         result,
@@ -298,12 +302,15 @@ def _call_float_pair(
     return first, second, after, call
 
 
-def lower_float_pair(operation: Operation, *, extracts: bool = False) -> Operation:
+def lower_float_pair(
+    operation: Operation, *, extracts: bool = False, suffix: str | None = None
+) -> Operation:
     """A scalar `llvm.frexp`, `llvm.modf` or `llvm.sincos` as the call of
     the C library's function (`call_float_pair()`), which this returns for
     the target to lower as any call. With `extracts`, each `extractvalue`
     of the pair reads its value instead, for a target without aggregate
-    values; a pair is built only for other readers."""
+    values; a pair is built only for other readers. `suffix` replaces that
+    of the type's C functions (`l` for an `fp128` that is `long double`)."""
     name = callee_name(operation)
     (argument,) = g.call_arguments(operation)
     pair_type = g.call_properties(operation).function_type.return_type
@@ -313,6 +320,7 @@ def lower_float_pair(operation: Operation, *, extracts: bool = False) -> Operati
         name.split(".")[1],
         argument,
         None if is_arbitrary(state) else state,
+        suffix,
     )
     if pair_type != StructType((g.value_type(first), g.value_type(second))):
         raise ValueError(f"Invalid signature for {name}")

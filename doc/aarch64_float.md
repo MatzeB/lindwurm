@@ -4,8 +4,7 @@ Scalar `float` and `double` live in the S and D views of the V registers,
 as FPR32 and FPR64 values. Selection keeps them in those classes; no GPR
 container or subregister index is involved, unlike W values in X
 registers ("Registers and operands" in doc/aarch64_isel.md has the bank).
-Half, bfloat, fp128 and vector signatures are refused with
-the type in the message, and so is every float operation in a function
+Bfloat signatures are refused with the type in the message, and so is every float operation in a function
 whose policy has no FP registers (`fp-armv8` missing or
 `noimplicitfloat`, `AArch64Policy.fp_registers`). The selection helpers
 are in `aarch64/isel/floats.py`, the ABI in `aarch64/isel/boundary.py`
@@ -259,7 +258,28 @@ does it.
 Without FP16 a function with a `half` value is refused, until arithmetic
 in float, as llc promotes it there, is added.
 
+## fp128
+
+`fp128`, Linux's `long double`, has no instructions: as on x86, before
+the boundaries are split, `lower_fp128()` of isel/quad.py makes each value
+the `<2 x i64>` of its bits and everything that computes with it a call of
+the runtime library, `__addtf3`, `__lttf2`, `__extenddftf2`, `__fixtfti`
+and their siblings (`lower_aarch64_fp128()`). libm's functions end in `l`,
+`fmodl`, `sqrtl`, `modfl`, as llc calls them on Linux and macOS, where x86
+calls `fmodf128`. The bits are a 128-bit vector in a Q register, at a
+boundary by the rules of such a vector: in Q0 to Q7, then in a 16-byte
+stack slot; a pair of them returns in Q0 and Q1. Negation, `fabs` and
+`copysign` change the sign bit. `va_arg` of `fp128` is refused, as llc
+cannot select it (Clang expands `va_arg` itself).
+
 ## What is left
+
+- fp128: llc folds a sum with a constant into both arms of a select of
+  constants and loads one, where we select with BSL and call `__addtf3`;
+  it passes the caller's pointer for the integral part of a `modf` where
+  we pass a slot and copy; and a runtime call in return position after
+  another call is a tail call there, not here (`takes_pair` in
+  test/aarch64/quad_asm.mi).
 
 - Across a call in a loop, the allocator keeps constants that the loop reads
   in registers the call leaves alone, D8 to D15, and stores carried sums

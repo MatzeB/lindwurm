@@ -1,0 +1,482 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+// fp128, Linux's long double, computes in the runtime library as llc's
+// does: arithmetic, compares, conversions and libm's functions ending in l
+// (fmodl, sqrtl, modfl), sign changes on the bits, values in Q registers,
+// the ninth argument on the stack and a pair returned in Q0 and Q1.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare fp128 @arith(fp128, fp128)
+declare fp128 @remainder(fp128, fp128)
+declare fp128 @from_double(double)
+declare i128 @to_i128(fp128)
+declare fp128 @from_integers(i32, i64, i128)
+declare fp128 @constants(i1)
+declare void @copy(ptr, ptr)
+declare fp128 @magnitudes(fp128, fp128)
+declare fp128 @math(fp128, fp128)
+declare fp128 @split_modf(fp128, ptr)
+declare fp128 @many(fp128, fp128, fp128, fp128, fp128, fp128, fp128, fp128, fp128, fp128)
+declare fp128 @calls_many(fp128)
+declare { fp128, fp128 } @pair(fp128, fp128)
+declare fp128 @takes_pair(fp128, fp128)
+declare i1 @less(fp128, fp128)
+declare i1 @unordered(fp128, fp128)
+declare fp128 @llvm.copysign.f128(fp128, fp128)
+declare fp128 @llvm.fabs.f128(fp128)
+declare fp128 @llvm.floor.f128(fp128)
+declare fp128 @llvm.fmuladd.f128(fp128, fp128, fp128)
+declare fp128 @llvm.maxnum.f128(fp128, fp128)
+declare { fp128, fp128 } @llvm.modf.f128(fp128)
+declare fp128 @llvm.sqrt.f128(fp128)
+}
+g = import generic
+func @arith {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %s:llvm<fp128> = g.fadd %a, %b
+    %d:llvm<fp128> = g.fsub %s, %b
+    %m:llvm<fp128> = g.fmul %d, %a
+    %q:llvm<fp128> = g.fdiv %m, %b
+    %n:llvm<fp128> = g.fneg %q
+    g.return
+    > ^exit %0, %n
+  ^exit(%1:state, %2:llvm<fp128>):
+}
+// ```output
+// arith:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	stp	q1, q0, [sp, #16]
+// 	bl	__addtf3
+// 	ldr	q1, [sp, #16]
+// 	bl	__subtf3
+// 	ldr	q1, [sp, #32]
+// 	bl	__multf3
+// 	ldr	q1, [sp, #16]
+// 	bl	__divtf3
+// 	adrp	x0, .Lconst.arith.v128.80000000000000000000000000000000
+// 	ldr	q1, [x0, :lo12:.Lconst.arith.v128.80000000000000000000000000000000]
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.arith.v128.80000000000000000000000000000000:
+// 	.zero	8
+// 	.quad	9223372036854775808
+// ```
+func @remainder {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %r:llvm<fp128> = g.frem %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<fp128>):
+}
+// ```output
+// remainder:
+// 	.cfi_startproc
+// 	b	fmodl
+// 	.cfi_endproc
+// ```
+func @from_double {
+  ^entry(%0:state, %x:llvm<double>):
+    %r:llvm<fp128> = g.fpext %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<fp128>):
+}
+// ```output
+// from_double:
+// 	.cfi_startproc
+// 	b	__extenddftf2
+// 	.cfi_endproc
+// ```
+func @to_i128 {
+  ^entry(%0:state, %x:llvm<fp128>):
+    %r:llvm<i128> = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// to_i128:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	__fixtfti
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @from_integers {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i64>, %c:llvm<i128>):
+    %x:llvm<fp128> = g.sitofp %a
+    %y:llvm<fp128> = g.uitofp %b
+    %s:llvm<fp128> = g.fadd %x, %y
+    %z:llvm<fp128> = g.sitofp %c
+    %t:llvm<fp128> = g.fadd %s, %z
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<fp128>):
+}
+// ```output
+// from_integers:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	stp	x2, x3, [sp, #32]
+// 	str	x1, [sp, #16]
+// 	bl	__floatsitf
+// 	ldr	x0, [sp, #16]
+// 	str	q0, [sp, #16]
+// 	bl	__floatunditf
+// 	mov	v1.16b, v0.16b
+// 	ldr	q0, [sp, #16]
+// 	bl	__addtf3
+// 	ldp	x0, x1, [sp, #32]
+// 	str	q0, [sp, #16]
+// 	bl	__floattitf
+// 	mov	v1.16b, v0.16b
+// 	ldr	q0, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// 	b	__addtf3
+// 	.cfi_endproc
+// ```
+func @constants {
+  ^entry(%0:state, %c:llvm<i1>):
+    %1:llvm<fp128> = g.fconst [0x1.921fb54442d1p+1]
+    %2:llvm<fp128> = g.fconst [-0x1p+0]
+    %r:llvm<fp128> = g.select %c, %1, %2
+    %3:llvm<fp128> = g.fconst [0x1.8p+0]
+    %s:llvm<fp128> = g.fadd %r, %3
+    g.return
+    > ^exit %0, %s
+  ^exit(%4:state, %5:llvm<fp128>):
+}
+// ```output
+// constants:
+// 	.cfi_startproc
+// 	tst	w0, #0x1
+// 	csinv	w0, wzr, wzr, eq
+// 	dup	v0.4s, w0
+// 	adrp	x0, .Lconst.constants.v128.4000921fb54442d10000000000000000
+// 	ldr	q1, [x0, :lo12:.Lconst.constants.v128.4000921fb54442d10000000000000000]
+// 	adrp	x0, .Lconst.constants.v128.bfff0000000000000000000000000000
+// 	ldr	q2, [x0, :lo12:.Lconst.constants.v128.bfff0000000000000000000000000000]
+// 	bsl	v0.16b, v1.16b, v2.16b
+// 	adrp	x0, .Lconst.constants.v128.3fff8000000000000000000000000000
+// 	ldr	q1, [x0, :lo12:.Lconst.constants.v128.3fff8000000000000000000000000000]
+// 	b	__addtf3
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.constants.v128.4000921fb54442d10000000000000000:
+// 	.zero	8
+// 	.quad	4611846683310179025
+// .section	.rodata
+// .Lconst.constants.v128.bfff0000000000000000000000000000:
+// 	.zero	8
+// 	.quad	13834776580305453056
+// .section	.rodata
+// .Lconst.constants.v128.3fff8000000000000000000000000000:
+// 	.zero	8
+// 	.quad	4611545280939032576
+// ```
+func @copy {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %v:llvm<fp128>, %1:state = g.load [align=16] %s, %0
+    %w:llvm<fp128> = g.fadd %v, %v
+    %2:state = g.store [align=16] %w, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	ldr	q0, [x1]
+// 	mov	v1.16b, v0.16b
+// 	str	x0, [sp, #16]
+// 	bl	__addtf3
+// 	ldr	x0, [sp, #16]
+// 	str	q0, [x0]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @magnitudes {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %1:state = g.arbitrary_state
+    %x:llvm<fp128>, %2:state = g.builtin_call [callee_name="llvm.fabs.f128", function_type=llvm<"fp128 (fp128)">] %a, %1
+    %y:llvm<fp128>, %3:state = g.builtin_call [callee_name="llvm.copysign.f128", function_type=llvm<"fp128 (fp128, fp128)">] %x, %b, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%4:state, %5:llvm<fp128>):
+}
+// ```output
+// magnitudes:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.magnitudes.v128.7fffffffffffffffffffffffffffffff
+// 	ldr	q2, [x0, :lo12:.Lconst.magnitudes.v128.7fffffffffffffffffffffffffffffff]
+// 	and	v0.16b, v0.16b, v2.16b
+// 	adrp	x0, .Lconst.magnitudes.v128.80000000000000000000000000000000
+// 	ldr	q2, [x0, :lo12:.Lconst.magnitudes.v128.80000000000000000000000000000000]
+// 	and	v1.16b, v1.16b, v2.16b
+// 	orr	v0.16b, v0.16b, v1.16b
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.magnitudes.v128.7fffffffffffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	9223372036854775807
+// .section	.rodata
+// .Lconst.magnitudes.v128.80000000000000000000000000000000:
+// 	.zero	8
+// 	.quad	9223372036854775808
+// ```
+func @math {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %1:state = g.arbitrary_state
+    %s:llvm<fp128>, %2:state = g.builtin_call [callee_name="llvm.sqrt.f128", function_type=llvm<"fp128 (fp128)">] %a, %1
+    %f:llvm<fp128>, %3:state = g.builtin_call [callee_name="llvm.floor.f128", function_type=llvm<"fp128 (fp128)">] %s, %1
+    %m:llvm<fp128>, %4:state = g.builtin_call [callee_name="llvm.maxnum.f128", function_type=llvm<"fp128 (fp128, fp128)">] %f, %b, %1
+    %p:llvm<fp128>, %5:state = g.builtin_call [callee_name="llvm.fmuladd.f128", function_type=llvm<"fp128 (fp128, fp128, fp128)">] %m, %a, %b, %1
+    g.return
+    > ^exit %0, %p
+  ^exit(%6:state, %7:llvm<fp128>):
+}
+// ```output
+// math:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	stp	q1, q0, [sp, #16]
+// 	bl	sqrtl
+// 	bl	floorl
+// 	ldr	q1, [sp, #16]
+// 	bl	fmaxl
+// 	ldr	q1, [sp, #32]
+// 	bl	__multf3
+// 	ldr	q1, [sp, #16]
+// 	ldp	x29, x30, [sp], #48
+// 	b	__addtf3
+// 	.cfi_endproc
+// ```
+func @split_modf {
+  ^entry(%0:state, %a:llvm<fp128>, %p:llvm<ptr>):
+    %1:state = g.arbitrary_state
+    %r:llvm<{ fp128, fp128 }>, %2:state = g.builtin_call [callee_name="llvm.modf.f128", function_type=llvm<"{ fp128, fp128 } (fp128)">] %a, %1
+    %i:llvm<fp128> = g.extract_value [indices=(1)] %r
+    %3:state = g.store %i, %p, %0
+    %f:llvm<fp128> = g.extract_value [indices=(0)] %r
+    g.return
+    > ^exit %3, %f
+  ^exit(%4:state, %5:llvm<fp128>):
+}
+// ```output
+// split_modf:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	str	x0, [sp, #16]
+// 	add	x0, sp, #32
+// 	bl	modfl
+// 	ldr	q1, [sp, #32]
+// 	ldr	x0, [sp, #16]
+// 	str	q1, [x0]
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// ```
+func @many {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>, %c:llvm<fp128>, %d:llvm<fp128>, %e:llvm<fp128>, %f:llvm<fp128>, %g:llvm<fp128>, %h:llvm<fp128>, %i:llvm<fp128>, %j:llvm<fp128>):
+    %s1:llvm<fp128> = g.fadd %a, %j
+    %s2:llvm<fp128> = g.fsub %s1, %i
+    %s3:llvm<fp128> = g.fmul %s2, %h
+    g.return
+    > ^exit %0, %s3
+  ^exit(%1:state, %2:llvm<fp128>):
+}
+// ```output
+// many:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	ldr	q1, [sp, #48]
+// 	str	q7, [sp, #16]
+// 	bl	__addtf3
+// 	ldr	q1, [sp, #32]
+// 	bl	__subtf3
+// 	ldr	q1, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	b	__multf3
+// 	.cfi_endproc
+// ```
+func @calls_many {
+  ^entry(%0:state, %a:llvm<fp128>):
+    %many:llvm<ptr> = g.global [@many]
+    %1:llvm<fp128> = g.fconst [0x1p+1]
+    %2:llvm<fp128> = g.fconst [0x1.8p+1]
+    %r:llvm<fp128>, %3:state = g.call [function_type=llvm<"fp128 (fp128, fp128, fp128, fp128, fp128, fp128, fp128, fp128, fp128, fp128)">] %many, %a, %a, %a, %a, %a, %a, %a, %a, %1, %2, %0
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<fp128>):
+}
+// ```output
+// calls_many:
+// 	.cfi_startproc
+// 	sub	sp, sp, #48
+// 	stp	x29, x30, [sp, #32]
+// 	add	x29, sp, #32
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	adrp	x0, .Lconst.calls_many.v128.40000000000000000000000000000000
+// 	ldr	q1, [x0, :lo12:.Lconst.calls_many.v128.40000000000000000000000000000000]
+// 	adrp	x0, .Lconst.calls_many.v128.40008000000000000000000000000000
+// 	ldr	q2, [x0, :lo12:.Lconst.calls_many.v128.40008000000000000000000000000000]
+// 	stp	q1, q2, [sp]
+// 	mov	v7.16b, v0.16b
+// 	mov	v1.16b, v0.16b
+// 	mov	v2.16b, v0.16b
+// 	mov	v3.16b, v0.16b
+// 	mov	v4.16b, v0.16b
+// 	mov	v5.16b, v0.16b
+// 	mov	v6.16b, v0.16b
+// 	bl	many
+// 	ldp	x29, x30, [sp, #32]
+// 	add	sp, sp, #48
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.calls_many.v128.40000000000000000000000000000000:
+// 	.zero	8
+// 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.calls_many.v128.40008000000000000000000000000000:
+// 	.zero	8
+// 	.quad	4611826755915743232
+// ```
+func @pair {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %1:llvm<{ fp128, fp128 }> = g.poison
+    %s:llvm<fp128> = g.fadd %a, %b
+    %p0:llvm<{ fp128, fp128 }> = g.insert_value [indices=(0)] %1, %s
+    %p1:llvm<{ fp128, fp128 }> = g.insert_value [indices=(1)] %p0, %a
+    g.return
+    > ^exit %0, %p1
+  ^exit(%2:state, %3:llvm<{ fp128, fp128 }>):
+}
+// ```output
+// pair:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	str	q0, [sp, #16]
+// 	bl	__addtf3
+// 	ldr	q1, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @takes_pair {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %pair:llvm<ptr> = g.global [@pair]
+    %r:llvm<{ fp128, fp128 }>, %1:state = g.call [function_type=llvm<"{ fp128, fp128 } (fp128, fp128)">] %pair, %a, %b, %0
+    %x:llvm<fp128> = g.extract_value [indices=(0)] %r
+    %y:llvm<fp128> = g.extract_value [indices=(1)] %r
+    %z:llvm<fp128> = g.fsub %x, %y
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<fp128>):
+}
+// ```output
+// takes_pair:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	pair
+// 	bl	__subtf3
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @less {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// less:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-16]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 16
+// 	.cfi_offset w30, -8
+// 	.cfi_offset w29, -16
+// 	bl	__lttf2
+// 	cmp	w0, #0
+// 	cset	w0, lt
+// 	ldp	x29, x30, [sp], #16
+// 	ret
+// 	.cfi_endproc
+// ```
+func @unordered {
+  ^entry(%0:state, %a:llvm<fp128>, %b:llvm<fp128>):
+    %c:llvm<i1> = g.fcmp [pred=$g.ueq] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// unordered:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-48]!
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	stp	q0, q1, [sp, #16]
+// 	bl	__unordtf2
+// 	ldp	q0, q1, [sp, #16]
+// 	str	x0, [sp, #16]
+// 	bl	__eqtf2
+// 	ldr	x1, [sp, #16]
+// 	cmp	w1, #0
+// 	ccmp	w0, #0, #4, eq
+// 	cset	w0, eq
+// 	ldp	x29, x30, [sp], #48
+// 	ret
+// 	.cfi_endproc
+// ```

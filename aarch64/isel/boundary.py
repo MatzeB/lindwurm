@@ -103,6 +103,7 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
+    typ_fp128,
     typ_half,
     typ_void,
 )
@@ -116,6 +117,9 @@ from passes.refusal import RefusedInputError
 _I32 = IntegerType(32)
 _I64 = IntegerType(64)
 _I128 = IntegerType(128)
+# fp128 is passed as the 16 bytes of a Q register, the value its bits after
+# lower_fp128() of isel/quad.py.
+_QUAD_BITS = VectorType(_I64, 2)
 
 
 class GroupKind(Enum):
@@ -294,6 +298,8 @@ def _lane_part(lane: Type) -> Type:
 
 
 def _leaves(typ: Type) -> list[Type]:
+    if typ is typ_fp128:
+        return [_QUAD_BITS]
     if isinstance(typ, StructType):
         return [leaf for member in typ.element_types for leaf in _leaves(member)]
     if isinstance(typ, ArrayType):
@@ -304,6 +310,8 @@ def _leaves(typ: Type) -> list[Type]:
 def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
     """The groups `typ` is passed in, or a refusal for a type no integer
     register holds."""
+    if typ is typ_fp128:
+        typ = _QUAD_BITS
     if _singleton(typ):
         assert isinstance(typ, VectorType)
         return [AbiGroup(GroupKind.SINGLE, (typ.element_type,))]
