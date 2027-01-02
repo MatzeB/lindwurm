@@ -153,6 +153,12 @@ instructions read FPCR, which the generated definitions leave out as x86
 leaves out MXCSR: nothing selected changes the rounding mode, and strictfp
 is refused.
 
+`llvm.get.rounding` reads FPCR with MRS (the `read_fpcr` pseudo, which
+threads state, so that it stays behind a call such as `fesetround`) and
+maps its rounding mode to FLT_ROUNDS as llc does: bits 22 and 23 plus one,
+modulo four, by an ADD of `1 << 22` and a UBFX. `llvm.set.rounding` is
+refused.
+
 A negation of a product that only it reads is FNMUL, which negates the
 rounded product just as `fneg` does, without any flag.
 

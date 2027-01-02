@@ -54,6 +54,7 @@ from ..calls import (
     BLR,
     BLR_INVOKE,
     BRK,
+    READ_FPCR,
     BreakProperties,
     CallProperties,
     TCRETURNdi,
@@ -64,6 +65,7 @@ from ..gen.instructions import (
     I_RET,
     I_XPACI,
     ANDXriProperties,
+    I_ADDWri,
     I_ADDXri,
     I_ADDXrs,
     I_ANDXri,
@@ -71,6 +73,7 @@ from ..gen.instructions import (
     I_FCVTSDr,
     I_ORRWrs,
     I_SBFMXri,
+    I_UBFMWri,
     I_UBFMXri,
     SBFMXriProperties,
     UBFMXriProperties,
@@ -498,6 +501,21 @@ def _trap(ctx: Context, op: Operation, state: Value) -> Value:
     trap = new_mi_operation(BRK, ctx.block, BreakProperties(immediate))
     add_mi_operand(trap, type_state, state)
     return trap.add_result(type_state)
+
+
+def _get_rounding(ctx: Context, op: Operation, state: Value) -> Value:
+    """llvm.get.rounding as llc: FPCR's rounding mode (bits 22 and 23) plus
+    one, modulo four, takes to nearest, up, down and toward zero to
+    FLT_ROUNDS' 1, 2, 3 and 0."""
+    read = new_mi_operation(READ_FPCR, ctx.block)
+    add_mi_operand(read, type_state, state)
+    fpcr = read.add_result(RegisterClassResult(r.CLS_GPR64))
+    state = read.add_result(type_state)
+    plus_one = _instruction(ctx, I_ADDWri, fpcr, imm=1024, shift=12)
+    mode = _instruction(ctx, I_UBFMWri, plus_one, immr=22, imms=23)
+    (result,) = (value for value in op.results if value.type is not type_state)
+    ctx.value_map[result] = mode
+    return state
 
 
 def _va_start(ctx: Context, op: Operation, state: Value) -> Value:

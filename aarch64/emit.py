@@ -67,6 +67,7 @@ from .calls import (
     BLR,
     BLR_INVOKE,
     BRK,
+    READ_FPCR,
     TRAP,
     BreakProperties,
     CallProperties,
@@ -393,6 +394,8 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         return f"brk\t#{op.props(BreakProperties).imm:#x}"
     if name is READ_FP:
         return f"mov\t{_destination(op)}, x29"
+    if name is READ_FPCR:
+        return f"mrs\t{_destination(op)}, FPCR"
     if name in (READ_LR, READ_SP, WRITE_SP):
         return f"mov\t{_destination(op)}, {_input(op, 0).asmname}"
     if name in (GUARD_DIRECT, GUARD_GOT):

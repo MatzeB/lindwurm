@@ -1,0 +1,51 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// llvm.get.rounding reads FPCR and maps its rounding mode to FLT_ROUNDS as
+// llc: plus 1 << 22, then bits 22 and 23. Each read keeps its place around
+// the calls of fesetround.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i32 @fesetround(i32)
+declare i32 @rounding_in(i32)
+}
+g = import generic
+func @rounding_in {
+  ^entry(%0:state, %mode:llvm<i32>):
+    %fesetround:llvm<ptr> = g.global [@fesetround]
+    %set:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">] %fesetround, %mode, %0
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.get.rounding", function_type=llvm<"i32 ()">] %1
+    %3:llvm<i32> = g.iconst [0]
+    %reset:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32)">] %fesetround, %3, %2
+    %back:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.get.rounding", function_type=llvm<"i32 ()">] %4
+    %6:llvm<i32> = g.iconst [8]
+    %shifted:llvm<i32> = g.shl %back, %6
+    %both:llvm<i32> = g.or %r, %shifted
+    g.return
+    > ^exit %5, %both
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// rounding_in:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-32]!
+// 	str	x19, [sp, #16]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 32
+// 	.cfi_offset w19, -16
+// 	.cfi_offset w30, -24
+// 	.cfi_offset w29, -32
+// 	bl	fesetround
+// 	mrs	x0, FPCR
+// 	add	w0, w0, #1024, lsl #12
+// 	ubfm	w19, w0, #22, #23
+// 	mov	w0, wzr
+// 	bl	fesetround
+// 	mrs	x0, FPCR
+// 	add	w0, w0, #1024, lsl #12
+// 	ubfm	w0, w0, #22, #23
+// 	orr	w0, w19, w0, lsl #8
+// 	ldr	x19, [sp, #16]
+// 	ldp	x29, x30, [sp], #32
+// 	ret
+// 	.cfi_endproc
+// ```

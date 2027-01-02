@@ -172,6 +172,7 @@ from .atomics import (
 from .calls import (
     _call,
     _frame_address,
+    _get_rounding,
     _incoming,
     _is_return_address,
     _return,
@@ -533,6 +534,13 @@ def _check_operation(
                 and not g.call_properties(op).bundles
             ):
                 return
+        if name == "llvm.get.rounding":
+            props = g.call_properties(op)
+            if (
+                props.function_type == FunctionType(IntegerType(32), (), False)
+                and not props.bundles
+            ):
+                return
         if name == "llvm.prefetch.p0":
             args = g.call_arguments(op)
             if (
@@ -741,6 +749,8 @@ def _effects(
                 state = _lifetime(ctx, op, state)
             elif trap_immediate(op) is not None:
                 state = _trap(ctx, op, state)
+            elif callee == "llvm.get.rounding":
+                state = _get_rounding(ctx, op, state)
         elif op.name in (I_InlineAsmCall, I_InlineAsmCallBr):
             dependency = join_states(
                 ctx.block, (states[input_state(op)], previous_call)

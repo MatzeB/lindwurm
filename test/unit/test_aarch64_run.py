@@ -558,6 +558,12 @@ def test_bit_fields(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_get_rounding(tmp_path: Path) -> None:
+    """llvm.get.rounding reads each mode fesetround sets, as llc's code."""
+    _against_llc(tmp_path, "get_rounding")
+
+
+@needs_tools
 def test_population_counts(tmp_path: Path) -> None:
     """ctpop of i4 to i128 and of every vector shape through CNT, ADDV and
     UADDLP give llc's values."""

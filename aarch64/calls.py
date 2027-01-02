@@ -148,6 +148,18 @@ BRK = mioperation_name(
     OP_state=ReadState(None, 0),
     RES_state=WriteState(None, 0),
 )
+# llvm.get.rounding reads FPCR. It follows the state chain, as a read of
+# the environment that fesetround and the like change.
+READ_FPCR = mioperation_name(
+    "read_fpcr",
+    None,
+    MIOperationProperties,
+    (),
+    namespace="aarch64",
+    OP_state=ReadState(None, 0),
+    RES_Rd=WriteRegister("Rd", 0, r.CLS_GPR64),
+    RES_state=WriteState(None, 1),
+)
 TRAP = mioperation_name(
     "TRAP",
     "brk",
