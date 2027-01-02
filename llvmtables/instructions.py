@@ -69,6 +69,9 @@ def constraints(
     if text:
         for part in text.split(","):
             constraint = part.strip()
+            if not constraint:
+                # LLVM writes some with a trailing comma ("$Vt = $dst,").
+                continue
             if (m := SAME_CONSTRAINT.fullmatch(constraint)) is not None:
                 ties[m["dst"]] = m["src"]
                 ties[m["src"]] = m["dst"]

@@ -1932,7 +1932,8 @@ new opcode that does not, so it cannot take a default unnoticed:
 - Integer: 1 for ALU operations, moves, conditional selects and compares;
   2 for MADD, MSUB, the long multiply-adds, CRC32, BFM and an extended
   register; 3 for SMULH, UMULH and EXTR; SDIV and UDIV 12 on W, 20 on X.
-- Loads: 4 into general registers, 5 for LDPSW, 6 into H, S, D and Q.
+- Loads: 4 into general registers, 5 for LDPSW, 6 into H, S, D and Q,
+  8 for LD1 of one lane and LD1R.
   Atomic read-modify-writes are not in the model and count as loads.
 - Scalar floating point: 2 for FADD, FSUB, FABS, FNEG, minimum and
   maximum, FCSEL, FCMP, FCCMP and FMOV; 3 for FMUL, FNMUL, FCVT, FRINT,
@@ -2106,6 +2107,25 @@ register above the lane, so a zero extension of the lane costs nothing; a
 sign extension to W or X is SMOV instead of UMOV (`sign_extended_lane()`,
 as llc), also through further sign extensions when each value has one
 reader.
+
+A plain load whose one reader inserts it into a lane of the same block
+becomes LD1 of that lane (`_lane_load()` of aarch64/isel/memory.py, as
+llc): one instruction instead of a load and INS. Where a shuffle repeats
+the inserted lane everywhere and is the insertion's one reader, or the
+insertion goes into a lane other than 0 of an undefined vector, it
+becomes LD1R. An integer H, S or D lane into lane 0 of an undefined
+vector is LDR of that width into the vector register, with any
+addressing form (`_low_lane_load()`), where it was a load into a general
+register and DUP; a byte there takes LD1R, as no B load is generated. The instruction takes the load's state, so it reads memory
+where the load did; the vector it writes into is a new data input, which
+must not depend on what follows the load (`load_fold_would_cycle()`).
+Volatile and atomic loads stay. LD1 and LD1R take a base register alone:
+where the load would fold its only use of a displacement, an index, the
+low part of a page address or a stack address, an ADD would come first
+and save nothing, and the load stays. A lane splat that a product reads
+stays a load into the scalar's register, which FMUL and FMLA take by
+lane, as llc; every other splat shuffle of the inserted lane reads the
+scalar behind the insertion, so the load stays there too.
 
 A pair of address-space-zero pointers uses the same Q layout as two
 64-bit integers. Each conversion between those two representations

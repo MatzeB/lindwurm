@@ -23,6 +23,7 @@ from isel.generic_ops import (
     I_Alloca,
     I_ExtractElement,
     I_Global,
+    I_InsertElement,
     I_Load,
     I_SExt,
     I_ShuffleVector,
@@ -32,6 +33,7 @@ from isel.generic_ops import (
     LoadProperties,
     MemoryAccessProperties,
 )
+from isel.mir_state import load_fold_would_cycle
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import ArrayType, StructType, Type, VectorType
@@ -71,9 +73,11 @@ from ..gen.instructions import (
 from ..instruction_lists import (
     FLOAT_LOADS,
     FLOAT_STORES,
+    LANE_LOADS,
     LOADS,
     PREFETCH,
     SIGNED_LOADS,
+    SPLAT_LOADS,
     STORES,
 )
 from ..policy import AArch64Policy
@@ -105,9 +109,10 @@ from .jump_tables import (
     JumpTableDestProperties,
     JumpTableReference,
 )
+from .lanes import lane_bits
 from .matchers import _bits, _width, data_bits, is_float_value
 from .pages import direct_page
-from .vector_legalize import short_bits
+from .vector_legalize import FLOAT_VECTOR_OPS, short_bits
 from .vectors import vector_width
 
 
@@ -548,6 +553,171 @@ def _q_bases(order: list[Operation]) -> dict[Operation, tuple[Value, int]]:
     return result
 
 
+def _lane_target(load: Operation) -> tuple[Operation, Operation | None] | None:
+    """The insertelement that puts the loaded scalar, its one reader, into a
+    vector lane in the load's block, with the shuffle that repeats that lane
+    everywhere if it is the insertion's one reader."""
+    data = load.results[0]
+    if len(data.uses) != 1:
+        return None
+    (use,) = data.uses
+    if not isinstance(use, OpOperand) or use.number != 1:
+        return None
+    insert = use.owner
+    if insert.name is not I_InsertElement or insert.block is not load.block:
+        return None
+    vector = insert.results[0]
+    index = g.int_constant(insert.operands[2].value)
+    width = vector_width(vector)
+    if index is None or width not in (64, 128):
+        return None
+    # A narrow integer load has a wider carrier; the lane keeps its bits.
+    bits = load.props(MemoryAccessProperties).memory_bits or data_bits(data)
+    if not 0 <= index < width // lane_bits(vector) or lane_bits(vector) != bits:
+        return None
+    if load_fold_would_cycle(load, insert):
+        return None
+    count = width // lane_bits(vector)
+    splats = [
+        use
+        for use in vector.uses
+        if isinstance(use, OpOperand)
+        and use.owner.name is I_ShuffleVector
+        and use.number < 2
+        and _repeats(use.owner, use.number * count + index)
+    ]
+    if not splats:
+        return insert, None
+    # Selecting such a shuffle reads the scalar behind the insertion
+    # (lanes.shuffle(), float_splat()): fold it too, or keep the load.
+    shuffle = splats[0].owner
+    if (
+        len(vector.uses) != 1
+        or vector_width(shuffle.results[0]) not in (64, 128)
+        # A product takes the lane of the scalar's own register, as llc.
+        or any(
+            isinstance(use, OpOperand) and use.owner.name in FLOAT_VECTOR_OPS
+            for use in shuffle.results[0].uses
+        )
+        or load_fold_would_cycle(
+            load,
+            shuffle,
+            data_inputs=tuple(
+                o.value for o in shuffle.operands if o.value is not vector
+            ),
+        )
+    ):
+        return None
+    return insert, shuffle
+
+
+def _repeats(shuffle: Operation, lane: int) -> bool:
+    """Whether every defined lane of `shuffle` is its input lane `lane`."""
+    mask = g.vector_mask(shuffle.results[0])
+    return (
+        mask is not None
+        and any(k is not None for k in mask)
+        and all(k is None or k == lane for k in mask)
+    )
+
+
+def _base_register_saves(ctx: Context, op: Operation, pointer: Value) -> bool:
+    """Whether a transfer off `pointer` as a base register alone costs no
+    more than the load it replaces: not where the load would fold its only
+    use of a displacement or index, the low part of a page address, or a
+    stack address, each of which would take an ADD first."""
+    bits = op.props(MemoryAccessProperties).memory_bits or data_bits(op.results[0])
+    if direct_page(ctx, pointer, bits // 8, op.block):
+        return False
+    return not (g.matches(pointer, I_PtrAdd, I_Alloca) and len(pointer.uses) == 1)
+
+
+def _low_lane_load(
+    ctx: Context, op: Operation, insert: Operation, state: Value, alignment: int
+) -> Value | None:
+    """An integer H, S or D lane loaded into lane 0 of an undefined vector:
+    LDR of that width into the vector's register, as llc, with every
+    addressing form, instead of a load into a general register and DUP.
+    Float lanes load there already; bytes have no such form here."""
+    result = insert.results[0]
+    bits = lane_bits(result)
+    if bits not in FLOAT_LOADS or is_float_value(op.results[0]):
+        return None
+    forms = FLOAT_LOADS[bits]
+    name, inputs, fields = memory.address(
+        op.operands[0].value, forms, bits // 8, op.block
+    )
+    selected = new_mi_operation(
+        name,
+        ctx.block,
+        name.properties_type(**fields, align=alignment, volatile=False),
+    )
+    _inputs(ctx, selected, inputs)
+    add_mi_operand(selected, type_state, state)
+    rt = name.RES_Rt
+    assert isinstance(rt, WriteRegister)
+    value = _result(selected, rt)
+    view = RegisterClassResult(
+        r.CLS_FPR64 if vector_width(result) == 64 else r.CLS_FPR128
+    )
+    view.subregister_index = {
+        16: r.AArch64SubReg.hsub,
+        32: r.AArch64SubReg.ssub,
+        64: r.AArch64SubReg.dsub,
+    }[bits]
+    value.type = view
+    ctx.value_map[result] = value
+    return selected.add_result(type_state)
+
+
+def _lane_load(
+    ctx: Context, op: Operation, state: Value, alignment: int
+) -> Value | None:
+    """LD1 of one lane for a load whose one reader inserts it into a vector,
+    LD1R where a shuffle repeats that lane in all of them, as llc. Both take
+    a base register alone: an address with a displacement or an index would
+    need an ADD first and save nothing. An insertion into lane 0 of an
+    undefined vector is a load into the register's low lane
+    (`_low_lane_load()`)."""
+    target = _lane_target(op)
+    if target is None:
+        return None
+    insert, shuffle = target
+    pointer = op.operands[0].value
+    vector = insert.operands[0].value
+    index = g.int_constant(insert.operands[2].value)
+    if shuffle is None and not index and g.is_undef_or_poison(vector):
+        low = _low_lane_load(ctx, op, insert, state, alignment)
+        # A byte takes LD1R off a base register, others their plain load.
+        if low is not None or lane_bits(vector) != 8:
+            return low
+    if not _base_register_saves(ctx, op, pointer):
+        return None
+    bits = lane_bits(insert.results[0])
+    if shuffle is not None:
+        result = shuffle.results[0]
+        name = SPLAT_LOADS[vector_width(result), bits]
+        inputs: tuple[Value, ...] = (pointer,)
+        fields: dict[str, int] = {}
+    else:
+        assert index is not None
+        result = insert.results[0]
+        if g.is_undef_or_poison(vector):
+            name = SPLAT_LOADS[vector_width(result), bits]
+            inputs, fields = (pointer,), {}
+        else:
+            name = LANE_LOADS[vector_width(result), bits]
+            inputs, fields = (vector, pointer), {"idx": index}
+    selected = new_mi_operation(
+        name, ctx.block, name.properties_type(**fields, align=alignment)
+    )
+    rd = next(spec for spec in name.operands_results if isinstance(spec, WriteRegister))
+    _inputs(ctx, selected, inputs, rd)
+    add_mi_operand(selected, type_state, state)
+    ctx.value_map[result] = _result(selected, rd)
+    return selected.add_result(type_state)
+
+
 def _transfer(
     ctx: Context, op: Operation, state: Value, shared: tuple[Value, int] | None
 ) -> Value:
@@ -571,6 +741,10 @@ def _transfer(
         raise RefusedInputError(
             f"@{ctx.source.name}: unaligned {op.name.name} with strict-align"
         )
+    if load and not vector and ordering is None and not access.volatile:
+        lane = _lane_load(ctx, op, state, alignment)
+        if lane is not None:
+            return lane
     # Shared extensions can be part of the legalized load. Fold a
     # single local user here, without changing the width of the access.
     dest = data

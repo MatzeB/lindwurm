@@ -25,6 +25,9 @@ bytes of the plain base-plus-immediate accesses a pair may be formed
 across, and `UNORDERED_LOADS` the loads without ordering in every
 addressing form. `OFFSET_FORMS` gives frame lowering the alternatives
 for the same access with a different byte displacement, scaled first.
+`LANE_LOADS` holds LD1 of one lane by register and lane width, and
+`SPLAT_LOADS` LD1R, which loads one lane into all of them; both take a
+base register alone. `LANE_LOAD_SHAPES` maps either back.
 
 ## Frame
 
@@ -1769,6 +1772,24 @@ SMOV_FORMS = {
     (128, 16, 32): I_SMOVvi16to32,
     (128, 16, 64): I_SMOVvi16to64,
     (128, 32, 64): I_SMOVvi32to64,
+}
+LANE_LOADS = {
+    (size, bits): getattr(instructions, f"I_LD1i{bits}{'_D' if size == 64 else ''}")
+    for size in (64, 128)
+    for bits in (8, 16, 32, 64)
+    if bits < size
+}
+SPLAT_LOADS = {
+    (size, bits): getattr(
+        instructions,
+        f"I_LD1Rv{size // bits}{ {8: 'b', 16: 'h', 32: 's', 64: 'd'}[bits] }",
+    )
+    for size in (64, 128)
+    for bits in (8, 16, 32, 64)
+}
+LANE_LOAD_SHAPES = {
+    **{name: ("ld1", *shape) for shape, name in LANE_LOADS.items()},
+    **{name: ("ld1r", *shape) for shape, name in SPLAT_LOADS.items()},
 }
 LANE_OPERATIONS = {name: form for form, name in LANE_FORMS.items()}
 SMOV_OPERATIONS = {name: form for form, name in SMOV_FORMS.items()}

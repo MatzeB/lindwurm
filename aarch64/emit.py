@@ -82,6 +82,7 @@ from .instruction_lists import (
     CONDITIONS,
     INDEX_SHIFT,
     INLINE_ASM,
+    LANE_LOAD_SHAPES,
     LANE_OPERATIONS,
     POST_INDEXED,
     REDUCTION_FORMS,
@@ -435,6 +436,16 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         assert rd is not None
         source = _input(op, 0).asmname
         return f"smov\t{rd.asmname}, v{source[1:]}.{elem}[{idx}]"
+    if isinstance(name, MIOperationName) and name in LANE_LOAD_SHAPES:
+        mnemonic, size, lane = LANE_LOAD_SHAPES[name]
+        elem = {8: "b", 16: "h", 32: "s", 64: "d"}[lane]
+        rd = encoded_register(op.results[0].type, assigned_register(op.results[0]))
+        assert rd is not None
+        base = _input(op, 1 if mnemonic == "ld1" else 0).asmname
+        if mnemonic == "ld1r":
+            return f"ld1r\t{{ v{rd.asmname[1:]}.{size // lane}{elem} }}, [{base}]"
+        idx = cast(_Lane, op.props(name.properties_type)).idx
+        return f"ld1\t{{ v{rd.asmname[1:]}.{elem} }}[{idx}], [{base}]"
     if isinstance(name, MIOperationName) and name in LANE_OPERATIONS:
         mnemonic, size, lane, source_width = LANE_OPERATIONS[name]
         elem = {8: "b", 16: "h", 32: "s", 64: "d"}[lane]

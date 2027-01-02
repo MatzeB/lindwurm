@@ -55,6 +55,8 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
     # not in the model; they count as loads.
     (r"LD(R|UR|P)[HSDQ](ui|i|roW|roX|pre|post)", FLOAT_LOAD_LATENCY),
     (r"LDPSW.*", 5),
+    # One lane loaded into a vector, or into all of its lanes.
+    (r"LD1(i|Rv).*", 8),
     (r"LD(R|UR|P|AR|APR).*", LOAD_LATENCY),
     (r"(CAS|SWP|LD(ADD|CLR|SET|EOR|SMAX|SMIN|UMAX|UMIN)).*", LOAD_LATENCY),
     # Integer multiplication, division, CRC, EXTR (its rotate idiom is 1).

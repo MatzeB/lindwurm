@@ -39,7 +39,7 @@ def shuffle_mask(value: Value) -> bool:
     )
 
 
-def _lane_bits(value: Value) -> int:
+def lane_bits(value: Value) -> int:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     if bits := float_lane(typ):
@@ -54,7 +54,7 @@ def _index(op: Operation, vector: Value) -> int:
     index = g.int_constant(op.operands[-1].value)
     if index is None:
         raise RefusedInputError("unsupported AArch64 variable vector lane")
-    if not 0 <= index < vector_width(vector) // _lane_bits(vector):
+    if not 0 <= index < vector_width(vector) // lane_bits(vector):
         return 0  # The result is poison.
     return index
 
@@ -90,7 +90,7 @@ def sign_extended_lane(ctx: Context, source: Value, width: int) -> Value | None:
 
 def element(ctx: Context, op: Operation) -> Value | Forward:
     vector = op.operands[0].value
-    size, bits = vector_width(vector), _lane_bits(vector)
+    size, bits = vector_width(vector), lane_bits(vector)
     index = _index(op, vector)
     typ = g.value_type(vector)
     assert isinstance(typ, VectorType)
@@ -366,7 +366,7 @@ def _permute_registers(
 
 def shuffle(ctx: Context, op: Operation) -> Value | Forward:
     result = op.results[0]
-    size, bits = vector_width(result), _lane_bits(result)
+    size, bits = vector_width(result), lane_bits(result)
     mask = g.vector_mask(result)
     if mask is None:
         raise RefusedInputError(f"@{ctx.source.name}: unsupported AArch64 shuffle mask")

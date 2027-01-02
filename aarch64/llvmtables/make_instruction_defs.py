@@ -63,7 +63,18 @@ _WRITEBACK = (
         for when in ("pre", "post")
     ),
 )
+# A lane loaded into a vector, and a loaded lane in every lane, both off a
+# base register alone.
+LANE_LOADS = (
+    *(f"LD1i{lane}" for lane in (8, 16, 32, 64)),
+    *(
+        f"LD1Rv{arrangement}"
+        for arrangement in ("8b", "16b", "4h", "8h", "2s", "4s", "1d", "2d")
+    ),
+)
+
 _MEMORY_OPCODES = (
+    *LANE_LOADS,
     "STPQi",
     "LDPQi",
     "STPDi",
@@ -550,7 +561,7 @@ def write_instruction(
     )
     if name.startswith(("CBZ", "CBNZ", "TBZ", "TBNZ")):
         flow = "CONDITIONAL"
-    memory = name in _MEMORY_OPCODES
+    memory = name.removesuffix("_D") in _MEMORY_OPCODES
     # Atomic accesses and the barrier have effects LLVM marks as side effects;
     # the state chain orders them.
     ordered = name in ATOMIC_OPCODES or name == "DMB"
@@ -723,7 +734,7 @@ def write_instruction(
         if (
             low_lane
             and cls == "FPR128"
-            and name.startswith(("INSvi", "USHLL", "SSHLL"))
+            and name.startswith(("INSvi", "USHLL", "SSHLL", "LD1i"))
         ):
             cls = "FPR64"
         if cls not in CLASSES or key is None or arg["kind"] != "def":
@@ -747,7 +758,7 @@ def write_instruction(
     if memory or ordered or name in PREFETCH_OPCODES:
         specs.append(f"OP_state=ReadState(None,{len(inputs)})")
         specs.append(f"RES_state=WriteState(None,{len(outputs)})")
-    properties = "MIOperationProperties"
+    properties = "MemoryProperties" if memory else "MIOperationProperties"
     if fields:
         base = "MemoryProperties" if memory else "MIOperationProperties"
         properties = f"{name}Properties"
@@ -789,7 +800,7 @@ from aarch64.gen import registers as r
     for name in OPCODES:
         write_instruction(name, data, flags, layouts)
         if (
-            name.startswith(("UMOVvi", "SMOVvi", "INSvi", "XTNv"))
+            name.startswith(("UMOVvi", "SMOVvi", "INSvi", "XTNv", "LD1i"))
             or name.endswith(("lane", "_indexed"))
             or name == "DUPi32"
             or name in _LOW_EXTENDS
