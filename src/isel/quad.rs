@@ -52,7 +52,6 @@ fn arithmetic(op: GenericOp) -> Option<&'static str> {
         GenericOp::Fsub => "__subtf3",
         GenericOp::Fmul => "__multf3",
         GenericOp::Fdiv => "__divtf3",
-        GenericOp::Frem => "fmodf128",
         _ => return None,
     })
 }
@@ -91,7 +90,7 @@ fn comparison(predicate: Predicate) -> Option<(&'static str, Predicate)> {
     })
 }
 
-/// The C function of an intrinsic, without its suffix `f128`.
+/// The C function of an intrinsic, without its suffix (`f128`, `l` where `long double` is fp128).
 fn math_function(name: &str) -> Option<&str> {
     Some(match name {
         "maxnum" => "fmax",
@@ -103,12 +102,13 @@ fn math_function(name: &str) -> Option<&str> {
     })
 }
 
-/// Replace the `fp128` values of the function.
-pub fn lower_fp128(cx: Cx<'_, '_>) -> R<bool> {
-    crate::mir::identified_types(cx.data.as_ref()).with(|| lower(cx))
+/// Replace the `fp128` values of the function; the C library's functions of `fp128` end in
+/// `suffix`, `sinf128` on x86 and `sinl` where `long double` is `fp128`, as on AArch64 Linux.
+pub fn lower_fp128(cx: Cx<'_, '_>, suffix: &str) -> R<bool> {
+    crate::mir::identified_types(cx.data.as_ref()).with(|| lower(cx, suffix))
 }
 
-fn lower(cx: Cx<'_, '_>) -> R<bool> {
+fn lower(cx: Cx<'_, '_>, suffix: &str) -> R<bool> {
     let blocks = cx.blocks();
     let operations: Vec<OperationId> = blocks
         .iter()
@@ -118,7 +118,7 @@ fn lower(cx: Cx<'_, '_>) -> R<bool> {
         return Ok(false);
     }
     for operation in operations {
-        lower_operation(cx, operation)?;
+        lower_operation(cx, operation, suffix)?;
     }
     // What is left has the semantics of its bits.
     let mut bitcasts = Vec::new();
@@ -350,7 +350,7 @@ fn call(
     cx.result(call)
 }
 
-fn lower_operation(cx: Cx<'_, '_>, operation: OperationId) -> R<()> {
+fn lower_operation(cx: Cx<'_, '_>, operation: OperationId, suffix: &str) -> R<()> {
     let Some(name) = GenericOp::from_id(cx.context.opcode(operation)) else {
         return Ok(());
     };
@@ -363,6 +363,9 @@ fn lower_operation(cx: Cx<'_, '_>, operation: OperationId) -> R<()> {
         _ if arithmetic(name).is_some() && reads => {
             let function = arithmetic(name).expect("arithmetic");
             call(cx, block, function, &QUAD, &arguments[..2])
+        }
+        GenericOp::Frem if reads => {
+            call(cx, block, &format!("fmod{suffix}"), &QUAD, &arguments[..2])
         }
         GenericOp::Fcmp if reads => compare(cx, operation)?,
         GenericOp::Fpext if makes => {
@@ -401,7 +404,7 @@ fn lower_operation(cx: Cx<'_, '_>, operation: OperationId) -> R<()> {
             let sign = words(cx, 0, SIGN);
             bits(cx, block, GenericOp::Xor, arguments[0], sign)
         }
-        GenericOp::BuiltinCall => return lower_intrinsic(cx, operation),
+        GenericOp::BuiltinCall => return lower_intrinsic(cx, operation, suffix),
         _ => return Ok(()),
     };
     replace_pure(cx.context, operation, replacement);
@@ -524,7 +527,7 @@ fn bits(cx: Cx<'_, '_>, block: BlockId, op: GenericOp, value: ValueId, other: Va
     cx.build_value(block, GenericOp::Bitcast, &QUAD, &[combined], Cast::new())
 }
 
-fn lower_intrinsic(cx: Cx<'_, '_>, operation: OperationId) -> R<()> {
+fn lower_intrinsic(cx: Cx<'_, '_>, operation: OperationId, suffix: &str) -> R<()> {
     let arguments = cx.call_arguments(operation);
     if !arguments.iter().any(|&value| is_quad(cx, value)) {
         return Ok(());
@@ -560,16 +563,16 @@ fn lower_intrinsic(cx: Cx<'_, '_>, operation: OperationId) -> R<()> {
                 return Err(unsupported());
             }
             let function = if name == "ldexp" {
-                "ldexpf128"
+                format!("ldexp{suffix}")
             } else {
-                "__powitf2"
+                "__powitf2".into()
             };
-            call(cx, block, function, &QUAD, &arguments)
+            call(cx, block, &function, &QUAD, &arguments)
         }
         "lrint" | "llrint" | "lround" | "llround" => {
             let ty = cx.value_type(cx.result(operation));
             if ty == I32 && matches!(name, "lrint" | "lround") {
-                let wide = call(cx, block, &format!("{name}f128"), &I64, &arguments);
+                let wide = call(cx, block, &format!("{name}{suffix}"), &I64, &arguments);
                 let result = cx.build_value(block, GenericOp::Trunc, &ty, &[wide], Cast::new());
                 replace_pure(cx.context, operation, result);
                 return Ok(());
@@ -577,11 +580,17 @@ fn lower_intrinsic(cx: Cx<'_, '_>, operation: OperationId) -> R<()> {
             if ty != I64 {
                 return Err(unsupported());
             }
-            call(cx, block, &format!("{name}f128"), &ty, &arguments)
+            call(cx, block, &format!("{name}{suffix}"), &ty, &arguments)
+        }
+        "frexp" | "modf" | "sincos" => {
+            // What the call writes lands in slots of fp128 values, which the retyping gives their
+            // bits. x86 expands these earlier.
+            super::math_intrinsics::lower_float_pair(cx, operation, true, Some(suffix));
+            return Ok(());
         }
         _ => {
             let function = math_function(name).ok_or_else(unsupported)?;
-            call(cx, block, &format!("{function}f128"), &QUAD, &arguments)
+            call(cx, block, &format!("{function}{suffix}"), &QUAD, &arguments)
         }
     };
     replace_pure(cx.context, operation, result);

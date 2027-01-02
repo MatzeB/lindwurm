@@ -1087,35 +1087,9 @@ fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
         .on_operations(&I128_CONVERSIONS)
 }
 
+/// `llvm.frexp`, `llvm.modf` and `llvm.sincos` as calls of the C library's functions.
 fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    use crate::isel::math_intrinsics::{build_pair, call_float_pair};
-    let name = cx.callee_name(operation).expect("an intrinsic");
-    let argument = cx.call_arguments(operation)[0];
-    let state = crate::mir::state::input_state(cx.context, operation);
-    let input = (!crate::mir::state::is_arbitrary(cx.context, state)).then_some(state);
-    let block = cx.block_of(operation);
-    let [first, second, after] =
-        call_float_pair(cx, block, name.split('.').nth(1).unwrap(), argument, input);
-    let pair_type = cx.value_type(cx.result(operation));
-    assert!(
-        pair_type
-            == LlvmType::Struct {
-                fields: vec![cx.value_type(first), cx.value_type(second)],
-                packed: false
-            },
-        "Invalid signature for {name}"
-    );
-    let pair_value = build_pair(cx, block, &pair_type, [first, second]);
-    let results = cx.context.operation(operation).results().to_vec();
-    for result in results {
-        let replacement = if cx.context.value(result).ty == crate::mir::Type::State {
-            after
-        } else {
-            pair_value
-        };
-        cx.context.replace_uses_with(result, Some(replacement));
-    }
-    cx.context.invalidate_operation(operation);
+    crate::isel::math_intrinsics::lower_float_pair(cx, operation, false, None);
     true
 }
 

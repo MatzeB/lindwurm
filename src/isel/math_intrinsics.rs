@@ -6,7 +6,7 @@ use super::half_bits::is_half_type;
 use super::rewrite::{RewriteContext, RewriteRule, builder::replace_pure, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::generic::{Alloca, BinOp, Cast, Fields, Indices, Load, Plain, generic_properties};
-use crate::mir::{GenericOp as Op, LlvmType as Ty, Type};
+use crate::mir::{GenericOp as Op, GenericProps, LlvmType as Ty, Type};
 use num_bigint::Sign;
 
 type Cx<'a, 'b> = &'a mut RewriteContext<'b, ()>;
@@ -130,6 +130,68 @@ fn expand_powi(for_size: bool, cx: Cx<'_, '_>, call: OperationId) -> bool {
     true
 }
 
+/// A scalar `llvm.frexp`, `llvm.modf` or `llvm.sincos` as the call of the C library's function
+/// (`call_float_pair()`), which this returns for the target to lower as any call. With `extracts`,
+/// each `extractvalue` of the pair reads its value instead, for a target without aggregate values;
+/// a pair is built only for other readers. `suffix` replaces that of the type's C functions (`l`
+/// for an `fp128` that is `long double`).
+pub fn lower_float_pair<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    extracts: bool,
+    suffix: Option<&str>,
+) -> OperationId {
+    let name = cx.callee_name(operation).expect("an intrinsic");
+    let argument = cx.call_arguments(operation)[0];
+    let state = crate::mir::state::input_state(cx.context, operation);
+    let input = (!crate::mir::state::is_arbitrary(cx.context, state)).then_some(state);
+    let block = cx.block_of(operation);
+    let stem = name.split('.').nth(1).unwrap();
+    let ([first, second, after], call) =
+        call_float_pair_as(cx, block, stem, argument, input, suffix);
+    let value = cx.result(operation);
+    let pair_type = cx.value_type(value);
+    assert!(
+        pair_type
+            == Ty::Struct {
+                fields: vec![cx.value_type(first), cx.value_type(second)],
+                packed: false
+            },
+        "Invalid signature for {name}"
+    );
+    if extracts {
+        for use_ in cx.context.value(value).uses().to_vec() {
+            let crate::ir::OperandOwner::Operation(reader) = cx.context.operand(use_).owner else {
+                continue;
+            };
+            if cx.context.opcode(reader) != Op::ExtractValue.id() {
+                continue;
+            }
+            let GenericProps::Indices(record) = matchers::generic(cx.context, reader) else {
+                panic!("an extractvalue without its indices")
+            };
+            let [index] = record.indices[..] else {
+                panic!("one index into a pair")
+            };
+            let member = [first, second][index as usize];
+            let read = cx.result(reader);
+            cx.context.replace_uses_with(read, Some(member));
+            cx.context.invalidate_operation(reader);
+        }
+    }
+    if !cx.context.value(value).uses().is_empty() {
+        let pair = build_pair(cx, block, &pair_type, [first, second]);
+        cx.context.replace_uses_with(value, Some(pair));
+    }
+    for result in cx.context.operation(operation).results().to_vec() {
+        if cx.context.value(result).ty == Type::State {
+            cx.context.replace_uses_with(result, Some(after));
+        }
+    }
+    cx.context.invalidate_operation(operation);
+    call
+}
+
 /// The library writes one or both results. Order the call and loads from
 /// the block state when the intrinsic does not belong to a state chain.
 pub fn call_float_pair<X>(
@@ -139,14 +201,25 @@ pub fn call_float_pair<X>(
     argument: ValueId,
     state: Option<ValueId>,
 ) -> [ValueId; 3] {
+    call_float_pair_as(cx, block, stem, argument, state, None).0
+}
+
+fn call_float_pair_as<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    stem: &str,
+    argument: ValueId,
+    state: Option<ValueId>,
+    suffix: Option<&str>,
+) -> ([ValueId; 3], OperationId) {
     let ty = cx.value_type(argument);
-    let suffix = match ty {
+    let suffix = suffix.unwrap_or(match ty {
         Ty::Float => "f",
         Ty::Double => "",
         Ty::X86Fp80 => "l",
         Ty::Fp128 => "f128",
         _ => unreachable!("scalar libm argument"),
-    };
+    });
     let stored = if stem == "frexp" { &I32 } else { &ty };
     let entry = cx.function.entry(cx.context).unwrap();
     let mut args = vec![argument];
@@ -197,7 +270,7 @@ pub fn call_float_pair<X>(
         values.push(loaded[0]);
         after = loaded[1];
     }
-    [values[0], values[1], after]
+    ([values[0], values[1], after], call)
 }
 
 pub fn build_pair<X>(

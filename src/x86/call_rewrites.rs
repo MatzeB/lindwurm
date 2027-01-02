@@ -544,6 +544,8 @@ pub fn x86_rewrite_libcalls(module: &mut Module, function: usize) -> Result<bool
         !policy.long_powi_products,
     ));
     let mut changed = rewrite_families(module, function, &[math])?;
-    changed |= with_context(module, function, crate::isel::quad::lower_fp128)?;
+    changed |= with_context(module, function, |cx| {
+        crate::isel::quad::lower_fp128(cx, "f128")
+    })?;
     Ok(rewrite_families(module, function, &[sqrt, memcmp])? || changed)
 }
