@@ -126,6 +126,7 @@ from mir.mistate import (
     state_result,
     type_state,
 )
+from passes.refusal import RefusedInputError
 
 from .rewrite_utils import declare_function
 from .vector_saturation import (
@@ -3746,7 +3747,18 @@ def legalize_vectors(
     """Apply target vector choices before generic scalar legalization:
     vectors split into the policy's pieces, operations the policy rejects
     go lane by lane, and so do their neighbors where that is cheaper
-    (`_decide()`)."""
+    (`_decide()`). What can go neither way, such as a call of an intrinsic
+    with no lane-wise form, is refused with its name
+    (`RefusedInputError`)."""
+    try:
+        return _legalize_vectors(function, policy, parallel_loads)
+    except ValueError as error:
+        raise RefusedInputError(f"@{function.name}: {error}") from error
+
+
+def _legalize_vectors(
+    function: MIFunction, policy: VectorLegalizationPolicy, parallel_loads: bool
+) -> bool:
     layout = function.data_layout
     changed = expand_vector_operations(function, policy)
     operations = [op for block in function for op in block]

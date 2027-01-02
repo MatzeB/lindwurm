@@ -807,7 +807,8 @@ def expand_three_way_compare(value: Operation) -> Value | None:
     1, 0 or -1 in the result type, as LLVM's expandCMP() does.
 
     Both comparisons must see the same choice for undef, so non-constant
-    operands are frozen. Width legalization follows this expansion.
+    operands are frozen. Width legalization follows this expansion. Vector
+    forms are not its (None).
     """
     block = value.block
     name = value.props(BuiltinCallProperties).callee_name
@@ -816,6 +817,10 @@ def expand_three_way_compare(value: Operation) -> Value | None:
     signed = name.startswith("llvm.scmp.")
     typ = g.call_properties(value).function_type.return_type
     arguments = g.call_arguments(value)
+    if isinstance(typ, VectorType):
+        # A rule of vectors takes it (isel/vector_intrinsics.py), or the
+        # target refuses the call.
+        return None
     if not isinstance(typ, IntegerType) or len(arguments) != 2:
         raise ValueError(f"Invalid three-way comparison {name}")
     operand_type = g.value_type(arguments[0])

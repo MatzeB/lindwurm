@@ -401,10 +401,7 @@ def prepare_vectors(
                 if op in lone:
                     stage_shifted_product(op)
                     stage_narrow_product(op)
-        try:
-            legalize_vectors(function, NEON)
-        except ValueError as e:
-            raise RefusedInputError(f"@{function.name}: {e}") from e
+        legalize_vectors(function, NEON)
         # Divisions by constants and products of narrow doublewords were
         # split into native pieces.
         for block in function:

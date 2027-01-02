@@ -278,7 +278,9 @@ def test_target_intrinsic_on_an_illegal_type() -> None:
             ret i32 %m
         }
     """)
-    with pytest.raises(ValueError, match="pmovmskb takes illegal type <32 x i8>"):
+    with pytest.raises(
+        RefusedInputError, match="pmovmskb takes illegal type <32 x i8>"
+    ):
         _legalize(source, function)
 
 
