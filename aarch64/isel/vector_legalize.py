@@ -776,16 +776,20 @@ def _provable_product(op: Operation) -> bool | None:
     return None
 
 
-def narrow_doubleword_product(op: Operation) -> bool | None:
+def narrow_doubleword_product(op: Operation, decided: bool = False) -> bool | None:
     """Whether a product of doubleword lanes multiplies words, True signed
     (SMULL), False unsigned (UMULL), None otherwise: both factors
     extensions of that kind of bytes, halfwords or words, as
     `stage_narrow_product()` leaves them, or constants whose lanes fit,
-    and neither built of inserted lanes."""
+    and neither built of inserted lanes. Once the policy has `decided` to
+    keep the product whole, inserted lanes no longer count against it:
+    splitting may have taken the source of an extension apart for another
+    reader after the decision, and the product has to be SMULL or UMULL
+    all the same."""
     if _doubleword_product(op) is None:
         return None
     factors = [operand.value for operand in op.operands]
-    if any(_inserted_lanes(factor) for factor in factors):
+    if not decided and any(_inserted_lanes(factor) for factor in factors):
         return None
     for signed in (True, False):
         if all(_word_factor(factor, signed) for factor in factors):
@@ -925,6 +929,29 @@ def stage_narrow_product(op: Operation) -> None:
         operand.set(build_value(op.block, extend, typ, [narrow], CastProperties()))
 
 
+def own_extensions(op: Operation) -> None:
+    """Give a product of doublewords that the policy keeps whole for SMULL
+    or UMULL (`narrow_doubleword_product()`) its own copy of each factor's
+    extension that something else reads too: another reader that goes lane
+    by lane takes the shared extension apart, and the product would be
+    left with scalars where it needs the extension."""
+    if narrow_doubleword_product(op) is None:
+        return
+    for operand in op.operands:
+        value = operand.value
+        if _word_extension(value) is None or len(value.uses) == 1:
+            continue
+        assert isinstance(value.owner.name, MIOperationName)
+        own = build_value(
+            op.block,
+            value.owner.name,
+            g.value_type(value),
+            [g.input_value(value, 0)],
+            CastProperties(),
+        )
+        operand.set(own)
+
+
 _WORDS = VectorType(IntegerType(32), 2)
 _QUAD_WORDS = VectorType(IntegerType(32), 4)
 
@@ -989,7 +1016,7 @@ def multiply_narrow_doublewords(op: Operation) -> bool:
     a constant factor becomes the half of a Q constant that the other
     factor's register gives, so that SMULL2 reads the high halves of two Q
     registers (`widening_product()` of aarch64/isel/vectors.py)."""
-    signed = narrow_doubleword_product(op)
+    signed = narrow_doubleword_product(op, decided=True)
     if signed is None or g.value_type(op.results[0]) != VectorType(IntegerType(64), 2):
         return False
     x, y = (_narrow_factor(op, operand.value) for operand in op.operands)

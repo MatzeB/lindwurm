@@ -1,0 +1,77 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// A product of doublewords kept whole for SMULL or UMULL stays such a
+// product when splitting takes its factors apart for another reader that
+// goes lane by lane: the source of an extension (the product then reads
+// the gathered lanes), or the extension itself (the product has its own).
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <2 x i64> @shared_source(ptr, ptr)
+declare <2 x i64> @shared_source_unsigned(ptr, ptr)
+}
+g = import generic
+func @shared_source {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %w:llvm<<2 x i32>>, %1:state = g.load [align=1] %p, %0
+    %s:llvm<<2 x i64>> = g.sext %w
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 2147483647, i64 2147483647>"]
+    %m:llvm<<2 x i64>> = g.mul %s, %2
+    %t:llvm<<2 x i32>> = g.trunc %m
+    %3:state = g.store [align=1] %t, %q, %1
+    %z:llvm<<2 x i64>> = g.zext %w
+    %n:llvm<<2 x i64>> = g.mul %s, %z
+    g.return
+    > ^exit %3, %n
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// shared_source:
+// 	.cfi_startproc
+// 	ldp	w2, w0, [x0]
+// 	sbfm	x3, x2, #0, #31
+// 	madd	x3, x3, x2, xzr
+// 	dup	v0.2d, x3
+// 	sbfm	x3, x0, #0, #31
+// 	madd	x3, x3, x0, xzr
+// 	ins	v0.d[1], x3
+// 	dup	v1.2s, w2
+// 	ins	v1.s[1], w0
+// 	mvni	v2.2s, #128, lsl #24
+// 	smull	v1.2d, v1.2s, v2.2s
+// 	xtn	v1.2s, v1.2d
+// 	str	d1, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shared_source_unsigned {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %w:llvm<<2 x i32>>, %1:state = g.load [align=1] %p, %0
+    %a:llvm<<2 x i32>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %z:llvm<<2 x i64>> = g.zext %w
+    %y:llvm<<2 x i64>> = g.zext %a
+    %m:llvm<<2 x i64>> = g.mul %z, %y
+    %s:llvm<<2 x i64>> = g.sext %w
+    %n:llvm<<2 x i64>> = g.mul %s, %z
+    %r:llvm<<2 x i64>> = g.add %m, %n
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<2 x i64>>):
+}
+// ```output
+// shared_source_unsigned:
+// 	.cfi_startproc
+// 	ldp	w2, w0, [x0]
+// 	sbfm	x3, x2, #0, #31
+// 	madd	x3, x3, x2, xzr
+// 	dup	v0.2d, x3
+// 	sbfm	x3, x0, #0, #31
+// 	madd	x3, x3, x0, xzr
+// 	ins	v0.d[1], x3
+// 	dup	v1.2s, w2
+// 	ins	v1.s[1], w0
+// 	ldr	d2, [x1]
+// 	umlal	v0.2d, v1.2s, v2.2s
+// 	ret
+// 	.cfi_endproc
+// ```

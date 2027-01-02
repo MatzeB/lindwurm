@@ -2245,6 +2245,15 @@ each piece the extensions go and the words multiply
 SMULL and SMULL2 (`widening_product()`), so a constant factor becomes the
 same half of a Q constant.
 
+The decision to keep a product whole is made before splitting, which may
+still take its factors apart for another reader that goes lane by lane,
+the product of a sign and a zero extension of the same words, say. So a
+kept product has its own copy of each extension that something else reads
+(`own_extensions()`), and where the words under an extension are taken
+apart, the product reads the gathered lanes: the inserted lanes that
+count against keeping it no longer count once it is kept. NEON has no
+product of doublewords to fall back on.
+
 Other factors that fit, as llc's `isSignExtended`/`isZeroExtended` with
 its known-bits fallback finds them (`_provable_product()`: more than 32
 sign bits or leading zeros for SMULL, 32 leading zeros for UMULL, a splat

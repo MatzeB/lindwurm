@@ -112,6 +112,7 @@ from .vector_legalize import (
     multiply_narrow_lanes,
     must_unroll,
     native_integer_vector,
+    own_extensions,
     short_bits,
     stage_cast,
     stage_narrow_product,
@@ -402,6 +403,7 @@ def prepare_vectors(
                 if op in lone:
                     stage_shifted_product(op)
                     stage_narrow_product(op)
+                own_extensions(op)
         legalize_vectors(function, NEON)
         # Divisions by constants and products of narrow doublewords were
         # split into native pieces.
