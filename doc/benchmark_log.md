@@ -49,6 +49,89 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2027-01-02 — AArch64: callee-saved prices and entry arguments in the call exchange, parked
+
+Two prices of `_exchange_entry_value()` (regalloc/calls.py), the choice at
+a call between spilling a value and moving the caller's value out of a
+callee-saved register for it, measured as experiments and parked. Per
+function of the l2, l2v and l2f samples (AArch64 Linux), stack accesses
+(loads and stores through SP or X29) with the prologue and epilogue apart
+from the body, also weighted by static block frequency at emission.
+
+**Half price for a save that fills a store pair** (branch
+`claude_3_pair_saves`, 62dd6673f against aeb49c537): the save and restore
+cost half where the saves of the same bank leave a pair half empty (Linux:
+an odd count; Darwin: a saved partner), through a target hook.
+
+| suite | body | prologue/epilogue | instructions | weighted body | weighted prologue/epilogue | weighted instructions |
+|---|---:|---:|---:|---:|---:|---:|
+| l2 | −1,577 (−3.9%) | +292 | −6 | +32,487 (+0.07%) | +1.4% | −0.02% |
+| l2v | −1,345 (−2.8%) | +275 | +224 | −357 | +1.0% | 0.00% |
+| l2f | −1,281 (−2.3%) | +232 | +205 | −1,505 | +0.8% | 0.00% |
+
+The half price alternates with each register opened: with one register
+saved the second is half, the third full, the fourth half again. A
+function that opens one more register can so open all ten and pay copies
+into them for cold values: start_decl went from x19 alone to x19-x28 and
+51 more instructions, _common_reduce 52 more with 18 fewer stack accesses.
+Per sample, about 180 functions got fewer stack accesses and fewer
+instructions, about 110 fewer stack accesses and more instructions, 30 to
+46 more of both.
+
+**No price for a register that is saved anyway** (upper bound only,
+throwaway branch `claude_3_saved_bound`, d8b5995a6 against f9d8f87de): a
+first allocation records each function's final saved set, a second one
+prices exactly those registers at the copy alone and lets the exchange
+open no other register. It opens no new register from the exchange, so
+the cascade above cannot happen.
+
+| suite | body | prologue/epilogue | instructions | weighted body | weighted prologue/epilogue | weighted instructions |
+|---|---:|---:|---:|---:|---:|---:|
+| l2 | −6,365 (−15.5%) | +267 | −870 (−0.18%) | +31,072 (+0.07%) | +1.6% | +0.01% |
+| l2v | −7,044 (−14.8%) | +317 | −1,545 (−0.20%) | −273,909 (−0.24%) | +1.6% | −0.10% |
+| l2f | −13,687 (−24.5%) | +301 | −1,021 (−0.13%) | −1.10 M (−0.75%) | +1.2% | −0.06% |
+
+The static fall is large, the weighted one small. print_array (l2f) shows
+why: with a free price the exchange gives x23 and x24 to two cold
+arguments at the entry, and a loop value that had room before is then
+stored in every round of the outer loop (weighted stack accesses 15 →
+1,005). The prologue and epilogue still grow by 1.1 to 1.5%: only the
+exchange is held to the recorded set, and with more values kept in
+registers the ordinary assignment later takes further free callee-saved
+registers (the saved set grew in 417 l2 functions and shrank in 111).
+
+decode_one_macroblock decides the l2 sums of both halves alone (+33,116
+and +33,325): in a block of weight 33,364, four reloads that formed two
+LDPs form one LDP and two LDRs, because decisions in cold parts of the
+function moved their slots apart (offsets 96 to 120 in pairs before, 80,
+120, 128 and 136 after). Without it the l2 weighted body changes by −629
+and −2,253 of 4.66e7.
+
+**One decision for a function argument at its first call** (branch
+`claude_3_entry_args`, e73514c17, experiment `entry-arguments` against the
+same commit without it): the exchange at the first call an argument lives
+across counts its reloads after every later call in the blocks reachable
+from there, each where a read needs a register, weighted; later calls
+decide as before.
+
+| suite | body | prologue/epilogue | instructions | weighted body | weighted prologue/epilogue | weighted instructions |
+|---|---:|---:|---:|---:|---:|---:|
+| l2 | −1,275 (−3.1%) | +339 | −235 (−0.05%) | +33,321 (+0.07%) | +1.8% | −0.02% |
+| l2v | −1,279 (−2.7%) | +334 | −111 (−0.01%) | −13,574 (−0.01%) | +1.6% | 0.00% |
+| l2f | −922 (−1.7%) | +208 | +33 | −5,768 (0.00%) | +0.7% | 0.00% |
+
+Of 5,383 first decisions on 400 l2 modules, 609 took the register. For the
+median argument the reloads that need a register weigh 0.625 of one copy
+at the call, for 32% nothing (the reload folds or a copy would be needed
+anyway), and only 11% reach twice the copy. The arguments we spill where
+llc keeps them in callee-saved registers are read on cold paths: they
+count statically and weigh little.
+
+None of the three meets the bar of clearly fewer weighted stack accesses
+without more instructions. All three point at the same finding: most of
+the static stack gap to llc on these samples is cold, a size question
+rather than one of weighted accesses.
+
 ## 2027-01-01 — AArch64: shared join homes in regions up to 256 blocks
 
 With side exits (`side_exit_homes`), the region walk of `_hammock_joins()`
