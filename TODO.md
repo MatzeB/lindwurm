@@ -134,6 +134,12 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   December 30 survey found 72 constant fills of at least 64 bytes and
   34 more with a variable length in the Darwin integer sample.
 - Measure AArch64 loop alignment on ARM hardware before enabling it.
+- AArch64 odd-width integer arguments: storing the last word of an i65 or
+  i129 that arrived in registers masks it twice (`and x3, x3, #0x1` two
+  times), and an i96's last word is masked with `#0xffffffff` before `str
+  w`; llc masks once and stores W without a mask. The truncation and
+  extension of the boundary's words meet the store's own legalization
+  (`even_pair`, `three_words` in test/aarch64/wide_integers_asm.mi).
 - AArch64 atomic i128: loads and stores as LDP/STP under LSE2, LDXP/STXP
   loops otherwise, `cmpxchg` as CASP and the read-modify-writes as CASP
   loops, as llc (doc/aarch64_isel.md, "Atomic operations"). All refuse now.

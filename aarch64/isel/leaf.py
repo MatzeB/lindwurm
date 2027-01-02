@@ -732,10 +732,25 @@ def _locations(
                     stack_align,
                 )
                 continue
-            if group.kind is GroupKind.PAIR and not darwin:
-                # Linux starts an i128 at an even register.
-                ordinary += ordinary & 1
-            if not unnamed and ordinary + count <= len(ARGUMENT_REGISTERS):
+            if group.kind is GroupKind.PAIR:
+                # The words of an integer wider than 64 bits: the first in
+                # X0 to X6, on Linux an even one; the others follow it into
+                # the registers left, then onto the stack, as llc's
+                # CCIfSplit rules. Without a register the words go to the
+                # stack at 16 and close X7.
+                if not darwin:
+                    ordinary += ordinary & 1
+                if not unnamed and ordinary < len(ARGUMENT_REGISTERS) - 1:
+                    take = min(count, len(ARGUMENT_REGISTERS) - ordinary)
+                    regs.extend(ARGUMENT_REGISTERS[ordinary : ordinary + take])
+                    ordinary += take
+                    for part in group.parts[take:]:
+                        slot, offset = _stack_slot(
+                            part, offset, darwin=darwin, unnamed=unnamed
+                        )
+                        regs.append(slot)
+                    continue
+            elif not unnamed and ordinary + count <= len(ARGUMENT_REGISTERS):
                 regs.extend(ARGUMENT_REGISTERS[ordinary : ordinary + count])
                 ordinary += count
                 continue

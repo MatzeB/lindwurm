@@ -78,7 +78,9 @@ from isel.generic_ops import (
     I_Invoke,
     I_Load,
     I_LShr,
+    I_Or,
     I_PtrToInt,
+    I_Shl,
     I_ShuffleVector,
     I_Store,
     I_Trunc,
@@ -92,6 +94,7 @@ from isel.generic_ops import (
 from isel.generic_print import type_text
 from isel.returns_twice import returns_twice
 from isel.rewrite import RewriteContext, apply_rewrites, rewrites_of
+from isel.wide_integers import MAX_WIDE_BITS
 from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
@@ -117,6 +120,16 @@ from passes.refusal import RefusedInputError
 _I32 = IntegerType(32)
 _I64 = IntegerType(64)
 _I128 = IntegerType(128)
+
+
+def wide_words(typ: Type) -> int:
+    """The X registers an integer wider than 64 bits takes, one for each 64
+    bits begun, as llc splits it; 0 for any other type."""
+    if isinstance(typ, IntegerType) and 64 < typ.bits <= MAX_WIDE_BITS:
+        return (typ.bits + 63) // 64
+    return 0
+
+
 # fp128 is passed as the 16 bytes of a Q register, the value its bits after
 # lower_fp128() of isel/quad.py.
 _QUAD_BITS = VectorType(_I64, 2)
@@ -321,8 +334,8 @@ def abi_groups(name: str, typ: Type) -> list[AbiGroup]:
         return [group for _ in range(count) for group in abi_groups(name, part)]
     if _scalar(typ):
         return [AbiGroup(GroupKind.SINGLE, (typ,))]
-    if typ == _I128:
-        return [AbiGroup(GroupKind.PAIR, (_I64, _I64), 16)]
+    if words := wide_words(typ):
+        return [AbiGroup(GroupKind.PAIR, (_I64,) * words, 16)]
     if isinstance(typ, (StructType, ArrayType)):
         members = _leaves(typ)
         # LLVM keeps the leaves of an array of one type of 64 or 128 bits
@@ -378,7 +391,7 @@ def returns_in_memory(name: str, result: Type) -> bool:
 def _splits(typ: Type) -> bool:
     return (
         isinstance(typ, (StructType, ArrayType))
-        or typ == _I128
+        or wide_words(typ) > 0
         or _singleton(typ)
         or vector_breakdown(typ) is not None
     )
@@ -511,6 +524,45 @@ def _vector_whole(block: Block, typ: Type, parts: list[Value]) -> Value:
     return whole
 
 
+def _wide_parts(block: Block, value: Value, words: int) -> list[Value]:
+    """The words of a wide integer, low first; the last holds the bits
+    above the type's width as anything, as llc passes them."""
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType)
+    function = function_of(block)
+    parts = []
+    for k in range(words):
+        word = value
+        if k:
+            shift = build_iconst(function, typ, 64 * k)
+            word = build_value(block, I_LShr, typ, (value, shift), BinOpProperties())
+        parts.append(build_value(block, I_Trunc, _I64, (word,), CastProperties()))
+    return parts
+
+
+def _wide_whole(block: Block, typ: Type, parts: list[Value]) -> Value:
+    """The wide integer of its words, low first; the bits of the last word
+    above the type's width are dropped."""
+    assert isinstance(typ, IntegerType)
+    function = function_of(block)
+    whole: Value | None = None
+    for k, part in enumerate(parts):
+        rest = typ.bits - 64 * k
+        if rest < 64:
+            part = build_value(
+                block, I_Trunc, IntegerType(rest), (part,), CastProperties()
+            )
+        word = build_value(block, I_ZExt, typ, (part,), CastProperties())
+        if k:
+            shift = build_iconst(function, typ, 64 * k)
+            word = build_value(block, I_Shl, typ, (word, shift), BinOpProperties())
+            assert whole is not None
+            word = build_value(block, I_Or, typ, (whole, word), BinOpProperties())
+        whole = word
+    assert whole is not None
+    return whole
+
+
 def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
     """The parts of `value`, built in `block`."""
     typ = g.value_type(value)
@@ -520,6 +572,8 @@ def _take_apart(block: Block, value: Value, layout: DataLayout) -> list[Value]:
         high_wide = build_value(block, I_LShr, _I128, (value, shift), BinOpProperties())
         high = build_value(block, I_Trunc, _I64, (high_wide,), CastProperties())
         return [low, high]
+    if words := wide_words(typ):
+        return _wide_parts(block, value, words)
     if vector_breakdown(typ) is not None:
         return _vector_parts(block, value)
     if _singleton(typ):
@@ -559,6 +613,8 @@ def _put_together(
         return build_value(
             block, I_JoinIntegers, _I128, (low, high), MIOperationProperties()
         )
+    if words := wide_words(typ):
+        return _wide_whole(block, typ, [parts.pop(0) for _ in range(words)])
     if vector_breakdown(typ) is not None:
         return _vector_whole(block, typ, parts)
     if _singleton(typ):

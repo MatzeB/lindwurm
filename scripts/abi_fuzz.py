@@ -523,6 +523,10 @@ AARCH64_SCALARS = (
 )
 
 
+# Integers wider than 64 bits but i128, in one X register for each 64 bits
+# begun, the first even on Linux, the rest free to continue on the stack.
+AARCH64_WIDE = tuple(integer(n) for n in (65, 96, 127, 129, 192, 200, 256, 300))
+
 AARCH64_FLOATS = (FLOAT, DOUBLE)
 
 
@@ -594,11 +598,14 @@ def aarch64_type(
     if floating and rng.random() < 0.5:
         return aarch64_float_type(rng)
     kind = rng.random()
+    if kind < 0.1:
+        return rng.choice(AARCH64_WIDE)
     if kind < 0.55:
         return rng.choice(AARCH64_SCALARS)
     if kind < 0.75:
         return array(rng.randint(1, 4), rng.choice(AARCH64_SCALARS[:-3]))
-    return struct([rng.choice(AARCH64_SCALARS) for _ in range(rng.randint(1, 4))])
+    members = (*AARCH64_SCALARS, *AARCH64_WIDE[:2])
+    return struct([rng.choice(members) for _ in range(rng.randint(1, 4))])
 
 
 def _wide_members(rng: random.Random) -> list[Type]:
@@ -768,9 +775,11 @@ def make_value(w: Writer, argument: Argument) -> str:
             return w.value(f"load volatile {typ.text}, ptr {name}, align 16")
         # A volatile access of an odd width may be refused (AArch64 does);
         # a whole memory width, truncated, keeps the value just as opaque.
-        wide = integer(next(b for b in (8, 16, 32, 64, 128, 256) if b >= typ.bits))
+        wide = integer(next(b for b in (8, 16, 32, 64, 128, 256, 512) if b >= typ.bits))
         name = w.constant_global(wide, scalar_literal(wide, values[0]))
         loaded = w.value(f"load volatile {wide.text}, ptr {name}, align 16")
+        if wide.bits == typ.bits:
+            return loaded
         return w.value(f"trunc {wide.text} {loaded} to {typ.text}")
     for index, (leaf, text) in enumerate(parts):
         if w.rng.random() < 0.5:

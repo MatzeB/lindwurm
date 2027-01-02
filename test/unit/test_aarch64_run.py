@@ -579,3 +579,66 @@ def test_quad(tmp_path: Path) -> None:
     compares, conversions, constants, memory, joins, calls with arguments
     on the stack and a pair in Q registers give llc's values."""
     _against_llc(tmp_path, "quad")
+
+
+_LINUX_HEADER = (
+    'target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"\n'
+    'target triple = "aarch64-unknown-linux-gnu"\n'
+)
+
+
+def _retargeted(source: Path, output: Path, rename: tuple[str, str] = ("", "")) -> Path:
+    """An x86 test module of plain integer code with AArch64 Linux's triple
+    and data layout, names starting with `rename[0]` renamed to start with
+    `rename[1]`."""
+    lines = [
+        line
+        for line in source.read_text(encoding="utf-8").splitlines(keepends=True)
+        if not line.startswith(("target triple", "target datalayout"))
+    ]
+    text = _LINUX_HEADER + "".join(lines)
+    if rename[0]:
+        text = text.replace(f"@{rename[0]}", f"@{rename[1]}")
+    output.write_text(text, encoding="utf-8")
+    return output
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    ("limbs", "abi"), [("ours", "ours"), ("ours", "llc"), ("llc", "ours")]
+)
+def test_wide_limbs(tmp_path: Path, limbs: str, abi: str) -> None:
+    """Integers of 128 to 1000 bits, test/x86/arith/wide_limbs.ll with the
+    calls it makes to wide_limbs_abi.ll, whose arguments and results take a
+    word for each 64 bits begun, the first in an even register, the rest on
+    into the stack: our code and llc's agree either way."""
+    directory = ROOT / "test" / "x86" / "arith"
+    modules = []
+    for stem, side in (("wide_limbs", limbs), ("wide_limbs_abi", abi)):
+        module = _retargeted(directory / f"{stem}.ll", tmp_path / f"{stem}.ll")
+        modules.append(
+            _ours(module, tmp_path / f"{stem}.s") if side == "ours" else module
+        )
+    check = _retargeted(directory / "wide_limbs_check.ll", tmp_path / "check.ll")
+    program = tmp_path / "wide_limbs"
+    aarch64_run.link(TOOLS, [check, *modules], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()
+
+
+@needs_tools
+def test_odd_integers(tmp_path: Path) -> None:
+    """Operations, stores and compares of integers of odd widths up to
+    hundreds of bits, test/x86/arith/odd_integers.ll, give llc's values."""
+    directory = ROOT / "test" / "x86" / "arith"
+    module = _retargeted(directory / "odd_integers.ll", tmp_path / "odd.ll")
+    oracle = _retargeted(
+        directory / "odd_integers.ll", tmp_path / "oracle.ll", ("t_", "o_")
+    )
+    check = _retargeted(directory / "odd_integers_check.ll", tmp_path / "check.ll")
+    program = tmp_path / "odd_integers"
+    inputs = [check, _ours(module, tmp_path / "odd.s"), oracle]
+    aarch64_run.link(TOOLS, inputs, program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()
+

@@ -1556,6 +1556,14 @@ attributes stay with the argument they belong to.
 - An i128 is a pair. On Linux it starts at an even register, on Darwin at
   the next one. If both halves do not fit, it goes to the stack, aligned
   to 16 bytes.
+- Any other integer wider than 64 bits takes a word for each 64 bits
+  begun, low first, the bits of the last above its width anything, as
+  llc's CCIfSplit rules place them: the first word in X0 to X6, on Linux
+  an even one, the others in the registers after it and then on the
+  stack, eight bytes each (an i256 after five i64 arguments in X6, X7 and
+  two stack words). Without a register for the first word the value goes
+  to the stack whole, aligned to 16 bytes, and closes X7. For two words
+  this is the rule of i128.
 - An array of one integer type of more than 32 bits or of pointers is a
   block in consecutive registers, an array of i128 one of their halves
   without the even start. A block that does not fit goes to the stack

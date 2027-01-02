@@ -81,7 +81,9 @@ shell, and never by default:
         --cases 1000 --jobs 8 --llc LLC_23
 
 Their types are those the target compiles: integers to 64 bits and odd
-ones among them, i128, pointers, and structs and arrays of these, and an
+ones among them, i128 and wider integers to i300, which take an X
+register for each 64 bits begun and may end on the stack, pointers, and
+structs and arrays of these, and an
 `sret` struct; C and fastcc; direct calls, calls through a pointer and tail
 calls. There are no variadic cases in this generator, no
 x87 check and no registers to clobber.

@@ -1,0 +1,276 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each --reparse-after=all
+// Integers wider than 64 bits but i128 at boundaries, as llc passes them:
+// a word for each 64 bits begun, the first in an even register (i65 in X2
+// and X3 after an i64), the others after it and on into the stack (an i256
+// in X6, X7 and two stack words), the whole value on the stack at 16 when
+// no even register is left, X7 then closed to later arguments. Results take
+// up to eight X registers, i1000 goes through memory. @call_256 stores
+// constant words of its stack arguments, which the pairs pass gives
+// another register together with the stores that read them.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@g65 = global i65 0
+@g96 = global i96 0
+@g129 = global i129 0
+@g256 = global i256 0
+declare void @even_pair(i64, i65)
+declare void @three_words(i64, i129)
+declare void @split_words(i64, i64, i64, i64, i64, i256)
+declare void @pair_on_stack(i64, i64, i64, i64, i64, i64, i64, i96, i64)
+declare void @words_on_stack(i64, i64, i64, i64, i64, i64, i64, i256, i64)
+declare i129 @three_results(ptr)
+declare i1000 @result_in_memory(ptr)
+declare i256 @pass_256(i64, i256, i32, i256, i64)
+declare i256 @spill_256(i64, i64, i64, i64, i64, i256, i256, i64)
+declare void @call_256(ptr, ptr, ptr)
+}
+g = import generic
+func @even_pair {
+  ^entry(%0:state, %a:llvm<i64>, %x:llvm<i65>):
+    %g65:llvm<ptr> = g.global [@g65]
+    %1:state = g.store %x, %g65, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// even_pair:
+// 	.cfi_startproc
+// 	adrp	x0, :got:g65
+// 	ldr	x0, [x0, :got_lo12:g65]
+// 	str	x2, [x0]
+// 	and	x3, x3, #0x1
+// 	and	x3, x3, #0x1
+// 	strb	w3, [x0, #8]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @three_words {
+  ^entry(%0:state, %a:llvm<i64>, %x:llvm<i129>):
+    %g129:llvm<ptr> = g.global [@g129]
+    %1:state = g.store %x, %g129, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// three_words:
+// 	.cfi_startproc
+// 	adrp	x0, :got:g129
+// 	ldr	x0, [x0, :got_lo12:g129]
+// 	stp	x2, x3, [x0]
+// 	and	x4, x4, #0x1
+// 	and	x4, x4, #0x1
+// 	strb	w4, [x0, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @split_words {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %x:llvm<i256>):
+    %g256:llvm<ptr> = g.global [@g256]
+    %1:state = g.store %x, %g256, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// split_words:
+// 	.cfi_startproc
+// 	adrp	x0, :got:g256
+// 	ldr	x0, [x0, :got_lo12:g256]
+// 	stp	x6, x7, [x0]
+// 	ldp	x1, x2, [sp]
+// 	stp	x1, x2, [x0, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @pair_on_stack {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %x:llvm<i96>, %y:llvm<i64>):
+    %g96:llvm<ptr> = g.global [@g96]
+    %1:state = g.store %x, %g96, %0
+    %g65:llvm<ptr> = g.global [@g65]
+    %2:state = g.store %y, %g65, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// pair_on_stack:
+// 	.cfi_startproc
+// 	ldr	x0, [sp]
+// 	adrp	x1, :got:g96
+// 	ldr	x1, [x1, :got_lo12:g96]
+// 	str	x0, [x1]
+// 	ldr	x0, [sp, #8]
+// 	mov	w0, w0
+// 	and	x0, x0, #0xffffffff
+// 	str	w0, [x1, #8]
+// 	ldr	x0, [sp, #16]
+// 	adrp	x1, :got:g65
+// 	ldr	x1, [x1, :got_lo12:g65]
+// 	str	x0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @words_on_stack {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %x:llvm<i256>, %y:llvm<i64>):
+    %g256:llvm<ptr> = g.global [@g256]
+    %1:state = g.store %x, %g256, %0
+    %g65:llvm<ptr> = g.global [@g65]
+    %2:state = g.store %y, %g65, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// words_on_stack:
+// 	.cfi_startproc
+// 	ldp	x0, x2, [sp]
+// 	adrp	x1, :got:g256
+// 	ldr	x1, [x1, :got_lo12:g256]
+// 	stp	x0, x2, [x1]
+// 	ldp	x0, x2, [sp, #16]
+// 	stp	x0, x2, [x1, #16]
+// 	ldr	x0, [sp, #32]
+// 	adrp	x1, :got:g65
+// 	ldr	x1, [x1, :got_lo12:g65]
+// 	str	x0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @three_results {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i129>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i129>):
+}
+// ```output
+// three_results:
+// 	.cfi_startproc
+// 	ldp	x1, x2, [x0]
+// 	ldrb	w0, [x0, #16]
+// 	and	x0, x0, #0x1
+// 	mov	x3, x1
+// 	mov	x1, x2
+// 	mov	x2, x0
+// 	mov	x0, x3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @result_in_memory {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i1000>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i1000>):
+}
+// ```output
+// result_in_memory:
+// 	.cfi_startproc
+// 	ldp	x1, x2, [x0]
+// 	ldp	x3, x4, [x0, #16]
+// 	ldp	x5, x6, [x0, #32]
+// 	ldp	x7, x9, [x0, #48]
+// 	ldp	x10, x11, [x0, #64]
+// 	ldp	x12, x13, [x0, #80]
+// 	ldp	x14, x15, [x0, #96]
+// 	ldr	x16, [x0, #112]
+// 	ldr	w17, [x0, #120]
+// 	ldrb	w0, [x0, #124]
+// 	stp	x1, x2, [x8]
+// 	stp	x3, x4, [x8, #16]
+// 	stp	x5, x6, [x8, #32]
+// 	stp	x7, x9, [x8, #48]
+// 	stp	x10, x11, [x8, #64]
+// 	stp	x12, x13, [x8, #80]
+// 	stp	x14, x15, [x8, #96]
+// 	str	x16, [x8, #112]
+// 	orr	x17, x17, x0, lsl #32
+// 	and	x17, x17, #0xffffffffff
+// 	str	w17, [x8, #120]
+// 	ubfm	x17, x17, #32, #63
+// 	strb	w17, [x8, #124]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @call_256 {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i256>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<i256>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %pass_256:llvm<ptr> = g.global [@pass_256]
+    %4:llvm<i64> = g.iconst [7]
+    %5:llvm<i32> = g.iconst [9]
+    %6:llvm<i64> = g.iconst [-11]
+    %p:llvm<i256>, %7:state = g.call [function_type=llvm<"i256 (i64, i256, i32, i256, i64)">] %pass_256, %4, %x, %5, %y, %6, %3
+    %spill_256:llvm<ptr> = g.global [@spill_256]
+    %8:llvm<i64> = g.iconst [1]
+    %9:llvm<i64> = g.iconst [2]
+    %10:llvm<i64> = g.iconst [3]
+    %11:llvm<i64> = g.iconst [4]
+    %12:llvm<i64> = g.iconst [5]
+    %13:llvm<i64> = g.iconst [13]
+    %q:llvm<i256>, %14:state = g.call [function_type=llvm<"i256 (i64, i64, i64, i64, i64, i256, i256, i64)">] %spill_256, %8, %9, %10, %11, %12, %p, %x, %13, %7
+    %15:state = g.store [align=1] %q, %r, %14
+    g.return
+    > ^exit %15
+  ^exit(%16:state):
+}
+// ```output
+// call_256:
+// 	.cfi_startproc
+// 	sub	sp, sp, #112
+// 	stp	x29, x30, [sp, #64]
+// 	stp	x19, x20, [sp, #80]
+// 	stp	x21, x22, [sp, #96]
+// 	add	x29, sp, #64
+// 	.cfi_def_cfa w29, 48
+// 	.cfi_offset w22, -8
+// 	.cfi_offset w21, -16
+// 	.cfi_offset w20, -24
+// 	.cfi_offset w19, -32
+// 	.cfi_offset w30, -40
+// 	.cfi_offset w29, -48
+// 	str	x0, [sp, #56]
+// 	movz	w0, #7
+// 	ldp	x19, x20, [x1]
+// 	ldp	x21, x22, [x1, #16]
+// 	movz	w6, #9
+// 	ldp	x4, x1, [x2, #16]
+// 	ldp	x2, x5, [x2]
+// 	stp	x2, x5, [sp]
+// 	stp	x4, x1, [sp, #16]
+// 	movn	x9, #10
+// 	str	x9, [sp, #32]
+// 	mov	x2, x19
+// 	mov	x3, x20
+// 	mov	x4, x21
+// 	mov	x5, x22
+// 	bl	pass_256
+// 	mov	x5, x0
+// 	movz	w0, #1
+// 	mov	x7, x1
+// 	movz	w1, #2
+// 	movz	w6, #4
+// 	movz	w4, #5
+// 	stp	x2, x3, [sp]
+// 	stp	x19, x20, [sp, #16]
+// 	stp	x21, x22, [sp, #32]
+// 	movz	w2, #13
+// 	str	x2, [sp, #48]
+// 	movz	w2, #3
+// 	mov	w3, w6
+// 	mov	x6, x5
+// 	bl	spill_256
+// 	ldr	x4, [sp, #56]
+// 	stp	x0, x1, [x4]
+// 	stp	x2, x3, [x4, #16]
+// 	ldp	x21, x22, [sp, #96]
+// 	ldp	x19, x20, [sp, #80]
+// 	ldp	x29, x30, [sp, #64]
+// 	add	sp, sp, #112
+// 	ret
+// 	.cfi_endproc
+// ```
