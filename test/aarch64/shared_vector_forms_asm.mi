@@ -1,0 +1,569 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// Vector scmp and ucmp, splices, the last active lane and arithmetic with
+// overflow of four words and one doubleword, by the rules x86 uses too.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @scmp_v4i32(ptr, ptr, ptr)
+declare void @ucmp_v4i32(ptr, ptr, ptr)
+declare void @splice_left_v4i32(ptr, ptr, ptr)
+declare void @splice_right_v4i32(ptr, ptr, ptr)
+declare void @last_active_v4i32(ptr, ptr, ptr)
+declare void @sadd_v4i32(ptr, ptr, ptr)
+declare void @uadd_v4i32(ptr, ptr, ptr)
+declare void @ssub_v4i32(ptr, ptr, ptr)
+declare void @usub_v4i32(ptr, ptr, ptr)
+declare void @smul_v4i32(ptr, ptr, ptr)
+declare void @umul_v4i32(ptr, ptr, ptr)
+declare void @scmp_v1i64(ptr, ptr, ptr)
+declare void @ucmp_v1i64(ptr, ptr, ptr)
+declare void @last_active_v1i64(ptr, ptr, ptr)
+declare void @sadd_v1i64(ptr, ptr, ptr)
+declare void @uadd_v1i64(ptr, ptr, ptr)
+declare void @ssub_v1i64(ptr, ptr, ptr)
+declare void @usub_v1i64(ptr, ptr, ptr)
+declare range(i64 -1, 2) <1 x i64> @llvm.scmp.v1i64.v1i64(<1 x i64>, <1 x i64>) #0
+declare range(i64 -1, 2) <1 x i64> @llvm.ucmp.v1i64.v1i64(<1 x i64>, <1 x i64>) #0
+declare range(i32 -1, 2) <4 x i32> @llvm.ucmp.v4i32.v4i32(<4 x i32>, <4 x i32>) #0
+declare <4 x i32> @llvm.vector.splice.left.v4i32(<4 x i32>, <4 x i32>, i32) #1
+declare <4 x i32> @llvm.vector.splice.right.v4i32(<4 x i32>, <4 x i32>, i32) #1
+declare i32 @llvm.experimental.vector.extract.last.active.v4i32(<4 x i32>, <4 x i1>, i32) #1
+declare i64 @llvm.experimental.vector.extract.last.active.v1i64(<1 x i64>, <1 x i1>, i64) #1
+declare { <1 x i64>, <1 x i1> } @llvm.sadd.with.overflow.v1i64(<1 x i64>, <1 x i64>) #0
+declare { <1 x i64>, <1 x i1> } @llvm.ssub.with.overflow.v1i64(<1 x i64>, <1 x i64>) #0
+declare { <1 x i64>, <1 x i1> } @llvm.uadd.with.overflow.v1i64(<1 x i64>, <1 x i64>) #0
+declare { <1 x i64>, <1 x i1> } @llvm.usub.with.overflow.v1i64(<1 x i64>, <1 x i64>) #0
+declare { <4 x i32>, <4 x i1> } @llvm.sadd.with.overflow.v4i32(<4 x i32>, <4 x i32>) #0
+declare { <4 x i32>, <4 x i1> } @llvm.smul.with.overflow.v4i32(<4 x i32>, <4 x i32>) #0
+declare { <4 x i32>, <4 x i1> } @llvm.ssub.with.overflow.v4i32(<4 x i32>, <4 x i32>) #0
+declare { <4 x i32>, <4 x i1> } @llvm.uadd.with.overflow.v4i32(<4 x i32>, <4 x i32>) #0
+declare { <4 x i32>, <4 x i1> } @llvm.umul.with.overflow.v4i32(<4 x i32>, <4 x i32>) #0
+declare { <4 x i32>, <4 x i1> } @llvm.usub.with.overflow.v4i32(<4 x i32>, <4 x i32>) #0
+attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #1 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+}
+g = import generic
+func @scmp_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %r:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.scmp.v4i32.v4i32", callee_return_attributes=(Attribute(name="range", argument="i32 -1, 2", is_string=false)), function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %6:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// scmp_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	cmgt	v2.4s, v1.4s, v0.4s
+// 	cmgt	v0.4s, v0.4s, v1.4s
+// 	sub	v2.4s, v2.4s, v0.4s
+// 	str	q2, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ucmp_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %r:llvm<<4 x i32>>, %5:state = g.builtin_call [callee_name="llvm.ucmp.v4i32.v4i32", callee_return_attributes=(Attribute(name="range", argument="i32 -1, 2", is_string=false)), function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %6:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// ucmp_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	cmhi	v2.4s, v1.4s, v0.4s
+// 	cmhi	v0.4s, v0.4s, v1.4s
+// 	sub	v2.4s, v2.4s, v0.4s
+// 	str	q2, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @splice_left_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %5:llvm<i32> = g.iconst [1]
+    %r:llvm<<4 x i32>>, %6:state = g.builtin_call [callee_name="llvm.vector.splice.left.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, i32)">] %x, %y, %5, %4
+    %7:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// splice_left_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	ext	v0.16b, v0.16b, v1.16b, #4
+// 	str	q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @splice_right_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %5:llvm<i32> = g.iconst [1]
+    %r:llvm<<4 x i32>>, %6:state = g.builtin_call [callee_name="llvm.vector.splice.right.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, i32)">] %x, %y, %5, %4
+    %7:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// splice_right_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	ext	v0.16b, v0.16b, v1.16b, #12
+// 	str	q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @last_active_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %y, %5
+    %6:llvm<i32> = g.iconst [7]
+    %r:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.experimental.vector.extract.last.active.v4i32", function_type=llvm<"i32 (<4 x i32>, <4 x i1>, i32)">] %x, %c, %6, %4
+    %8:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// last_active_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	umov	w0, v0.s[0]
+// 	movz	w3, #7
+// 	ldr	q1, [x1]
+// 	cmlt	v1.4s, v1.4s, #0
+// 	umov	w1, v1.s[0]
+// 	tst	w1, #0x1
+// 	csel	w0, w0, w3, ne
+// 	umov	w1, v0.s[1]
+// 	umov	w3, v1.s[1]
+// 	tst	w3, #0x1
+// 	csel	w1, w1, w0, ne
+// 	umov	w0, v0.s[2]
+// 	umov	w3, v1.s[2]
+// 	tst	w3, #0x1
+// 	csel	w0, w0, w1, ne
+// 	umov	w1, v0.s[3]
+// 	umov	w3, v1.s[3]
+// 	tst	w3, #0x1
+// 	csel	w1, w1, w0, ne
+// 	str	w1, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sadd_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <4 x i32>, <4 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.sadd.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<4 x i32>> = g.sext %o
+    %7:llvm<i64> = g.iconst [16]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// sadd_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	add	v2.4s, v0.4s, v1.4s
+// 	cmgt	v0.4s, v0.4s, v2.4s
+// 	cmlt	v1.4s, v1.4s, #0
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	stp	q2, q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uadd_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <4 x i32>, <4 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.uadd.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<4 x i32>> = g.sext %o
+    %7:llvm<i64> = g.iconst [16]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// uadd_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	add	v1.4s, v0.4s, v1.4s
+// 	cmhi	v0.4s, v0.4s, v1.4s
+// 	stp	q1, q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ssub_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <4 x i32>, <4 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.ssub.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<4 x i32>> = g.sext %o
+    %7:llvm<i64> = g.iconst [16]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// ssub_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	sub	v2.4s, v0.4s, v1.4s
+// 	cmgt	v0.4s, v0.4s, v2.4s
+// 	cmgt	v1.4s, v1.4s, #0
+// 	eor	v0.16b, v0.16b, v1.16b
+// 	stp	q2, q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usub_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <4 x i32>, <4 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.usub.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<4 x i32>> = g.sext %o
+    %7:llvm<i64> = g.iconst [16]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// usub_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	ldr	q1, [x1]
+// 	sub	v2.4s, v0.4s, v1.4s
+// 	cmhi	v1.4s, v1.4s, v0.4s
+// 	stp	q2, q1, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smul_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <4 x i32>, <4 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.smul.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<4 x i32>> = g.sext %o
+    %7:llvm<i64> = g.iconst [16]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// smul_v4i32:
+// 	.cfi_startproc
+// 	ldp	d0, d1, [x0]
+// 	ldp	d2, d3, [x1]
+// 	smull	v0.2d, v0.2s, v2.2s
+// 	ushr	v2.2d, v0.2d, #32
+// 	smull	v1.2d, v1.2s, v3.2s
+// 	ushr	v3.2d, v1.2d, #32
+// 	uzp1	v2.4s, v2.4s, v3.4s
+// 	uzp1	v0.4s, v0.4s, v1.4s
+// 	sshr	v1.4s, v0.4s, #31
+// 	cmeq	v2.4s, v2.4s, v1.4s
+// 	not	v2.16b, v2.16b
+// 	stp	q0, q2, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umul_v4i32 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <4 x i32>, <4 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.umul.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %x, %y, %4
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<4 x i32>> = g.sext %o
+    %7:llvm<i64> = g.iconst [16]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// umul_v4i32:
+// 	.cfi_startproc
+// 	ldp	d0, d1, [x0]
+// 	ldp	d2, d3, [x1]
+// 	umull	v0.2d, v0.2s, v2.2s
+// 	umull	v1.2d, v1.2s, v3.2s
+// 	uzp1	v2.4s, v0.4s, v1.4s
+// 	ushr	v0.2d, v0.2d, #32
+// 	ushr	v1.2d, v1.2d, #32
+// 	uzp1	v0.4s, v0.4s, v1.4s
+// 	cmtst	v0.4s, v0.4s, v0.4s
+// 	stp	q2, q0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @scmp_v1i64 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<1 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<1 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %r:llvm<<1 x i64>>, %5:state = g.builtin_call [callee_name="llvm.scmp.v1i64.v1i64", callee_return_attributes=(Attribute(name="range", argument="i64 -1, 2", is_string=false)), function_type=llvm<"<1 x i64> (<1 x i64>, <1 x i64>)">] %x, %y, %4
+    %6:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// scmp_v1i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	cmgt	d2, d1, d0
+// 	cmgt	d0, d0, d1
+// 	sub	d2, d2, d0
+// 	str	d2, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ucmp_v1i64 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<1 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<1 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %r:llvm<<1 x i64>>, %5:state = g.builtin_call [callee_name="llvm.ucmp.v1i64.v1i64", callee_return_attributes=(Attribute(name="range", argument="i64 -1, 2", is_string=false)), function_type=llvm<"<1 x i64> (<1 x i64>, <1 x i64>)">] %x, %y, %4
+    %6:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// ucmp_v1i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	cmhi	d2, d1, d0
+// 	cmhi	d0, d0, d1
+// 	sub	d2, d2, d0
+// 	str	d2, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @last_active_v1i64 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<1 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<1 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %5:llvm<<1 x i64>> = g.constant [constant="<1 x i64> zeroinitializer"]
+    %c:llvm<<1 x i1>> = g.icmp [pred=$g.slt] %y, %5
+    %6:llvm<i64> = g.iconst [7]
+    %r:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.experimental.vector.extract.last.active.v1i64", function_type=llvm<"i64 (<1 x i64>, <1 x i1>, i64)">] %x, %c, %6, %4
+    %8:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// last_active_v1i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	umov	x0, v0.d[0]
+// 	movz	w3, #7
+// 	ldr	d0, [x1]
+// 	cmlt	d0, d0, #0
+// 	umov	x1, v0.d[0]
+// 	tst	w1, #0x1
+// 	csel	x0, x0, x3, ne
+// 	str	x0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sadd_v1i64 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<1 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<1 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <1 x i64>, <1 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.sadd.with.overflow.v1i64", function_type=llvm<"{ <1 x i64>, <1 x i1> } (<1 x i64>, <1 x i64>)">] %x, %y, %4
+    %r:llvm<<1 x i64>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<1 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<1 x i64>> = g.sext %o
+    %7:llvm<i64> = g.iconst [8]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// sadd_v1i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	add	d2, d0, d1
+// 	cmgt	d0, d0, d2
+// 	cmlt	d1, d1, #0
+// 	eor	v0.8b, v0.8b, v1.8b
+// 	stp	d2, d0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @uadd_v1i64 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<1 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<1 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <1 x i64>, <1 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.uadd.with.overflow.v1i64", function_type=llvm<"{ <1 x i64>, <1 x i1> } (<1 x i64>, <1 x i64>)">] %x, %y, %4
+    %r:llvm<<1 x i64>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<1 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<1 x i64>> = g.sext %o
+    %7:llvm<i64> = g.iconst [8]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// uadd_v1i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	add	d1, d0, d1
+// 	cmhi	d0, d0, d1
+// 	stp	d1, d0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @ssub_v1i64 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<1 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<1 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <1 x i64>, <1 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.ssub.with.overflow.v1i64", function_type=llvm<"{ <1 x i64>, <1 x i1> } (<1 x i64>, <1 x i64>)">] %x, %y, %4
+    %r:llvm<<1 x i64>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<1 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<1 x i64>> = g.sext %o
+    %7:llvm<i64> = g.iconst [8]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// ssub_v1i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	sub	d2, d0, d1
+// 	cmgt	d0, d0, d2
+// 	cmgt	d1, d1, #0
+// 	eor	v0.8b, v0.8b, v1.8b
+// 	stp	d2, d0, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @usub_v1i64 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<1 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<1 x i64>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %s:llvm<{ <1 x i64>, <1 x i1> }>, %5:state = g.builtin_call [callee_name="llvm.usub.with.overflow.v1i64", function_type=llvm<"{ <1 x i64>, <1 x i1> } (<1 x i64>, <1 x i64>)">] %x, %y, %4
+    %r:llvm<<1 x i64>> = g.extract_value [indices=(0)] %s
+    %6:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<1 x i1>> = g.extract_value [indices=(1)] %s
+    %ow:llvm<<1 x i64>> = g.sext %o
+    %7:llvm<i64> = g.iconst [8]
+    %po:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %ow, %po, %6
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// usub_v1i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	ldr	d1, [x1]
+// 	sub	d2, d0, d1
+// 	cmhi	d1, d1, d0
+// 	stp	d2, d1, [x2]
+// 	ret
+// 	.cfi_endproc
+// ```

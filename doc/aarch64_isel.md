@@ -2261,7 +2261,9 @@ and the corresponding bitwise operation. Minima and maxima of 64-bit
 lanes, which no NEON reduction takes, combine halves too, with compares
 and selects, the last pair as scalars (`_long_minmax_reduction()`). A
 reduction of one lane, which splitting three or five 64-bit lanes leaves,
-is that lane for every kind (`_lone_lane_reduction()`).
+is that lane for every kind (`_lone_lane_reduction()`). Vector `scmp`
+and `ucmp`, splices, the last active lane and arithmetic with overflow
+take the shared rules of isel/vector_intrinsics.py that x86 applies too.
 
 The mask reader takes a single lane by UMOV and truncation. For any,
 all and equality tests of the packed bits against zero or minus one,

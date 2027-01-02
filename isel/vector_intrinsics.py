@@ -972,12 +972,17 @@ def _three_way_compare(_ctx: RewriteContext, call: Operation) -> bool:
     return True
 
 
+R_THREE_WAY_COMPARE = RewriteRule(
+    _three_way_compare, callee_prefixes=("llvm.scmp.", "llvm.ucmp.")
+)
+R_FIXED_VECTOR_SPLICE = RewriteRule(
+    _fixed_vector_splice,
+    callee_prefixes=("llvm.vector.splice.", "llvm.experimental.vector.splice."),
+)
+
 VECTOR_INTRINSIC_RULES = (
-    RewriteRule(_three_way_compare, callee_prefixes=("llvm.scmp.", "llvm.ucmp.")),
-    RewriteRule(
-        _fixed_vector_splice,
-        callee_prefixes=("llvm.vector.splice.", "llvm.experimental.vector.splice."),
-    ),
+    R_THREE_WAY_COMPARE,
+    R_FIXED_VECTOR_SPLICE,
     R_FLOAT_MINMAX_REDUCTIONS,
     R_FLOAT_MINMAX,
     R_LAST_ACTIVE_LANE,

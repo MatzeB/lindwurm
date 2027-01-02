@@ -9,6 +9,22 @@ Nobody works on these unless the user lifts the exclusion.
   doc/returns_twice.md describes.
 - Bitcode input and upgrades of IR from older LLVM versions
   (doc/llvm_parser.md).
+- Vector forms of these intrinsics on AArch64, which Clang's -O2 output
+  and the corpus never contain (probed and counted at every legal lane
+  type): `sshl.sat`, `ushl.sat`, `is.fpclass`, `lround`, `llround`,
+  `lrint`, `llrint` of more than one lane, `minimumnum`, `maximumnum`,
+  `canonicalize`, `arithmetic.fence`, `frexp`, `modf`, `sincos`,
+  `vector.reverse`, `vector.extract` and `vector.insert` of fixed vectors,
+  `vector.interleave2`, `vector.deinterleave2`, `stepvector`,
+  `get.active.lane.mask`, `experimental.vector.match`,
+  `experimental.vector.compress`, `masked.expandload`,
+  `masked.compressstore`, `masked.udiv`, `masked.sdiv`, `masked.urem`,
+  `masked.srem`, `experimental.vector.histogram.*`,
+  `vector.partial.reduce.add` of one lane, `vector.partial.reduce.fadd`,
+  `ptrmask`, `clmul`, `pext`, `pdep`, the fixed-point multiplications and
+  divisions, and all `vp.*`. llc refuses `loop.dependence.*` without SVE,
+  `matrix.transpose`, `sincospi` and a `vector.compress` of one lane, so
+  we refuse them too.
 
 ## External-codegen options
 

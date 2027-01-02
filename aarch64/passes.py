@@ -84,7 +84,11 @@ from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.vector_intrinsics import (
     R_FIRST_SET_LANE,
+    R_FIXED_VECTOR_SPLICE,
     R_INTEGER_REDUCTIONS,
+    R_LAST_ACTIVE_LANE,
+    R_THREE_WAY_COMPARE,
+    R_VECTOR_WITH_OVERFLOW,
     expand_float_reduction,
     halving_reduction,
 )
@@ -1042,6 +1046,12 @@ _AFTER_SPLIT = rewrites_of(
 )
 
 _INTRINSICS = rewrites_of(
+    # Vector forms of intrinsics whose scalar forms the rules below take,
+    # shared with x86.
+    R_THREE_WAY_COMPARE,
+    R_FIXED_VECTOR_SPLICE,
+    R_LAST_ACTIVE_LANE,
+    R_VECTOR_WITH_OVERFLOW,
     *ATOMIC_REWRITES,
     *FLOAT_REWRITES,
     RewriteRule(

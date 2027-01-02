@@ -75,6 +75,10 @@ def _test(value: Value) -> str | None:
 
 
 def _reduce(block: Block, kind: str, lanes: Value, lane: IntegerType, n: int) -> Value:
+    if n == 1:
+        # The reduction of one lane, which no rule after this pass takes.
+        zero = build_iconst(function_of(block), IntegerType(32), 0)
+        return _extract(block, lanes, zero, lane)
     return pure_builtin_call(
         block, f"llvm.vector.reduce.{kind}.v{n}i{lane.bits}", lane, lanes
     )
@@ -84,6 +88,11 @@ def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> V
     # Each lane supplies a different bit. Sums cannot carry into another
     # bit. For sixteen bytes reduce the two groups of eight separately.
     n = typ.num_elements
+    if n == 1:
+        # Its lane, 0 or -1, holds the bit; readers keep the bits they need.
+        return _extract(
+            block, lanes, build_iconst(function_of(block), IntegerType(32), 0), lane
+        )
     weights = ConstantVector(
         typ,
         [ConstantInt(lane, signed_integer(1 << (i % 8), lane.bits)) for i in range(n)],

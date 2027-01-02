@@ -566,6 +566,13 @@ def test_bit_fields(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_shared_vector_forms(tmp_path: Path) -> None:
+    """Vector scmp and ucmp, splices, the last active lane and arithmetic
+    with overflow, by the rules x86 uses too, give llc's values."""
+    _against_llc(tmp_path, "shared_vector_forms")
+
+
+@needs_tools
 def test_vector_bit_counts(tmp_path: Path) -> None:
     """Vector ctlz and cttz of 8- to 64-bit lanes give llc's counts."""
     _against_llc(tmp_path, "vector_bit_counts")
