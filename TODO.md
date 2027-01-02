@@ -12,8 +12,8 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 11201, 11202 and 11203 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 11204
+With default debug verification, seeds 11301, 11302 and 11303 each match on all 100 files
+(298 distinct files from the local corpus of 14,476), as do all 50 files of seed 11304
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -115,7 +115,7 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `8e294e01c` groups neighbours by `neighbour_key`. `796e32de6` defers carried indexed loads. See `src/scheduler/{adjacency,pressure,normal}.rs`. The target-specific use of `pressure_banks` also waits.
 
 - `e4f559fd0` adds `skip_cold` to block tail copying (off on x86). The AArch64 pipeline
-  also needs `rebuild_loop_invariants` (`0033ce905`) and `isel/carrier_extensions.py` (`d2a045313`).
+  also needs `rebuild_loop_invariants` (`0033ce905`) and `isel/carrier_extensions.py` (`d2a045313`, `0482b98d9`).
 - `f5b66bed4` lets `isel/cse.py` share local selects (`local_selects`). See `src/isel/cse.rs`.
 - `11dc62b25` orders readers of carried intermediates (`carried_intermediates`) in `scheduler/schedule.py`. See `src/scheduler/normal.rs`.
 - `a64dbcf8a` needs `min_object_offset` on AArch64 loads and stores. Carry the
