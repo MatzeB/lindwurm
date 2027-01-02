@@ -96,7 +96,7 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
     (r"FRINT[AIMNPXZ]v2f(32|64)", 3),
     (r"FRINT[AIMNPXZ]v4f32", 4),
     (r"F(MAX|MIN)(NM)?Vv4i32v", 4),
-    (r"MULv.*|ML[AS]v.*|[SU]MULLv.*|[SU]ML[AS]Lv.*|[SU]SRAv.*|SHRNv.*", 4),
+    (r"MULv.*|ML[AS]v.*|[SU]MULLv.*|[SU]ML[AS]Lv.*|[SU]SRAv.*", 4),
     (r"[SU]?(ADD|MIN|MAX)Vv(4i16|4i32)v", 3),
     (r"[SU]?(ADD|MIN|MAX)Vv(8i8|8i16)v", 5),
     (r"[SU]?(ADD|MIN|MAX)Vv16i8v", 6),
@@ -109,7 +109,7 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
         r"|FABS|FADD|FCMEQ|FCMGE|FCMGT|FMOV|FNEG|FSUB|INS|MOVI|MVNI|NEG|NOT"
         r"|ORR|RBIT|REV16|REV32|REV64|SHL|SMAX|SMAXP|SMIN|SMINP|SRI|SSHL|SSHLL"
         r"|SSHR|SUB|TBL|TBX|TRN1|TRN2|UMAX|UMAXP|UMIN|UMINP|UMOV|SMOV|UQSUB|USHL"
-        r"|USHLL|USHR|UZP1|UZP2|XTN|ZIP1|ZIP2|SQADD|SQSUB|UQADD|CNT|UADDLP|CLZ"
+        r"|USHLL|USHR|UZP1|UZP2|XTN|SHRN|ZIP1|ZIP2|SQADD|SQSUB|UQADD|CNT|UADDLP|CLZ"
         r"|FMAX|FMIN|FMAXNM|FMINNM|FMAXP|FMINP|FMAXNMP|FMINNMP)(v|i\d).*",
         2,
     ),

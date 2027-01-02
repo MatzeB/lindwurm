@@ -2339,7 +2339,7 @@ Q inputs when their truncated results are concatenated. LLVM models
 all these operations with two cycles of latency on Neoverse V2. A
 truncation of a right shift by a constant of at most the narrow width,
 logical or arithmetic (they agree on the bits kept), is SHRN, which V2
-gives four cycles, and of an AND whose mask keeps every narrow bit XTN
+gives two cycles as well, and of an AND whose mask keeps every narrow bit XTN
 of the AND's input, as llc (`_narrowed()`); only where the truncation is
 the shift's or AND's one reader. Two such truncations joined into one Q
 register are SHRN and SHRN2 where both narrow a shift, and UZP1 of the
