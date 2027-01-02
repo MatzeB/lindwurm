@@ -497,6 +497,15 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
         if mnemonic in ("fcvtl", "fcvtn"):
             dst, src = ("2d", "2s") if mnemonic == "fcvtl" else ("2s", "2d")
             return f"{mnemonic}\tv{regs[0][1:]}.{dst}, v{regs[1][1:]}.{src}"
+        if mnemonic in ("smlal", "umlal", "smlsl", "umlsl"):
+            # The accumulator is tied to the destination.
+            narrow = f"{size // bits}{suffix}"
+            wide = f"{64 // bits}{ {8: 'h', 16: 's', 32: 'd'}[bits] }"
+            high = "2" if size == 128 else ""
+            return (
+                f"{mnemonic}{high}\tv{regs[0][1:]}.{wide}, "
+                f"v{regs[2][1:]}.{narrow}, v{regs[3][1:]}.{narrow}"
+            )
         if mnemonic in ("xtn", "sshll", "ushll", "smull", "umull"):
             narrow = f"{size // bits}{suffix}"
             wide = f"{64 // bits}{ {8: 'h', 16: 's', 32: 'd'}[bits] }"

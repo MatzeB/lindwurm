@@ -161,11 +161,10 @@ func @urem_hundred {
 // ```output
 // urem_hundred:
 // 	.cfi_startproc
-// 	mov	d1, v0.d[0]
-// 	movi	v2.8b, #41
-// 	umull	v1.8h, v1.8b, v2.8b
-// 	mov	d3, v0.d[1]
-// 	umull	v2.8h, v3.8b, v2.8b
+// 	movi	v1.8b, #41
+// 	umull	v1.8h, v0.8b, v1.8b
+// 	movi	v2.16b, #41
+// 	umull2	v2.8h, v0.16b, v2.16b
 // 	uzp2	v1.16b, v1.16b, v2.16b
 // 	ushr	v1.16b, v1.16b, #4
 // 	movi	v2.16b, #100

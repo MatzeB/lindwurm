@@ -1688,6 +1688,18 @@ LOW_CASTS = {
     I_XTNv4i16: _I.I_XTNv4i16_D,
     I_XTNv2i32: _I.I_XTNv2i32_D,
 }
+# Products of half-width lanes added to or subtracted from a register.
+VECTOR_ALU.update(
+    {
+        (form, size, bits): getattr(
+            instructions,
+            f"I_{form.upper()}v{size // bits}i{bits}_v{64 // bits}i{2 * bits}",
+        )
+        for form in ("smlal", "umlal", "smlsl", "umlsl")
+        for size in (64, 128)
+        for bits in (8, 16, 32)
+    }
+)
 VECTOR_FORMS = {name: form for form, name in VECTOR_ALU.items()}
 VECTOR_FORMS.update({low: VECTOR_FORMS[name] for name, low in LOW_CASTS.items()})
 

@@ -2166,7 +2166,17 @@ of D or X.
 
 NEON integer ADD, SUB, AND, ORR and EOR work at both register sizes.
 MUL takes 8-, 16- or 32-bit lanes; a product added in or subtracted with
-no other reader is MLA or MLS, as llc folds it. Encode a constant splat
+no other reader is MLA or MLS, as llc folds it. A product of 16- or
+32-bit lanes in a Q register whose factors both extend half-width lanes
+the same way, or one of them a constant whose lanes fit, is SMULL or UMULL
+of the halves (`multiply_narrow_lanes()`, after splitting), the low
+halves of a Q register read as D, the high ones with SMULL2; a constant
+pairs with either half, as a Q constant of its lanes repeated for the
+high one. Such a long product added in or subtracted, of any lane width
+including doublewords, is SMLAL or UMLAL, SMLSL or UMLSL
+(`accumulated_product()`), as llc, unless the accumulator has other
+readers: the tied operand would need copies where SMULL and ADD take two
+instructions too. Encode a constant splat
 shift count
 directly where the arrangement permits. USHL and SSHL read the signed
 low byte of each count. A defined right shift therefore needs just NEG

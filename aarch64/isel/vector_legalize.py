@@ -998,6 +998,77 @@ def multiply_narrow_doublewords(op: Operation) -> bool:
     return True
 
 
+def _half_lanes(value: Value, signed: bool) -> Value | None:
+    """The half-width lanes a factor extends the `signed` way, as llc's
+    isSignExtended() or isZeroExtended() sees a MULL operand."""
+    if not g.matches(value, I_SExt if signed else I_ZExt):
+        return None
+    source = g.input_value(value, 0)
+    wide, narrow = g.value_type(value), g.value_type(source)
+    assert isinstance(wide, VectorType) and isinstance(narrow, VectorType)
+    if narrow.element_type != IntegerType(wide.element_type.bits // 2):  # ty: ignore[unresolved-attribute]
+        return None
+    return source
+
+
+def _half_constant(value: Value, signed: bool, bits: int) -> list[int] | None:
+    """The lanes of a constant factor that all fit `bits` the `signed` way."""
+    constant = as_constant(value)
+    lanes = int_lanes(constant) if constant is not None else None
+    if lanes is None:
+        return None
+    wide = 2 * bits
+    values = []
+    for lane in lanes:
+        lane = lane if isinstance(lane, int) else 0
+        if signed:
+            lane = lane - (1 << wide) if lane >> (wide - 1) else lane
+            if not -(1 << (bits - 1)) <= lane < 1 << (bits - 1):
+                return None
+        elif lane >> bits:
+            return None
+        values.append(lane)
+    return values
+
+
+def multiply_narrow_lanes(op: Operation) -> bool:
+    """A product of 16- or 32-bit lanes in a Q register whose factors are
+    extensions of half-width lanes of one kind, or constants whose lanes
+    fit, as SMULL or UMULL of the halves (`widening_product()` and
+    `accumulated_product()` of aarch64/isel/vectors.py), as llc."""
+    if op.name is not I_Mul:
+        return False
+    typ = g.value_type(op.results[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or not isinstance(typ.element_type, IntegerType)
+        or typ.element_type.bits not in (16, 32)
+        or typ.element_type.bits * typ.num_elements != 128
+    ):
+        return False
+    bits = typ.element_type.bits // 2
+    x, y = (operand.value for operand in op.operands)
+    for signed in (True, False):
+        a, b = _half_lanes(x, signed), _half_lanes(y, signed)
+        if a is None and b is None:
+            continue
+        if a is None:
+            a, b, x, y = b, a, y, x
+        assert a is not None
+        if b is None:
+            values = _half_constant(y, signed, bits)
+            if values is None:
+                continue
+            # Selection pairs a constant with either half of a register.
+            narrow = g.value_type(a)
+            assert isinstance(narrow, VectorType)
+            b = _lanes(op, narrow, values)
+        replace_pure(op, _widening_product(op, a, b, signed=signed))
+        return True
+    return False
+
+
 def _trailing_zeros(value: Value) -> int:
     """Known zeros at the bottom of a doubleword lane."""
     zero = _known_zeros(value)

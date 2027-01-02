@@ -1,0 +1,231 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// A product of extended half-width lanes, or of such lanes and a constant
+// that fits, is SMULL or UMULL of the halves (SMULL2 for high halves of Q
+// registers), and added in or subtracted SMLAL, UMLAL, SMLSL or UMLSL, as
+// llc. Mixed extensions and constants that do not fit keep MUL; an
+// accumulator or product with another reader keeps the long product and ADD.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <2 x i64> @umlal_words(<2 x i64>, <2 x i32>, <2 x i32>)
+declare <4 x i32> @smlal_halves(<4 x i32>, <4 x i16>, <4 x i16>)
+declare <4 x i32> @smlsl_halves(<4 x i32>, <4 x i16>, <4 x i16>)
+declare <8 x i16> @umull_bytes(<8 x i8>, <8 x i8>)
+declare <4 x i32> @umlal2_high(<4 x i32>, <8 x i16>, <8 x i16>)
+declare void @upsample(ptr, ptr, ptr)
+declare <4 x i32> @mixed(<4 x i16>, <4 x i16>)
+declare <4 x i32> @wide_constant(<4 x i16>)
+declare <4 x i32> @shared_accumulator(<4 x i32>, <4 x i16>, <4 x i16>, ptr)
+declare <4 x i32> @shared_product(<4 x i32>, <4 x i16>, <4 x i16>, ptr)
+}
+g = import generic
+func @umlal_words {
+  ^entry(%0:state, %acc:llvm<<2 x i64>>, %a:llvm<<2 x i32>>, %b:llvm<<2 x i32>>):
+    %x:llvm<<2 x i64>> = g.zext %a
+    %y:llvm<<2 x i64>> = g.zext %b
+    %m:llvm<<2 x i64>> = g.mul %x, %y
+    %r:llvm<<2 x i64>> = g.add %acc, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// umlal_words:
+// 	.cfi_startproc
+// 	umlal	v0.2d, v1.2s, v2.2s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smlal_halves {
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %a:llvm<<4 x i16>>, %b:llvm<<4 x i16>>):
+    %x:llvm<<4 x i32>> = g.sext %a
+    %y:llvm<<4 x i32>> = g.sext %b
+    %m:llvm<<4 x i32>> = g.mul [flags=("nsw")] %x, %y
+    %r:llvm<<4 x i32>> = g.add [flags=("nsw")] %m, %acc
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// smlal_halves:
+// 	.cfi_startproc
+// 	smlal	v0.4s, v1.4h, v2.4h
+// 	ret
+// 	.cfi_endproc
+// ```
+func @smlsl_halves {
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %a:llvm<<4 x i16>>, %b:llvm<<4 x i16>>):
+    %x:llvm<<4 x i32>> = g.sext %a
+    %y:llvm<<4 x i32>> = g.sext %b
+    %m:llvm<<4 x i32>> = g.mul %x, %y
+    %r:llvm<<4 x i32>> = g.sub %acc, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// smlsl_halves:
+// 	.cfi_startproc
+// 	smlsl	v0.4s, v1.4h, v2.4h
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umull_bytes {
+  ^entry(%0:state, %a:llvm<<8 x i8>>, %b:llvm<<8 x i8>>):
+    %x:llvm<<8 x i16>> = g.zext %a
+    %y:llvm<<8 x i16>> = g.zext %b
+    %m:llvm<<8 x i16>> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<<8 x i16>>):
+}
+// ```output
+// umull_bytes:
+// 	.cfi_startproc
+// 	umull	v0.8h, v0.8b, v1.8b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @umlal2_high {
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %a:llvm<<8 x i16>>, %b:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+    %ha:llvm<<4 x i16>> = g.shuffle_vector %a, %1, %2
+    %x:llvm<<4 x i32>> = g.zext %ha
+    %3:llvm<<8 x i16>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+    %hb:llvm<<4 x i16>> = g.shuffle_vector %b, %3, %4
+    %y:llvm<<4 x i32>> = g.zext %hb
+    %m:llvm<<4 x i32>> = g.mul %x, %y
+    %r:llvm<<4 x i32>> = g.add %acc, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%5:state, %6:llvm<<4 x i32>>):
+}
+// ```output
+// umlal2_high:
+// 	.cfi_startproc
+// 	umlal2	v0.4s, v1.8h, v2.8h
+// 	ret
+// 	.cfi_endproc
+// ```
+func @upsample {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %x:llvm<<16 x i32>> = g.zext %a
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %m:llvm<<16 x i32>> = g.mul [flags=("nuw", "nsw")] %x, %4
+    %y:llvm<<16 x i32>> = g.zext %b
+    %s:llvm<<16 x i32>> = g.add [flags=("nuw", "nsw")] %m, %y
+    %5:state = g.store [align=4] %s, %o, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// upsample:
+// 	.cfi_startproc
+// 	ldp	d0, d1, [x1]
+// 	ushll	v0.8h, v0.8b, #0
+// 	ushll	v2.4s, v0.4h, #0
+// 	ldp	d3, d4, [x0]
+// 	ushll	v3.8h, v3.8b, #0
+// 	movi	v5.4h, #3
+// 	umlal	v2.4s, v3.4h, v5.4h
+// 	ushll2	v0.4s, v0.8h, #0
+// 	movi	v6.8h, #3
+// 	umlal2	v0.4s, v3.8h, v6.8h
+// 	stp	q2, q0, [x2]
+// 	ushll	v0.8h, v1.8b, #0
+// 	ushll	v1.4s, v0.4h, #0
+// 	ushll	v2.8h, v4.8b, #0
+// 	umlal	v1.4s, v2.4h, v5.4h
+// 	ushll2	v0.4s, v0.8h, #0
+// 	umlal2	v0.4s, v2.8h, v6.8h
+// 	stp	q1, q0, [x2, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mixed {
+  ^entry(%0:state, %a:llvm<<4 x i16>>, %b:llvm<<4 x i16>>):
+    %x:llvm<<4 x i32>> = g.sext %a
+    %y:llvm<<4 x i32>> = g.zext %b
+    %m:llvm<<4 x i32>> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// mixed:
+// 	.cfi_startproc
+// 	sshll	v0.4s, v0.4h, #0
+// 	ushll	v1.4s, v1.4h, #0
+// 	mul	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_constant {
+  ^entry(%0:state, %a:llvm<<4 x i16>>):
+    %x:llvm<<4 x i32>> = g.zext %a
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 70000, i32 70000, i32 70000, i32 70000>"]
+    %m:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// wide_constant:
+// 	.cfi_startproc
+// 	ushll	v0.4s, v0.4h, #0
+// 	adrp	x0, .Lconst.wide_constant.v128.00011170000111700001117000011170
+// 	ldr	q1, [x0, :lo12:.Lconst.wide_constant.v128.00011170000111700001117000011170]
+// 	mul	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.wide_constant.v128.00011170000111700001117000011170:
+// 	.quad	300647710790000
+// 	.quad	300647710790000
+// ```
+func @shared_accumulator {
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %a:llvm<<4 x i16>>, %b:llvm<<4 x i16>>, %p:llvm<ptr>):
+    %1:state = g.store %acc, %p, %0
+    %x:llvm<<4 x i32>> = g.sext %a
+    %y:llvm<<4 x i32>> = g.sext %b
+    %m:llvm<<4 x i32>> = g.mul %x, %y
+    %r:llvm<<4 x i32>> = g.add %acc, %m
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// shared_accumulator:
+// 	.cfi_startproc
+// 	str	q0, [x0]
+// 	smull	v1.4s, v1.4h, v2.4h
+// 	add	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shared_product {
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %a:llvm<<4 x i16>>, %b:llvm<<4 x i16>>, %p:llvm<ptr>):
+    %x:llvm<<4 x i32>> = g.sext %a
+    %y:llvm<<4 x i32>> = g.sext %b
+    %m:llvm<<4 x i32>> = g.mul %x, %y
+    %1:state = g.store %m, %p, %0
+    %r:llvm<<4 x i32>> = g.add %acc, %m
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// shared_product:
+// 	.cfi_startproc
+// 	smull	v1.4s, v1.4h, v2.4h
+// 	str	q1, [x0]
+// 	add	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -251,7 +251,7 @@ OPCODES = (
     *(f"XTNv{64 // bits}i{bits}" for bits in (8, 16, 32)),
     *(
         f"{op}v{size // bits}i{bits}_v{64 // bits}i{2 * bits}"
-        for op in ("SMULL", "UMULL")
+        for op in ("SMULL", "UMULL", "SMLAL", "UMLAL", "SMLSL", "UMLSL")
         for size in (64, 128)
         for bits in (8, 16, 32)
     ),

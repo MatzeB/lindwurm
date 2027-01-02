@@ -109,6 +109,7 @@ from .vector_legalize import (
     lane_conversion,
     lone_products,
     multiply_narrow_doublewords,
+    multiply_narrow_lanes,
     must_unroll,
     native_integer_vector,
     short_bits,
@@ -422,6 +423,10 @@ def prepare_vectors(
         for op in list(function.entry()):
             if op.name is I_Constant and not op.results[0].uses:
                 invalidate_operation(op)
+    # Products of extended halves, split or native, as SMULL or UMULL.
+    for block in function:
+        for op in list(block):
+            multiply_narrow_lanes(op)
 
 
 def check_leaf_types(function: MIFunction, *, wide: bool = False) -> bool:

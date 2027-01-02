@@ -336,6 +336,13 @@ def binary(ctx: Context, op: Operation) -> Value | Forward:
         if mnemonic != "shl":
             rhs = _instruction(ctx, VECTOR_ALU["neg", size, bits], rhs)
         mnemonic = "sshl" if mnemonic == "sshr" else "ushl"
+    if mnemonic in ("add", "sub") and size == 128:
+        # A long product added in or subtracted is SMLAL or UMLAL.
+        for acc, product in ((lhs, rhs), (rhs, lhs))[: 2 if mnemonic == "add" else 1]:
+            if (
+                folded := accumulated_product(ctx, acc, product, mnemonic == "sub")
+            ) is not None:
+                return folded
     if mnemonic in ("add", "sub") and size != bits and bits != 64:
         # A product added in or subtracted is MLA or MLS, as llc folds it.
         for acc, product in ((lhs, rhs), (rhs, lhs))[: 2 if mnemonic == "add" else 1]:
@@ -599,6 +606,63 @@ def _half_of_q(value: Value) -> tuple[Value, bool] | None:
     return None
 
 
+def _long_shape(args: list[Value]) -> bool | None:
+    """Whether a long multiply of two D vectors takes the high halves of Q
+    registers (True) or the low ones (False), where every operand is such
+    a half or a constant; None otherwise."""
+    kinds = set()
+    for arg in args:
+        if arg.owner.name is I_Constant:
+            continue
+        half = _half_of_q(arg)
+        if half is None:
+            return None
+        kinds.add(half[1])
+    return kinds.pop() if len(kinds) == 1 else None
+
+
+def _long_operands(
+    ctx: Context, args: list[Value]
+) -> tuple[bool, list[Value], list[int]]:
+    """The operands of a long multiply of two D vectors: whether it takes the
+    high halves of Q registers (SMULL2 and friends), its inputs, and which of
+    them it reads as the D subregister of a Q register, as llc folds halves.
+    A constant pairs with either half; for the high one it is materialized
+    as a Q register of the same lanes repeated."""
+    high = _long_shape(args)
+    if high is None:
+        return False, list(args), []
+    inputs: list[Value] = []
+    low_reads: list[int] = []
+    for index, arg in enumerate(args):
+        half = None if arg.owner.name is I_Constant else _half_of_q(arg)
+        if half is not None:
+            inputs.append(half[0])
+            if not high:
+                low_reads.append(index)
+        elif high:
+            raw = _bits(ctx.source, arg)
+            inputs.append(literal(ctx, raw | raw << 64, 128))
+        else:
+            inputs.append(arg)
+    return high, inputs, low_reads
+
+
+def _long_instruction(
+    ctx: Context, form: str, bits: int, args: list[Value], acc: Value | None
+) -> Value:
+    high, inputs, low_reads = _long_operands(ctx, args)
+    name = VECTOR_ALU[form, 128 if high else 64, bits]
+    leading = [] if acc is None else [acc]
+    result = _instruction(ctx, name, *leading, *inputs)
+    constraints = operand_constraints(g.operation(result))
+    for index in low_reads:
+        read = RegisterClassOperand(r.CLS_FPR128)
+        read.subregister_index = r.AArch64SubReg.dsub
+        constraints[index + len(leading)] = read
+    return result
+
+
 def widening_product(
     ctx: Context, op: Operation, instruction: MIOperationName
 ) -> Value | None:
@@ -608,19 +672,39 @@ def widening_product(
     mnemonic, _, bits = VECTOR_FORMS[instruction]
     if mnemonic not in ("smull", "umull"):
         return None
-    halves = [_half_of_q(arg) for arg in g.call_arguments(op)]
-    if None in halves or len({h[1] for h in halves if h is not None}) != 1:
+    args = list(g.call_arguments(op))
+    if _long_shape(args) is None:
         return None
-    wholes = [h[0] for h in halves if h is not None]
-    if halves[0] is not None and halves[0][1]:
-        return _instruction(ctx, VECTOR_ALU[mnemonic, 128, bits], *wholes)
-    result = _instruction(ctx, instruction, *wholes)
-    constraints = operand_constraints(g.operation(result))
-    for index in range(2):
-        read = RegisterClassOperand(r.CLS_FPR128)
-        read.subregister_index = r.AArch64SubReg.dsub
-        constraints[index] = read
-    return result
+    return _long_instruction(ctx, mnemonic, bits, args, None)
+
+
+def accumulated_product(
+    ctx: Context, acc: Value, product: Value, subtract: bool
+) -> Value | None:
+    """SMLAL or UMLAL (SMLSL or UMLSL to subtract) for an SMULL or UMULL
+    builtin that only this sum reads, reading halves of Q registers as
+    `widening_product()` does, as llc. An accumulator with other readers
+    would need copies around the tied operand, where SMULL and ADD cost
+    two instructions as well."""
+    if len(acc.uses) != 1:
+        return None
+    if len(product.uses) != 1 or not g.matches(product, I_BuiltinCall):
+        return None
+    call = g.operation(product)
+    name = call.props(BuiltinCallProperties).callee_name
+    if not name.startswith("llvm.aarch64.neon."):
+        return None
+    kind = name.removeprefix("llvm.aarch64.neon.").split(".")[0]
+    if kind not in ("smull", "umull"):
+        return None
+    args = list(g.call_arguments(call))
+    typ = g.value_type(args[0])
+    if not isinstance(typ, VectorType) or vector_width(args[0]) != 64:
+        return None
+    lane = typ.element_type
+    assert isinstance(lane, IntegerType)
+    form = kind[0] + ("mlsl" if subtract else "mlal")
+    return _long_instruction(ctx, form, lane.bits, args, acc)
 
 
 def lane_byte_order(op: Operation) -> MIOperationName | None:
