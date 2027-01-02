@@ -417,6 +417,14 @@ integer, shift the high bits down to discard any input padding. Byte
 swaps use REV or REV16. Count leading zeros with CLZ and trailing zeros
 with RBIT then CLZ. For a narrow input align the field to the counted
 end and set the next bit, so that a zero field yields its own width.
+Vector lanes of up to 32 bits count leading zeros with CLZ and trailing
+zeros with CLZ after RBIT, behind REV16 or REV32 for wider lanes, as llc
+(`reversed_lanes()`); the reversal is selected, not rewritten, as the
+shared rules fold a leading count of reversed bits back into a trailing
+one. A single 64-bit lane counts in an X register; two count with CNT the
+zeros of the value with its leading one smeared right, or the ones of
+`~x & (x - 1)`, as llc (`_vector_bit_count()`). An inversion of a vector
+is NOT.
 For absolute value sign extend narrow inputs and conditionally negate
 negative values with CSNEG.
 

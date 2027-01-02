@@ -171,21 +171,20 @@ func @select5_32 {
 // ```output
 // select5_32:
 // 	.cfi_startproc
-// 	adrp	x8, .Lconst.select5_32.v128.00000000ffffffffffffffffffffffff
-// 	ldr	q0, [x8, :lo12:.Lconst.select5_32.v128.00000000ffffffffffffffffffffffff]
-// 	movi	v1.16b, #255
-// 	eor	v1.16b, v0.16b, v1.16b
+// 	dup	v0.4s, w0
+// 	ins	v0.s[1], w1
+// 	ins	v0.s[2], w2
+// 	ins	v0.s[3], w3
+// 	adrp	x0, .Lconst.select5_32.v128.00000000ffffffffffffffffffffffff
+// 	ldr	q1, [x0, :lo12:.Lconst.select5_32.v128.00000000ffffffffffffffffffffffff]
+// 	and	v0.16b, v1.16b, v0.16b
 // 	dup	v2.4s, w5
 // 	ins	v2.s[1], w6
 // 	ins	v2.s[2], w7
-// 	ldr	w5, [sp]
-// 	ins	v2.s[3], w5
+// 	ldr	w0, [sp]
+// 	ins	v2.s[3], w0
+// 	not	v1.16b, v1.16b
 // 	and	v1.16b, v1.16b, v2.16b
-// 	dup	v2.4s, w0
-// 	ins	v2.s[1], w1
-// 	ins	v2.s[2], w2
-// 	ins	v2.s[3], w3
-// 	and	v0.16b, v0.16b, v2.16b
 // 	orr	v0.16b, v0.16b, v1.16b
 // 	umov	w0, v0.s[0]
 // 	umov	w1, v0.s[1]

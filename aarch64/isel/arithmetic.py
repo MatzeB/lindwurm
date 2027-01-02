@@ -208,6 +208,7 @@ from .reductions import horizontal, reduction
 from .vectors import (
     funnel_width,
     lane_byte_order,
+    reversed_lanes,
     vector_builtin,
     vector_funnel,
     vector_width,
@@ -983,10 +984,15 @@ def _builtin(ctx: Context, op: Operation) -> Value | Forward:
         if (product := widening_product(ctx, op, instruction)) is not None:
             return product
         # ABS chooses the wrapping result for INT_MIN even where the
-        # intrinsic permits poison. Its second argument is an immarg.
+        # intrinsic permits poison, CLZ the width for zero lanes. Their
+        # second argument is an immarg.
         args = g.call_arguments(op)
-        if op.props(BuiltinCallProperties).callee_name.startswith("llvm.abs."):
+        if op.props(BuiltinCallProperties).callee_name.startswith(
+            ("llvm.abs.", "llvm.ctlz.", "llvm.cttz.")
+        ):
             args = args[:1]
+        for reverse in reversed_lanes(op):
+            args = [_instruction(ctx, reverse, args[0])]
         result = _instruction(ctx, instruction, *args)
         if reverse := lane_byte_order(op):
             result = _instruction(ctx, reverse, result)

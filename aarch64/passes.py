@@ -413,8 +413,10 @@ def _integer_intrinsic(_ctx: GenericRewriteContext, op: Operation) -> bool:
 def _wide_bit_intrinsic(ctx: GenericRewriteContext, op: Operation) -> bool:
     """Counts, reversals and absolute values wider than a register, which
     selection takes only up to 64 bits: per limb, or a compare, negation
-    and select (`R_ABS`)."""
+    and select (`R_ABS`). Vector counts go to `_vector_bit_count()`."""
     typ = g.call_properties(op).function_type.return_type
+    if isinstance(typ, VectorType):
+        return _vector_bit_count(ctx, op)
     if not isinstance(typ, IntegerType) or typ.bits <= 64:
         return False
     if op.props(ops.BuiltinCallProperties).callee_name.startswith("llvm.abs."):
@@ -832,13 +834,23 @@ def _population_count(_ctx: GenericRewriteContext, op: Operation) -> bool:
             total = build_value(block, cast, typ, [total], CastProperties())
         replace_pure(op, total)
         return True
-    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+    if (counts := _lane_population(block, value)) is None:
         return False
+    replace_pure(op, counts)
+    return True
+
+
+def _lane_population(block: Block, value: Value) -> Value | None:
+    """The bits of each lane of `value` counted: CNT of its bytes, then
+    UADDLP up to its lanes, for 16- to 64-bit lanes in a D or Q register."""
+    typ = g.value_type(value)
+    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+        return None
     bits = typ.element_type.bits
     size = bits * typ.num_elements
     if bits not in (16, 32, 64) or size not in (64, 128):
-        return False
-    lanes = VectorType(byte, size // 8)
+        return None
+    lanes = VectorType(IntegerType(8), size // 8)
     value = build_value(block, ops.I_BitCast, lanes, [value], CastProperties())
     value = pure_builtin_call(block, f"llvm.ctpop.v{size // 8}i8", lanes, value)
     width = 8
@@ -848,8 +860,95 @@ def _population_count(_ctx: GenericRewriteContext, op: Operation) -> bool:
         wide = VectorType(IntegerType(width), size // width)
         name = f"llvm.aarch64.neon.uaddlp.v{size // width}i{width}.{narrow}"
         value = pure_builtin_call(block, name, wide, value)
-    replace_pure(op, value)
+    return value
+
+
+def _vector_bit_count(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """Vector ctlz and cttz of 64-bit lanes as llc, which CLZ does not take
+    (selection has the others: CLZ, after reversing the bits for cttz). One
+    lane counts in an X register. Two count the zero bits of the value with
+    its leading one smeared to the right, or the ones of ~x & (x - 1),
+    which are the trailing zeros; both give the width for a zero lane."""
+    function = function_of(op)
+    if not _policy(function).neon or fast_tls(function):
+        return False
+    if g.call_properties(op).bundles:
+        return False
+    value = g.call_arguments(op)[0]
+    typ = g.value_type(value)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or not isinstance(typ.element_type, IntegerType)
+    ):
+        return False
+    element = typ.element_type
+    size = element.bits * typ.num_elements
+    if size not in (64, 128):
+        return False
+    block = op.block
+    callee = op.props(ops.BuiltinCallProperties).callee_name
+    if not callee.startswith(("llvm.ctlz.", "llvm.cttz.")):
+        return False
+    leading = callee.startswith("llvm.ctlz.")
+    if element.bits != 64:
+        return False
+    if typ.num_elements == 1:
+        # One lane counts in an X register: CLZ, or RBIT and CLZ.
+        name = "ctlz" if leading else "cttz"
+        scalar = build_value(block, ops.I_BitCast, element, [value], CastProperties())
+        count = pure_builtin_call(
+            block,
+            f"llvm.{name}.i64",
+            element,
+            scalar,
+            g.call_arguments(op)[1],
+        )
+        replace_pure(
+            op, build_value(block, ops.I_BitCast, typ, [count], CastProperties())
+        )
+        return True
+    if leading:
+        for shift in (1, 2, 4, 8, 16, 32):
+            shifted = build_value(
+                block,
+                ops.I_LShr,
+                typ,
+                [value, _splat(function, typ, shift)],
+                BinOpProperties(),
+            )
+            value = build_value(
+                block, ops.I_Or, typ, [value, shifted], BinOpProperties()
+            )
+        below = build_value(
+            block, ops.I_Xor, typ, [value, _splat(function, typ, -1)], BinOpProperties()
+        )
+    else:
+        less = build_value(
+            block, ops.I_Sub, typ, [value, _splat(function, typ, 1)], BinOpProperties()
+        )
+        inverted = build_value(
+            block, ops.I_Xor, typ, [value, _splat(function, typ, -1)], BinOpProperties()
+        )
+        below = build_value(block, ops.I_And, typ, [inverted, less], BinOpProperties())
+    counts = _lane_population(block, below)
+    assert counts is not None
+    replace_pure(op, counts)
     return True
+
+
+def _splat(function: MIFunction, typ: VectorType, number: int) -> Value:
+    element = typ.element_type
+    assert isinstance(element, IntegerType)
+    return build_constant(
+        function,
+        ConstantVector(typ, [ConstantInt(element, number)] * typ.num_elements),
+    )
+
+
+_VECTOR_BIT_COUNT = RewriteRule(
+    _vector_bit_count, callee_prefixes=("llvm.ctlz.", "llvm.cttz.")
+)
 
 
 def _lone_lane_reduction(_ctx: GenericRewriteContext, op: Operation) -> bool:
@@ -934,6 +1033,7 @@ _INTEGER_LANES = RewriteRule(
 _AFTER_SPLIT = rewrites_of(
     *FLOAT_REWRITES,
     *OVERFLOW_REWRITES,
+    _VECTOR_BIT_COUNT,
     _POPULATION_COUNT,
     _LONE_LANE_REDUCTION,
     _INTEGER_LANES,

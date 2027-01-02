@@ -300,6 +300,14 @@ def binary(ctx: Context, op: Operation) -> Value | Forward:
     mnemonic = VECTOR_BINARY[op.name]
     if mnemonic in ("and", "orr", "eor"):
         bits = 8
+    if mnemonic == "eor":
+        # An inversion is NOT (MVN), as llc selects it.
+        for value, other in ((lhs, rhs), (rhs, lhs)):
+            if (
+                other.owner.name is I_Constant
+                and _bits(ctx.source, other) == (1 << size) - 1
+            ):
+                return _instruction(ctx, VECTOR_ALU["not", size, 8], value)
     elif mnemonic in ("shl", "ushr", "sshr"):
         if rhs.owner.name is I_Constant:
             raw = _bits(ctx.source, rhs)
@@ -550,6 +558,9 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
         return None
     if kind == "bswap":
         return VECTOR_ALU.get((f"rev{bits}", size, 8))
+    if kind in ("ctlz", "cttz"):
+        # cttz reverses the lanes' bits first (`reversed_lanes()`).
+        return VECTOR_ALU.get(("clz", size, bits))
     if kind == "ctpop" and bits == 8:
         return VECTOR_ALU["cnt", size, 8]
     if kind == "bitreverse":
@@ -614,6 +625,22 @@ def lane_byte_order(op: Operation) -> MIOperationName | None:
     if lane.bits == 8:
         return None
     return VECTOR_ALU[f"rev{lane.bits}", vector_width(op.results[0]), 8]
+
+
+def reversed_lanes(op: Operation) -> tuple[MIOperationName, ...]:
+    """What reverses the bits of each lane before CLZ, for a `cttz` of lanes
+    of up to 32 bits: REV16 or REV32 for wider lanes, then RBIT, as llc."""
+    name = op.props(BuiltinCallProperties).callee_name
+    typ = g.value_type(op.results[0])
+    if not name.startswith("llvm.cttz.") or not isinstance(typ, VectorType):
+        return ()
+    lane = typ.element_type
+    assert isinstance(lane, IntegerType)
+    size = vector_width(op.results[0])
+    rbit = VECTOR_ALU["rbit", size, 8]
+    if lane.bits == 8:
+        return (rbit,)
+    return (VECTOR_ALU[f"rev{lane.bits}", size, 8], rbit)
 
 
 def native_cast(op: Operation) -> bool:

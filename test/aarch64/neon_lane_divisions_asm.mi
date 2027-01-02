@@ -264,11 +264,10 @@ func @srem_smallest {
 // 	.cfi_startproc
 // 	movi	v2.16b, #128
 // 	cmeq	v3.16b, v0.16b, v2.16b
-// 	movi	v4.16b, #255
-// 	eor	v3.16b, v3.16b, v4.16b
+// 	not	v3.16b, v3.16b
 // 	and	v0.16b, v0.16b, v3.16b
 // 	cmeq	v2.16b, v1.16b, v2.16b
-// 	eor	v2.16b, v2.16b, v4.16b
+// 	not	v2.16b, v2.16b
 // 	and	v1.16b, v1.16b, v2.16b
 // 	ret
 // 	.cfi_endproc

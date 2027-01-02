@@ -558,6 +558,12 @@ def test_bit_fields(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_vector_bit_counts(tmp_path: Path) -> None:
+    """Vector ctlz and cttz of 8- to 64-bit lanes give llc's counts."""
+    _against_llc(tmp_path, "vector_bit_counts")
+
+
+@needs_tools
 def test_lone_lanes(tmp_path: Path) -> None:
     """Every integer reduction of one, three and five 64-bit lanes gives
     llc's values."""
