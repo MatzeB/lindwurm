@@ -1,0 +1,285 @@
+// RUN: --run-pass=aarch64.pairs.pair_aarch64_accesses --verify-each
+// A spill store at a block's end reads the constant 95 in X1, a fixed
+// register, as the store of the value before it at the neighbouring slot
+// does. Giving the constant a scratch register so that the two could pair
+// must give the store's data that register too: it reads X9 now, where it
+// kept X1 against the value's X9 and failed the check. Calls stand between
+// the two stores, so they stay apart.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @ev(i64, i64)
+@g1 = external global i64
+declare i64 @f26(ptr, i64, i64) nounwind
+}
+g = import generic
+a = import aarch64
+func @f26 scheduled registers_assigned frame_layouted frame_lowered {
+  attributes nounwind
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+    %18:a.sp<early_clobber>, %19:state = a.STPXpre [-80, align 8] %14:a.fp, %15:a.lr, %16:a.sp, %0:state
+    %20:state = a.STPXi [16, align 8] %4:a.x19, %12:a.x27, %18:a.sp, %19:state
+    %21:state = a.STRXui [32, align 8] %13:a.x28, %18:a.sp, %20:state
+    %22:a.fp = a.ADDXri [0, 0] %18:a.sp
+    %23:state = g.arbitrary_state
+    %24:a.gpr64[a.x19] = a.ADDXrs [1] %2:a.gpr64, %2:a.gpr64
+    %25:a.gpr64[a.x28] = a.ORRXrs [0] %17:a.xzr, %3:a.gpr64
+    %26:a.gpr64[a.x27] = a.ORRXrs [0] %17:a.xzr, %17:a.xzr
+    a.B
+    > ^lp %21, %26, %25, %2, %1
+  ^lp(%27:state, %28:a.gpr64[a.x27], %29:a.gpr64[a.x28], %30:a.gpr64[a.x1], %31:a.gpr64[a.x0]):
+    %32:a.gpr64[a.x2], %33:a.nzcv = a.SUBSXri [7, 0] %29:a.gpr64sp
+    a.Bcc [0, probabilities=(0x7fef9fcb, 0x00106035), profiled=true] %33:a.nzcv
+    > ^b2 %27
+    > ^b4 %27
+  ^b4(%34:state):
+    %35:a.gpr64[a.x2] = a.ADDXrs [0] %30:a.gpr64, %28:a.gpr64
+    %36:a.gpr64[a.x2], %37:a.nzcv = a.SUBSXri [7, 0] %35:a.gpr64sp
+    a.Bcc [12, probabilities=(0x7fef9fcb, 0x00106035), profiled=true] %37:a.nzcv
+    > ^b3 %34
+    > ^b5 %34
+  ^b5(%38:state):
+    a.B
+    > ^b1 %38
+  ^b1(%39:state):
+    %40:state = a.STRXui [48, align 8] %31:a.x0, %18:a.sp, %21:state
+    %41:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %42:state = a.STRXui [56, align 8] %30:a.x1, %18:a.sp, %21:state
+    %43:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+    %44:state, %45:a.lr, %46:a.x0 = a.BL [@ev] %39:state, %41:a.x0, %43:a.x1
+    %47:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %48:a.x1, %49:state = a.LDRXui [56, align 8] %18:a.sp, %21:state
+    %50:state, %51:a.lr, %52:a.x0 = a.BL [@ev] %44:state, %47:a.x0, %48:a.x1
+    %53:state = a.STRXui [64, align 8] %24:a.x19, %18:a.sp, %21:state
+    a.B
+    > ^done %50
+  ^b2(%54:state):
+    %55:state = a.STRXui [16, align 8] %24:a.gpr64, %31:a.gpr64sp, %54:state
+    %56:a.gpr64[a.x2] = a.ADRP [got @g1]
+    %57:a.gpr64[a.x2], %58:state = a.LDRXui [got @g1, align 8] %56:a.gpr64sp, %23:state
+    %59:state = a.STRXui [0, align 8] %30:a.gpr64, %57:a.gpr64sp, %55:state
+    %60:a.gpr64<sub_32>[a.x2] = a.ORRWrs [0] %17:a.xzr<sub_32>, %17:a.xzr<sub_32>
+    a.TBNZW [0, probabilities=(0x40000000, 0x40000000)] %60:a.gpr64<sub_32>
+    > ^b6 %59
+    > ^b7 %59
+  ^b6(%61:state):
+    %62:state = a.STRXui [24, align 8] %17:a.xzr, %31:a.gpr64sp, %61:state
+    %63:state = g.state_join %62:state, %61:state
+    %64:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %65:a.gpr64[a.x27] = a.ORRXrs [0] %17:a.xzr, %30:a.gpr64
+    %66:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+    %67:state, %68:a.lr, %69:a.x0 = a.BL [@ev] %63:state, %64:a.x0, %66:a.x1
+    %70:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %71:a.gpr64[a.x1] = a.ORRXrs [0] %17:a.xzr, %65:a.gpr64
+    %72:state, %73:a.lr, %74:a.x0 = a.BL [@ev] %67:state, %70:a.x0, %71:a.x1
+    %75:a.gpr64[a.x0] = a.ORRXrs [0] %17:a.xzr, %24:a.gpr64
+    %76:a.x28, %77:state = a.LDRXui [32, align 8] %18:a.sp, %72:state
+    %78:a.x19, %79:a.x27, %80:state = a.LDPXi [16, align 8] %18:a.sp, %77:state
+    %81:a.sp<early_clobber>, %82:a.fp, %83:a.lr, %84:state = a.LDPXpost [80, align 8] %18:a.sp, %80:state
+    a.RET %83:a.lr
+    > ^exit %84, %75, %78, %5, %6, %7, %8, %9, %10, %11, %79, %76, %82, %83, %81
+  ^b7(%85:state):
+    %86:state = a.STRXui [24, align 8] %17:a.xzr, %31:a.gpr64sp, %85:state
+    %87:state = g.state_join %86:state, %85:state
+    %88:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %89:a.gpr64[a.x19] = a.ORRXrs [0] %17:a.xzr, %30:a.gpr64
+    %90:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+    %91:state, %92:a.lr, %93:a.x0 = a.BL [@ev] %87:state, %88:a.x0, %90:a.x1
+    %94:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %95:a.gpr64[a.x1] = a.ORRXrs [0] %17:a.xzr, %89:a.gpr64
+    %96:state, %97:a.lr, %98:a.x0 = a.BL [@ev] %91:state, %94:a.x0, %95:a.x1
+    %99:a.gpr64<sub_32>[a.x0] = a.MOVZWi [22, 0]
+    %100:a.x28, %101:state = a.LDRXui [32, align 8] %18:a.sp, %96:state
+    %102:a.x19, %103:a.x27, %104:state = a.LDPXi [16, align 8] %18:a.sp, %101:state
+    %105:a.sp<early_clobber>, %106:a.fp, %107:a.lr, %108:state = a.LDPXpost [80, align 8] %18:a.sp, %104:state
+    a.RET %107:a.lr
+    > ^exit %108, %99, %102, %5, %6, %7, %8, %9, %10, %11, %103, %100, %106, %107, %105
+  ^b3(%109:state):
+    %110:state = a.STRXui [48, align 8] %31:a.x0, %18:a.sp, %21:state
+    %111:a.gpr64<sub_32>[a.x0] = a.MOVZWi [2, 0]
+    %112:state = a.STRXui [56, align 8] %30:a.x1, %18:a.sp, %21:state
+    %113:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+    %114:state, %115:a.lr, %116:a.x0 = a.BL [@ev] %109:state, %111:a.x0, %113:a.x1
+    %117:a.gpr64[a.x0] = a.ORRXrs [0] %17:a.xzr, %17:a.xzr
+    %118:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+    %119:state, %120:a.lr, %121:a.x0 = a.BL [@ev] %114:state, %117:a.x0, %118:a.x1
+    %122:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %123:a.gpr64[a.x1] = a.ORRXrs [0] %17:a.xzr, %24:a.gpr64
+    %124:state, %125:a.lr, %126:a.x0 = a.BL [@ev] %119:state, %122:a.x0, %123:a.x1
+    %127:a.x0, %128:state = a.LDRXui [48, align 8] %18:a.sp, %21:state
+    %129:state = a.STRXui [32, align 8] %24:a.gpr64, %127:a.gpr64sp, %124:state
+    %130:a.gpr64<sub_32>[a.x1] = a.MOVZWi [95, 0]
+    %131:state = a.STRXui [64, align 8] %130:a.x1, %18:a.sp, %21:state
+    a.B
+    > ^done %129
+  ^done(%132:state):
+    %133:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+    %134:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+    %135:state, %136:a.lr, %137:a.x0 = a.BL [@ev] %132:state, %133:a.x0, %134:a.x1
+    a.B
+    > ^lx %135
+  ^lx(%138:state):
+    %139:a.gpr64sp[a.x27] = a.ADDXri [1, 0] %28:a.gpr64sp
+    %140:a.gpr64[a.x0], %141:a.nzcv = a.SUBSXri [4, 0] %139:a.gpr64sp
+    a.Bcc [3, probabilities=(0x7c000000, 0x04000000)] %141:a.nzcv
+    > ^lx_lp
+    > ^end %138
+  ^lx_lp:
+    %142:a.x0, %143:state = a.LDRXui [48, align 8] %18:a.sp, %21:state
+    %144:a.x1, %145:state = a.LDRXui [56, align 8] %18:a.sp, %21:state
+    a.B
+    > ^lp %138, %139, %29, %144, %142
+  ^end(%146:state):
+    %147:a.x0, %148:state = a.LDRXui [64, align 8] %18:a.sp, %21:state
+    %149:a.x28, %150:state = a.LDRXui [32, align 8] %18:a.sp, %146:state
+    %151:a.x19, %152:a.x27, %153:state = a.LDPXi [16, align 8] %18:a.sp, %150:state
+    %154:a.sp<early_clobber>, %155:a.fp, %156:a.lr, %157:state = a.LDPXpost [80, align 8] %18:a.sp, %153:state
+    a.RET %156:a.lr
+    > ^exit %157, %147, %151, %5, %6, %7, %8, %9, %10, %11, %152, %149, %155, %156, %154
+  ^exit(%158:state, %159:a.x0, %160:a.x19, %161:a.x20, %162:a.x21, %163:a.x22, %164:a.x23, %165:a.x24, %166:a.x25, %167:a.x26, %168:a.x27, %169:a.x28, %170:a.fp, %171:a.lr, %172:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=8, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=56
+    stack.1: size=8, align=8, does_not_escape=true, model=direct, offset=48
+    stack.2: size=8, align=8, does_not_escape=true, model=direct, offset=64
+    stack.3: size=8, align=8, does_not_escape=true, model=direct, offset=16, pushed=$a.x19
+    stack.4: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.x27
+    stack.5: size=8, align=8, does_not_escape=true, model=direct, offset=32, pushed=$a.x28
+    stack.6: size=8, align=8, does_not_escape=true, offset=0, pushed=$a.fp
+    size=80
+  }
+}
+// ```output
+// func @f26 scheduled registers_assigned frame_layouted frame_lowered {
+//   attributes nounwind
+//   ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x2, %4:a.x19, %5:a.x20, %6:a.x21, %7:a.x22, %8:a.x23, %9:a.x24, %10:a.x25, %11:a.x26, %12:a.x27, %13:a.x28, %14:a.fp, %15:a.lr, %16:a.sp, %17:a.xzr):
+//     %18:a.sp<early_clobber>, %19:state = a.STPXpre [-80, align 8] %14:a.fp, %15:a.lr, %16:a.sp, %0:state
+//     %20:state = a.STPXi [16, align 8] %4:a.x19, %12:a.x27, %18:a.sp, %19:state
+//     %21:state = a.STRXui [32, align 8] %13:a.x28, %18:a.sp, %20:state
+//     %22:a.fp = a.ADDXri [0, 0] %18:a.sp
+//     %23:state = g.arbitrary_state
+//     %24:a.gpr64[a.x19] = a.ADDXrs [1] %2:a.gpr64, %2:a.gpr64
+//     %25:a.gpr64[a.x28] = a.ORRXrs [0] %17:a.xzr, %3:a.gpr64
+//     %26:a.gpr64[a.x27] = a.ORRXrs [0] %17:a.xzr, %17:a.xzr
+//     a.B
+//     > ^lp %21, %26, %25, %2, %1
+//   ^lp(%27:state, %28:a.gpr64[a.x27], %29:a.gpr64[a.x28], %30:a.gpr64[a.x1], %31:a.gpr64[a.x0]):
+//     %32:a.gpr64[a.x2], %33:a.nzcv = a.SUBSXri [7, 0] %29:a.gpr64sp
+//     a.Bcc [0, probabilities=(0x7fef9fcb, 0x00106035), profiled=true] %33:a.nzcv
+//     > ^b2 %27
+//     > ^b4 %27
+//   ^b4(%34:state):
+//     %35:a.gpr64[a.x2] = a.ADDXrs [0] %30:a.gpr64, %28:a.gpr64
+//     %36:a.gpr64[a.x2], %37:a.nzcv = a.SUBSXri [7, 0] %35:a.gpr64sp
+//     a.Bcc [12, probabilities=(0x7fef9fcb, 0x00106035), profiled=true] %37:a.nzcv
+//     > ^b3 %34
+//     > ^b5 %34
+//   ^b5(%38:state):
+//     a.B
+//     > ^b1 %38
+//   ^b1(%39:state):
+//     %40:state = a.STPXi [48, align 8] %31:a.x0, %30:a.x1, %18:a.sp, %21:state
+//     %41:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %42:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+//     %43:state, %44:a.lr, %45:a.x0 = a.BL [@ev] %39:state, %41:a.x0, %42:a.x1
+//     %46:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %47:a.x1, %48:state = a.LDRXui [56, align 8] %18:a.sp, %21:state
+//     %49:state, %50:a.lr, %51:a.x0 = a.BL [@ev] %43:state, %46:a.x0, %47:a.x1
+//     %52:state = a.STRXui [64, align 8] %24:a.x19, %18:a.sp, %21:state
+//     a.B
+//     > ^done %49
+//   ^b2(%53:state):
+//     %54:state = a.STRXui [16, align 8] %24:a.gpr64, %31:a.gpr64sp, %53:state
+//     %55:a.gpr64[a.x2] = a.ADRP [got @g1]
+//     %56:a.gpr64[a.x2], %57:state = a.LDRXui [got @g1, align 8] %55:a.gpr64sp, %23:state
+//     %58:state = a.STRXui [0, align 8] %30:a.gpr64, %56:a.gpr64sp, %54:state
+//     %59:a.gpr64<sub_32>[a.x2] = a.ORRWrs [0] %17:a.xzr<sub_32>, %17:a.xzr<sub_32>
+//     a.TBNZW [0, probabilities=(0x40000000, 0x40000000)] %59:a.gpr64<sub_32>
+//     > ^b6 %58
+//     > ^b7 %58
+//   ^b6(%60:state):
+//     %61:state = a.STRXui [24, align 8] %17:a.xzr, %31:a.gpr64sp, %60:state
+//     %62:state = g.state_join %61:state, %60:state
+//     %63:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %64:a.gpr64[a.x27] = a.ORRXrs [0] %17:a.xzr, %30:a.gpr64
+//     %65:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+//     %66:state, %67:a.lr, %68:a.x0 = a.BL [@ev] %62:state, %63:a.x0, %65:a.x1
+//     %69:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %70:a.gpr64[a.x1] = a.ORRXrs [0] %17:a.xzr, %64:a.gpr64
+//     %71:state, %72:a.lr, %73:a.x0 = a.BL [@ev] %66:state, %69:a.x0, %70:a.x1
+//     %74:a.gpr64[a.x0] = a.ORRXrs [0] %17:a.xzr, %24:a.gpr64
+//     %75:a.x28, %76:state = a.LDRXui [32, align 8] %18:a.sp, %71:state
+//     %77:a.x19, %78:a.x27, %79:state = a.LDPXi [16, align 8] %18:a.sp, %76:state
+//     %80:a.sp<early_clobber>, %81:a.fp, %82:a.lr, %83:state = a.LDPXpost [80, align 8] %18:a.sp, %79:state
+//     a.RET %82:a.lr
+//     > ^exit %83, %74, %77, %5, %6, %7, %8, %9, %10, %11, %78, %75, %81, %82, %80
+//   ^b7(%84:state):
+//     %85:state = a.STRXui [24, align 8] %17:a.xzr, %31:a.gpr64sp, %84:state
+//     %86:state = g.state_join %85:state, %84:state
+//     %87:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %88:a.gpr64[a.x19] = a.ORRXrs [0] %17:a.xzr, %30:a.gpr64
+//     %89:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+//     %90:state, %91:a.lr, %92:a.x0 = a.BL [@ev] %86:state, %87:a.x0, %89:a.x1
+//     %93:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %94:a.gpr64[a.x1] = a.ORRXrs [0] %17:a.xzr, %88:a.gpr64
+//     %95:state, %96:a.lr, %97:a.x0 = a.BL [@ev] %90:state, %93:a.x0, %94:a.x1
+//     %98:a.gpr64<sub_32>[a.x0] = a.MOVZWi [22, 0]
+//     %99:a.x28, %100:state = a.LDRXui [32, align 8] %18:a.sp, %95:state
+//     %101:a.x19, %102:a.x27, %103:state = a.LDPXi [16, align 8] %18:a.sp, %100:state
+//     %104:a.sp<early_clobber>, %105:a.fp, %106:a.lr, %107:state = a.LDPXpost [80, align 8] %18:a.sp, %103:state
+//     a.RET %106:a.lr
+//     > ^exit %107, %98, %101, %5, %6, %7, %8, %9, %10, %11, %102, %99, %105, %106, %104
+//   ^b3(%108:state):
+//     %109:state = a.STPXi [48, align 8] %31:a.x0, %30:a.x1, %18:a.sp, %21:state
+//     %110:a.gpr64<sub_32>[a.x0] = a.MOVZWi [2, 0]
+//     %111:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+//     %112:state, %113:a.lr, %114:a.x0 = a.BL [@ev] %108:state, %110:a.x0, %111:a.x1
+//     %115:a.gpr64[a.x0] = a.ORRXrs [0] %17:a.xzr, %17:a.xzr
+//     %116:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+//     %117:state, %118:a.lr, %119:a.x0 = a.BL [@ev] %112:state, %115:a.x0, %116:a.x1
+//     %120:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %121:a.gpr64[a.x1] = a.ORRXrs [0] %17:a.xzr, %24:a.gpr64
+//     %122:state, %123:a.lr, %124:a.x0 = a.BL [@ev] %117:state, %120:a.x0, %121:a.x1
+//     %125:a.x0, %126:state = a.LDRXui [48, align 8] %18:a.sp, %21:state
+//     %127:state = a.STRXui [32, align 8] %24:a.gpr64, %125:a.gpr64sp, %122:state
+//     %128:a.gpr64<sub_32>[a.x9] = a.MOVZWi [95, 0]
+//     %129:state = a.STRXui [64, align 8] %128:a.x9, %18:a.sp, %21:state
+//     a.B
+//     > ^done %127
+//   ^done(%130:state):
+//     %131:a.gpr64<sub_32>[a.x0] = a.MOVZWi [95, 0]
+//     %132:a.gpr64<sub_32>[a.x1] = a.MOVZWi [3, 0]
+//     %133:state, %134:a.lr, %135:a.x0 = a.BL [@ev] %130:state, %131:a.x0, %132:a.x1
+//     a.B
+//     > ^lx %133
+//   ^lx(%136:state):
+//     %137:a.gpr64sp[a.x27] = a.ADDXri [1, 0] %28:a.gpr64sp
+//     %138:a.gpr64[a.x0], %139:a.nzcv = a.SUBSXri [4, 0] %137:a.gpr64sp
+//     a.Bcc [3, probabilities=(0x7c000000, 0x04000000)] %139:a.nzcv
+//     > ^lx_lp
+//     > ^end %136
+//   ^lx_lp:
+//     %140:a.x0, %141:a.x1, %142:state = a.LDPXi [48, align 8] %18:a.sp, %21:state
+//     a.B
+//     > ^lp %136, %137, %29, %141, %140
+//   ^end(%143:state):
+//     %144:a.x0, %145:state = a.LDRXui [64, align 8] %18:a.sp, %21:state
+//     %146:a.x28, %147:state = a.LDRXui [32, align 8] %18:a.sp, %143:state
+//     %148:a.x19, %149:a.x27, %150:state = a.LDPXi [16, align 8] %18:a.sp, %147:state
+//     %151:a.sp<early_clobber>, %152:a.fp, %153:a.lr, %154:state = a.LDPXpost [80, align 8] %18:a.sp, %150:state
+//     a.RET %153:a.lr
+//     > ^exit %154, %144, %148, %5, %6, %7, %8, %9, %10, %11, %149, %146, %152, %153, %151
+//   ^exit(%155:state, %156:a.x0, %157:a.x19, %158:a.x20, %159:a.x21, %160:a.x22, %161:a.x23, %162:a.x24, %163:a.x25, %164:a.x26, %165:a.x27, %166:a.x28, %167:a.fp, %168:a.lr, %169:a.sp):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct, offset=8, pushed=$a.lr
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=56
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct, offset=48
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct, offset=64
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct, offset=16, pushed=$a.x19
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.x27
+//     stack.5: size=8, align=8, does_not_escape=true, model=direct, offset=32, pushed=$a.x28
+//     stack.6: size=8, align=8, does_not_escape=true, offset=0, pushed=$a.fp
+//     size=80
+//   }
+// }
+// ```

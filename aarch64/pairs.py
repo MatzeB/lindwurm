@@ -813,13 +813,47 @@ def _built_constant(value: Value) -> Operation | None:
     return None
 
 
+def _stored_data(use: OpOperand) -> bool:
+    """Whether `use` is the data a plain store writes, which any register can
+    hold: a fixed constraint there, as on a spill or a stack argument, only
+    names where the value is."""
+    return use.number == 0 and use.owner.name in UNORDERED_STORES
+
+
+def _held_fixed(value: Value) -> bool:
+    """Whether a reader other than a store's data takes `value` in a fixed
+    register, as a call argument: the value keeps that register."""
+    return any(
+        isinstance(use, OpOperand)
+        and not _stored_data(use)
+        and isinstance(operand_constraints(use.owner)[use.number], FixedRegisterOperand)
+        for use in value.uses
+    )
+
+
 def _reassign(value: Value, register: Register) -> None:
+    """Give `value` `register`, and the stores that take their data fixed in
+    its old one the new one."""
     old = value.type
     assert isinstance(old, RegisterClassResult)
     new = RegisterClassResult(old.register_class, old.tied_to, old.early_clobber)
     new.subregister_index = old.subregister_index
     new._register = register
     value.type = new
+    for use in value.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        read = operand_constraints(use.owner)[use.number]
+        if not isinstance(read, FixedRegisterOperand):
+            continue
+        assert _stored_data(use)
+        before = _memory(use.owner)
+        props = replace(before)
+        props.operand_constraints = list(before.operand_constraints)
+        props.operand_constraints[use.number] = FixedRegisterOperand(
+            register, read.subregister_index
+        )
+        use.owner.properties = props
 
 
 def _spread_constant_stores(
@@ -864,7 +898,11 @@ def _spread_constant_stores(
                 build = _constant_load(second.data, pool)
             else:
                 build = _built_constant(second.data)
-            if build is None or assigned_register(second.data) is not register:
+            if (
+                build is None
+                or assigned_register(second.data) is not register
+                or _held_fixed(second.data)
+            ):
                 break
             start = positions[build]
             if not k < start < n or start <= busy_until:
