@@ -1052,6 +1052,12 @@ def policy_from_attributes(
                 raise UnsupportedAttributeError(
                     f'@{name}: unsupported "zero-call-used-regs"="{attribute.argument}"'
                 )
+            if attribute.argument == "all":
+                # LLVM zeroes the x87 stack and the mask registers too.
+                raise UnsupportedAttributeError(
+                    f'@{name}: unsupported "zero-call-used-regs"="all": '
+                    "zeroing x87 and mask registers"
+                )
             zero_call_used_regs = str(attribute.argument)
     # As X86TargetMachine: "x86-64", the default of many front ends, asks for
     # generic tuning unless a tune-cpu says otherwise.

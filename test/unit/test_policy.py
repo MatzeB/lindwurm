@@ -85,6 +85,20 @@ def test_attributes_asking_for_other_code_are_refused() -> None:
             x86_policy(function)
 
 
+def test_zero_call_used_regs_all_is_refused() -> None:
+    # LLVM zeroes the x87 stack and the mask registers under "all".
+    function = _function("#0", 'attributes #0 = { "zero-call-used-regs"="all" }\n')
+    with pytest.raises(
+        UnsupportedAttributeError, match='@f: unsupported "zero-call-used-regs"="all"'
+    ):
+        x86_policy(function)
+    for kind in ("all-gpr", "all-arg", "used"):
+        function = _function(
+            "#0", f'attributes #0 = {{ "zero-call-used-regs"="{kind}" }}\n'
+        )
+        assert x86_policy(function).zero_call_used_regs == kind
+
+
 @pytest.mark.parametrize("feature", _UNSUPPORTED_FEATURES)
 def test_hardening_features_are_refused(feature: str) -> None:
     with pytest.raises(UnsupportedAttributeError, match="@f: unsupported hardening"):

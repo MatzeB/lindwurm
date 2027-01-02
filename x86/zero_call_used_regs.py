@@ -19,8 +19,8 @@ zeroes the registers LLVM's `PEI::insertZeroCallUsedRegs()` picks:
 `xorl %eax, %eax` zeroes RAX, `xorps %xmm0, %xmm0` (`vxorps` with AVX,
 which zeroes the YMM and ZMM register around it too) XMM0; where the exit
 reads the flags, `movl $0` zeroes without touching them. x87 and AVX-512
-mask registers, which `used` and `all` would include where the function
-uses them, are refused.
+mask registers are not zeroed: the policy refuses `all`, which includes
+them always, and this pass `used` where the function uses them.
 
 A function with `"zero-call-used-regs"="used-gpr"` that computes in RCX
 and R8 and returns in RAX ends in
@@ -73,7 +73,7 @@ from .gen.registers import (
 )
 from .mutate import insert_before
 from .operands import add_reg_res
-from .policy import function_policy
+from .policy import UnsupportedAttributeError, function_policy
 
 # The caller-saved GPRs of every x86-64 CPU, in register order.
 _LEGACY_GPRS = (R_RAX, R_RCX, R_RDX, R_RSI, R_RDI, R_R8, R_R9, R_R10, R_R11)
@@ -137,14 +137,12 @@ def _registers_to_zero(
         ]
         passed |= _units(assigned_register(value) for value in values)
     # LLVM zeroes the x87 stack (eight `fldz` and `fstp %st(0)`) and the
-    # mask registers too where they are to be zeroed: under `all`, and
-    # under `used` where the function uses them.
-    if kind == "all" or (
-        kind == "used" and used & (CLS_RFP80.register_units | CLS_VK64.register_units)
-    ):
-        raise ValueError(
-            f"@{function.name}: zero-call-used-regs={kind} of x87 or mask "
-            "registers is not supported"
+    # mask registers too where they are to be zeroed: under `all`, which
+    # the policy refuses, and under `used` where the function uses them.
+    if kind == "used" and used & (CLS_RFP80.register_units | CLS_VK64.register_units):
+        raise UnsupportedAttributeError(
+            f'@{function.name}: unsupported "zero-call-used-regs"="used": '
+            "zeroing x87 and mask registers"
         )
     return [
         register

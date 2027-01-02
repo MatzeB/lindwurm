@@ -267,6 +267,12 @@ See doc/x86_isel.md, "Calls".
 
 - Order vulnerable arrays and address-taken locals next to the stack
   guard. Extend register clearing to x87 and mask registers.
+- With register clearing on x86, every return repeats the whole zeroing:
+  a generated set of functions with many returns ends in four times as
+  many returns as llc under `all-gpr`. x86 zeroes after breaking false
+  dependencies, and bare returns are copied after that; AArch64 zeroes
+  before block merging and shares return tails at any frequency outside
+  loops (`CommonTails.returns_at_any_frequency`).
 - Cover stack probes, retpolines, LVI, SLS, SES and KCFI. For control-flow
   protection, cover indirect entries, landing pads and returns-twice
   continuations, `notrack` and `nocf_check`, then emit the property note
