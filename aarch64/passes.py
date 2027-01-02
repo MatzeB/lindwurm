@@ -25,6 +25,7 @@ from isel.expand import (
     expand_funnel_shift,
     expand_integer_intrinsic,
     expand_minmax,
+    expand_odd_bit_count,
     expand_odd_reversal,
     expand_shift_saturating,
     expand_three_way_compare,
@@ -417,7 +418,12 @@ def _wide_bit_intrinsic(ctx: GenericRewriteContext, op: Operation) -> bool:
         return R_ABS.callback(ctx, op)
     if g.call_properties(op).bundles:
         return False
-    replacement = expand_i128_bit_intrinsic(op) or expand_odd_reversal(op)
+    replacement = (
+        expand_i128_bit_intrinsic(op)
+        or expand_odd_reversal(op)
+        # ctlz and cttz of 65 to 127 bits in 128, as x86 and llc.
+        or expand_odd_bit_count(op)
+    )
     if replacement is None:
         return False
     replace_pure(op, replacement)

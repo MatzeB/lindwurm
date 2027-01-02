@@ -642,3 +642,15 @@ def test_odd_integers(tmp_path: Path) -> None:
     result = aarch64_run.run(TOOLS, program)
     assert result.returncode == 0, result.stdout.decode()
 
+
+@needs_tools
+def test_odd_bit_counts(tmp_path: Path) -> None:
+    """Leading and trailing zero counts of i4, i13 and i97,
+    test/x86/arith/odd_bit_counts.ll, zero inputs included."""
+    directory = ROOT / "test" / "x86" / "arith"
+    module = _retargeted(directory / "odd_bit_counts.ll", tmp_path / "counts.ll")
+    check = _retargeted(directory / "odd_bit_counts_check.ll", tmp_path / "check.ll")
+    program = tmp_path / "odd_bit_counts"
+    aarch64_run.link(TOOLS, [check, _ours(module, tmp_path / "counts.s")], program)
+    result = aarch64_run.run(TOOLS, program)
+    assert result.returncode == 0, result.stdout.decode()

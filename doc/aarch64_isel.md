@@ -430,8 +430,8 @@ width at zero. Narrower funnels use the generic expansion.
 
 Integers wider than a register go to limbs before wide integer lowering
 takes them: counts and reversals of i128 per limb
-(`expand_i128_bit_intrinsic()`), reversals of i65 to i127 through i128
-(`expand_odd_reversal()`), population counts as the sum of the
+(`expand_i128_bit_intrinsic()`), counts and reversals of i65 to i127
+through i128 (`expand_odd_bit_count()`, `expand_odd_reversal()`), population counts as the sum of the
 limbs' counts, saturation and variable funnel shifts by the shared wide
 expansions, absolute values as a compare, a negation and a select
 (`R_ABS`). An i128 division or remainder calls `__divti3`, `__udivti3`,
