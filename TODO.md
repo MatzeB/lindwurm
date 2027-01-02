@@ -112,6 +112,14 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   4 that the first store used to absorb. This cost 1,168 bytes across
   80 functions in the L2 survey at ce0c8656b.
 
+- AArch64 accesses of B to D width at a displacement no form reaches
+  take an ADD each (`str d` at +300, +308, ...), where llc shares one base
+  and pairs; `_q_bases()` does it for Q only. On the AArch64 survey (l2,
+  l2v, apps, l2f sample) at 169494289, 611 such ADDs feed one access
+  each, of which sharing a base in the block would save 105 and add 24
+  pairs: 129 instructions, a quarter in one function
+  (compute_connection_distances). Extend `_q_bases()` once that grows.
+
 - AArch64 halves of an i128 shift by a constant are UBFM and a shifted
   ORR where llc writes one EXTR (`lshr i128 %x, 13`, or the high half of
   a 64x64 product shifted right by 51): one instruction each, rare today,
