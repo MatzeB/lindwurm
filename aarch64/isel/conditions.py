@@ -341,6 +341,15 @@ def _sign_test(pred: Predicate, number: int | None) -> bool:
     )
 
 
+def _private_shift(compare: Operation, value: Value) -> bool:
+    """A value only `compare` reads, defined in its block."""
+    return (
+        len(value.uses) == 1
+        and isinstance(value.owner, Operation)
+        and value.owner.block is compare.block
+    )
+
+
 def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
     pred, lhs, rhs, signed, number = _compare_inputs(op)
     width = _width(lhs)
@@ -397,8 +406,32 @@ def _icmp(ctx: Context, op: Operation) -> tuple[Value, int]:
                 return flags, _CONDITIONS[Predicate.SGE if greater else Predicate.SLE]
         if bits < width:
             rhs = _materialize(ctx, number, width)
+    shift = 0
+    if number is None and bits == width and pred in (Predicate.EQ, Predicate.NE):
+        # Equal to a negation is CMN, as llc; the carry would differ.
+        for a, b in ((lhs, rhs), (rhs, lhs)):
+            if len(b.uses) != 1 or not g.matches(b, I_Sub):
+                continue
+            zero, negated = g.data_inputs(g.operation(b))
+            if g.int_constant(zero) != 0:
+                continue
+            if _private_shift(op, negated) and (folded := _shifted(negated)):
+                negated, shift = folded
+            name = I_ADDSWrs if width == 32 else I_ADDSXrs
+            flags = _flags(_instruction(ctx, name, a, negated, shift=shift))
+            return flags, _CONDITIONS[pred]
+    if number is None and bits == width:
+        # CMP shifts its right operand as SUB does (`_shifted()`), but
+        # only a shift nothing else reads, in the compare's block, as llc
+        # selects block by block: an invariant shift stays out of a loop.
+        if _private_shift(op, rhs) and (folded := _shifted(rhs)):
+            rhs, shift = folded
+        elif _private_shift(op, lhs) and (folded := _shifted(lhs)):
+            lhs = rhs
+            rhs, shift = folded
+            pred = swapped(pred)
     name = I_SUBSWrs if width == 32 else I_SUBSXrs
-    return _flags(_instruction(ctx, name, lhs, rhs, shift=0)), _CONDITIONS[pred]
+    return _flags(_instruction(ctx, name, lhs, rhs, shift=shift)), _CONDITIONS[pred]
 
 
 def _test_bit(ctx: Context, value: Value, bit: int, nonzero: bool) -> None:

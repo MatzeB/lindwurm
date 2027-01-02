@@ -886,7 +886,13 @@ when the arithmetic result is unused. Extend narrow operands according to
 the predicate, extending constants during selection. In particular i1 true
 is stored as 1 but sign-extends to -1 for signed comparisons. Try a twelve-bit
 immediate with shift zero or twelve. A negative constant can use CMN with
-its magnitude. Zero must stay CMP to get the carry right. If every
+its magnitude. Zero must stay CMP to get the carry right. A register
+operand that is a constant shift takes the shifted-register form of CMP,
+on either side with the predicate swapped, and equality with a negation
+(`0 - b`, shifted or not) is CMN, as llc. Only a shift or negation that
+nothing else reads and that stands in the compare's block folds: llc
+selects block by block, and a shift computed once outside a loop stays
+there rather than lengthen the source's life into the loop. If every
 reader uses the result as a branch or select condition, compare at each
 reader, even in another block. Like LLVM's `sinkCmpExpression`, this can
 extend the lives of the inputs but avoids materializing a boolean just
