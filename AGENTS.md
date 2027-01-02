@@ -220,10 +220,13 @@ it names, next to the code that enforces it.
   ...) or `Operand.set()`/`clear()`, never `value` and use lists directly.
   Unresolved or cleared operands hold `INVALID_VALUE`, detached operations
   `INVALID_BLOCK`; compare these sentinels by identity.
-- **State orders side effects**: every block has a leading argument of
-  `StateType`, and a side-effecting operation takes a state operand and
-  produces a state result. A new one must thread state, or CSE and
-  scheduling reorder it.
+- **State orders side effects**: a side-effecting operation takes a state
+  operand and produces a state result. A new one must thread state, or CSE
+  and scheduling reorder it. Most blocks have a leading
+  argument of `StateType`; a block split into an edge has no arguments,
+  and what passes later put there (copies, reloads, prologue stores) reads
+  a state of the blocks above it. The verifier does not require the
+  argument.
 - **Unscheduled lists have no order**: before `SCHEDULED`, a position in
   `block.operations` means nothing, except that the terminator is last
   (`Block.terminator()`). Do not read positions or search a list for an
