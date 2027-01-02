@@ -107,10 +107,14 @@ from .vector_legalize import (
     divide_by_constant,
     float_lane,
     lane_conversion,
+    lone_products,
+    multiply_narrow_doublewords,
     must_unroll,
     native_integer_vector,
     short_bits,
     stage_cast,
+    stage_narrow_product,
+    stage_shifted_product,
     variable_lane,
 )
 from .vectors import (
@@ -389,14 +393,24 @@ def prepare_vectors(
         for block in function:
             for op in list(block):
                 stage_cast(op)
+        # Products kept whole for SMULL, where nothing around them goes
+        # lane by lane.
+        lone = lone_products(function)
+        for block in function:
+            for op in list(block):
+                if op in lone:
+                    stage_shifted_product(op)
+                    stage_narrow_product(op)
         try:
             legalize_vectors(function, NEON)
         except ValueError as e:
             raise RefusedInputError(f"@{function.name}: {e}") from e
-        # Divisions by constants were split into native pieces.
+        # Divisions by constants and products of narrow doublewords were
+        # split into native pieces.
         for block in function:
             for op in list(block):
-                divide_by_constant(op)
+                if not divide_by_constant(op):
+                    multiply_narrow_doublewords(op)
         # Unrolling can leave new scalar integer intrinsics. A second
         # reader of a wide product may also need only one piece, so retry
         # contraction on the pieces whose only reader is a sum.

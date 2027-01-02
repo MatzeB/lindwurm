@@ -2141,6 +2141,34 @@ Divisions of doublewords by other than a power of two, NEON having no
 product of them, and divisions by variables go lane by lane through the
 scalar rules, as llc does the first.
 
+A product of doublewords whose factors fit 32 bits in every lane is SMULL
+or UMULL of their words instead. The policy keeps whole, and each
+<2 x i64> piece rewrites, a product whose factors are both sign or both
+zero extensions of bytes, halfwords or words, or constants that fit
+(`narrow_doubleword_product()`), with a power of two of lanes, whose words
+and doublewords split alike. A factor built of inserted lanes, through
+extensions and arithmetic, does not count: the lanes of a masked load of
+some lanes, for one, stay scalar, and SMULL would only gather them. On
+each piece the extensions go and the words multiply
+(`multiply_narrow_doublewords()`); the halves of one Q register pair as
+SMULL and SMULL2 (`widening_product()`), so a constant factor becomes the
+same half of a Q constant.
+
+Other factors that fit, as llc's `isSignExtended`/`isZeroExtended` with
+its known-bits fallback finds them (`_provable_product()`: more than 32
+sign bits or leading zeros for SMULL, 32 leading zeros for UMULL, a splat
+by its scalar), become such extensions before splitting
+(`stage_narrow_product()`): the source of an extension widened to words,
+the truncated scalar of a splat, or a truncation (XTN). Sign bits and
+known zeros do not follow the splitter's shuffles, the extensions do.
+This staging applies only in a vector graph where nothing else goes lane
+by lane (`lone_products()`): among lanes taken apart, the scalar products
+are shorter than gathering their lanes. A splat whose known low zeros
+shifted out leave 32 bits multiplies shifted and the product shifts back,
+SMULL and SHL (`stage_shifted_product()`, `x * (y << 33)` as the splat of
+a scaled coefficient). Factors one bit or one lane too wide stay lane by
+lane.
+
 Vector legalization can unroll a connected group after scalar intrinsic
 expansion has run. Apply the integer rules again after splitting, including
 the overflow rewrites for scalar signed saturation.

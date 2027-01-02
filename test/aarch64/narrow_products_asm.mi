@@ -1,0 +1,654 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --reparse-after=all
+// Products of doublewords whose factors fit 32 bits in every lane are
+// SMULL or UMULL of their words, SMULL2 for the high halves of a Q
+// register (@halfwords); a constant factor is the same half of one Q
+// constant (@constant_factor), a splat a Q splat (@splat_times_words),
+// known sign bits truncate (@known_sign_bits), and a splat with known low
+// zeros multiplies shifted and shifts back (@shifted_splat). Factors one
+// bit or one lane too wide stay lane by lane (@wide_*). Odd lane counts
+// and sources that are masks or of odd widths keep their own casts
+// (@odd_*, @mask_pair); words built of inserted lanes stay scalar
+// (@inserted_lanes).
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare <8 x i64> @halfwords(<8 x i16>, <8 x i16>)
+declare <2 x i64> @words_unsigned(<2 x i32>, <2 x i32>)
+declare <4 x i64> @constant_factor(<4 x i16>)
+declare <2 x i64> @known_sign_bits(<2 x i64>)
+declare <2 x i64> @wide_shift(<2 x i64>, <2 x i32>)
+declare <4 x i64> @shifted_splat(<4 x i16>, i16)
+declare <4 x i64> @wide_constant_lane(<4 x i16>)
+declare <2 x i64> @wide_lane(<2 x i16>, <2 x i16>, i64)
+declare <2 x i64> @wide_mixed(<2 x i16>, <2 x i32>)
+declare <2 x i64> @unsigned_halfword_signed(<2 x i16>, <2 x i16>)
+declare <4 x i64> @splat_times_words(<4 x i32>, i32)
+declare <2 x i64> @poison_lane(<2 x i32>)
+declare void @odd_halfwords(ptr, ptr)
+declare void @odd_mask(ptr, ptr)
+declare void @odd_widths(ptr, ptr)
+declare void @mask_pair(ptr, ptr)
+declare void @odd_constant(ptr, ptr)
+declare void @wide_odd_width(ptr, ptr)
+declare void @wide_odd_constant(ptr, ptr)
+declare void @inserted_lanes(ptr, ptr)
+}
+g = import generic
+func @halfwords {
+  ^entry(%0:state, %a:llvm<<8 x i16>>, %b:llvm<<8 x i16>>):
+    %x:llvm<<8 x i64>> = g.sext %a
+    %y:llvm<<8 x i64>> = g.sext %b
+    %m:llvm<<8 x i64>> = g.mul [flags=("nsw")] %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<<8 x i64>>):
+}
+// ```output
+// halfwords:
+// 	.cfi_startproc
+// 	sshll	v2.4s, v0.4h, #0
+// 	sshll	v3.4s, v1.4h, #0
+// 	smull	v4.2d, v2.2s, v3.2s
+// 	smull2	v2.2d, v2.4s, v3.4s
+// 	sshll2	v0.4s, v0.8h, #0
+// 	sshll2	v1.4s, v1.8h, #0
+// 	smull	v3.2d, v0.2s, v1.2s
+// 	smull2	v0.2d, v0.4s, v1.4s
+// 	mov	v1.16b, v2.16b
+// 	mov	v2.16b, v3.16b
+// 	mov	v3.16b, v0.16b
+// 	mov	v0.16b, v4.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @words_unsigned {
+  ^entry(%0:state, %a:llvm<<2 x i32>>, %b:llvm<<2 x i32>>):
+    %x:llvm<<2 x i64>> = g.zext %a
+    %y:llvm<<2 x i64>> = g.zext %b
+    %m:llvm<<2 x i64>> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// words_unsigned:
+// 	.cfi_startproc
+// 	umull	v0.2d, v0.2s, v1.2s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @constant_factor {
+  ^entry(%0:state, %a:llvm<<4 x i16>>):
+    %x:llvm<<4 x i64>> = g.sext %a
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 3, i64 -5, i64 7, i64 100000>"]
+    %m:llvm<<4 x i64>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<4 x i64>>):
+}
+// ```output
+// constant_factor:
+// 	.cfi_startproc
+// 	sshll	v0.4s, v0.4h, #0
+// 	adrp	x0, .Lconst.constant_factor.v128.fffffffb00000003fffffffb00000003
+// 	ldr	q1, [x0, :lo12:.Lconst.constant_factor.v128.fffffffb00000003fffffffb00000003]
+// 	smull	v1.2d, v0.2s, v1.2s
+// 	adrp	x0, .Lconst.constant_factor.v128.000186a000000007000186a000000007
+// 	ldr	q2, [x0, :lo12:.Lconst.constant_factor.v128.000186a000000007000186a000000007]
+// 	smull2	v0.2d, v0.4s, v2.4s
+// 	mov	v2.16b, v1.16b
+// 	mov	v1.16b, v0.16b
+// 	mov	v0.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.constant_factor.v128.fffffffb00000003fffffffb00000003:
+// 	.quad	18446744052234715139
+// 	.quad	18446744052234715139
+// .section	.rodata
+// .Lconst.constant_factor.v128.000186a000000007000186a000000007:
+// 	.quad	429496729600007
+// 	.quad	429496729600007
+// ```
+func @known_sign_bits {
+  ^entry(%0:state, %a:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 40, i64 40>"]
+    %x:llvm<<2 x i64>> = g.ashr %a, %1
+    %m:llvm<<2 x i64>> = g.mul %x, %x
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// known_sign_bits:
+// 	.cfi_startproc
+// 	sshr	v0.2d, v0.2d, #40
+// 	xtn	v0.2s, v0.2d
+// 	smull	v0.2d, v0.2s, v0.2s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_shift {
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i32>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 31, i64 31>"]
+    %x:llvm<<2 x i64>> = g.ashr %a, %1
+    %y:llvm<<2 x i64>> = g.sext %b
+    %m:llvm<<2 x i64>> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// wide_shift:
+// 	.cfi_startproc
+// 	sshr	v0.2d, v0.2d, #31
+// 	umov	x0, v0.d[0]
+// 	sshll	v1.2d, v1.2s, #0
+// 	umov	x1, v1.d[0]
+// 	madd	x0, x0, x1, xzr
+// 	dup	v2.2d, x0
+// 	umov	x0, v0.d[1]
+// 	umov	x1, v1.d[1]
+// 	madd	x0, x0, x1, xzr
+// 	mov	v0.16b, v2.16b
+// 	ins	v0.d[1], x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @shifted_splat {
+  ^entry(%0:state, %a:llvm<<4 x i16>>, %b:llvm<i16>):
+    %1:llvm<<4 x i64>> = g.poison
+    %s:llvm<i64> = g.sext %b
+    %2:llvm<i64> = g.iconst [33]
+    %t:llvm<i64> = g.shl [flags=("nsw")] %s, %2
+    %3:llvm<i64> = g.iconst [0]
+    %i:llvm<<4 x i64>> = g.insert_element %1, %t, %3
+    %4:llvm<<4 x i64>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %v:llvm<<4 x i64>> = g.shuffle_vector %i, %4, %5
+    %x:llvm<<4 x i64>> = g.sext %a
+    %m:llvm<<4 x i64>> = g.mul %v, %x
+    g.return
+    > ^exit %0, %m
+  ^exit(%6:state, %7:llvm<<4 x i64>>):
+}
+// ```output
+// shifted_splat:
+// 	.cfi_startproc
+// 	sshll	v0.4s, v0.4h, #0
+// 	sbfm	x0, x0, #0, #15
+// 	dup	v1.4s, w0
+// 	smull	v2.2d, v0.2s, v1.2s
+// 	shl	v2.2d, v2.2d, #33
+// 	smull2	v0.2d, v0.4s, v1.4s
+// 	shl	v1.2d, v0.2d, #33
+// 	mov	v0.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_constant_lane {
+  ^entry(%0:state, %a:llvm<<4 x i16>>):
+    %x:llvm<<4 x i64>> = g.sext %a
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 3, i64 2147483648, i64 7, i64 -5>"]
+    %m:llvm<<4 x i64>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<4 x i64>>):
+}
+// ```output
+// wide_constant_lane:
+// 	.cfi_startproc
+// 	sshll	v0.4s, v0.4h, #0
+// 	sshll2	v1.2d, v0.4s, #0
+// 	umov	x0, v1.d[0]
+// 	ubfm	x1, x0, #61, #60
+// 	sub	x1, x1, x0
+// 	dup	v2.2d, x1
+// 	umov	x0, v1.d[1]
+// 	add	x0, x0, x0, lsl #2
+// 	sub	x0, xzr, x0
+// 	mov	v1.16b, v2.16b
+// 	ins	v1.d[1], x0
+// 	sshll	v0.2d, v0.2s, #0
+// 	umov	x0, v0.d[0]
+// 	add	x0, x0, x0, lsl #1
+// 	dup	v2.2d, x0
+// 	umov	x0, v0.d[1]
+// 	ubfm	x0, x0, #33, #32
+// 	mov	v0.16b, v2.16b
+// 	ins	v0.d[1], x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_lane {
+  ^entry(%0:state, %a:llvm<<2 x i16>>, %b:llvm<<2 x i16>>, %c:llvm<i64>):
+    %x:llvm<<2 x i64>> = g.sext %a
+    %y:llvm<<2 x i64>> = g.sext %b
+    %1:llvm<i64> = g.iconst [1]
+    %z:llvm<<2 x i64>> = g.insert_element %y, %c, %1
+    %m:llvm<<2 x i64>> = g.mul %x, %z
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// wide_lane:
+// 	.cfi_startproc
+// 	xtn	v0.4h, v0.4s
+// 	sshll	v0.4s, v0.4h, #0
+// 	sshll	v0.2d, v0.2s, #0
+// 	umov	x1, v0.d[0]
+// 	xtn	v1.4h, v1.4s
+// 	sshll	v1.4s, v1.4h, #0
+// 	sshll	v1.2d, v1.2s, #0
+// 	umov	x2, v1.d[0]
+// 	madd	x1, x1, x2, xzr
+// 	dup	v1.2d, x1
+// 	umov	x1, v0.d[1]
+// 	madd	x1, x1, x0, xzr
+// 	mov	v0.16b, v1.16b
+// 	ins	v0.d[1], x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_mixed {
+  ^entry(%0:state, %a:llvm<<2 x i16>>, %b:llvm<<2 x i32>>):
+    %x:llvm<<2 x i64>> = g.sext %a
+    %y:llvm<<2 x i64>> = g.zext %b
+    %m:llvm<<2 x i64>> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// wide_mixed:
+// 	.cfi_startproc
+// 	xtn	v0.4h, v0.4s
+// 	sshll	v0.4s, v0.4h, #0
+// 	sshll	v0.2d, v0.2s, #0
+// 	umov	x0, v0.d[0]
+// 	ushll	v1.2d, v1.2s, #0
+// 	umov	x1, v1.d[0]
+// 	madd	x0, x0, x1, xzr
+// 	dup	v2.2d, x0
+// 	umov	x0, v0.d[1]
+// 	umov	x1, v1.d[1]
+// 	madd	x0, x0, x1, xzr
+// 	mov	v0.16b, v2.16b
+// 	ins	v0.d[1], x0
+// 	ret
+// 	.cfi_endproc
+// ```
+func @unsigned_halfword_signed {
+  ^entry(%0:state, %a:llvm<<2 x i16>>, %b:llvm<<2 x i16>>):
+    %x:llvm<<2 x i64>> = g.zext %a
+    %y:llvm<<2 x i64>> = g.sext %b
+    %m:llvm<<2 x i64>> = g.mul %x, %y
+    g.return
+    > ^exit %0, %m
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// unsigned_halfword_signed:
+// 	.cfi_startproc
+// 	xtn	v0.4h, v0.4s
+// 	ushll	v0.4s, v0.4h, #0
+// 	xtn	v1.4h, v1.4s
+// 	sshll	v1.4s, v1.4h, #0
+// 	smull	v0.2d, v0.2s, v1.2s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @splat_times_words {
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %s:llvm<i32>):
+    %x:llvm<<4 x i64>> = g.sext %a
+    %1:llvm<<4 x i64>> = g.poison
+    %e:llvm<i64> = g.sext %s
+    %2:llvm<i64> = g.iconst [0]
+    %i:llvm<<4 x i64>> = g.insert_element %1, %e, %2
+    %3:llvm<<4 x i64>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %v:llvm<<4 x i64>> = g.shuffle_vector %i, %3, %4
+    %m:llvm<<4 x i64>> = g.mul %x, %v
+    g.return
+    > ^exit %0, %m
+  ^exit(%5:state, %6:llvm<<4 x i64>>):
+}
+// ```output
+// splat_times_words:
+// 	.cfi_startproc
+// 	dup	v1.4s, w0
+// 	smull	v2.2d, v0.2s, v1.2s
+// 	smull2	v1.2d, v0.4s, v1.4s
+// 	mov	v0.16b, v2.16b
+// 	ret
+// 	.cfi_endproc
+// ```
+func @poison_lane {
+  ^entry(%0:state, %a:llvm<<2 x i32>>):
+    %x:llvm<<2 x i64>> = g.zext %a
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 poison, i64 4000000000>"]
+    %m:llvm<<2 x i64>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %m
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// poison_lane:
+// 	.cfi_startproc
+// 	adrp	x0, .Lconst.poison_lane.v64.ee6b280000000000
+// 	ldr	d1, [x0, :lo12:.Lconst.poison_lane.v64.ee6b280000000000]
+// 	umull	v0.2d, v0.2s, v1.2s
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.poison_lane.v64.ee6b280000000000:
+// 	.quad	17179869184000000000
+// ```
+func @odd_halfwords {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %w:llvm<<3 x i64>>, %1:state = g.load %p, %0
+    %a:llvm<<3 x i16>> = g.trunc %w
+    %x:llvm<<3 x i64>> = g.zext %a
+    %y:llvm<<3 x i64>> = g.sext %a
+    %m:llvm<<3 x i64>> = g.mul %x, %y
+    %2:state = g.store %m, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// odd_halfwords:
+// 	.cfi_startproc
+// 	ldp	x2, x3, [x0]
+// 	and	x4, x2, #0xffff
+// 	sbfm	x2, x2, #0, #15
+// 	madd	x4, x4, x2, xzr
+// 	ldr	x0, [x0, #16]
+// 	and	x2, x3, #0xffff
+// 	sbfm	x3, x3, #0, #15
+// 	madd	x2, x2, x3, xzr
+// 	stp	x4, x2, [x1]
+// 	and	x2, x0, #0xffff
+// 	sbfm	x0, x0, #0, #15
+// 	madd	x2, x2, x0, xzr
+// 	str	x2, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @odd_mask {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %w:llvm<<5 x i64>>, %1:state = g.load %p, %0
+    %a:llvm<<5 x i16>> = g.trunc %w
+    %x:llvm<<5 x i64>> = g.zext %a
+    %b:llvm<<5 x i1>> = g.trunc %w
+    %y:llvm<<5 x i64>> = g.sext %b
+    %m:llvm<<5 x i64>> = g.mul %x, %y
+    %2:state = g.store %m, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// odd_mask:
+// 	.cfi_startproc
+// 	ldp	x2, x3, [x0]
+// 	ubfm	x4, x2, #1, #0
+// 	cmp	x4, #0
+// 	cset	w4, lt
+// 	sbfm	x4, x4, #0, #0
+// 	and	x2, x2, #0xffff
+// 	madd	x2, x2, x4, xzr
+// 	ldp	x4, x5, [x0, #16]
+// 	ldr	x0, [x0, #32]
+// 	ubfm	x6, x3, #1, #0
+// 	cmp	x6, #0
+// 	cset	w6, lt
+// 	sbfm	x6, x6, #0, #0
+// 	and	x3, x3, #0xffff
+// 	madd	x3, x3, x6, xzr
+// 	stp	x2, x3, [x1]
+// 	ubfm	x2, x4, #1, #0
+// 	cmp	x2, #0
+// 	cset	w2, lt
+// 	sbfm	x2, x2, #0, #0
+// 	and	x4, x4, #0xffff
+// 	madd	x4, x4, x2, xzr
+// 	ubfm	x2, x5, #1, #0
+// 	cmp	x2, #0
+// 	cset	w2, lt
+// 	sbfm	x2, x2, #0, #0
+// 	and	x5, x5, #0xffff
+// 	madd	x5, x5, x2, xzr
+// 	stp	x4, x5, [x1, #16]
+// 	ubfm	x2, x0, #1, #0
+// 	cmp	x2, #0
+// 	cset	w2, lt
+// 	sbfm	x2, x2, #0, #0
+// 	and	x0, x0, #0xffff
+// 	madd	x0, x0, x2, xzr
+// 	str	x0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @odd_widths {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %w:llvm<<7 x i64>>, %1:state = g.load %p, %0
+    %a:llvm<<7 x i7>> = g.trunc %w
+    %x:llvm<<7 x i64>> = g.zext %a
+    %b:llvm<<7 x i31>> = g.trunc %w
+    %y:llvm<<7 x i64>> = g.sext %b
+    %m:llvm<<7 x i64>> = g.mul %x, %y
+    %2:state = g.store %m, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// odd_widths:
+// 	.cfi_startproc
+// 	ldp	x2, x3, [x0]
+// 	and	x4, x2, #0x7f
+// 	sbfm	x2, x2, #0, #30
+// 	madd	x4, x4, x2, xzr
+// 	ldp	x2, x5, [x0, #16]
+// 	ldp	x6, x7, [x0, #32]
+// 	ldr	x0, [x0, #48]
+// 	and	x8, x3, #0x7f
+// 	sbfm	x3, x3, #0, #30
+// 	madd	x8, x8, x3, xzr
+// 	stp	x4, x8, [x1]
+// 	and	x3, x2, #0x7f
+// 	sbfm	x2, x2, #0, #30
+// 	madd	x3, x3, x2, xzr
+// 	and	x2, x5, #0x7f
+// 	sbfm	x5, x5, #0, #30
+// 	madd	x2, x2, x5, xzr
+// 	stp	x3, x2, [x1, #16]
+// 	and	x2, x6, #0x7f
+// 	sbfm	x6, x6, #0, #30
+// 	madd	x2, x2, x6, xzr
+// 	and	x3, x7, #0x7f
+// 	sbfm	x7, x7, #0, #30
+// 	madd	x3, x3, x7, xzr
+// 	stp	x2, x3, [x1, #32]
+// 	and	x2, x0, #0x7f
+// 	sbfm	x0, x0, #0, #30
+// 	madd	x2, x2, x0, xzr
+// 	str	x2, [x1, #48]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @mask_pair {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %w:llvm<<4 x i64>>, %1:state = g.load %p, %0
+    %a:llvm<<4 x i1>> = g.trunc %w
+    %x:llvm<<4 x i64>> = g.zext %a
+    %y:llvm<<4 x i64>> = g.sext %a
+    %m:llvm<<4 x i64>> = g.mul %x, %y
+    %2:state = g.store %m, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// mask_pair:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	shl	v0.2d, v0.2d, #63
+// 	cmlt	v0.2d, v0.2d, #0
+// 	adrp	x0, .Lconst.mask_pair.v128.00000000000000010000000000000001
+// 	ldr	q2, [x0, :lo12:.Lconst.mask_pair.v128.00000000000000010000000000000001]
+// 	and	v3.16b, v0.16b, v2.16b
+// 	xtn	v3.2s, v3.2d
+// 	xtn	v0.2s, v0.2d
+// 	smull	v0.2d, v3.2s, v0.2s
+// 	shl	v1.2d, v1.2d, #63
+// 	cmlt	v1.2d, v1.2d, #0
+// 	and	v2.16b, v1.16b, v2.16b
+// 	xtn	v2.2s, v2.2d
+// 	xtn	v1.2s, v1.2d
+// 	smull	v1.2d, v2.2s, v1.2s
+// 	stp	q0, q1, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_pair.v128.00000000000000010000000000000001:
+// 	.quad	1
+// 	.quad	1
+// ```
+func @odd_constant {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %w:llvm<<5 x i64>>, %1:state = g.load %p, %0
+    %a:llvm<<5 x i32>> = g.trunc %w
+    %x:llvm<<5 x i64>> = g.zext %a
+    %2:llvm<<5 x i64>> = g.constant [constant="<5 x i64> <i64 4294967295, i64 2147483648, i64 1, i64 0, i64 3>"]
+    %m:llvm<<5 x i64>> = g.mul %x, %2
+    %3:state = g.store %m, %o, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// odd_constant:
+// 	.cfi_startproc
+// 	ldp	x2, x3, [x0]
+// 	mov	w2, w2
+// 	ubfm	x4, x2, #32, #31
+// 	sub	x4, x4, x2
+// 	ldr	x2, [x0, #16]
+// 	ldr	x0, [x0, #32]
+// 	mov	w3, w3
+// 	ubfm	x3, x3, #33, #32
+// 	stp	x4, x3, [x1]
+// 	mov	w2, w2
+// 	stp	x2, xzr, [x1, #16]
+// 	mov	w0, w0
+// 	add	x0, x0, x0, lsl #1
+// 	str	x0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_odd_width {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %w:llvm<<3 x i64>>, %1:state = g.load %p, %0
+    %a:llvm<<3 x i33>> = g.trunc %w
+    %x:llvm<<3 x i64>> = g.zext %a
+    %m:llvm<<3 x i64>> = g.mul %x, %x
+    %2:state = g.store %m, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// wide_odd_width:
+// 	.cfi_startproc
+// 	ldp	x2, x3, [x0]
+// 	and	x2, x2, #0x1ffffffff
+// 	madd	x2, x2, x2, xzr
+// 	ldr	x0, [x0, #16]
+// 	and	x3, x3, #0x1ffffffff
+// 	madd	x3, x3, x3, xzr
+// 	stp	x2, x3, [x1]
+// 	and	x0, x0, #0x1ffffffff
+// 	madd	x0, x0, x0, xzr
+// 	str	x0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @wide_odd_constant {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %w:llvm<<5 x i64>>, %1:state = g.load %p, %0
+    %a:llvm<<5 x i32>> = g.trunc %w
+    %x:llvm<<5 x i64>> = g.sext %a
+    %2:llvm<<5 x i64>> = g.constant [constant="<5 x i64> <i64 2147483647, i64 -2147483648, i64 2147483648, i64 0, i64 3>"]
+    %m:llvm<<5 x i64>> = g.mul %x, %2
+    %3:state = g.store %m, %o, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// wide_odd_constant:
+// 	.cfi_startproc
+// 	ldp	x2, x3, [x0]
+// 	sbfm	x2, x2, #0, #31
+// 	ubfm	x4, x2, #33, #32
+// 	sub	x4, x4, x2
+// 	ldr	x2, [x0, #16]
+// 	ldr	x0, [x0, #32]
+// 	sbfm	x3, x3, #0, #31
+// 	sub	x3, xzr, x3, lsl #31
+// 	stp	x4, x3, [x1]
+// 	sbfm	x2, x2, #33, #31
+// 	stp	x2, xzr, [x1, #16]
+// 	sbfm	x0, x0, #0, #31
+// 	add	x0, x0, x0, lsl #1
+// 	str	x0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @inserted_lanes {
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %a0:llvm<i32>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %2
+    %a1:llvm<i32>, %3:state = g.load %p1, %0
+    %4:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %4
+    %a2:llvm<i32>, %5:state = g.load %p2, %0
+    %6:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %p, %6
+    %a3:llvm<i32>, %7:state = g.load %p3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %9:llvm<<4 x i32>> = g.poison
+    %10:llvm<i64> = g.iconst [0]
+    %v0:llvm<<4 x i32>> = g.insert_element %9, %a0, %10
+    %v1:llvm<<4 x i32>> = g.insert_element %v0, %a1, %2
+    %v2:llvm<<4 x i32>> = g.insert_element %v1, %a2, %4
+    %v3:llvm<<4 x i32>> = g.insert_element %v2, %a3, %6
+    %x:llvm<<4 x i64>> = g.sext %v3
+    %11:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 5793, i64 5793, i64 5793, i64 5793>"]
+    %m:llvm<<4 x i64>> = g.mul %x, %11
+    %12:state = g.store %m, %o, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// inserted_lanes:
+// 	.cfi_startproc
+// 	ldrsw	x2, [x0]
+// 	movz	w3, #5793
+// 	madd	x2, x2, x3, xzr
+// 	ldrsw	x4, [x0, #8]
+// 	ldrsw	x5, [x0, #16]
+// 	ldrsw	x0, [x0, #24]
+// 	madd	x4, x4, x3, xzr
+// 	stp	x2, x4, [x1]
+// 	madd	x5, x5, x3, xzr
+// 	madd	x0, x0, x3, xzr
+// 	stp	x5, x0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// ```

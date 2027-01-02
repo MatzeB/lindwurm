@@ -211,6 +211,14 @@ def test_divisor_above_bound(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_narrow_products(tmp_path: Path) -> None:
+    """Products of doublewords whose factors fit 32 bits, SMULL and UMULL of
+    their words, and factors one bit or one lane too wide give llc's
+    values."""
+    _against_llc(tmp_path, "narrow_products")
+
+
+@needs_tools
 def test_call_tails(tmp_path: Path) -> None:
     """Blocks in loops that end in the same call share that end, the
     arguments that differ set in front, with llc's results."""

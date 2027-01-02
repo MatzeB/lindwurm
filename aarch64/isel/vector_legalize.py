@@ -11,7 +11,14 @@ from __future__ import annotations
 from ir.ir import Operation, OperationName, Value
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
-from isel.generic_build import build_constant, build_splat, build_value, function_of
+from isel.generic_analysis.known_bits import known_bits, num_sign_bits
+from isel.generic_build import (
+    build_constant,
+    build_iconst,
+    build_splat,
+    build_value,
+    function_of,
+)
 from isel.generic_ext_ops import I_FMA
 from isel.generic_ops import (
     BinOpProperties,
@@ -71,14 +78,17 @@ from isel.magic_division import (
     unsigned_division,
 )
 from isel.rewrite_utils import replace_pure
+from isel.simplify.context import as_constant, int_lanes
 from isel.vector_legalize import (
     OperationAction,
     TypeAction,
     VectorLegalizationPolicy,
+    rejects,
+    vector_components,
 )
 from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue, UndefValue
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.instructions import Predicate
+from llvm_ir.instructions import FLAG_EXACT, Predicate
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -88,6 +98,7 @@ from llvm_ir.types import (
     typ_double,
     typ_float,
 )
+from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 
 VECTOR_BINARY: dict[OperationName, str] = {
@@ -667,6 +678,387 @@ def variable_lane(op: Operation) -> bool:
     )
 
 
+def _lane_source(value: Value) -> Value:
+    """The scalar of a splat, `shufflevector (insertelement poison, %s, 0),
+    poison, zeroinitializer`, whose facts hold for every lane; else
+    `value`."""
+    if not g.matches(value, I_ShuffleVector):
+        return value
+    mask = g.vector_mask(value)
+    if mask is None or any(lane not in (0, None) for lane in mask):
+        return value
+    source = g.input_value(value, 0)
+    if not g.matches(source, I_InsertElement):
+        return value
+    if g.int_constant(g.input_value(source, 2)) != 0:
+        return value
+    return g.input_value(source, 1)
+
+
+def _scalar_splat(op: Operation, typ: VectorType, scalar: Value) -> Value:
+    """Every lane of `typ` `scalar`, in the form `_lane_source()` reads."""
+    function = function_of(op)
+    inserted = build_value(
+        op.block,
+        I_InsertElement,
+        typ,
+        [
+            build_constant(function, PoisonValue(typ)),
+            scalar,
+            build_iconst(function, IntegerType(64), 0),
+        ],
+        MIOperationProperties(),
+    )
+    return _shuffle(op, typ, inserted, inserted, [0] * typ.num_elements)
+
+
+def _sign_bits(value: Value) -> int:
+    return num_sign_bits(_lane_source(value))
+
+
+def _known_zeros(value: Value) -> int:
+    known = known_bits(_lane_source(value))
+    return 0 if known is None else known.zero
+
+
+def _doubleword_product(op: Operation) -> VectorType | None:
+    """The type of a product of doubleword lanes whose count is a power of
+    two: other counts leave a piece of one lane, or their words split
+    differently from the doublewords, and go lane by lane."""
+    if op.name is not I_Mul:
+        return None
+    typ = g.value_type(op.results[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or typ.element_type != IntegerType(64)
+    ):
+        return None
+    lanes = typ.num_elements
+    if lanes < 2 or lanes & (lanes - 1):
+        return None
+    return typ
+
+
+_LANE_WISE = (I_SExt, I_ZExt, I_Add, I_Sub, I_Mul, I_Shl, I_AShr, I_LShr, I_And)
+
+
+def _inserted_lanes(value: Value, depth: int = 0) -> bool:
+    """Whether `value` is built of inserted lanes, through extensions and
+    arithmetic: a masked load of some lanes, for one. SMULL would gather
+    those lanes into registers where the scalar products take them as
+    they are."""
+    if g.matches(value, I_InsertElement):
+        return True
+    if depth < 4 and g.matches(value, *_LANE_WISE):
+        return any(
+            _inserted_lanes(operand.value, depth + 1)
+            for operand in g.operation(value).operands
+            if isinstance(g.value_type(operand.value), VectorType)
+        )
+    return False
+
+
+def _provable_product(op: Operation) -> bool | None:
+    """Whether a product of doubleword lanes has factors that fit 32 bits
+    in every lane: True as signed numbers (SMULL), False as unsigned ones
+    (UMULL), None where a factor may not (sign bits or known zeros, as
+    llc's `isSignExtended`/`isZeroExtended` and its known-bits fallback).
+    Factors built of inserted lanes do not count."""
+    if _doubleword_product(op) is None:
+        return None
+    factors = [operand.value for operand in op.operands]
+    if any(_inserted_lanes(factor) for factor in factors):
+        return None
+    for signed in (True, False):
+        if all(_fits_word(factor, signed) for factor in factors):
+            return signed
+    return None
+
+
+def narrow_doubleword_product(op: Operation) -> bool | None:
+    """Whether a product of doubleword lanes multiplies words, True signed
+    (SMULL), False unsigned (UMULL), None otherwise: both factors
+    extensions of that kind of bytes, halfwords or words, as
+    `stage_narrow_product()` leaves them, or constants whose lanes fit,
+    and neither built of inserted lanes."""
+    if _doubleword_product(op) is None:
+        return None
+    factors = [operand.value for operand in op.operands]
+    if any(_inserted_lanes(factor) for factor in factors):
+        return None
+    for signed in (True, False):
+        if all(_word_factor(factor, signed) for factor in factors):
+            return signed
+    return None
+
+
+def _word_factor(value: Value, signed: bool) -> bool:
+    if _word_extension(value) is signed:
+        return _lane_bits(g.input_value(value, 0)) in (8, 16, 32)
+    constant = as_constant(value)
+    lanes = int_lanes(constant) if constant is not None else None
+    if lanes is None:
+        return False
+    for lane in lanes:
+        if not isinstance(lane, int):
+            continue
+        if signed:
+            lane = lane - (1 << 64) if lane >> 63 else lane
+            if not -(1 << 31) <= lane < 1 << 31:
+                return False
+        elif lane >> 32:
+            return False
+    return True
+
+
+def lone_products(function: MIFunction) -> set[Operation]:
+    """Products of doublewords in vector graphs where the policy takes no
+    other operation lane by lane: only those are staged for SMULL. Among
+    lanes taken apart, the scalar products are shorter than gathering
+    their lanes again (a product by a constant becomes shifts there)."""
+    layout = function.data_layout
+    result: set[Operation] = set()
+    for component, arguments in vector_components(function, NEON.bridges):
+        products = [
+            op
+            for op in component
+            if _provable_product(op) is not None or _shift_plan(op) is not None
+        ]
+        if not products:
+            continue
+        others = [op for op in component if op not in products]
+        policy = NEON.for_component(component, arguments, layout)
+        if any(rejects(policy, op, layout) for op in others):
+            continue
+        result.update(products)
+    return result
+
+
+def _word_extension(value: Value) -> bool | None:
+    """True for a sign extension of 32-bit or narrower lanes, False for a
+    zero extension, None for other values."""
+    if not g.matches(value, I_SExt, I_ZExt):
+        return None
+    source = g.value_type(g.input_value(value, 0))
+    if not isinstance(source, VectorType) or not isinstance(
+        source.element_type, IntegerType
+    ):
+        return None
+    if source.element_type.bits > 32:
+        return None
+    return value.owner.name is I_SExt
+
+
+def _fits_word(value: Value, signed: bool) -> bool:
+    """Whether every lane of a doubleword vector fits 32 bits as a signed
+    or unsigned number: by the extension in front, which
+    `stage_narrow_product()` leaves in front of every factor that is no
+    constant, else by sign bits and known zeros."""
+    if _word_extension(value) is signed:
+        return True
+    leading = _leading_zeros(value)
+    if signed:
+        return _sign_bits(value) > 32 or leading > 32
+    return leading >= 32
+
+
+def _words_of(op: Operation, value: Value, words: VectorType) -> Value:
+    """`value`, whose lanes fit 32 bits, as the words of `words`: the
+    source of its extension of bytes, halfwords or words, extended to words
+    the same way, the truncated scalar of a splat, or its truncation. Other
+    sources, masks and odd widths, keep their own casts: an extension of
+    them to words would split differently from the doublewords."""
+    if _word_extension(value) is not None and _lane_bits(g.input_value(value, 0)) in (
+        8,
+        16,
+        32,
+    ):
+        source = g.input_value(value, 0)
+        if g.value_type(source) == words:
+            return source
+        assert isinstance(value.owner.name, MIOperationName)
+        widened = build_value(
+            op.block, value.owner.name, words, [source], CastProperties()
+        )
+        stage_cast(g.operation(widened))
+        return widened
+    scalar = _lane_source(value)
+    if scalar is not value:
+        word = build_value(
+            op.block, I_Trunc, IntegerType(32), [scalar], CastProperties()
+        )
+        return _scalar_splat(op, words, word)
+    return build_value(op.block, I_Trunc, words, [value], CastProperties())
+
+
+def _lane_bits(value: Value) -> int:
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    return typ.element_type.bits
+
+
+def stage_narrow_product(op: Operation) -> None:
+    """Before splitting, every factor of a product of narrow doublewords
+    that is no constant as a sign extension of words for SMULL, a zero
+    extension for UMULL: each piece then reads halves of the words, which
+    the checks of `narrow_doubleword_product()` see through extensions
+    where sign bits and known zeros do not follow the splitter's
+    shuffles."""
+    signed = _provable_product(op)
+    if signed is None:
+        return
+    typ = g.value_type(op.results[0])
+    assert isinstance(typ, VectorType)
+    words = VectorType(IntegerType(32), typ.num_elements)
+    extend = I_SExt if signed else I_ZExt
+    for operand in op.operands:
+        value = operand.value
+        if as_constant(value) is not None:
+            continue
+        if (
+            _word_extension(value) is signed
+            and g.value_type(g.input_value(value, 0)) == words
+        ):
+            continue
+        narrow = _words_of(op, value, words)
+        operand.set(build_value(op.block, extend, typ, [narrow], CastProperties()))
+
+
+_WORDS = VectorType(IntegerType(32), 2)
+_QUAD_WORDS = VectorType(IntegerType(32), 4)
+
+
+def _narrow_factor(op: Operation, value: Value) -> Value:
+    """`value`, a <2 x i64> whose lanes fit 32 bits, as <2 x i32>: the
+    source of its extension, its constant lanes, or a truncation. Either
+    extension of the low half gives the lanes back, which the caller has
+    proven for the kind it multiplies with."""
+    producer = g.operation(value) if g.matches(value, I_SExt, I_ZExt) else None
+    if producer is not None:
+        source = producer.operands[0].value
+        if g.value_type(source) == _WORDS:
+            return source
+    constant = as_constant(value)
+    lanes = int_lanes(constant) if constant is not None else None
+    if lanes is not None:
+        return _lanes(
+            op, _WORDS, [lane if isinstance(lane, int) else 0 for lane in lanes]
+        )
+    scalar = _lane_source(value)
+    if scalar is not value:
+        word = build_value(
+            op.block, I_Trunc, IntegerType(32), [scalar], CastProperties()
+        )
+        return _scalar_splat(op, _WORDS, word)
+    return build_value(op.block, I_Trunc, _WORDS, [value], CastProperties())
+
+
+def _q_half(value: Value) -> tuple[Value, bool] | None:
+    """The <4 x i32> a <2 x i32> shuffle takes the low or high half of,
+    and whether it is the high one."""
+    if not g.matches(value, I_ShuffleVector):
+        return None
+    whole = g.input_value(value, 0)
+    mask = g.vector_mask(value)
+    if g.value_type(whole) != _QUAD_WORDS or mask is None:
+        return None
+    if mask == (0, 1):
+        return whole, False
+    if mask == (2, 3):
+        return whole, True
+    return None
+
+
+def _pair_half(op: Operation, factor: Value, other: Value) -> Value:
+    """A constant `factor` as the same half of a Q constant as `other`
+    takes of its register, so that SMULL2 reads both from Q registers."""
+    half = _q_half(other)
+    constant = as_constant(factor)
+    lanes = int_lanes(constant) if constant is not None else None
+    if half is None or lanes is None:
+        return factor
+    values = [lane if isinstance(lane, int) else 0 for lane in lanes]
+    whole = _lanes(op, _QUAD_WORDS, values + values)
+    return _shuffle(op, _WORDS, whole, whole, [2, 3] if half[1] else [0, 1])
+
+
+def multiply_narrow_doublewords(op: Operation) -> bool:
+    """A <2 x i64> product of factors that fit 32 bits as SMULL or UMULL of
+    their <2 x i32> halves, after splitting: the extensions in front go, and
+    a constant factor becomes the half of a Q constant that the other
+    factor's register gives, so that SMULL2 reads the high halves of two Q
+    registers (`widening_product()` of aarch64/isel/vectors.py)."""
+    signed = narrow_doubleword_product(op)
+    if signed is None or g.value_type(op.results[0]) != VectorType(IntegerType(64), 2):
+        return False
+    x, y = (_narrow_factor(op, operand.value) for operand in op.operands)
+    x, y = _pair_half(op, x, y), _pair_half(op, y, x)
+    replace_pure(op, _widening_product(op, x, y, signed=signed))
+    return True
+
+
+def _trailing_zeros(value: Value) -> int:
+    """Known zeros at the bottom of a doubleword lane."""
+    zero = _known_zeros(value)
+    return min(64, ((zero ^ (zero + 1)) >> 1).bit_length())
+
+
+def _leading_zeros(value: Value) -> int:
+    """Known zeros at the top of a doubleword lane."""
+    zero = _known_zeros(value)
+    return 64 - ((~zero) & ((1 << 64) - 1)).bit_length()
+
+
+def _shift_plan(op: Operation) -> tuple[int, int, MIOperationName] | None:
+    """For a product of doublewords that `_provable_product()` does not
+    take, the splat factor that fits 32 bits once its known low zeros are
+    shifted out, with the other as it is: its index, the shift and the
+    right shift that takes them out."""
+    if _doubleword_product(op) is None or _provable_product(op) is not None:
+        return None
+    factors = [operand.value for operand in op.operands]
+    if any(_inserted_lanes(factor) for factor in factors):
+        return None
+    for index, factor in enumerate(factors):
+        other = factors[1 - index]
+        shift = _trailing_zeros(factor)
+        if _lane_source(factor) is factor or not shift or shift >= 64:
+            continue
+        if _sign_bits(factor) + shift > 32 and _sign_bits(other) > 32:
+            return index, shift, I_AShr
+        if _leading_zeros(factor) + shift >= 32 and _leading_zeros(other) >= 32:
+            return index, shift, I_LShr
+    return None
+
+
+def stage_shifted_product(op: Operation) -> None:
+    """Before splitting, a product of doublewords by a splat that fits 32
+    bits once its known low zeros are shifted out (`_shift_plan()`) as the
+    product by the shifted splat, shifted back: SMULL or UMULL and SHL, as
+    llc folds the shift of a splat (`x * (y << 33)`). The scalar shifts,
+    where the shift may fold."""
+    plan = _shift_plan(op)
+    if plan is None:
+        return
+    typ = _doubleword_product(op)
+    assert typ is not None
+    index, shift, name = plan
+    factors = [operand.value for operand in op.operands]
+    factor, other = factors[index], factors[1 - index]
+    lane = build_value(
+        op.block,
+        name,
+        IntegerType(64),
+        [_lane_source(factor), build_iconst(function_of(op), IntegerType(64), shift)],
+        BinOpProperties(flags=FLAG_EXACT),
+    )
+    product = _binary(op, I_Mul, other, _scalar_splat(op, typ, lane))
+    assert _provable_product(g.operation(product)) is not None
+    stage_narrow_product(g.operation(product))
+    replace_pure(op, _binary(op, I_Shl, product, _splat(op, typ, shift)))
+
+
 def must_unroll(op: Operation) -> bool:
     """Operations that need scalar lanes even at a legal register width:
     NEON has no integer division and no product of doublewords."""
@@ -883,6 +1275,9 @@ class NeonPolicy(VectorLegalizationPolicy):
         if doubleword_minmax(operation):
             return OperationAction.EXPAND
         if constant_division(operation):
+            return OperationAction.LEGAL
+        if narrow_doubleword_product(operation) is not None:
+            # SMULL or UMULL of its pieces (`multiply_narrow_doublewords()`).
             return OperationAction.LEGAL
         if must_unroll(operation):
             return OperationAction.UNROLL
