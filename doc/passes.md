@@ -527,8 +527,10 @@ The surrounding passes and callee-save value model make allocation tractable:
   `"zero-call-used-regs"`, clang's `-fzero-call-used-regs`, zeroes the
   caller-saved registers it used, or all of them, or its argument
   registers, in front of each return and tail call, except those the exit
-  passes on. It runs last among the passes that place instructions, so
-  that none of them moves a register write past the zeroing.
+  passes on. On x86 it runs last among the passes that place
+  instructions, so that none of them moves a register write past the
+  zeroing; on AArch64 before block merging, which shares the zeroing tails
+  of returns, as later passes there only move or copy blocks and tails.
 - **EVEX registers** (`x86/evex.py`): on AVX-512 targets the operands of
   instructions with an EVEX form may take xmm16 to xmm31 in allocation, and
   the instructions given one of those take their EVEX opcodes last.

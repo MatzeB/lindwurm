@@ -168,6 +168,11 @@ class CommonTails:
     # How often a block runs per call of the function by the static or
     # profiled frequencies, bounded or not; needed with `calls`.
     frequencies: Callable[[], Callable[[Block], float]] | None = None
+    # Whether tails of `minimum` instructions that end in a return are
+    # shared however often their blocks run, outside loops: where every return
+    # repeats a long sequence, such as the zeroing of call-used registers,
+    # one more jump costs less than another copy of it.
+    returns_at_any_frequency: bool = False
 
 
 _SHAPES = frozenset(
@@ -726,9 +731,13 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
         # take a jump, to the copy instead of their old target.
         # A partner that gives up its return for a jump must be rare by a
         # profile: the static estimate can call the hot return rare.
-        returns = shape is ControlFlowShape.EXIT and function.has_property(PROFILED)
+        any_return = tails.returns_at_any_frequency and shape is ControlFlowShape.EXIT
+        returns = shape is ControlFlowShape.EXIT and (
+            function.has_property(PROFILED) or any_return
+        )
         splits = bool(tails.short_tails) and (jumps or returns)
-        length = short if jumps or returns else minimum
+        # Shared for their length alone, returns keep the longer minimum.
+        length = short if jumps or (returns and not any_return) else minimum
         # The one that runs most often first: layout puts the tail behind
         # it if behind any. Among blocks in loops the frequencies tell.
         left = sorted(
@@ -742,7 +751,9 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             best = 0
             partners: list[Block] = []
             for block in left:
-                rare_block = visits[block] <= rare or (jumps and visits[block] < inf)
+                rare_block = visits[block] <= rare or (
+                    (jumps or any_return) and visits[block] < inf
+                )
                 if not rare_block and not (tails.calls and visits[block] == inf):
                     continue
                 count = _common_tail(keeper, block, length)

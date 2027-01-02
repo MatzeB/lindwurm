@@ -205,7 +205,11 @@ take one, as LLVM's BranchFolder does when it takes shorter tails:
   calls rare share. Without a profile such tails keep `minimum` and the
   rare blocks: the static estimate can call a hot return rare, as it did
   for the return of true in snappy's `SnappyIOVecWriter::AppendFromSelf`
-  in a build without a profile.
+  in a build without a profile. Where every return repeats a long
+  sequence, the zeroing of call-used registers on AArch64,
+  `CommonTails.returns_at_any_frequency` lets partners of any frequency
+  outside loops share tails of `minimum` instructions: the jump costs
+  less than another copy of the sequence.
 - **Conditional tails** keep `minimum` and the rare blocks. The branch
   would follow a new jump in each partner.
 

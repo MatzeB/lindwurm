@@ -3,10 +3,11 @@
 `"zero-call-used-regs"="KIND"` (`AArch64Policy.zero_call_used_regs`,
 llvm_ir/zero_call_used_regs.py).
 
-`zero_aarch64_call_used_registers()` runs last before emission, after the
-pairs pass (whose store pairs may take a scratch register anew), block
-merging, layout and tail duplication, so that no pass moves a register
-write past the zeroing. In front of every RET and every sibling call it
+`zero_aarch64_call_used_registers()` runs after the pairs pass, whose
+store pairs may take a scratch register anew, and before block merging,
+which then shares the zeroing tails of returns as one copy; the passes
+behind it move or copy whole blocks and tails, and none writes a register
+past the zeroing. In front of every RET and every sibling call it
 zeroes the registers LLVM's `PEI::insertZeroCallUsedRegs()` and
 `AArch64FrameLowering::emitZeroCallUsedRegs()` pick:
 

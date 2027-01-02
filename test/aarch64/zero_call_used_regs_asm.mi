@@ -390,13 +390,12 @@ func @two_returns_used_gpr {
 // ```output
 // two_returns_used_gpr:
 // 	.cfi_startproc
-// 	tbnz	w2, #0, .LBB12_2
-// 	udiv	x0, x0, x1
-// 	movz	x1, #0
-// 	movz	x2, #0
-// 	ret
-// .LBB12_2:
+// 	tbz	w2, #0, .LBB12_2
 // 	madd	x0, x0, x1, xzr
+// 	b	.LBB12_3
+// .LBB12_2:
+// 	udiv	x0, x0, x1
+// .LBB12_3:
 // 	movz	x1, #0
 // 	movz	x2, #0
 // 	ret

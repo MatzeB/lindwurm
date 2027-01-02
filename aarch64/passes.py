@@ -1302,14 +1302,14 @@ _PIPELINE: tuple[Stage[State], ...] = number_stages(
             },
         ),
         Stage(pair_aarch64_accesses, StageContext.mir),
+        # After pairing, which may take a scratch register anew, and before
+        # block merging, which shares the returns' zeroing tails.
+        Stage(zero_aarch64_call_used_registers, StageContext.mir),
         Stage(merge_aarch64_blocks, StageContext.mir),
         Stage(layout_blocks, StageContext.mir),
         Stage(duplicate_aarch64_branch_tails, StageContext.mir, full_after=True),
         Stage(aarch64_order_loop_bodies, StageContext.mir),
         Stage(reuse_surviving_aarch64_compares, StageContext.mir),
-        # Last: after pairing, which may take a scratch register anew, and
-        # after every pass that moves or copies instructions.
-        Stage(zero_aarch64_call_used_registers, StageContext.mir),
         emit_stage(aarch64_emit_function),
     )
 )

@@ -1500,10 +1500,11 @@ use reserved X16.
 front of every return and sibling call, the registers LLVM's
 `PEI::insertZeroCallUsedRegs()` picks: of X0 to X18 and the vector
 registers a callee may change, those the kind asks for, less what the
-exit passes on (aarch64/zero_call_used_regs.py). The pass runs last,
-after pairing, which may take a scratch register for a store pair anew,
-and after the passes that move or copy instructions, so that nothing
-writes a register behind the zeroing. Its pieces:
+exit passes on (aarch64/zero_call_used_regs.py). The pass runs after
+pairing, which may take a scratch register for a store pair anew, and
+before block merging; layout and tail duplication behind it move or copy
+whole blocks and tails, so nothing writes a register behind the zeroing.
+Its pieces:
 
 - Used registers are those the function's instructions name after
   allocation, as LLVM counts only explicit operands: a call's arguments,
@@ -1523,9 +1524,11 @@ writes a register behind the zeroing. Its pieces:
   those two kinds are refused on CPUs with SVE, and every kind that
   clears vectors is refused without NEON.
 
-Every return zeroes for itself, as in llc, so returns that tail
-duplication copied carry one sequence each where llc may share one
-return block.
+A return repeats the whole zeroing, so block merging shares return tails
+in such a function however often their blocks run, outside loops, from
+three instructions as other common tails (`returns_at_any_frequency` of
+`CommonTails`): one more jump costs less than another copy of the
+sequence. llc's tail merging shares them too.
 
 ## ELF section layout
 

@@ -31,6 +31,7 @@ from scheduler.tail_duplication import duplicate_branch_tails
 
 from .gen import instructions as i
 from .isel.jump_tables import is_jump_table_dest
+from .policy import AArch64Policy
 from .unwind import unwind_entry_states, unwind_state_after
 
 # x86's limits: tails of three instructions or more, the B included, for
@@ -70,12 +71,21 @@ def merge_aarch64_blocks(
             short_tails,
             calls=True,
             frequencies=partial(block_frequencies, function),
+            returns_at_any_frequency=_zeroes_at_returns(function),
         )
     removed = merge_identical_blocks(
         function, partial(unwind_entry_states, function), tails, make_jump=make_jump
     )
     if not removed:
         analyses.preserve_flow(am)
+
+
+def _zeroes_at_returns(function: MIFunction) -> bool:
+    """Whether the function's returns zero call-used registers, a tail each
+    return would repeat (aarch64/zero_call_used_regs.py)."""
+    policy = function.policy
+    assert isinstance(policy, AArch64Policy)
+    return policy.zero_call_used_regs != "skip"
 
 
 def _clone_properties(op: Operation) -> MIOperationProperties | None:
