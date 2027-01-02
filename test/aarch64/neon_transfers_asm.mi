@@ -134,8 +134,7 @@ func @d_to_x {
 // ```output
 // d_to_x:
 // 	.cfi_startproc
-// 	ldr	d0, [x0]
-// 	fmov	x0, d0
+// 	ldr	x0, [x0]
 // 	ret
 // 	.cfi_endproc
 // ```

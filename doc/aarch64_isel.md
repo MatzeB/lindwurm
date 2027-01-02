@@ -2067,7 +2067,8 @@ shared `lower_wide_integer_bitcasts()`: two lane moves each way, as llc.
 At a plain load with one reader, or a plain store, the other type is
 accessed directly (`_fold_wide_casts()`, as LLVM's DAG combiner folds
 `(bitcast (load))` and `(store (bitcast))`): LDR or STR Q for the vector,
-LDP for the integer.
+LDP for the integer. An i64 and a D vector fold the same way, LDR or STR
+of D or X.
 
 NEON integer ADD, SUB, AND, ORR and EOR work at both register sizes.
 MUL takes 8-, 16- or 32-bit lanes; a product added in or subtracted with

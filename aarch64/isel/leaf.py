@@ -53,6 +53,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import CALLING_CONVENTION_NAMES, CXX_FAST_TLS, FAST, C
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.fact_attributes import FACT_PARAMETER_ATTRIBUTES
+from llvm_ir.float_format import float_type_bits
 from llvm_ir.function import Function
 from llvm_ir.target import is_darwin
 from llvm_ir.types import (
@@ -60,6 +61,7 @@ from llvm_ir.types import (
     IntegerType,
     PointerType,
     VectorType,
+    is_floating_point_type,
     typ_half,
     typ_void,
 )
@@ -194,25 +196,36 @@ def _width(
 
 
 def _wide_vector_cast(op: Operation) -> tuple[Value, LLVMType] | None:
-    """The source and destination type of a bitcast between an i128 and a
-    vector of 128 bits that is not a mask."""
+    """The source and destination type of a bitcast between an i128 or i64
+    and a vector of as many bits that is not a mask."""
     if op.name is not I_BitCast:
         return None
     source = op.operands[0].value
     typ = g.value_type(op.results[0])
     pair = (g.value_type(source), typ)
-    if IntegerType(128) not in pair:
+    integer = next(
+        (t for t in pair if isinstance(t, IntegerType) and t.bits in (64, 128)), None
+    )
+    if integer is None:
         return None
-    other = pair[0] if pair[1] == IntegerType(128) else pair[1]
+    other = pair[0] if pair[1] == integer else pair[1]
     if (
         not isinstance(other, VectorType)
         or other.scalable
         or (
             isinstance(other.element_type, IntegerType) and other.element_type.bits == 1
         )
+        or other.num_elements * _lane_bits(other.element_type) != integer.bits
     ):
         return None
     return source, typ
+
+
+def _lane_bits(lane: LLVMType) -> int:
+    """The bits of an integer or floating-point lane, 0 for others."""
+    if isinstance(lane, IntegerType):
+        return lane.bits
+    return float_type_bits(lane) if is_floating_point_type(lane) else 0
 
 
 def _simple(op: Operation) -> bool:
@@ -221,10 +234,11 @@ def _simple(op: Operation) -> bool:
 
 
 def _fold_wide_casts(function: MIFunction) -> None:
-    """A bitcast between an i128 and a Q vector at a plain load or store
-    accesses the other type directly, as LLVM's DAG combiner folds
-    `(bitcast (load x))` and `(store (bitcast x))`: one LDR or STR Q, or
-    LDP, rather than the halves moved between register files."""
+    """A bitcast between an i128 and a Q vector, or an i64 and a D vector,
+    at a plain load or store accesses the other type directly, as LLVM's
+    DAG combiner folds `(bitcast (load x))` and `(store (bitcast x))`: one
+    LDR or STR of Q or D, or LDP, rather than the value moved between
+    register files."""
     for op in [op for block in function for op in block]:
         cast = _wide_vector_cast(op)
         if cast is None:
