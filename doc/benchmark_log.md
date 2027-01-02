@@ -49,6 +49,21 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2027-01-02 — AArch64: slot places for pairing, bound only
+
+Measured on e2f963698, nothing built. Slot neighbours for pairing are
+already chosen by links weighted with static block frequency. Single SP or
+FP accesses that would pair with their slots' best places alone (same
+block, direction and width, within the search distance, no call, the
+pairs pass's own checks; outgoing argument slots left out) bound the gain
+at 0.11%, 0.66% and 0.71% of weighted instructions on l2, l2v and l2f,
+over 9,611, 11,495 and 13,831 pairs formed. Without create_domain it is
+0.11%, 0.03% and 0.11%. In create_domain's capped-weight blocks one slot is
+the wanted partner of four others, of which at most two can be its
+neighbours: conflicting demand that only a per-block choice of slot could
+meet, not misplaced slots. The other heavy cases, readMotionInfoFromNAL
+and hypre_PointRelax, are links that lose to heavier ones. Not pursued.
+
 ## 2027-01-02 — AArch64: callee-saved prices and entry arguments in the call exchange, parked
 
 Two prices of `_exchange_entry_value()` (regalloc/calls.py), the choice at
