@@ -2174,9 +2174,10 @@ halves of a Q register read as D, the high ones with SMULL2; a constant
 pairs with either half, as a Q constant of its lanes repeated for the
 high one. Such a long product added in or subtracted, of any lane width
 including doublewords, is SMLAL or UMLAL, SMLSL or UMLSL
-(`accumulated_product()`), as llc, unless the accumulator has other
-readers: the tied operand would need copies where SMULL and ADD take two
-instructions too. Encode a constant splat
+(`accumulated_product()`), as llc, whatever else reads the accumulator:
+where it lives on, a copy for the tied operand makes up for the ADD, and
+where its other reader can go first it needs none. Only a product with
+another reader stays SMULL and ADD. Encode a constant splat
 shift count
 directly where the arrangement permits. USHL and SSHL read the signed
 low byte of each count. A defined right shift therefore needs just NEG

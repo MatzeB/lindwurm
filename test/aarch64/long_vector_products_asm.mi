@@ -2,8 +2,9 @@
 // A product of extended half-width lanes, or of such lanes and a constant
 // that fits, is SMULL or UMULL of the halves (SMULL2 for high halves of Q
 // registers), and added in or subtracted SMLAL, UMLAL, SMLSL or UMLSL, as
-// llc. Mixed extensions and constants that do not fit keep MUL; an
-// accumulator or product with another reader keeps the long product and ADD.
+// llc, whatever else reads the accumulator. Mixed extensions and constants
+// that do not fit keep MUL; a product with another reader keeps the long
+// product and ADD.
 target triple = "aarch64-unknown-linux-gnu"
 target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 data {
@@ -17,6 +18,7 @@ declare <4 x i32> @mixed(<4 x i16>, <4 x i16>)
 declare <4 x i32> @wide_constant(<4 x i16>)
 declare <4 x i32> @shared_accumulator(<4 x i32>, <4 x i16>, <4 x i16>, ptr)
 declare <4 x i32> @shared_product(<4 x i32>, <4 x i16>, <4 x i16>, ptr)
+declare void @two_sums(<4 x i32>, <4 x i16>, <4 x i16>, ptr)
 }
 g = import generic
 func @umlal_words {
@@ -203,9 +205,10 @@ func @shared_accumulator {
 // ```output
 // shared_accumulator:
 // 	.cfi_startproc
+// 	mov	v3.16b, v0.16b
+// 	smlal	v3.4s, v1.4h, v2.4h
 // 	str	q0, [x0]
-// 	smull	v1.4s, v1.4h, v2.4h
-// 	add	v0.4s, v0.4s, v1.4s
+// 	mov	v0.16b, v3.16b
 // 	ret
 // 	.cfi_endproc
 // ```
@@ -226,6 +229,32 @@ func @shared_product {
 // 	smull	v1.4s, v1.4h, v2.4h
 // 	str	q1, [x0]
 // 	add	v0.4s, v0.4s, v1.4s
+// 	ret
+// 	.cfi_endproc
+// ```
+func @two_sums {
+  ^entry(%0:state, %c:llvm<<4 x i32>>, %a:llvm<<4 x i16>>, %b:llvm<<4 x i16>>, %p:llvm<ptr>):
+    %x:llvm<<4 x i32>> = g.sext %a
+    %m:llvm<<4 x i32>> = g.mul %x, %x
+    %r:llvm<<4 x i32>> = g.add %c, %m
+    %1:state = g.store %r, %p, %0
+    %y:llvm<<4 x i32>> = g.sext %b
+    %n:llvm<<4 x i32>> = g.mul %x, %y
+    %s:llvm<<4 x i32>> = g.add %c, %n
+    %2:llvm<i64> = g.iconst [16]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.store %s, %p2, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// two_sums:
+// 	.cfi_startproc
+// 	mov	v3.16b, v0.16b
+// 	smlal	v3.4s, v1.4h, v2.4h
+// 	smlal	v0.4s, v1.4h, v1.4h
+// 	stp	q0, q3, [x0]
 // 	ret
 // 	.cfi_endproc
 // ```

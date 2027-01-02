@@ -686,11 +686,8 @@ def accumulated_product(
 ) -> Value | None:
     """SMLAL or UMLAL (SMLSL or UMLSL to subtract) for an SMULL or UMULL
     builtin that only this sum reads, reading halves of Q registers as
-    `widening_product()` does, as llc. An accumulator with other readers
-    would need copies around the tied operand, where SMULL and ADD cost
-    two instructions as well."""
-    if len(acc.uses) != 1:
-        return None
+    `widening_product()` does, as llc, whatever else reads the
+    accumulator."""
     if len(product.uses) != 1 or not g.matches(product, I_BuiltinCall):
         return None
     call = g.operation(product)
