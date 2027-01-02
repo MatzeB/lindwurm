@@ -1,0 +1,193 @@
+// RUN: --run-pass=aarch64.merging.merge_aarch64_blocks
+// Blocks in a loop that share a tail with a call keep their block probes
+// at their start, in front of the jump (doc/pseudo_probes.md).
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@text = external global [8 x i8]
+@other = external global [8 x i8]
+declare void @note(ptr, ptr, i64, i64, i64)
+declare void @located_calls(i64, i64)
+!llvm.dbg.cu = !{!0}
+!0 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, producer: "test", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)
+!1 = !DIFile(filename: "tails.c", directory: "/tmp")
+!20 = distinct !DISubprogram(name: "located_calls", scope: !1, file: !1, line: 1, type: !21, scopeLine: 1, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !0)
+!21 = !DISubroutineType(types: !{})
+!llvm.module.flags = !{!2, !3}
+!llvm.pseudo_probe_desc = !{!4}
+!2 = !{i32 2, !"Debug Info Version", i32 3}
+!3 = !{i32 7, !"Dwarf Version", i32 5}
+!4 = !{i64 7, i64 1234, !"located_calls"}
+}
+g = import generic
+a = import aarch64
+func @located_calls scheduled registers_assigned frame_layouted frame_lowered {
+  debug !20
+  ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+    %17:a.sp<early_clobber>, %18:state = a.STPXpre [-64, align 8] %13:a.fp, %14:a.lr, %15:a.sp, %0:state
+    %19:state = a.STPXi [16, align 8] %3:a.x19, %4:a.x20, %17:a.sp, %18:state
+    %20:state = a.STPXi [32, align 8] %10:a.x26, %11:a.x27, %17:a.sp, %19:state
+    %21:state = a.STRXui [48, align 8] %12:a.x28, %17:a.sp, %20:state
+    %22:a.fp = a.ADDXri [0, 0] %17:a.sp
+    %23:state = g.arbitrary_state
+    %24:a.gpr64[a.x2] = a.ADRP [got @text]
+    %25:a.gpr64[a.x19], %26:state = a.LDRXui [got @text, align 8] %24:a.gpr64sp, %23:state
+    %27:a.gpr64[a.x2] = a.ADRP [got @other]
+    %28:a.gpr64[a.x20], %29:state = a.LDRXui [got @other, align 8] %27:a.gpr64sp, %23:state
+    %30:a.gpr64[a.x26] = a.ORRXrs [0] %16:a.xzr, %1:a.gpr64
+    %31:a.gpr64[a.x27] = a.ORRXrs [0] %16:a.xzr, %2:a.gpr64
+    %32:a.gpr64[a.x28] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+    a.B
+    > ^loop %21, %32, %30, %31, %25, %28
+  ^loop(%33:state, %34:a.gpr64[a.x28], %35:a.gpr64[a.x26], %36:a.gpr64[a.x27], %37:a.gpr64[a.x19], %38:a.gpr64[a.x20]):
+    %39:a.gpr64sp[a.x0] = a.ANDXri [4098] %34:a.gpr64
+    %40:a.gpr64[a.x1], %41:a.nzcv = a.SUBSXri [1, 0] %39:a.gpr64sp
+    a.Bcc [0, probabilities=(0x2aaaaaab, 0x55555555)] %41:a.nzcv
+    > ^switch7 %33
+    > ^switch8 %33
+  ^e1(%42:state) pseudo_probes=("7 2 0 0"):
+    %43:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %37:a.gpr64
+    %44:a.gpr64[a.x1] = a.ORRXrs [0] %16:a.xzr, %38:a.gpr64
+    %45:a.gpr64<sub_32>[a.x2] = a.MOVZWi [21, 0]
+    %46:a.gpr64[a.x3] = a.ORRXrs [0] %16:a.xzr, %34:a.gpr64
+    %47:a.gpr64[a.x4] = a.ORRXrs [0] %16:a.xzr, %36:a.gpr64
+    %48:state, %49:a.lr = a.BL [@note] %42:state, %43:a.x0, %44:a.x1, %45:a.x2, %46:a.x3, %47:a.x4
+    a.B
+    > ^latch %48
+  ^e2(%50:state) pseudo_probes=("7 3 0 0"):
+    %51:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %37:a.gpr64
+    %52:a.gpr64[a.x1] = a.ORRXrs [0] %16:a.xzr, %38:a.gpr64
+    %53:a.gpr64<sub_32>[a.x2] = a.MOVZWi [24, 0]
+    %54:a.gpr64[a.x3] = a.ORRXrs [0] %16:a.xzr, %34:a.gpr64
+    %55:a.gpr64[a.x4] = a.ORRXrs [0] %16:a.xzr, %36:a.gpr64
+    %56:state, %57:a.lr = a.BL [@note] %50:state, %51:a.x0, %52:a.x1, %53:a.x2, %54:a.x3, %55:a.x4
+    a.B
+    > ^latch %56
+  ^latch(%58:state):
+    %59:a.gpr64sp[a.x28] = a.ADDXri [1, 0] %34:a.gpr64sp
+    %60:a.gpr64[a.x0], %61:a.nzcv = a.SUBSXrs [0] %59:a.gpr64, %35:a.gpr64
+    a.Bcc [3, probabilities=(0x7c000000, 0x04000000)] %61:a.nzcv
+    > ^latch_loop
+    > ^out %58
+  ^latch_loop:
+    a.B
+    > ^loop %58, %59, %35, %36, %37, %38
+  ^out(%62:state):
+    %63:a.x28, %64:state = a.LDRXui [48, align 8] %17:a.sp, %62:state
+    %65:a.x26, %66:a.x27, %67:state = a.LDPXi [32, align 8] %17:a.sp, %64:state
+    %68:a.x19, %69:a.x20, %70:state = a.LDPXi [16, align 8] %17:a.sp, %67:state
+    %71:a.sp<early_clobber>, %72:a.fp, %73:a.lr, %74:state = a.LDPXpost [64, align 8] %17:a.sp, %70:state
+    a.RET %73:a.lr
+    > ^exit %74, %68, %69, %5, %6, %7, %8, %9, %65, %66, %63, %72, %73, %71
+  ^switch7(%75:state):
+    a.B
+    > ^e1 %75
+  ^switch8(%76:state):
+    %77:a.gpr64[a.x0], %78:a.nzcv = a.SUBSXri [2, 0] %39:a.gpr64sp
+    a.Bcc [0, probabilities=(0x40000000, 0x40000000)] %78:a.nzcv
+    > ^switch9 %76
+    > ^switch10 %76
+  ^switch9(%79:state):
+    a.B
+    > ^e2 %79
+  ^switch10(%80:state):
+    a.B
+    > ^latch %80
+  ^exit(%81:state, %82:a.x19, %83:a.x20, %84:a.x21, %85:a.x22, %86:a.x23, %87:a.x24, %88:a.x25, %89:a.x26, %90:a.x27, %91:a.x28, %92:a.fp, %93:a.lr, %94:a.sp):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=direct, offset=8, pushed=$a.lr
+    stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=16, pushed=$a.x19
+    stack.1: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.x20
+    stack.2: size=8, align=8, does_not_escape=true, model=direct, offset=32, pushed=$a.x26
+    stack.3: size=8, align=8, does_not_escape=true, model=direct, offset=40, pushed=$a.x27
+    stack.4: size=8, align=8, does_not_escape=true, model=direct, offset=48, pushed=$a.x28
+    stack.5: size=8, align=8, does_not_escape=true, offset=0, pushed=$a.fp
+    size=64
+  }
+}
+// ```output
+// func @located_calls scheduled registers_assigned frame_layouted frame_lowered {
+//   debug !20
+//   ^entry(%0:state, %1:a.x0, %2:a.x1, %3:a.x19, %4:a.x20, %5:a.x21, %6:a.x22, %7:a.x23, %8:a.x24, %9:a.x25, %10:a.x26, %11:a.x27, %12:a.x28, %13:a.fp, %14:a.lr, %15:a.sp, %16:a.xzr):
+//     %17:a.sp<early_clobber>, %18:state = a.STPXpre [-64, align 8] %13:a.fp, %14:a.lr, %15:a.sp, %0:state
+//     %19:state = a.STPXi [16, align 8] %3:a.x19, %4:a.x20, %17:a.sp, %18:state
+//     %20:state = a.STPXi [32, align 8] %10:a.x26, %11:a.x27, %17:a.sp, %19:state
+//     %21:state = a.STRXui [48, align 8] %12:a.x28, %17:a.sp, %20:state
+//     %22:a.fp = a.ADDXri [0, 0] %17:a.sp
+//     %23:state = g.arbitrary_state
+//     %24:a.gpr64[a.x2] = a.ADRP [got @text]
+//     %25:a.gpr64[a.x19], %26:state = a.LDRXui [got @text, align 8] %24:a.gpr64sp, %23:state
+//     %27:a.gpr64[a.x2] = a.ADRP [got @other]
+//     %28:a.gpr64[a.x20], %29:state = a.LDRXui [got @other, align 8] %27:a.gpr64sp, %23:state
+//     %30:a.gpr64[a.x26] = a.ORRXrs [0] %16:a.xzr, %1:a.gpr64
+//     %31:a.gpr64[a.x27] = a.ORRXrs [0] %16:a.xzr, %2:a.gpr64
+//     %32:a.gpr64[a.x28] = a.ORRXrs [0] %16:a.xzr, %16:a.xzr
+//     a.B
+//     > ^loop %21, %32, %30, %31, %25, %28
+//   ^loop(%33:state, %34:a.gpr64[a.x28], %35:a.gpr64[a.x26], %36:a.gpr64[a.x27], %37:a.gpr64[a.x19], %38:a.gpr64[a.x20]):
+//     %39:a.gpr64sp[a.x0] = a.ANDXri [4098] %34:a.gpr64
+//     %40:a.gpr64[a.x1], %41:a.nzcv = a.SUBSXri [1, 0] %39:a.gpr64sp
+//     a.Bcc [0, probabilities=(0x2aaaaaab, 0x55555555)] %41:a.nzcv
+//     > ^switch7 %33
+//     > ^switch8 %33
+//   ^e1(%42:state) pseudo_probes=("7 2 0 0"):
+//     %43:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %37:a.gpr64
+//     %44:a.gpr64[a.x1] = a.ORRXrs [0] %16:a.xzr, %38:a.gpr64
+//     %45:a.gpr64<sub_32>[a.x2] = a.MOVZWi [21, 0]
+//     a.B
+//     > ^e1_tail %42, %43, %44, %45
+//   ^e1_tail(%46:state, %47:a.gpr64[a.x0], %48:a.gpr64[a.x1], %49:a.gpr64<sub_32>[a.x2]):
+//     %50:a.gpr64[a.x3] = a.ORRXrs [0] %16:a.xzr, %34:a.gpr64
+//     %51:a.gpr64[a.x4] = a.ORRXrs [0] %16:a.xzr, %36:a.gpr64
+//     %52:state, %53:a.lr = a.BL [@note] %46:state, %47:a.x0, %48:a.x1, %49:a.x2, %50:a.x3, %51:a.x4
+//     a.B
+//     > ^latch %52
+//   ^e2(%54:state) pseudo_probes=("7 3 0 0"):
+//     %55:a.gpr64[a.x0] = a.ORRXrs [0] %16:a.xzr, %37:a.gpr64
+//     %56:a.gpr64[a.x1] = a.ORRXrs [0] %16:a.xzr, %38:a.gpr64
+//     %57:a.gpr64<sub_32>[a.x2] = a.MOVZWi [24, 0]
+//     a.B
+//     > ^e1_tail %54, %55, %56, %57
+//   ^latch(%58:state):
+//     %59:a.gpr64sp[a.x28] = a.ADDXri [1, 0] %34:a.gpr64sp
+//     %60:a.gpr64[a.x0], %61:a.nzcv = a.SUBSXrs [0] %59:a.gpr64, %35:a.gpr64
+//     a.Bcc [3, probabilities=(0x7c000000, 0x04000000)] %61:a.nzcv
+//     > ^latch_loop
+//     > ^out %58
+//   ^latch_loop:
+//     a.B
+//     > ^loop %58, %59, %35, %36, %37, %38
+//   ^out(%62:state):
+//     %63:a.x28, %64:state = a.LDRXui [48, align 8] %17:a.sp, %62:state
+//     %65:a.x26, %66:a.x27, %67:state = a.LDPXi [32, align 8] %17:a.sp, %64:state
+//     %68:a.x19, %69:a.x20, %70:state = a.LDPXi [16, align 8] %17:a.sp, %67:state
+//     %71:a.sp<early_clobber>, %72:a.fp, %73:a.lr, %74:state = a.LDPXpost [64, align 8] %17:a.sp, %70:state
+//     a.RET %73:a.lr
+//     > ^exit %74, %68, %69, %5, %6, %7, %8, %9, %65, %66, %63, %72, %73, %71
+//   ^switch7(%75:state):
+//     a.B
+//     > ^e1 %75
+//   ^switch8(%76:state):
+//     %77:a.gpr64[a.x0], %78:a.nzcv = a.SUBSXri [2, 0] %39:a.gpr64sp
+//     a.Bcc [0, probabilities=(0x40000000, 0x40000000)] %78:a.nzcv
+//     > ^switch9 %76
+//     > ^switch10 %76
+//   ^switch9(%79:state):
+//     a.B
+//     > ^e2 %79
+//   ^switch10(%80:state):
+//     a.B
+//     > ^latch %80
+//   ^exit(%81:state, %82:a.x19, %83:a.x20, %84:a.x21, %85:a.x22, %86:a.x23, %87:a.x24, %88:a.x25, %89:a.x26, %90:a.x27, %91:a.x28, %92:a.fp, %93:a.lr, %94:a.sp):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct, offset=8, pushed=$a.lr
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct, offset=16, pushed=$a.x19
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct, offset=24, pushed=$a.x20
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct, offset=32, pushed=$a.x26
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct, offset=40, pushed=$a.x27
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct, offset=48, pushed=$a.x28
+//     stack.5: size=8, align=8, does_not_escape=true, offset=0, pushed=$a.fp
+//     size=64
+//   }
+// }
+// ```

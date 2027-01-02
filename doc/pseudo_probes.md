@@ -123,7 +123,8 @@ instructions of its own behind it, in front of the tail, stays, as here.
 The differences are in what else is merged and in the details:
 
 - llc shares a tail wherever that saves code; here the blocks that get a
-  jump have to run rarely (doc/block_merging.md).
+  jump have to run rarely, or, on AArch64, share a call in one loop
+  (doc/block_merging.md).
 - Where a whole block is the end of another and both have the same probe, we
   keep it in the shared block, which counts both. llc keeps it in the block
   in front, which misses the runs of the other.

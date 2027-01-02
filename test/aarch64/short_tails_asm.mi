@@ -4,7 +4,8 @@
 // up still jump, only to the copy. A tail that ends in RET is shared only
 // by a block that a profile calls rare (@rare_return): without a profile
 // the estimate may be wrong about a hot return (@estimated_return). In a
-// loop the copies stay.
+// loop only tails with a call are shared (@loop_tail, call_tails_asm.mi):
+// the jump runs beside the call.
 target triple = "aarch64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 data {
@@ -129,23 +130,22 @@ func @loop_tail {
 // 	mov	w26, wzr
 // 	mov	w25, wzr
 // 	mov	w28, wzr
-// 	b	.LBB1_3
+// 	b	.LBB1_4
 // .LBB1_1:
 // 	mov	w0, w25
-// 	bl	h
 // .LBB1_2:
+// 	bl	h
 // 	add	w28, w28, #1
 // 	add	w26, w26, #3
 // 	add	w25, w25, #5
 // 	cmp	w28, w24
-// 	b.hs	.LBB1_5
-// .LBB1_3:
+// 	b.hs	.LBB1_6
+// .LBB1_4:
 // 	cmp	w28, w27
 // 	b.hs	.LBB1_1
 // 	mov	w0, w26
-// 	bl	h
 // 	b	.LBB1_2
-// .LBB1_5:
+// .LBB1_6:
 // 	ldr	x28, [sp, #48]
 // 	ldp	x26, x27, [sp, #32]
 // 	ldp	x24, x25, [sp, #16]

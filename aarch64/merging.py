@@ -21,7 +21,12 @@ from mir.mifunction import COLD, MIFunction
 from mir.mioperation import MIOperationProperties, new_mi_operation
 from passes.analysis import AnalysisManager
 from passes.run import managed_pass
-from scheduler.block_merging import CommonTails, block_visits, merge_identical_blocks
+from scheduler.block_merging import (
+    CommonTails,
+    block_frequencies,
+    block_visits,
+    merge_identical_blocks,
+)
 from scheduler.tail_duplication import duplicate_branch_tails
 
 from .gen import instructions as i
@@ -63,6 +68,8 @@ def merge_aarch64_blocks(
             partial(unwind_state_after, function),
             make_jump,
             short_tails,
+            calls=True,
+            frequencies=partial(block_frequencies, function),
         )
     removed = merge_identical_blocks(
         function, partial(unwind_entry_states, function), tails, make_jump=make_jump

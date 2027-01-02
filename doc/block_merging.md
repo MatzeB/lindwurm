@@ -140,7 +140,8 @@ so here it is done only where the jump hardly ever runs
   round, and the estimate is weakest exactly there: the blocks of a state
   machine that is entered through a switch look cold, because each is one
   of fifty targets, and run for every byte of input (bzip2's decoder).
-  A block in a loop therefore never takes the jump.
+  A block in a loop therefore never takes the jump, unless the tail holds
+  a call (below).
 - **A block that runs often keeps its instructions**, and takes part only
   where the whole of it is the tail of the others. Its own paths are then
   unchanged; the rare blocks jump to it, as they would to a tail split off
@@ -157,6 +158,29 @@ block that shares it, as at the top of whole blocks. Splitting moves the
 last instructions and the edges out to a new block and leaves a jump; the
 new block and the tail of the other block are then equal blocks and merge
 as those do, block arguments for values in the same home included.
+
+### Tails with a call in loops
+
+A target can set `CommonTails.calls`, as AArch64 does. Then blocks in
+loops share a tail that holds a call, at any static frequency: the jump
+one of them takes runs beside the call's own two transfers and whatever
+the callee does, where in bzip2's decoder it replaced nothing but a few
+stores. Two further rules keep it from costing more than that:
+
+- **One loop.** The blocks that share are members of the same innermost
+  loop. A tail in another loop would be a second way into one of them
+  and make the loop irreducible or longer on its hot path.
+- **A profile goes first.** In a function with a profile, a block that
+  runs more than `frequency` times per call (the profiled frequencies,
+  `CommonTails.frequencies`) keeps its tail, as a hot block outside loops
+  does: the static estimate says nothing about which arm of a loop runs,
+  the profile does.
+
+The block of the group that runs most often by the static frequencies
+keeps the tail and falls into it. Landing pads never share, and an invoke
+keeps its own edges, so two invokes share nothing but whole blocks. Pseudo
+probes follow the rules of every common tail (doc/pseudo_probes.md): a
+block's probes stay at its start, in front of the jump.
 
 ### Shorter tails outside loops
 

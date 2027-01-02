@@ -61,7 +61,10 @@ runs most often, and the others jump there: one instruction more on their
 paths, unless layout lets one fall through. Only blocks that `visits()`
 says run at most `frequency` times per call of the function take that
 jump; a block that runs more often joins only where the whole of it is the
-tail of the others, which changes nothing on its own paths. `state_after()`
+tail of the others, which changes nothing on its own paths. With `calls`,
+blocks of one innermost loop also share a tail that holds a call at any
+frequency, except in a function with a profile where `frequencies()` says
+they run more than `frequency` times per call. `state_after()`
 gives the entry state in front of a tail, and `make_jump()` ends the block
 that lost its own. Whole blocks merge again afterwards, since blocks in
 front of one tail may now be the same.
@@ -79,7 +82,7 @@ from math import inf
 
 from analysis.block_frequency import BlockFrequencyInfo, compute_block_frequencies
 from analysis.branch_probability import probabilities_from_weights
-from graph.loops import LoopInfo, compute_loopinfo
+from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     INVALID_BLOCK,
     Block,
@@ -118,6 +121,7 @@ from mir.mifunction import (
     successor_probabilities,
 )
 from mir.mioperation import (
+    IS_CALL,
     ControlFlowShape,
     FixedRegisterResult,
     MIOperationName,
@@ -156,6 +160,14 @@ class CommonTails:
     # the old target after layout; tails that end in a return, in a
     # function with a profile, by rare blocks. Other tails keep `minimum`.
     short_tails: int = 0
+    # Whether blocks in loops share tails that hold a call (`IS_CALL`):
+    # the jump one of them takes runs beside the call's two transfers. In a
+    # function with a profile, a block that `frequencies` says runs more
+    # than `frequency` times per call keeps the rules above.
+    calls: bool = False
+    # How often a block runs per call of the function by the static or
+    # profiled frequencies, bounded or not; needed with `calls`.
+    frequencies: Callable[[], Callable[[Block], float]] | None = None
 
 
 _SHAPES = frozenset(
@@ -653,6 +665,8 @@ class _Known:
     make_jump: Callable[[Block], object] | None
     states: dict[Block, object] | None = None
     visits: dict[Block, float] | None = None
+    frequencies: dict[Block, float] | None = None
+    loops: dict[Block, Loop[Block]] | None = None
 
 
 def _states(known: _Known) -> dict[Block, object]:
@@ -688,6 +702,8 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             if signature is not None:
                 groups.setdefault(signature, []).append(block)
     shared = 0
+    # Splits of the round before made blocks: their loops are found anew.
+    known.loops = None
     for group in groups.values():
         if len(group) < 2:
             continue
@@ -696,7 +712,14 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             visits_of = tails.visits()
             known.visits = {block: visits_of(block) for block in function.blocks}
         visits = known.visits
+        frequencies = _frequencies(function, known, tails)
         rare = tails.frequency
+        # By a profile, blocks in loops that run often keep the rules.
+        hot = (
+            {b for b, f in frequencies.items() if f > rare}
+            if function.has_property(PROFILED)
+            else set()
+        )
         shape = _shape(group[0])
         jumps = bool(tails.short_tails) and shape is ControlFlowShape.JUMP
         # The block that keeps the tail falls into it; only its partners
@@ -707,8 +730,10 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
         splits = bool(tails.short_tails) and (jumps or returns)
         length = short if jumps or returns else minimum
         # The one that runs most often first: layout puts the tail behind
-        # it if behind any.
-        left = sorted(group, key=visits.__getitem__, reverse=True)
+        # it if behind any. Among blocks in loops the frequencies tell.
+        left = sorted(
+            group, key=lambda b: (visits[b], frequencies.get(b, 0.0)), reverse=True
+        )
         while len(left) > 1:
             keeper = left.pop(0)
             # One that runs often shares only what it holds as a whole:
@@ -717,12 +742,32 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             best = 0
             partners: list[Block] = []
             for block in left:
-                if visits[block] > rare and not (jumps and visits[block] < inf):
+                rare_block = visits[block] <= rare or (jumps and visits[block] < inf)
+                if not rare_block and not (tails.calls and visits[block] == inf):
                     continue
                 count = _common_tail(keeper, block, length)
                 if count < best or not count:
                     continue
-                if whole and count < len(keeper.operations):
+                # A tail with a call, in a loop: its jump runs beside the call.
+                if not rare_block and not _beside_call(
+                    tails, visits, hot, block, count
+                ):
+                    continue
+                # Within one loop: a tail shared across loops would be a new
+                # way into one of them.
+                if not rare_block and _loops(function, known).get(block) is not (
+                    _loops(function, known).get(keeper)
+                ):
+                    continue
+                if (
+                    whole
+                    and count < len(keeper.operations)
+                    and not (
+                        _beside_call(tails, visits, hot, keeper, count)
+                        and _loops(function, known).get(block)
+                        is _loops(function, known).get(keeper)
+                    )
+                ):
                     continue
                 state = _state_before_tail(states, keeper, count, tails)
                 if state is None or state != _state_before_tail(
@@ -751,9 +796,11 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             state = _state_before_tail(states, keeper, best, tails)
             if best < len(keeper.operations):
                 frequency = visits[keeper]
+                static = frequencies.get(keeper, 0.0)
                 keeper = _split(function, keeper, best, tails)
                 states[keeper] = state
                 visits[keeper] = frequency
+                frequencies[keeper] = static
             for block in partners:
                 left.remove(block)
                 frequency = visits[block]
@@ -772,6 +819,52 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
     return shared
 
 
+def _loops(function: MIFunction, known: _Known) -> dict[Block, Loop[Block]]:
+    """The innermost loop of each block, once per function."""
+    if known.loops is None:
+        info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+        known.loops = dict(info.node2loop)
+    return known.loops
+
+
+def _frequencies(
+    function: MIFunction, known: _Known, tails: CommonTails
+) -> dict[Block, float]:
+    """The frequencies of `tails`, once per function; empty without `calls`."""
+    if known.frequencies is None:
+        known.frequencies = {}
+        if tails.calls and tails.frequencies is not None:
+            frequency_of = tails.frequencies()
+            known.frequencies = {
+                block: frequency_of(block) for block in function.blocks
+            }
+    return known.frequencies
+
+
+def _beside_call(
+    tails: CommonTails,
+    visits: dict[Block, float],
+    hot: set[Block],
+    block: Block,
+    count: int,
+) -> bool:
+    """Whether `block` is in a loop, not hot by a profile, and its last
+    `count` operations hold a call, for `CommonTails.calls`."""
+    return (
+        tails.calls
+        and visits[block] == inf
+        and block not in hot
+        and _holds_call(block, count)
+    )
+
+
+def _holds_call(block: Block, count: int) -> bool:
+    return any(
+        operation.has_trait(IS_CALL)
+        for operation in block.operations[len(block.operations) - count :]
+    )
+
+
 def _shape(block: Block) -> ControlFlowShape | None:
     name = block.terminator().name
     return name.control_flow if isinstance(name, MIOperationName) else None
@@ -784,6 +877,13 @@ def _visits(
     if loop is None or loop.depth:
         return inf
     return frequencies.frequency(block)
+
+
+def block_frequencies(function: MIFunction) -> Callable[[Block], float]:
+    """How often each block runs per call of `function` by the static or
+    profiled frequencies, in loops too, for `CommonTails.frequencies`."""
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    return compute_block_frequencies(loops, mir_branch_probabilities(loops)).frequency
 
 
 def block_visits(function: MIFunction) -> Callable[[Block], float]:

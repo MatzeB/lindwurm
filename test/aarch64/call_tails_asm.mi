@@ -1,0 +1,562 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --reparse-after=all
+// Blocks in a loop whose ends call the same function share those ends,
+// the differing argument set in front (@errors_in_loop): the jump runs
+// beside the call. With a profile, arms that run often per call keep their
+// copies (@profiled_hot) and rare ones share (@profiled_cold). Invokes keep
+// theirs, with the landing pad's edges (@invoke_tails). Arms in a loop
+// that end alike without a call keep their copies (@stores_in_loop).
+// call_tails_probes.mi has the probes.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+@text = external global [8 x i8]
+@other = external global [8 x i8]
+declare void @note(ptr, ptr, i64, i64, i64)
+declare i1 @check(i64)
+declare i32 @__gxx_personality_v0(...)
+declare void @errors_in_loop(i64, i64)
+declare void @profiled_hot(i64, i64)
+declare void @profiled_cold(i64, i64)
+declare void @invoke_tails(i64, i64)
+declare i64 @stores_in_loop(i64, i64)
+}
+g = import generic
+func @stores_in_loop {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %cell:llvm<ptr> = g.alloca [allocated_type=llvm<[4 x i64]>] %2
+    %3:state = g.store %1, %cell, %0
+    %4:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.ptr_add %cell, %4
+    %5:state = g.store %1, %p1, %3
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [16]
+    %p2:llvm<ptr> = g.ptr_add %cell, %7
+    %8:state = g.store %6, %p2, %5
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [2]
+    %11:llvm<i64> = g.iconst [11]
+    %12:llvm<i64> = g.iconst [13]
+    %13:llvm<i64> = g.iconst [31]
+    %n:llvm<i64> = g.and %a, %13
+    g.br
+    > ^loop %8, %1
+  ^loop(%14:state, %i:llvm<i64>):
+    %x:llvm<i64> = g.xor %i, %b
+    %k:llvm<i64> = g.and %x, %9
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %k, %6, %10
+    > ^latch %14
+    > ^e1 %14
+    > ^e2 %14
+  ^e1(%15:state):
+    %v1:llvm<i64>, %16:state = g.load %cell, %15
+    %w1:llvm<i64> = g.add %v1, %11
+    %17:state = g.store %w1, %cell, %16
+    %u1:llvm<i64>, %18:state = g.load %p1, %17
+    %z1:llvm<i64> = g.xor %u1, %i
+    %19:state = g.store %z1, %p1, %18
+    %t1:llvm<i64>, %20:state = g.load %p2, %19
+    %m1:llvm<i64> = g.mul %t1, %z1
+    %q1:llvm<i64> = g.add %m1, %b
+    %21:state = g.store %q1, %p2, %20
+    g.br
+    > ^latch %21
+  ^e2(%22:state):
+    %v2:llvm<i64>, %23:state = g.load %cell, %22
+    %w2:llvm<i64> = g.add %v2, %12
+    %24:state = g.store %w2, %cell, %23
+    %u2:llvm<i64>, %25:state = g.load %p1, %24
+    %z2:llvm<i64> = g.xor %u2, %i
+    %26:state = g.store %z2, %p1, %25
+    %t2:llvm<i64>, %27:state = g.load %p2, %26
+    %m2:llvm<i64> = g.mul %t2, %z2
+    %q2:llvm<i64> = g.add %m2, %b
+    %28:state = g.store %q2, %p2, %27
+    g.br
+    > ^latch %28
+  ^latch(%29:state):
+    %i1:llvm<i64> = g.add %i, %6
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %29, %i1
+    > ^out %29
+  ^out(%30:state):
+    %r0:llvm<i64>, %31:state = g.load %cell, %30
+    %r1:llvm<i64>, %32:state = g.load %p1, %30
+    %rt:llvm<i64>, %33:state = g.load %p2, %30
+    %34:state = g.state_join %31:state, %32:state, %33:state
+    %r3:llvm<i64> = g.add %r0, %r1
+    %r:llvm<i64> = g.add %r3, %rt
+    g.return
+    > ^exit %34, %r
+  ^exit(%35:state, %36:llvm<i64>):
+}
+// ```output
+// stores_in_loop:
+// 	.cfi_startproc
+// 	sub	sp, sp, #32
+// 	.cfi_def_cfa_offset 32
+// 	and	x0, x0, #0x1f
+// 	stp	xzr, xzr, [sp]
+// 	movz	w3, #1
+// 	str	x3, [sp, #16]
+// 	mov	x3, xzr
+// 	b	.LBB0_3
+// .LBB0_1:
+// 	ldp	x5, x4, [sp]
+// 	eor	x4, x4, x3
+// 	add	x5, x5, #11
+// 	stp	x5, x4, [sp]
+// 	ldr	x5, [sp, #16]
+// 	madd	x5, x5, x4, x1
+// 	str	x5, [sp, #16]
+// .LBB0_2:
+// 	add	x3, x3, #1
+// 	cmp	x3, x0
+// 	b.hs	.LBB0_6
+// .LBB0_3:
+// 	eor	x4, x3, x1
+// 	and	x4, x4, #0x3
+// 	cmp	x4, #1
+// 	b.eq	.LBB0_1
+// 	cmp	x4, #2
+// 	b.ne	.LBB0_2
+// 	ldp	x5, x4, [sp]
+// 	eor	x4, x4, x3
+// 	add	x5, x5, #13
+// 	stp	x5, x4, [sp]
+// 	ldr	x5, [sp, #16]
+// 	madd	x5, x5, x4, x1
+// 	str	x5, [sp, #16]
+// 	add	x3, x3, #1
+// 	cmp	x3, x0
+// 	b.lo	.LBB0_3
+// .LBB0_6:
+// 	ldp	x0, x1, [sp]
+// 	add	x0, x0, x1
+// 	ldr	x2, [sp, #16]
+// 	add	x0, x0, x2
+// 	add	sp, sp, #32
+// 	ret
+// 	.cfi_endproc
+// ```
+func @errors_in_loop {
+  ^entry(%0:state, %n:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    %note:llvm<ptr> = g.global [@note]
+    %text:llvm<ptr> = g.global [@text]
+    %other:llvm<ptr> = g.global [@other]
+    %5:llvm<i64> = g.iconst [21]
+    %6:llvm<i64> = g.iconst [24]
+    g.br
+    > ^loop %0, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %k:llvm<i64> = g.and %i, %2
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %k, %3, %4
+    > ^latch %7
+    > ^e1 %7
+    > ^e2 %7
+  ^e1(%8:state):
+    %9:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">] %note, %text, %other, %5, %i, %b, %8
+    g.br
+    > ^latch %9
+  ^e2(%10:state):
+    %11:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">] %note, %text, %other, %6, %i, %b, %10
+    g.br
+    > ^latch %11
+  ^latch(%12:state):
+    %i1:llvm<i64> = g.add %i, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %12, %i1
+    > ^out %12
+  ^out(%13:state):
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+// ```output
+// errors_in_loop:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-64]!
+// 	stp	x19, x20, [sp, #16]
+// 	stp	x26, x27, [sp, #32]
+// 	str	x28, [sp, #48]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 64
+// 	.cfi_offset w28, -16
+// 	.cfi_offset w27, -24
+// 	.cfi_offset w26, -32
+// 	.cfi_offset w20, -40
+// 	.cfi_offset w19, -48
+// 	.cfi_offset w30, -56
+// 	.cfi_offset w29, -64
+// 	adrp	x2, :got:text
+// 	ldr	x19, [x2, :got_lo12:text]
+// 	adrp	x2, :got:other
+// 	ldr	x20, [x2, :got_lo12:other]
+// 	mov	x26, x0
+// 	mov	x27, x1
+// 	mov	x28, xzr
+// 	b	.LBB1_4
+// .LBB1_1:
+// 	mov	x0, x19
+// 	mov	x1, x20
+// 	movz	w2, #21
+// .LBB1_2:
+// 	mov	x3, x28
+// 	mov	x4, x27
+// 	bl	note
+// .LBB1_3:
+// 	add	x28, x28, #1
+// 	cmp	x28, x26
+// 	b.hs	.LBB1_7
+// .LBB1_4:
+// 	and	x0, x28, #0x7
+// 	cmp	x0, #1
+// 	b.eq	.LBB1_1
+// 	cmp	x0, #2
+// 	b.ne	.LBB1_3
+// 	mov	x0, x19
+// 	mov	x1, x20
+// 	movz	w2, #24
+// 	b	.LBB1_2
+// .LBB1_7:
+// 	ldr	x28, [sp, #48]
+// 	ldp	x26, x27, [sp, #32]
+// 	ldp	x19, x20, [sp, #16]
+// 	ldp	x29, x30, [sp], #64
+// 	ret
+// 	.cfi_endproc
+// ```
+func @profiled_hot profiled {
+  ^entry(%0:state, %n:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %check:llvm<ptr> = g.global [@check]
+    %note:llvm<ptr> = g.global [@note]
+    %text:llvm<ptr> = g.global [@text]
+    %other:llvm<ptr> = g.global [@other]
+    %2:llvm<i64> = g.iconst [21]
+    %3:llvm<i64> = g.iconst [24]
+    %4:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %c1:llvm<i1>, %6:state = g.call [function_type=llvm<"i1 (i64)">] %check, %i, %5
+    g.br [probabilities=(0x40000000, 0x40000000), profiled=true] %c1
+    > ^e1 %6
+    > ^e2 %6
+  ^e1(%7:state):
+    %8:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">] %note, %text, %other, %2, %i, %b, %7
+    g.br
+    > ^latch %8
+  ^e2(%9:state):
+    %10:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">] %note, %text, %other, %3, %i, %b, %9
+    g.br
+    > ^latch %10
+  ^latch(%11:state):
+    %i1:llvm<i64> = g.add %i, %4
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    g.br [probabilities=(0x7fdf43c6, 0x0020bc3a), profiled=true] %c
+    > ^loop %11, %i1
+    > ^out %11
+  ^out(%12:state):
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// profiled_hot:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-64]!
+// 	stp	x19, x20, [sp, #16]
+// 	stp	x26, x27, [sp, #32]
+// 	str	x28, [sp, #48]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 64
+// 	.cfi_offset w28, -16
+// 	.cfi_offset w27, -24
+// 	.cfi_offset w26, -32
+// 	.cfi_offset w20, -40
+// 	.cfi_offset w19, -48
+// 	.cfi_offset w30, -56
+// 	.cfi_offset w29, -64
+// 	adrp	x2, :got:text
+// 	ldr	x19, [x2, :got_lo12:text]
+// 	adrp	x2, :got:other
+// 	ldr	x20, [x2, :got_lo12:other]
+// 	mov	x26, x0
+// 	mov	x27, x1
+// 	mov	x28, xzr
+// 	b	.LBB2_3
+// .LBB2_1:
+// 	mov	x0, x19
+// 	mov	x1, x20
+// 	movz	w2, #24
+// 	mov	x3, x28
+// 	mov	x4, x27
+// 	bl	note
+// 	add	x28, x28, #1
+// 	cmp	x28, x26
+// 	b.hs	.LBB2_5
+// .LBB2_3:
+// 	mov	x0, x28
+// 	bl	check
+// 	tbz	w0, #0, .LBB2_1
+// 	mov	x0, x19
+// 	mov	x1, x20
+// 	movz	w2, #21
+// 	mov	x3, x28
+// 	mov	x4, x27
+// 	bl	note
+// 	add	x28, x28, #1
+// 	cmp	x28, x26
+// 	b.lo	.LBB2_3
+// .LBB2_5:
+// 	ldr	x28, [sp, #48]
+// 	ldp	x26, x27, [sp, #32]
+// 	ldp	x19, x20, [sp, #16]
+// 	ldp	x29, x30, [sp], #64
+// 	ret
+// 	.cfi_endproc
+// ```
+func @profiled_cold profiled {
+  ^entry(%0:state, %n:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %check:llvm<ptr> = g.global [@check]
+    %note:llvm<ptr> = g.global [@note]
+    %text:llvm<ptr> = g.global [@text]
+    %other:llvm<ptr> = g.global [@other]
+    %2:llvm<i64> = g.iconst [21]
+    %3:llvm<i64> = g.iconst [24]
+    %4:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%5:state, %i:llvm<i64>):
+    %c1:llvm<i1>, %6:state = g.call [function_type=llvm<"i1 (i64)">] %check, %i, %5
+    g.br [probabilities=(0x000053e3, 0x7fffac1d), profiled=true] %c1
+    > ^errors %6
+    > ^latch %6
+  ^errors(%7:state):
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %b, %i
+    g.br [probabilities=(0x40000000, 0x40000000)] %c2
+    > ^e1 %7
+    > ^e2 %7
+  ^e1(%8:state):
+    %9:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">] %note, %text, %other, %2, %i, %b, %8
+    g.br
+    > ^latch %9
+  ^e2(%10:state):
+    %11:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">] %note, %text, %other, %3, %i, %b, %10
+    g.br
+    > ^latch %11
+  ^latch(%12:state):
+    %i1:llvm<i64> = g.add %i, %4
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    g.br [probabilities=(0x7fdf43c6, 0x0020bc3a), profiled=true] %c
+    > ^loop %12, %i1
+    > ^out %12
+  ^out(%13:state):
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+// ```output
+// profiled_cold:
+// 	.cfi_startproc
+// 	stp	x29, x30, [sp, #-64]!
+// 	stp	x19, x27, [sp, #16]
+// 	str	x28, [sp, #32]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 64
+// 	.cfi_offset w28, -32
+// 	.cfi_offset w27, -40
+// 	.cfi_offset w19, -48
+// 	.cfi_offset w30, -56
+// 	.cfi_offset w29, -64
+// 	str	x1, [sp, #48]
+// 	mov	x27, x0
+// 	mov	x28, xzr
+// 	b	.LBB3_2
+// .LBB3_1:
+// 	add	x28, x28, #1
+// 	cmp	x28, x27
+// 	b.hs	.LBB3_7
+// .LBB3_2:
+// 	mov	x0, x28
+// 	bl	check
+// 	tbz	w0, #0, .LBB3_1
+// 	adrp	x0, :got:text
+// 	ldr	x0, [x0, :got_lo12:text]
+// 	adrp	x1, :got:other
+// 	ldr	x1, [x1, :got_lo12:other]
+// 	ldr	x2, [sp, #48]
+// 	cmp	x2, x28
+// 	b.ne	.LBB3_5
+// 	mov	x19, x2
+// 	movz	w2, #21
+// 	b	.LBB3_6
+// .LBB3_5:
+// 	mov	x19, x2
+// 	movz	w2, #24
+// .LBB3_6:
+// 	mov	x3, x28
+// 	mov	x4, x19
+// 	bl	note
+// 	b	.LBB3_1
+// .LBB3_7:
+// 	ldr	x28, [sp, #32]
+// 	ldp	x19, x27, [sp, #16]
+// 	ldp	x29, x30, [sp], #64
+// 	ret
+// 	.cfi_endproc
+// ```
+func @invoke_tails {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %n:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [2]
+    %note:llvm<ptr> = g.global [@note]
+    %text:llvm<ptr> = g.global [@text]
+    %other:llvm<ptr> = g.global [@other]
+    %5:llvm<i64> = g.iconst [21]
+    %6:llvm<i64> = g.iconst [24]
+    g.br
+    > ^loop %0, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %k:llvm<i64> = g.and %i, %2
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %k, %3, %4
+    > ^latch %7
+    > ^e1 %7
+    > ^e2 %7
+  ^e1(%8:state):
+    %9:llvm<{ ptr, i32 }> = g.arbitrary
+    %10:state = g.invoke [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">, probabilities=(0x7ffff800, 0x00000800)] %note, %text, %other, %5, %i, %b, %8
+    > ^latch %10
+    > ^pad.pad %10, %9
+  ^e2(%11:state):
+    %12:llvm<{ ptr, i32 }> = g.arbitrary
+    %13:state = g.invoke [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">, probabilities=(0x7ffff800, 0x00000800)] %note, %text, %other, %6, %i, %b, %11
+    > ^latch %13
+    > ^pad.pad.0 %13, %12
+  ^latch(%14:state):
+    %i1:llvm<i64> = g.add %i, %3
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %i1, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^loop %14, %i1
+    > ^out %14
+  ^out(%15:state):
+    g.return
+    > ^exit %15
+  ^pad.pad(%16:state, %17:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %16, %17
+  ^pad.pad.0(%18:state, %19:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %18, %19
+  ^pad(%20:state, %lp:llvm<{ ptr, i32 }>):
+    %21:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i64, i64)">] %note, %other, %other, %1, %i, %b, %20
+    g.resume %lp, %21
+  ^exit(%22:state):
+}
+// ```output
+// invoke_tails:
+// 	.cfi_startproc
+// 	.cfi_personality 156, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 28, .Lexception4
+// 	stp	x29, x30, [sp, #-64]!
+// 	stp	x19, x20, [sp, #16]
+// 	stp	x21, x26, [sp, #32]
+// 	stp	x27, x28, [sp, #48]
+// 	add	x29, sp, #0
+// 	.cfi_def_cfa w29, 64
+// 	.cfi_offset w28, -8
+// 	.cfi_offset w27, -16
+// 	.cfi_offset w26, -24
+// 	.cfi_offset w21, -32
+// 	.cfi_offset w20, -40
+// 	.cfi_offset w19, -48
+// 	.cfi_offset w30, -56
+// 	.cfi_offset w29, -64
+// 	adrp	x2, :got:text
+// 	ldr	x19, [x2, :got_lo12:text]
+// 	adrp	x2, :got:other
+// 	ldr	x20, [x2, :got_lo12:other]
+// 	mov	x26, x0
+// 	mov	x27, x1
+// 	mov	x28, xzr
+// 	b	.LBB4_3
+// .LBB4_1:
+// 	mov	x0, x19
+// 	mov	x1, x20
+// 	movz	w2, #21
+// 	mov	x3, x28
+// 	mov	x4, x27
+// .LBB4_1_call6:
+// 	bl	note
+// .LBB4_1_call6_end:
+// .LBB4_2:
+// 	add	x28, x28, #1
+// 	cmp	x28, x26
+// 	b.hs	.LBB4_6
+// .LBB4_3:
+// 	and	x0, x28, #0x7
+// 	cmp	x0, #1
+// 	b.eq	.LBB4_1
+// 	cmp	x0, #2
+// 	b.ne	.LBB4_2
+// 	mov	x0, x19
+// 	mov	x1, x20
+// 	movz	w2, #24
+// 	mov	x3, x28
+// 	mov	x4, x27
+// .LBB4_5_call6:
+// 	bl	note
+// .LBB4_5_call6_end:
+// 	b	.LBB4_2
+// .LBB4_6:
+// 	ldp	x27, x28, [sp, #48]
+// 	ldp	x21, x26, [sp, #32]
+// 	ldp	x19, x20, [sp, #16]
+// 	ldp	x29, x30, [sp], #64
+// 	ret
+// .LBB4_7:
+// 	mov	x19, x0
+// 	mov	x0, x20
+// 	mov	x1, x20
+// 	mov	x2, xzr
+// 	mov	x3, x28
+// 	mov	x4, x27
+// .LBB4_7_call6:
+// 	bl	note
+// .LBB4_7_call6_end:
+// 	mov	x0, x19
+// .LBB4_7_call8:
+// 	bl	_Unwind_Resume
+// .LBB4_7_call8_end:
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table4:
+// .Lexception4:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end4-.Lcst_begin4
+// .Lcst_begin4:
+// 	.uleb128 .LBB4_1_call6-invoke_tails
+// 	.uleb128 .LBB4_5_call6_end-.LBB4_1_call6
+// 	.uleb128 .LBB4_7-invoke_tails
+// 	.uleb128 0
+// 	.uleb128 .LBB4_7_call6-invoke_tails
+// 	.uleb128 .LBB4_7_call8_end-.LBB4_7_call6
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end4:
+// ```

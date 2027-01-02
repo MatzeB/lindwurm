@@ -211,6 +211,13 @@ def test_divisor_above_bound(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_call_tails(tmp_path: Path) -> None:
+    """Blocks in loops that end in the same call share that end, the
+    arguments that differ set in front, with llc's results."""
+    _against_llc(tmp_path, "call_tails")
+
+
+@needs_tools
 def test_tested_zeros(tmp_path: Path) -> None:
     """A zero move into the register a CBZ or CBNZ proved zero goes, only
     where the test covers the width written, with llc's results."""
