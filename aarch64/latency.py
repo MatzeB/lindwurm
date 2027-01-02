@@ -96,7 +96,7 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
     (r"FRINT[AIMNPXZ]v2f(32|64)", 3),
     (r"FRINT[AIMNPXZ]v4f32", 4),
     (r"F(MAX|MIN)(NM)?Vv4i32v", 4),
-    (r"MULv.*|ML[AS]v.*|[SU]MULLv.*|[SU]ML[AS]Lv.*|[SU]SRAv.*", 4),
+    (r"MULv.*|ML[AS]v.*|[SU]MULLv.*|[SU]ML[AS]Lv.*|[SU]SRAv.*|SHRNv.*", 4),
     (r"[SU]?(ADD|MIN|MAX)Vv(4i16|4i32)v", 3),
     (r"[SU]?(ADD|MIN|MAX)Vv(8i8|8i16)v", 5),
     (r"[SU]?(ADD|MIN|MAX)Vv16i8v", 6),

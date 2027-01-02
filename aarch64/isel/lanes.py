@@ -25,6 +25,9 @@ from .vectors import (
     float_splat,
     literal,
     low_lane,
+    narrowed_low,
+    narrowing_mask,
+    narrowing_shift,
     native_cast,
     uniform_constant,
     vector_width,
@@ -266,6 +269,28 @@ def _build_tables(
     return result
 
 
+def _narrow_pair(ctx: Context, lhs: Value, rhs: Value, bits: int) -> Value:
+    """Two truncations joined into one Q register: SHRN and SHRN2 where both
+    narrow a right shift, else UZP1 of their inputs, which reads the input
+    of an AND that keeps the narrow bits, as llc. A truncation with another
+    reader is selected anyway, so its source stays as it is."""
+    sources = [g.input_value(v, 0) for v in (lhs, rhs)]
+    private = all(len(v.uses) == 1 for v in (lhs, rhs))
+    shifts = [narrowing_shift(ctx, v, bits) if private else None for v in sources]
+    if shifts[0] is not None and shifts[1] is not None:
+        low = narrowed_low(ctx, shifts[0][0], shifts[0][1], bits)
+        value, count = shifts[1]
+        return _instruction(
+            ctx, VECTOR_ALU["shrn", 128, bits], low, value, imm=count - 1
+        )
+    if private:
+        sources = [
+            masked if (masked := narrowing_mask(ctx, v, bits)) is not None else v
+            for v in sources
+        ]
+    return _instruction(ctx, VECTOR_ALU["uzp1", 128, bits], *sources)
+
+
 def _permutation(
     ctx: Context, op: Operation, mask: tuple[int | None, ...], size: int, bits: int
 ) -> Value | Forward:
@@ -279,12 +304,7 @@ def _permutation(
         if all(k == i for i, k in defined) and all(
             g.matches(v, I_Trunc) and native_cast(g.operation(v)) for v in (lhs, rhs)
         ):
-            return _instruction(
-                ctx,
-                VECTOR_ALU["uzp1", 128, bits],
-                g.input_value(lhs, 0),
-                g.input_value(rhs, 0),
-            )
+            return _narrow_pair(ctx, lhs, rhs, bits)
         half = 64 // bits
         if all(k == i < half for i, k in defined):
             # The D register is the low half of a Q one.

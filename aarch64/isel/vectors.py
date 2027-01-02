@@ -4,12 +4,15 @@ otherwise load an aligned, private constant before scalar legalization.
 
 from __future__ import annotations
 
+from itertools import permutations
+
 from ir.ir import Operation, OpOperand, Value
 from isel import matchers as g
 from isel.generic_build import build_constant
 from isel.generic_ext_ops import I_FMA, FMAProperties
 from isel.generic_ops import (
     BuiltinCallProperties,
+    I_And,
     I_AShr,
     I_BuiltinCall,
     I_Constant,
@@ -737,6 +740,58 @@ def reversed_lanes(op: Operation) -> tuple[MIOperationName, ...]:
     return (VECTOR_ALU[f"rev{lane.bits}", size, 8], rbit)
 
 
+def narrowing_shift(ctx: Context, source: Value, bits: int) -> tuple[Value, int] | None:
+    """The input and count of a right shift by a constant of at most the
+    narrow width `bits`, which a truncation to `bits` reads alone: SHRN
+    keeps the same bits of a logical and an arithmetic shift."""
+    if len(source.uses) != 1 or source.owner.name not in (I_LShr, I_AShr):
+        return None
+    value, amount = g.data_inputs(g.operation(source))
+    if amount.owner.name is not I_Constant:
+        return None
+    count = _splat(_bits(ctx.source, amount), 128, 2 * bits)
+    if count is None or not 1 <= count <= bits:
+        return None
+    return value, count
+
+
+def narrowing_mask(ctx: Context, source: Value, bits: int) -> Value | None:
+    """The input of an AND whose mask keeps every bit a truncation to `bits`
+    keeps, and which that truncation reads alone."""
+    if len(source.uses) != 1 or source.owner.name is not I_And:
+        return None
+    for value, mask in permutations(g.data_inputs(g.operation(source))):
+        if mask.owner.name is not I_Constant:
+            continue
+        lanes = _splat(_bits(ctx.source, mask), 128, 2 * bits)
+        low = (1 << bits) - 1
+        if lanes is not None and lanes & low == low:
+            return value
+    return None
+
+
+def narrowed_low(ctx: Context, value: Value, count: int, bits: int) -> Value:
+    """SHRN into the low half of a Q register, which SHRN2 can complete."""
+    result = _instruction(ctx, VECTOR_ALU["shrn", 64, bits], value, imm=count - 1)
+    typ = result.type
+    assert isinstance(typ, RegisterClassResult)
+    typ.register_class = r.CLS_FPR128
+    typ.subregister_index = r.AArch64SubReg.dsub
+    return result
+
+
+def _narrowed(ctx: Context, source: Value, bits: int) -> Value | None:
+    """SHRN for the truncation of a right shift by a constant of at most
+    the narrow width, and XTN of the input of an AND whose mask keeps every
+    narrow bit, as llc; only for a shift or AND nothing else reads."""
+    if shifted := narrowing_shift(ctx, source, bits):
+        value, count = shifted
+        return _instruction(ctx, VECTOR_ALU["shrn", 64, bits], value, imm=count - 1)
+    if (value := narrowing_mask(ctx, source, bits)) is not None:
+        return _instruction(ctx, VECTOR_ALU["xtn", 64, bits], value)
+    return None
+
+
 def native_cast(op: Operation) -> bool:
     if op.name not in (I_SExt, I_ZExt, I_Trunc):
         return False
@@ -754,6 +809,8 @@ def cast_lanes(ctx: Context, op: Operation) -> Value:
     assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
     bits = typ.element_type.bits
     if op.name is I_Trunc:
+        if not short_bits(narrow) and (narrowed := _narrowed(ctx, source, bits)):
+            return narrowed
         name = VECTOR_ALU["xtn", 64, bits]
         return _instruction(
             ctx, LOW_CASTS[name] if short_bits(narrow) else name, source

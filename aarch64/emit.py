@@ -506,11 +506,19 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
                 f"{mnemonic}{high}\tv{regs[0][1:]}.{wide}, "
                 f"v{regs[2][1:]}.{narrow}, v{regs[3][1:]}.{narrow}"
             )
-        if mnemonic in ("xtn", "sshll", "ushll", "smull", "umull"):
+        if mnemonic in ("xtn", "shrn", "sshll", "ushll", "smull", "umull"):
             narrow = f"{size // bits}{suffix}"
             wide = f"{64 // bits}{ {8: 'h', 16: 's', 32: 'd'}[bits] }"
             if mnemonic == "xtn":
                 return f"xtn\tv{regs[0][1:]}.{narrow}, v{regs[1][1:]}.{wide}"
+            if mnemonic == "shrn":
+                # SHRN2 writes the high half of its tied destination.
+                count = cast(_VectorShift, op.properties).imm
+                high, source = ("2", regs[2]) if size == 128 else ("", regs[1])
+                return (
+                    f"shrn{high}\tv{regs[0][1:]}.{narrow}, v{source[1:]}.{wide}, "
+                    f"#{count + 1}"
+                )
             if mnemonic in ("smull", "umull"):
                 high = "2" if size == 128 else ""
                 return (

@@ -2335,7 +2335,14 @@ registers on the narrow side, build one cast per doubling or halving
 before splitting. An extension can read the low D subregister or use
 SSHLL2 or USHLL2 on the high half. UZP1 takes the low bits from two
 Q inputs when their truncated results are concatenated. LLVM models
-all these operations with two cycles of latency on Neoverse V2.
+all these operations with two cycles of latency on Neoverse V2. A
+truncation of a right shift by a constant of at most the narrow width,
+logical or arithmetic (they agree on the bits kept), is SHRN, which V2
+gives four cycles, and of an AND whose mask keeps every narrow bit XTN
+of the AND's input, as llc (`_narrowed()`); only where the truncation is
+the shift's or AND's one reader. Two such truncations joined into one Q
+register are SHRN and SHRN2 where both narrow a shift, and UZP1 of the
+AND inputs otherwise (`_narrow_pair()`).
 
 A two- or four-byte vector can stay in the low part of D when only
 loads, stores and casts touch the short value. Use H or S memory

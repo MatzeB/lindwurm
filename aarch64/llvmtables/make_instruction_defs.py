@@ -250,6 +250,11 @@ OPCODES = (
     ),
     *(f"XTNv{64 // bits}i{bits}" for bits in (8, 16, 32)),
     *(
+        f"SHRNv{size // bits}i{bits}_shift"
+        for size in (64, 128)
+        for bits in (8, 16, 32)
+    ),
+    *(
         f"{op}v{size // bits}i{bits}_v{64 // bits}i{2 * bits}"
         for op in ("SMULL", "UMULL", "SMLAL", "UMLAL", "SMLSL", "UMLSL")
         for size in (64, 128)
@@ -664,7 +669,9 @@ def write_instruction(
             fields.append(key)
             continue
         if kind.startswith(("vecshiftL", "vecshiftR")):
-            width = int(kind[9:])
+            # A narrowing shift counts up to half its source lane.
+            narrow = kind.endswith("Narrow")
+            width = int(kind[9:].removesuffix("Narrow")) >> narrow
             bits = width.bit_length() - 1
             # Right shift counts 1..width use 0..width-1 in MIR.
             specs.append(f"OP_{key}=ImmediateOperand({key!r}, {bits})")

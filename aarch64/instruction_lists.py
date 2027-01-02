@@ -1688,6 +1688,16 @@ LOW_CASTS = {
     I_XTNv4i16: _I.I_XTNv4i16_D,
     I_XTNv2i32: _I.I_XTNv2i32_D,
 }
+# The high halves of shifted lanes, narrowed.
+VECTOR_ALU.update(
+    {
+        ("shrn", size, bits): getattr(
+            instructions, f"I_SHRNv{size // bits}i{bits}_shift"
+        )
+        for size in (64, 128)
+        for bits in (8, 16, 32)
+    }
+)
 # Products of half-width lanes added to or subtracted from a register.
 VECTOR_ALU.update(
     {
