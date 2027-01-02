@@ -567,6 +567,17 @@ impl Selector<'_> {
             return s.shift_right(x, k, false, width);
         }
         if let Some(largest) = largest
+            && BigInt::from(largest) < big(divisor)
+        {
+            // Every dividend is below the divisor. No magic number either: for such a bound
+            // nothing keeps its shift below the register's width.
+            return if remainder {
+                Ok(x)
+            } else {
+                s.selector.int_constant(&BigInt::ZERO, width)
+            };
+        }
+        if let Some(largest) = largest
             && largest < (1u128 << width) - 1
         {
             let bounded = magic::bounded_unsigned_division(&big(divisor), &BigInt::from(largest));
@@ -574,6 +585,8 @@ impl Selector<'_> {
             if bounded_magic < 1i128 << 31
                 && BigInt::from(largest) * &bounded.magic < (BigInt::from(1) << 64)
             {
+                // largest >= divisor: 2^shift <= divisor * magic < 2^64.
+                assert!(bounded.shift < 64, "{largest} / {divisor}");
                 let operand = if wide { x } else { s.extend_to_64(x, false)? };
                 let product = s.binary(IMUL64rri32, operand, None, Some(bounded_magic))?;
                 let shifted = s.shift_right(product, bounded.shift, false, 64)?;
