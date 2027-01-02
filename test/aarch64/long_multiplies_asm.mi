@@ -1,0 +1,187 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// A 64-bit product of factors that fit 32 bits is UMADDL or SMADDL of their
+// W registers (UMSUBL or SMSUBL subtracted), reading the source of an AND
+// with 0xFFFFFFFF or of an extension of a word, as llc; an AND with another
+// reader stays. A factor of 33 bits keeps MADD.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @low_low(i64, i64)
+declare i64 @low_high(i64, i64)
+declare i64 @high_word(i64, i32)
+declare i64 @accumulate(i64, i64, i64)
+declare i64 @subtract(i64, i64, i64)
+declare i64 @kept_and(i64, i64, ptr)
+declare i64 @signed(i32, i64)
+declare i64 @signed_subtract(i32, i32, i64)
+declare i64 @too_wide(i64, i64)
+}
+g = import generic
+func @low_low {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %x:llvm<i64> = g.and %a, %1
+    %y:llvm<i64> = g.and %b, %1
+    %r:llvm<i64> = g.mul [flags=("nuw")] %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// low_low:
+// 	.cfi_startproc
+// 	umaddl	x0, w0, w1, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @low_high {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %x:llvm<i64> = g.and %a, %1
+    %2:llvm<i64> = g.iconst [32]
+    %y:llvm<i64> = g.lshr %b, %2
+    %r:llvm<i64> = g.mul [flags=("nuw")] %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// low_high:
+// 	.cfi_startproc
+// 	ubfm	x1, x1, #32, #63
+// 	umaddl	x0, w0, w1, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @high_word {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i32>):
+    %1:llvm<i64> = g.iconst [32]
+    %x:llvm<i64> = g.lshr %a, %1
+    %y:llvm<i64> = g.zext %b
+    %r:llvm<i64> = g.mul [flags=("nuw")] %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// high_word:
+// 	.cfi_startproc
+// 	ubfm	x0, x0, #32, #63
+// 	umaddl	x0, w0, w1, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @accumulate {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %x:llvm<i64> = g.and %a, %1
+    %2:llvm<i64> = g.iconst [32]
+    %y:llvm<i64> = g.lshr %b, %2
+    %m:llvm<i64> = g.mul [flags=("nuw")] %x, %y
+    %r:llvm<i64> = g.add %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// accumulate:
+// 	.cfi_startproc
+// 	ubfm	x1, x1, #32, #63
+// 	umaddl	x0, w0, w1, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @subtract {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %x:llvm<i64> = g.and %a, %1
+    %y:llvm<i64> = g.and %b, %1
+    %m:llvm<i64> = g.mul [flags=("nuw")] %x, %y
+    %r:llvm<i64> = g.sub %c, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// subtract:
+// 	.cfi_startproc
+// 	umsubl	x0, w0, w1, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @kept_and {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %x:llvm<i64> = g.and %a, %1
+    %2:state = g.store %x, %p, %0
+    %y:llvm<i64> = g.and %b, %1
+    %r:llvm<i64> = g.mul [flags=("nuw")] %x, %y
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// kept_and:
+// 	.cfi_startproc
+// 	umaddl	x1, w0, w1, xzr
+// 	and	x0, x0, #0xffffffff
+// 	str	x0, [x2]
+// 	mov	x0, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i64>):
+    %x:llvm<i64> = g.sext %a
+    %1:llvm<i64> = g.iconst [32]
+    %s:llvm<i64> = g.shl %b, %1
+    %y:llvm<i64> = g.ashr %s, %1
+    %r:llvm<i64> = g.mul %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// signed:
+// 	.cfi_startproc
+// 	smaddl	x0, w0, w1, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @signed_subtract {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i64>):
+    %x:llvm<i64> = g.sext %a
+    %y:llvm<i64> = g.sext %b
+    %m:llvm<i64> = g.mul [flags=("nsw")] %x, %y
+    %r:llvm<i64> = g.sub %c, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// signed_subtract:
+// 	.cfi_startproc
+// 	smsubl	x0, w0, w1, x2
+// 	ret
+// 	.cfi_endproc
+// ```
+func @too_wide {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8589934591]
+    %x:llvm<i64> = g.and %a, %1
+    %2:llvm<i64> = g.iconst [4294967295]
+    %y:llvm<i64> = g.and %b, %2
+    %r:llvm<i64> = g.mul %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// too_wide:
+// 	.cfi_startproc
+// 	and	x0, x0, #0x1ffffffff
+// 	and	x1, x1, #0xffffffff
+// 	madd	x0, x0, x1, xzr
+// 	ret
+// 	.cfi_endproc
+// ```

@@ -137,6 +137,7 @@ from ..gen.instructions import (
     I_SDIVWr,
     I_SDIVXr,
     I_SMADDLrrr,
+    I_SMSUBLrrr,
     I_SMULHrr,
     I_SUBSWrs,
     I_SUBSXrs,
@@ -151,6 +152,7 @@ from ..gen.instructions import (
     I_UDIVWr,
     I_UDIVXr,
     I_UMADDLrrr,
+    I_UMSUBLrrr,
     I_UMULHrr,
     LDRXuiProperties,
 )
@@ -622,7 +624,9 @@ def _accumulate(
                 return None
             if _fast_product(number) is not None:
                 return None
-    if subtract:
+    if _width(product) == 64 and (long := _long_factors(lhs, rhs, subtract=subtract)):
+        name, lhs, rhs = long
+    elif subtract:
         name = I_MSUBWrrr if _width(product) == 32 else I_MSUBXrrr
     else:
         name = I_MADDWrrr if _width(product) == 32 else I_MADDXrrr
@@ -1142,17 +1146,42 @@ def _multiply(ctx: Context, op: Operation) -> Value:
 
 
 def _long_factors(
-    lhs: Value, rhs: Value
+    lhs: Value, rhs: Value, *, subtract: bool = False
 ) -> tuple[MIOperationName, Value, Value] | None:
-    """SMULL or UMULL with the 32-bit sources of two factors extended the
-    same way to 64 bits."""
-    for extend, name in ((I_SExt, I_SMADDLrrr), (I_ZExt, I_UMADDLrrr)):
-        if g.matches(lhs, extend) and g.matches(rhs, extend):
-            (a,) = g.data_inputs(g.operation(lhs))
-            (b,) = g.data_inputs(g.operation(rhs))
-            if g.integer_bits(a) == 32 and g.integer_bits(b) == 32:
-                return name, a, b
+    """UMADDL or SMADDL (UMSUBL or SMSUBL to subtract) of the W registers
+    of two 64-bit factors that fit 32 bits the same way, by known leading
+    zeros or sign bits as llc's SelectionDAG sees them, not by their shape;
+    None for a constant factor."""
+    if g.int_constant(lhs) is not None or g.int_constant(rhs) is not None:
+        return None
+    for signed in (False, True):
+        a, b = _word_factor(lhs, signed), _word_factor(rhs, signed)
+        if a is not None and b is not None:
+            if signed:
+                return (I_SMSUBLrrr if subtract else I_SMADDLrrr), a, b
+            return (I_UMSUBLrrr if subtract else I_UMADDLrrr), a, b
     return None
+
+
+def _word_factor(value: Value, signed: bool) -> Value | None:
+    """What a long multiply reads the W register of for a 64-bit factor
+    that fits 32 bits: the source of an extension of a word or of an AND
+    with 0xFFFFFFFF, as llc, which other readers may keep, else the
+    factor."""
+    if g.matches(value, I_SExt if signed else I_ZExt):
+        (source,) = g.data_inputs(g.operation(value))
+        if g.integer_bits(source) == 32:
+            return source
+    if signed:
+        return value if num_sign_bits(value) > 32 else None
+    if g.matches(value, I_And):
+        source, mask = g.data_inputs(g.operation(value))
+        if g.int_constant(source) is not None:
+            source, mask = mask, source
+        if g.int_constant(mask) == 0xFFFF_FFFF:
+            return source
+    known = known_bits(value)
+    return value if known is not None and known.zero >> 32 == (1 << 32) - 1 else None
 
 
 _DIVISION = (I_SDiv, I_UDiv, I_SRem, I_URem)

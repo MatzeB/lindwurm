@@ -60,7 +60,7 @@ _FAMILIES: tuple[tuple[str, int], ...] = (
     (r"LD(R|UR|P|AR|APR).*", LOAD_LATENCY),
     (r"(CAS|SWP|LD(ADD|CLR|SET|EOR|SMAX|SMIN|UMAX|UMIN)).*", LOAD_LATENCY),
     # Integer multiplication, division, CRC, EXTR (its rotate idiom is 1).
-    (r"(MADD|MSUB)[WX]rrr|[SU]MADDLrrr", 2),
+    (r"(MADD|MSUB)[WX]rrr|[SU]M(ADD|SUB)Lrrr", 2),
     (r"[SU]MULHrr", 3),
     (r"[SU]DIVWr", 12),
     (r"[SU]DIVXr", 20),

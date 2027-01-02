@@ -444,6 +444,8 @@ OPCODES = (
     "SMULHrr",
     "UMADDLrrr",
     "SMADDLrrr",
+    "UMSUBLrrr",
+    "SMSUBLrrr",
     "SDIVWr",
     "SDIVXr",
     "UDIVWr",

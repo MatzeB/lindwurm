@@ -528,7 +528,15 @@ winning ties.
 Fold a single-use product of two variables into MADD on either side of
 an addition, including pointer addition. MSUB subtracts the product
 from its accumulator, so only the right operand can fold. The low bits
-of the result suffice at narrower widths too.
+of the result suffice at narrower widths too. A 64-bit product of two
+factors that fit 32 bits is UMADDL or SMADDL of their W registers,
+UMSUBL or SMSUBL where it is subtracted (`_long_factors()`): known
+leading zeros or sign bits decide, as in llc, not the shape. The
+multiply reads the source of an extension of a word or of an AND with
+0xFFFFFFFF, so the AND goes unless other readers keep it, and the W
+register of any other factor, such as a right shift by 32. Reading the
+source keeps both it and the extension live where others read the
+extension too; llc makes the same choice.
 
 Read multiplication by a power of two as a left shift, including scales
 introduced by GEP. This lets arithmetic, bit-field operations and indexed

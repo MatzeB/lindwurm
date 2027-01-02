@@ -363,15 +363,15 @@ func @odd_halfwords {
 // 	ldp	x2, x3, [x0]
 // 	and	x4, x2, #0xffff
 // 	sbfm	x2, x2, #0, #15
-// 	madd	x4, x4, x2, xzr
+// 	smaddl	x4, w4, w2, xzr
 // 	ldr	x0, [x0, #16]
 // 	and	x2, x3, #0xffff
 // 	sbfm	x3, x3, #0, #15
-// 	madd	x2, x2, x3, xzr
+// 	smaddl	x2, w2, w3, xzr
 // 	stp	x4, x2, [x1]
 // 	and	x2, x0, #0xffff
 // 	sbfm	x0, x0, #0, #15
-// 	madd	x2, x2, x0, xzr
+// 	smaddl	x2, w2, w0, xzr
 // 	str	x2, [x1, #16]
 // 	ret
 // 	.cfi_endproc
@@ -398,7 +398,7 @@ func @odd_mask {
 // 	cset	w4, lt
 // 	sbfm	x4, x4, #0, #0
 // 	and	x2, x2, #0xffff
-// 	madd	x2, x2, x4, xzr
+// 	smaddl	x2, w2, w4, xzr
 // 	ldp	x4, x5, [x0, #16]
 // 	ldr	x0, [x0, #32]
 // 	ubfm	x6, x3, #1, #0
@@ -406,27 +406,27 @@ func @odd_mask {
 // 	cset	w6, lt
 // 	sbfm	x6, x6, #0, #0
 // 	and	x3, x3, #0xffff
-// 	madd	x3, x3, x6, xzr
+// 	smaddl	x3, w3, w6, xzr
 // 	stp	x2, x3, [x1]
 // 	ubfm	x2, x4, #1, #0
 // 	cmp	x2, #0
 // 	cset	w2, lt
 // 	sbfm	x2, x2, #0, #0
 // 	and	x4, x4, #0xffff
-// 	madd	x4, x4, x2, xzr
+// 	smaddl	x4, w4, w2, xzr
 // 	ubfm	x2, x5, #1, #0
 // 	cmp	x2, #0
 // 	cset	w2, lt
 // 	sbfm	x2, x2, #0, #0
 // 	and	x5, x5, #0xffff
-// 	madd	x5, x5, x2, xzr
+// 	smaddl	x5, w5, w2, xzr
 // 	stp	x4, x5, [x1, #16]
 // 	ubfm	x2, x0, #1, #0
 // 	cmp	x2, #0
 // 	cset	w2, lt
 // 	sbfm	x2, x2, #0, #0
 // 	and	x0, x0, #0xffff
-// 	madd	x0, x0, x2, xzr
+// 	smaddl	x0, w0, w2, xzr
 // 	str	x0, [x1, #32]
 // 	ret
 // 	.cfi_endproc
@@ -450,31 +450,31 @@ func @odd_widths {
 // 	ldp	x2, x3, [x0]
 // 	and	x4, x2, #0x7f
 // 	sbfm	x2, x2, #0, #30
-// 	madd	x4, x4, x2, xzr
+// 	smaddl	x4, w4, w2, xzr
 // 	ldp	x2, x5, [x0, #16]
 // 	ldp	x6, x7, [x0, #32]
 // 	ldr	x0, [x0, #48]
 // 	and	x8, x3, #0x7f
 // 	sbfm	x3, x3, #0, #30
-// 	madd	x8, x8, x3, xzr
+// 	smaddl	x8, w8, w3, xzr
 // 	stp	x4, x8, [x1]
 // 	and	x3, x2, #0x7f
 // 	sbfm	x2, x2, #0, #30
-// 	madd	x3, x3, x2, xzr
+// 	smaddl	x3, w3, w2, xzr
 // 	and	x2, x5, #0x7f
 // 	sbfm	x5, x5, #0, #30
-// 	madd	x2, x2, x5, xzr
+// 	smaddl	x2, w2, w5, xzr
 // 	stp	x3, x2, [x1, #16]
 // 	and	x2, x6, #0x7f
 // 	sbfm	x6, x6, #0, #30
-// 	madd	x2, x2, x6, xzr
+// 	smaddl	x2, w2, w6, xzr
 // 	and	x3, x7, #0x7f
 // 	sbfm	x7, x7, #0, #30
-// 	madd	x3, x3, x7, xzr
+// 	smaddl	x3, w3, w7, xzr
 // 	stp	x2, x3, [x1, #32]
 // 	and	x2, x0, #0x7f
 // 	sbfm	x0, x0, #0, #30
-// 	madd	x2, x2, x0, xzr
+// 	smaddl	x2, w2, w0, xzr
 // 	str	x2, [x1, #48]
 // 	ret
 // 	.cfi_endproc
