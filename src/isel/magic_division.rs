@@ -114,7 +114,9 @@ pub struct BoundedDivision {
 /// The smallest magic number that divides every dividend up to `largest` by `d`, `2 <= d` no
 /// power of two.
 pub fn bounded_unsigned_division(d: &BigInt, largest: &BigInt) -> BoundedDivision {
-    assert!(*d >= big(2) && !is_power_of_two(d) && *largest >= BigInt::one());
+    assert!(*d >= big(2) && !is_power_of_two(d) && !largest.is_negative());
+    // As in `round_up()`: below d - 1, k would be -1 and any magic number would pass.
+    let largest = &largest.clone().max(d - 1);
     let k = largest - ((largest + 1) % d);
     let mut shift = bit_length(d) as u32 - 1;
     loop {
@@ -276,6 +278,26 @@ mod tests {
                 }
                 let q = (&big(value) * &plan.magic) >> (8 + plan.shift);
                 assert_eq!(q, big(x / d), "{x} / {d}");
+            }
+        }
+    }
+
+    #[test]
+    fn bounded_magic_numbers_divide_exhaustively_in_8_bits() {
+        for d in 3..=255i128 {
+            if d & (d - 1) == 0 {
+                continue;
+            }
+            for largest in 0..=255i128 {
+                let plan = bounded_unsigned_division(&big(d), &big(largest));
+                let magic = i128::try_from(&plan.magic).unwrap();
+                for x in 0..=largest {
+                    assert_eq!(
+                        (x * magic) >> plan.shift,
+                        x / d,
+                        "{x} / {d} up to {largest}"
+                    );
+                }
             }
         }
     }
