@@ -1,0 +1,225 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --verify-each
+// Bitcasts of short vectors that x86 splits into lanes to half, bfloat and
+// float: <2 x i8> to half and bfloat, <2 x i16> and <4 x i8> to float, of
+// lanes built from integers and of loaded vectors. The lanes go together
+// into an integer of the result's width, which is then bitcast. Values as
+// llc's.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare half @half_from_v2i8(i8, i8)
+declare bfloat @bfloat_from_v2i8(i8, i8)
+declare float @float_from_v2i8_pair(<2 x i8>, <2 x i8>)
+declare float @float_from_v2i16(i16, i16)
+declare float @float_from_v4i8(i8, i8, i8, i8)
+declare float @float_from_loaded_v4i8(ptr)
+declare half @half_from_loaded_v2i8(ptr)
+declare bfloat @bfloat_from_loaded_v2i8(ptr)
+declare float @float_from_loaded_v2i16(ptr)
+}
+g = import generic
+func @half_from_v2i8 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %1:llvm<<2 x i8>> = g.poison
+    %2:llvm<i32> = g.iconst [0]
+    %v0:llvm<<2 x i8>> = g.insert_element %1, %a, %2
+    %3:llvm<i32> = g.iconst [1]
+    %v:llvm<<2 x i8>> = g.insert_element %v0, %b, %3
+    %f:llvm<half> = g.bitcast %v
+    g.return
+    > ^exit %0, %f
+  ^exit(%4:state, %5:llvm<half>):
+}
+// ```output
+// half_from_v2i8:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	shll	$8, %esi
+// 	addl	%esi, %edi
+// 	movd	%edi, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bfloat_from_v2i8 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
+    %1:llvm<<2 x i8>> = g.poison
+    %2:llvm<i32> = g.iconst [0]
+    %v0:llvm<<2 x i8>> = g.insert_element %1, %a, %2
+    %3:llvm<i32> = g.iconst [1]
+    %v:llvm<<2 x i8>> = g.insert_element %v0, %b, %3
+    %f:llvm<bfloat> = g.bitcast %v
+    g.return
+    > ^exit %0, %f
+  ^exit(%4:state, %5:llvm<bfloat>):
+}
+// ```output
+// bfloat_from_v2i8:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	shll	$8, %esi
+// 	addl	%esi, %edi
+// 	movd	%edi, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @float_from_v2i8_pair {
+  ^entry(%0:state, %a:llvm<<2 x i8>>, %b:llvm<<2 x i8>>):
+    %s:llvm<<2 x i8>> = g.add %a, %b
+    %h:llvm<half> = g.bitcast %s
+    %f:llvm<float> = g.fpext %h
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// float_from_v2i8_pair:
+// 	.cfi_startproc
+// 	paddb	%xmm1, %xmm0
+// 	movd	%xmm0, %eax
+// 	movzbl	%al, %eax
+// 	pextrw	$0, %xmm0, %ecx
+// 	shrl	$8, %ecx
+// 	shll	$8, %ecx
+// 	addl	%ecx, %eax
+// 	movd	%eax, %xmm0
+// 	jmp	__extendhfsf2@PLT
+// 	.cfi_endproc
+// ```
+func @float_from_v2i16 {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %1:llvm<<2 x i16>> = g.poison
+    %2:llvm<i32> = g.iconst [0]
+    %v0:llvm<<2 x i16>> = g.insert_element %1, %a, %2
+    %3:llvm<i32> = g.iconst [1]
+    %v:llvm<<2 x i16>> = g.insert_element %v0, %b, %3
+    %f:llvm<float> = g.bitcast %v
+    g.return
+    > ^exit %0, %f
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// float_from_v2i16:
+// 	.cfi_startproc
+// 	movd	%edi, %xmm0
+// 	pinsrw	$1, %esi, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @float_from_v4i8 {
+  ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>, %c:llvm<i8>, %d:llvm<i8>):
+    %1:llvm<<4 x i8>> = g.poison
+    %2:llvm<i32> = g.iconst [0]
+    %v0:llvm<<4 x i8>> = g.insert_element %1, %a, %2
+    %3:llvm<i32> = g.iconst [1]
+    %v1:llvm<<4 x i8>> = g.insert_element %v0, %b, %3
+    %4:llvm<i32> = g.iconst [2]
+    %v2:llvm<<4 x i8>> = g.insert_element %v1, %c, %4
+    %5:llvm<i32> = g.iconst [3]
+    %v:llvm<<4 x i8>> = g.insert_element %v2, %d, %5
+    %f:llvm<float> = g.bitcast %v
+    g.return
+    > ^exit %0, %f
+  ^exit(%6:state, %7:llvm<float>):
+}
+// ```output
+// float_from_v4i8:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	shll	$8, %esi
+// 	orl	%esi, %edi
+// 	movzbl	%dl, %edx
+// 	shll	$8, %ecx
+// 	orl	%ecx, %edx
+// 	movd	%edi, %xmm0
+// 	pinsrw	$1, %edx, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @float_from_loaded_v4i8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<4 x i8>>, %1:state = g.load %p, %0
+    %2:llvm<<4 x i8>> = g.constant [constant="<4 x i8> <i8 1, i8 2, i8 3, i8 4>"]
+    %w:llvm<<4 x i8>> = g.add %v, %2
+    %f:llvm<float> = g.bitcast %w
+    g.return
+    > ^exit %1, %f
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// float_from_loaded_v4i8:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	paddb	.Lconst.float_from_loaded_v4i8.v128.00000000000000000000000004030201(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.float_from_loaded_v4i8.v128.00000000000000000000000004030201:
+// 	.quad	67305985
+// 	.zero	8
+// ```
+func @half_from_loaded_v2i8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i8>>, %1:state = g.load %p, %0
+    %2:llvm<<2 x i8>> = g.constant [constant="<2 x i8> <i8 -128, i8 1>"]
+    %w:llvm<<2 x i8>> = g.xor %v, %2
+    %f:llvm<half> = g.bitcast %w
+    g.return
+    > ^exit %1, %f
+  ^exit(%3:state, %4:llvm<half>):
+}
+// ```output
+// half_from_loaded_v2i8:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	xorl	$384, %edi
+// 	movd	%edi, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bfloat_from_loaded_v2i8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i8>>, %1:state = g.load %p, %0
+    %w:llvm<<2 x i8>> = g.mul %v, %v
+    %f:llvm<bfloat> = g.bitcast %w
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<bfloat>):
+}
+// ```output
+// bfloat_from_loaded_v2i8:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	imull	%eax, %eax
+// 	movzbl	%al, %eax
+// 	movzbl	1(%rdi), %edi
+// 	imull	%edi, %edi
+// 	shll	$8, %edi
+// 	addl	%edi, %eax
+// 	movd	%eax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @float_from_loaded_v2i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<<2 x i16>>, %1:state = g.load %p, %0
+    %2:llvm<<2 x i16>> = g.constant [constant="<2 x i16> <i16 1, i16 3>"]
+    %w:llvm<<2 x i16>> = g.shl %v, %2
+    %f:llvm<float> = g.bitcast %w
+    g.return
+    > ^exit %1, %f
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// float_from_loaded_v2i16:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %eax
+// 	addl	%eax, %eax
+// 	movzwl	%ax, %eax
+// 	movzwl	2(%rdi), %edi
+// 	shll	$3, %edi
+// 	shll	$16, %edi
+// 	addl	%edi, %eax
+// 	movd	%eax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

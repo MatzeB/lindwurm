@@ -1,8 +1,9 @@
 target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
 target triple = "aarch64-unknown-linux-gnu"
 
-; Bitcasts between float and vectors AArch64 splits into lanes, built from
-; and taken apart into integers, against their llc copies.
+; Bitcasts between float and vectors a target splits into lanes, built from
+; and taken apart into integers, against their llc copies. The lowering is
+; shared: test/x86/vector/short_vector_float_bitcasts_asm.mi has x86's.
 
 define float @from_v2i16(i32 %a, i32 %b) {
   %x = trunc i32 %a to i16
