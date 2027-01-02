@@ -1,0 +1,157 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// A sum of two registers plus a condition true on HS (C set) is ADC, a
+// difference minus one true on LO (C clear) SBC, as llc. A condition on
+// LO keeps CSINC; one in another block keeps CSET and ADD; a flag writer
+// between repeats the flags' source.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @adc(i64, i64, i64, i64, ptr)
+declare i32 @adc_uge(i32, i32, i32, i32)
+declare i64 @sbc(i64, i64, i64, i64, ptr)
+declare i64 @not_carry(i64, i64, i64, i64)
+declare i64 @other_block(i64, i64, i64, i64, i1, ptr)
+declare i64 @flags_between(i64, i64, i64, i64, i64, i64, ptr)
+}
+g = import generic
+func @adc {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %t:llvm<i64> = g.add %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %z:llvm<i64> = g.zext %c
+    %r:llvm<i64> = g.add %t, %z
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// adc:
+// 	.cfi_startproc
+// 	adds	x0, x0, x1
+// 	str	x0, [x4]
+// 	adc	x0, x2, x3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @adc_uge {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %x:llvm<i32>, %y:llvm<i32>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %z:llvm<i32> = g.zext %c
+    %t:llvm<i32> = g.add %x, %y
+    %r:llvm<i32> = g.add %z, %t
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// adc_uge:
+// 	.cfi_startproc
+// 	cmp	w0, w1
+// 	adc	w0, w2, w3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @sbc {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>, %p:llvm<ptr>):
+    %d:llvm<i64> = g.sub %a, %b
+    %1:state = g.store %d, %p, %0
+    %t:llvm<i64> = g.sub %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %z:llvm<i64> = g.zext %c
+    %r:llvm<i64> = g.sub %t, %z
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sbc:
+// 	.cfi_startproc
+// 	sub	x5, x0, x1
+// 	str	x5, [x4]
+// 	cmp	x0, x1
+// 	sbc	x0, x2, x3
+// 	ret
+// 	.cfi_endproc
+// ```
+func @not_carry {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %t:llvm<i64> = g.add %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %b
+    %z:llvm<i64> = g.zext %c
+    %r:llvm<i64> = g.add %t, %z
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// not_carry:
+// 	.cfi_startproc
+// 	add	x2, x2, x3
+// 	cmp	x0, x1
+// 	csinc	x0, x2, x2, hs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @other_block {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>, %f:llvm<i1>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %2:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^n %1
+    > ^e %1
+  ^n(%3:state):
+    %t:llvm<i64> = g.add %x, %y
+    %z:llvm<i64> = g.zext %c
+    %r:llvm<i64> = g.add %t, %z
+    g.return
+    > ^exit %3, %r
+  ^e(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// other_block:
+// 	.cfi_startproc
+// 	adds	x0, x0, x1
+// 	cset	w1, hs
+// 	str	x0, [x5]
+// 	tbnz	w4, #0, .LBB4_2
+// 	mov	x0, xzr
+// 	ret
+// .LBB4_2:
+// 	add	x2, x2, x3
+// 	add	x0, x2, x1
+// 	ret
+// 	.cfi_endproc
+// ```
+func @flags_between {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>, %u:llvm<i64>, %v:llvm<i64>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %l:llvm<i1> = g.icmp [pred=$g.slt] %u, %v
+    %m:llvm<i64> = g.select %l, %x, %y
+    %t:llvm<i64> = g.add %m, %y
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %z:llvm<i64> = g.zext %c
+    %r:llvm<i64> = g.add %t, %z
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// flags_between:
+// 	.cfi_startproc
+// 	adds	x7, x0, x1
+// 	str	x7, [x6]
+// 	cmp	x4, x5
+// 	csel	x2, x2, x3, lt
+// 	cmn	x0, x1
+// 	adc	x0, x2, x3
+// 	ret
+// 	.cfi_endproc
+// ```

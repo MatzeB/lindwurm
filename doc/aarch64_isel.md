@@ -1041,7 +1041,11 @@ or subtracting a sign-extended one increments on true. Use CSINC with
 equal inputs and the inverse predicate for a private local comparison.
 Subtracting a zero-extended comparison or adding a sign-extended one
 decrements on true: SBC from the zero register where the condition is LO,
-a borrow, as llc, else CSET and SUB. `x > 0 ? x : 0` (smax with zero)
+a borrow, as llc, else CSET and SUB. Where the increment goes to a sum of
+two registers that nothing else reads and the condition is HS, a carry,
+the three terms are one ADC; a borrow taken from a difference of two
+registers is one SBC (`_carry_operands()`). The flags come as for CSINC: a
+condition in another block, or with another reader, keeps the old form. `x > 0 ? x : 0` (smax with zero)
 is BIC of x with x shifted right arithmetically by the width less one,
 `x < 0 ? x : 0` AND of the same, in either arm order, after a sign
 extension of a narrow x. Keep shared computations explicit.

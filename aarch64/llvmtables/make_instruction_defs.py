@@ -468,6 +468,8 @@ OPCODES = (
     "ADDSXrs",
     "ADCSWr",
     "ADCSXr",
+    "ADCWr",
+    "ADCXr",
     "SBCSWr",
     "SBCSXr",
     "SBCWr",

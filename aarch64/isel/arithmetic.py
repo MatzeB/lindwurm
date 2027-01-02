@@ -78,6 +78,8 @@ from ..gen.instructions import (
     I_ADRP,
     I_ADCSWr,
     I_ADCSXr,
+    I_ADCWr,
+    I_ADCXr,
     I_ADDSWrs,
     I_ADDSXrs,
     I_ADDWri,
@@ -637,6 +639,26 @@ def _accumulate(
 _LO = 3
 
 
+_HS = 2
+
+
+def _carry_operands(
+    base: Value, kind: OperationName, cond: int, decrement: bool
+) -> tuple[Value, Value] | None:
+    """The operands of ADC for `(x + y) + c` where `c` is true on HS (C
+    set), or of SBC for `(x - y) - b` where `b` is true on LO (C clear):
+    the inner sum or difference of two registers with no other reader."""
+    wanted = (I_Add, _HS, False) if kind is I_Add else (I_Sub, _LO, True)
+    if (kind, cond, decrement) != wanted or len(base.uses) != 1:
+        return None
+    if not g.matches(base, kind):
+        return None
+    x, y = g.data_inputs(g.operation(base))
+    if g.int_constant(x) is not None or g.int_constant(y) is not None:
+        return None
+    return x, y
+
+
 def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | None:
     # A true comparison adds one as a zero extension, or subtracts
     # minus one as a sign extension. CSINC increments its false arm.
@@ -658,6 +680,10 @@ def _increment(ctx: Context, op: Operation, lhs: Value, rhs: Value) -> Value | N
                 return None
             flags, cond = condition
             x = int(_width(base) == 64)
+            if (pair := _carry_operands(base, op.name, cond, decrement)) is not None:
+                # ADC adds C to a sum, SBC takes a clear C from a difference.
+                name = (I_ADCWr, I_ADCXr) if op.name is I_Add else (I_SBCWr, I_SBCXr)
+                return _instruction(ctx, name[x], *pair, flags)
             if not decrement:
                 name = (I_CSINCWr, I_CSINCXr)[x]
                 return _instruction(ctx, name, base, base, flags, cond=cond ^ 1)
