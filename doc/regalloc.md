@@ -115,6 +115,9 @@ See [the two conflicts and how placement avoids them](regalloc_spills.md#edge-re
 
 ## Debugging a decision
 
+- To compare emitted code, distinguish spills from other
+  [stack accesses](llvm_comparison.md#counting-stack-accesses) and count
+  how often each path runs.
 - To inspect the inputs to a decision, print [allocator analyses](regalloc_flow.md#printing-the-analyses)
   or [CFG frequencies and dominance](regalloc_flow.md#printing-the-cfg-analyses).
   The [pressure report](register_pressure.md) describes demand before

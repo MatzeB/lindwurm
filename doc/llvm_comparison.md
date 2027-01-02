@@ -479,7 +479,8 @@ pass that owns each and its design document; the sections above and the
   [PathFinder](#pathfinder-frame-placement-saves-instructions-not-cycles),
   [mason](#mason-one-preserved-register-on-the-recursive-search) and
   [sqlite3](#sqlite3-one-mechanism-in-many-small-functions); owner
-  `x86/frame.py:save_point()` and [allocation](regalloc.md).
+  `x86/frame.py:save_point()` and [allocation](regalloc.md). See also
+  [how to count the saves](#counting-stack-accesses).
 - **Lanes or vectors decided across blocks, by how often they run.** Vector
   legalization chooses for a whole graph of vector values, block arguments
   included, which operations go lane by lane, by a minimum cut whose costs
@@ -495,6 +496,32 @@ pass that owns each and its design document; the sections above and the
   straddles a 64-byte line; llc aligns every loop to 16 bytes. Owner: block
   layout ([loop alignment](block_layout.md)); see
   [yacr2](#yacr2-align-a-small-hot-loop-to-32-bytes-taken).
+
+## Counting stack accesses
+
+Suppose a function usually returns immediately. On either of two rare
+paths it needs to borrow RBX, which it must give back unchanged. A push
+at entry and a pop at a common exit cost two instructions on every call.
+Saving and restoring RBX separately on each rare path puts four
+instructions in the file. The early return executes none of them, and
+even a call that takes a rare path executes only one pair.
+
+For an x86 comparison, report both counts side by side, once for sites
+in the binary and once weighted by how often each instruction ran.
+
+- **Explicit stack accesses** count instructions that read or write
+  memory through RSP or through RBP when it is the frame pointer.
+  A compare that reads a slot counts once, as does a read-modify-write.
+  An LEA only computes an address.
+- **Including pushes and pops** adds one for each push or pop, including
+  pushes for alignment. Otherwise replacing a push with a store looks
+  like an extra access. Both counts omit the implicit stack effects of
+  calls and returns.
+
+Both include locals and arguments alongside spills. To explain a difference,
+check which paths reach the accesses and what the instructions preserve.
+A smaller instruction count can also come from fewer copies or branches,
+even when the program accesses the stack more often.
 
 ## A win that is llc's tuning gap: scatter on Zen 4
 
@@ -1470,8 +1497,14 @@ listing that cannot be reproduced from the available artifacts.
 
 **Function:** `Misc/evalloop::eval`.
 
-llc duplicates the call/advance/indirect-dispatch sequence into handlers and
-folds the target-table load into the indirect jump. llpc retains a shared
+**Historical comparison.** Today llpc also
+[copies computed-goto tails](tail_duplication.md#computed-goto-dispatch-tails) into handlers.
+Check the initial dispatch separately. Several paths into the interpreter
+can acquire identical copies even when the handlers themselves differ.
+
+In the original comparison llc duplicated the call/advance/indirect-dispatch
+sequence into handlers and folded the target-table load into the indirect
+jump. In the sketch below the earlier llpc retains a shared
 call/dispatch block, reaching it with register transfers and direct jumps, and
 materializes the target before the indirect jump. This makes llpc's assembly
 substantially smaller while executing much more work on the tested interpreter
@@ -1504,11 +1537,8 @@ but adds transfers to the dispatch path, and llpc's separate target load is
 another executed instruction. This illustrates why the static win is not a
 runtime-work win.
 
-This is an implementation limitation with a size benefit, not an established
-speed optimization. See [computed gotos](x86_isel.md) and [tail
-duplication](tail_duplication.md); our return-block duplication does not
-implement llc's general indirect-dispatch duplication. Preserve semantic
-coverage for block addresses, not a test that insists on the shared dispatch.
+Tests should preserve [computed-goto semantics](x86_isel.md) while allowing
+the compiler to choose where to share the dispatch.
 
 ### FSM: the supplied static win does not reproduce
 

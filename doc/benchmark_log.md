@@ -49,6 +49,49 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2027-01-02 — x86 stack accesses, code size and executed work
+
+Recount of the 2026-12-27 round, `e520888ce` against llc 23.1 -O3,
+Haswell tuned for Zen 4. Each cell gives the ratio of sums and the median
+workload ratio, llpc divided by llc. Long runs dominate the execution
+sums. Workloads sharing a binary repeat its size.
+
+| Build | Code bytes | Instructions run | Explicit stack | Including push/pop |
+|---|---:|---:|---:|---:|
+| PGO + ThinLTO | 1.104 / 1.090 | 0.958 / 0.997 | 1.270 / 1.152 | 0.979 / 0.973 |
+| Plain | 1.146 / 1.105 | 0.943 / 0.985 | 1.126 / 1.173 | 0.761 / 0.932 |
+| Both | 1.122 / 1.093 | 0.950 / 0.990 | 1.197 / 1.160 | 0.853 / 0.958 |
+
+Of 586 workload/build pairs, 410 ran fewer instructions and 347 did so
+with a larger binary. Of those 410, 245 ran more explicit stack accesses
+and 120 ran more even counting pushes and pops. See the
+[counting convention](llvm_comparison.md#counting-stack-accesses).
+Fewer register copies and jumps accounted for about 40 and 15 instructions
+respectively per 100 net instructions saved.
+
+In eight selected PGO workloads on `b29291d33`, instructions never reached
+on those inputs accounted for 74% of the 5,986 extra bytes. Explicit stack
+sites rose from 1,322 to 1,639, or from 1,802 to 1,943 including pushes
+and pops. The inputs illustrate different outcomes and were chosen for
+that purpose. Counts and examples are in
+`~/bench_reports_keep/static_vs_dynamic_2027-01/report.md`.
+
+On the same tip, identical profile-cold blocks of at least eight bytes
+with no fall-through accounted for at most 3,405 removable bytes out of
+14,831,407 (0.023%) in a seeded sample of 1,500 x86 IR modules. One
+required AVX-512 and was excluded. Including blocks estimated to run at
+most once per 20 calls gave 0.073%. In the December default PGO set the
+figure was 2,518 of 935,404 bytes (0.269%). These bounds allow relative
+displacements to change for the same targets and include copies that
+unwind or control-flow constraints can prevent sharing.
+
+In `eval`, skipping cold predecessors during indirect tail duplication
+still left 30 identical cold entries. Earlier copies into warm joins
+remained for the cold paths. The 31 cold compares through the stack
+already existed after allocation. Constants displaced the opcode from
+EAX, then disappeared from the block. See `duplicates.md` beside the
+report for the trace and the breakdown by terminator.
+
 ## 2027-01-02 — AArch64: slot places for pairing, bound only
 
 Measured on e2f963698, nothing built. Slot neighbours for pairing are
