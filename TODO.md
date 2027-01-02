@@ -144,8 +144,7 @@ See doc/gcc_comparison.md for the comparisons and local budgets.
   loops otherwise, `cmpxchg` as CASP and the read-modify-writes as CASP
   loops, as llc (doc/aarch64_isel.md, "Atomic operations"). All refuse now.
 - Add AArch64 sysreg stack guards for kernel builds if needed.
-- For AArch64 ctpop use CSSC CNT or the llc sequence FMOV, CNT .8b, ADDV
-  and FMOV with NEON and implicit FP enabled. Keep the integer fallback.
+- For AArch64 ctpop use CSSC's scalar CNT where the CPU has it.
 
 - Split the ADRP and ADD of an AArch64 jump table off its
   JUMP_TABLE_DEST as an operation of its own that may leave a loop, as

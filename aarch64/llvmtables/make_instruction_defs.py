@@ -278,8 +278,14 @@ OPCODES = (
     ),
     *(
         f"{op}v{lanes}i8"
-        for op in ("AND", "ORR", "EOR", "REV16", "REV32", "REV64", "RBIT")
+        for op in ("AND", "ORR", "EOR", "REV16", "REV32", "REV64", "RBIT", "CNT")
         for lanes in (8, 16)
+    ),
+    # Pairwise widening sums of CNT's byte counts for wider lanes.
+    *(
+        f"UADDLPv{size // bits}i{bits}_v{size // (2 * bits)}i{2 * bits}"
+        for size in (64, 128)
+        for bits in (8, 16, 32)
     ),
     *(
         f"{op}v{size // bits}i{bits}"

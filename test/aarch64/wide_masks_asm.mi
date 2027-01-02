@@ -339,25 +339,11 @@ func @count20 {
 // 	addp	v2.16b, v2.16b, v2.16b
 // 	umov	w0, v2.h[0]
 // 	orr	w0, w0, w2, lsl #16
-// 	and	w0, w0, #0xfffff
-// 	ubfm	w1, w0, #1, #31
-// 	and	w1, w1, #0x55555555
-// 	and	w0, w0, #0x55555555
-// 	add	w0, w0, w1
-// 	ubfm	w1, w0, #2, #31
-// 	and	w1, w1, #0x33333333
-// 	and	w0, w0, #0x33333333
-// 	add	w0, w0, w1
-// 	ubfm	w1, w0, #4, #31
-// 	and	w1, w1, #0xf0f0f0f
-// 	and	w0, w0, #0xf0f0f0f
-// 	add	w0, w0, w1
-// 	ubfm	w1, w0, #8, #31
-// 	and	w1, w1, #0xff00ff
-// 	and	w0, w0, #0xff00ff
-// 	add	w0, w0, w1
-// 	ubfm	w1, w0, #16, #31
-// 	add	w0, w1, w0, uxth
+// 	and	x0, x0, #0xfffff
+// 	fmov	d0, x0
+// 	cnt	v0.8b, v0.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
 // 	ret
 // 	.cfi_endproc
 // .section	.rodata

@@ -146,6 +146,7 @@ from .isel.dynamic_stack import lower_aarch64_allocas
 from .isel.floats import FLOAT_REWRITES, float_intrinsic
 from .isel.large_offsets import split_large_offsets
 from .isel.leaf import CARRIERS, plan_aarch64_abi
+from .isel.mask_bits import pure_builtin_call
 from .isel.matchers import native_funnel
 from .isel.memory_calls import lower_aarch64_memory_calls
 from .isel.overflow import OVERFLOW_REWRITES
@@ -162,6 +163,7 @@ from .placement import aarch64_place_operations, share_aarch64_literals
 from .policy import AArch64Policy, aarch64_protect_stack
 from .regalloc import aarch64_allocate_registers, aarch64_pressure_banks
 from .strength_reduction import aarch64_strength_reduce
+from .thread_local import fast_tls
 
 
 @dataclass(slots=True)
@@ -785,6 +787,72 @@ def _i128_conversion(ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+def _population_count(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """CNT counts the bits of each byte in a NEON register; ADDV sums them
+    for an integer, UADDLP adds them in pairs up to wider lanes, as llc.
+    Takes vectors of one D or Q register, and after vector legalization
+    the pieces of wider ones."""
+    function = function_of(op)
+    policy = _policy(function)
+    if not policy.neon or fast_tls(function) or g.call_properties(op).bundles:
+        return False
+    typ = g.call_properties(op).function_type.return_type
+    (value,) = g.call_arguments(op)
+    block = op.block
+    byte = IntegerType(8)
+    if isinstance(typ, IntegerType):
+        if typ.bits > 128:
+            return False
+        # An i128 is one Q register, as llc's.
+        width = 128 if typ.bits > 64 else 64
+        if typ.bits < width:
+            value = build_value(
+                block, ops.I_ZExt, IntegerType(width), [value], CastProperties()
+            )
+        lanes = VectorType(byte, width // 8)
+        value = build_value(block, ops.I_BitCast, lanes, [value], CastProperties())
+        counts = pure_builtin_call(block, f"llvm.ctpop.v{width // 8}i8", lanes, value)
+        if typ.bits <= 8:
+            # One byte's count is the whole count.
+            zero = build_iconst(function, IntegerType(64), 0)
+            total = build_value(
+                block,
+                ops.I_ExtractElement,
+                byte,
+                [counts, zero],
+                MIOperationProperties(),
+            )
+        else:
+            total = pure_builtin_call(
+                block, f"llvm.vector.reduce.add.v{width // 8}i8", byte, counts
+            )
+        if typ.bits != 8:
+            cast = ops.I_ZExt if typ.bits > 8 else ops.I_Trunc
+            total = build_value(block, cast, typ, [total], CastProperties())
+        replace_pure(op, total)
+        return True
+    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+        return False
+    bits = typ.element_type.bits
+    size = bits * typ.num_elements
+    if bits not in (16, 32, 64) or size not in (64, 128):
+        return False
+    lanes = VectorType(byte, size // 8)
+    value = build_value(block, ops.I_BitCast, lanes, [value], CastProperties())
+    value = pure_builtin_call(block, f"llvm.ctpop.v{size // 8}i8", lanes, value)
+    width = 8
+    while width < bits:
+        narrow = f"v{size // width}i{width}"
+        width *= 2
+        wide = VectorType(IntegerType(width), size // width)
+        name = f"llvm.aarch64.neon.uaddlp.v{size // width}i{width}.{narrow}"
+        value = pure_builtin_call(block, name, wide, value)
+    replace_pure(op, value)
+    return True
+
+
+_POPULATION_COUNT = RewriteRule(_population_count, callee_prefixes=("llvm.ctpop.",))
+
 _INTEGER_LANES = RewriteRule(
     _integer_intrinsic,
     callee_prefixes=(
@@ -801,6 +869,7 @@ _INTEGER_LANES = RewriteRule(
 _AFTER_SPLIT = rewrites_of(
     *FLOAT_REWRITES,
     *OVERFLOW_REWRITES,
+    _POPULATION_COUNT,
     _INTEGER_LANES,
     # A store of odd lanes packs them into an integer no access has.
     RewriteRule(_split_memory, operations=(ops.I_Load, ops.I_Store)),
@@ -861,6 +930,7 @@ _INTRINSICS = rewrites_of(
         ),
     ),
     *OVERFLOW_REWRITES,
+    _POPULATION_COUNT,
     _INTEGER_LANES,
 )
 

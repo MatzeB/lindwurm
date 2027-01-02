@@ -537,6 +537,8 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
             return VECTOR_ALU[kind[0] + "q" + kind[1:], size, bits]
     if name == "llvm.aarch64.neon.addp.v16i8" and size == 128 and bits == 8:
         return VECTOR_ALU["addp", 128, 8]
+    if name.startswith(f"llvm.aarch64.neon.uaddlp.v{typ.num_elements}i{bits}."):
+        return VECTOR_ALU.get(("uaddlp", size, bits))
     for kind in ("sshl", "ushl"):
         if name == f"llvm.aarch64.neon.{kind}.v{typ.num_elements}i{bits}":
             return VECTOR_ALU[kind, size, bits]
@@ -548,6 +550,8 @@ def vector_builtin(op: Operation) -> MIOperationName | None:
         return None
     if kind == "bswap":
         return VECTOR_ALU.get((f"rev{bits}", size, 8))
+    if kind == "ctpop" and bits == 8:
+        return VECTOR_ALU["cnt", size, 8]
     if kind == "bitreverse":
         # RBIT reverses the bits of each byte; wider lanes reverse their
         # bytes as well (`lane_byte_order()`).

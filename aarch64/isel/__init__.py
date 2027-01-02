@@ -138,6 +138,7 @@ from ..gen.instructions import (
     I_B,
     I_BR,
     I_FMOVDXr,
+    I_FMOVWSr,
     I_FMOVXDr,
     I_SMULHrr,
     I_UMULHrr,
@@ -266,6 +267,20 @@ def _bitcast(ctx: Context, op: Operation) -> Value | Forward:
     if is_float_value(src) or is_float_value(op.results[0]):
         return Forward(src)
     if not vector_width(src):
+        if (
+            g.matches(src, I_ZExt)
+            and len(src.uses) == 1
+            and g.value_type(narrow := g.data_inputs(g.operation(src))[0])
+            == IntegerType(32)
+        ):
+            # FMOV of the W register clears the high half, as llc's: the
+            # D register holds the value written to its S view.
+            result = _instruction(ctx, I_FMOVWSr, narrow)
+            typ = result.type
+            assert isinstance(typ, RegisterClassResult)
+            typ.register_class = r.CLS_FPR64
+            typ.subregister_index = r.AArch64SubReg.ssub
+            return result
         return _instruction(ctx, I_FMOVXDr, src)
     if not vector_width(op.results[0]):
         return _instruction(ctx, I_FMOVDXr, src)

@@ -500,6 +500,13 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             return (
                 f"{mnemonic}\tv{regs[0][1:]}.{wide}, v{regs[1][1:]}.{narrow}, #{count}"
             )
+        if mnemonic == "uaddlp":
+            # Pairs of half-width lanes, summed into the destination's.
+            half = {16: "b", 32: "h", 64: "s"}[bits]
+            return (
+                f"uaddlp\tv{regs[0][1:]}.{size // bits}{suffix}, "
+                f"v{regs[1][1:]}.{2 * size // bits}{half}"
+            )
         if size != bits:
             regs = [f"v{reg[1:]}.{size // bits}{suffix}" for reg in regs]
         if mnemonic in (

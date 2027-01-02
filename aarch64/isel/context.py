@@ -47,6 +47,7 @@ from isel.legalize import known_extended
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.linkage import Linkage
+from llvm_ir.types import IntegerType
 from mir.mioperation import (
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -461,6 +462,15 @@ def _selection_clears(value: Value) -> bool:
         BuiltinCallProperties
     ).callee_name.startswith("llvm.fptoui.sat."):
         # FCVTZU and a clamp to the unsigned maximum.
+        return True
+    if (
+        value.owner.name is I_BuiltinCall
+        and g.operation(value)
+        .props(BuiltinCallProperties)
+        .callee_name.startswith("llvm.vector.reduce.")
+        and isinstance(g.value_type(value), IntegerType)
+    ):
+        # An integer reduction ends in UMOV of its lane (`reduction()`).
         return True
     if value.owner.name in (I_ICmp, I_FCmp, I_LShr):
         # A compare is CSET or a constant 0 or 1. A constant shift extracts

@@ -401,8 +401,14 @@ directly. The accumulator and result use W. Only the two doubleword
 forms read the data from X.
 
 Expand signed and unsigned minimum and maximum to a comparison and a
-select. Use the shared integer population count until the floating-point
-and vector registers are available for CNT. A freeze forwards its input
+select. A population count takes CNT, as llc's: the integer, zero-extended
+to 64 bits or to 128 for wider ones, moves to a D or Q register (FMOV of
+the W register for an i32 clears the rest), CNT counts each byte and ADDV
+sums the bytes, UMOV reads the sum back; a byte needs no sum. Vector lanes
+wider than a byte add CNT's counts in pairs with UADDLP, once per doubling,
+after wider vectors were split into D or Q pieces (`_population_count()`).
+Without NEON, or in a CXX_FAST_TLS function, the shared integer expansion
+stays. A freeze forwards its input
 at selection, when all its uses read the same machine value. It does
 not write W, so an i32 freeze cannot by itself remove a zero extension.
 

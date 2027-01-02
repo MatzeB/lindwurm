@@ -1,0 +1,394 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// Population counts with NEON, as llc's: CNT counts the bits of each byte,
+// ADDV sums them for an integer of up to 64 bits, moved over by FMOV (of
+// the W register for i32), UADDLP adds them in pairs for wider lanes. An
+// i128 counts its halves; <8 x i32> is two Q registers.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i4 @count_i4(ptr)
+declare i8 @count_i8(ptr)
+declare i13 @count_i13(ptr)
+declare i16 @count_i16(ptr)
+declare i20 @count_i20(ptr)
+declare i32 @count_i32(ptr)
+declare i33 @count_i33(ptr)
+declare i64 @count_i64(ptr)
+declare i128 @count_i128(ptr)
+declare void @count_v8i8(ptr, ptr)
+declare void @count_v16i8(ptr, ptr)
+declare void @count_v4i16(ptr, ptr)
+declare void @count_v8i16(ptr, ptr)
+declare void @count_v2i32(ptr, ptr)
+declare void @count_v4i32(ptr, ptr)
+declare void @count_v2i64(ptr, ptr)
+declare void @count_v8i32(ptr, ptr)
+declare i8 @llvm.ctpop.i8(i8)
+declare i13 @llvm.ctpop.i13(i13)
+declare i16 @llvm.ctpop.i16(i16)
+declare i20 @llvm.ctpop.i20(i20)
+declare i32 @llvm.ctpop.i32(i32)
+declare i33 @llvm.ctpop.i33(i33)
+declare i64 @llvm.ctpop.i64(i64)
+declare i128 @llvm.ctpop.i128(i128)
+declare <8 x i8> @llvm.ctpop.v8i8(<8 x i8>)
+declare <16 x i8> @llvm.ctpop.v16i8(<16 x i8>)
+declare <4 x i16> @llvm.ctpop.v4i16(<4 x i16>)
+declare <8 x i16> @llvm.ctpop.v8i16(<8 x i16>)
+declare <2 x i32> @llvm.ctpop.v2i32(<2 x i32>)
+declare <4 x i32> @llvm.ctpop.v4i32(<4 x i32>)
+declare <2 x i64> @llvm.ctpop.v2i64(<2 x i64>)
+declare <8 x i32> @llvm.ctpop.v8i32(<8 x i32>)
+}
+g = import generic
+func @count_i4 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %word:llvm<i32>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %x:llvm<i4> = g.trunc %word
+    %c:llvm<i4>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i4", function_type=llvm<"i4 (i4)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i4>):
+}
+// ```output
+// count_i4:
+// 	.cfi_startproc
+// 	ldrb	w0, [x0]
+// 	and	x0, x0, #0xf
+// 	fmov	d0, x0
+// 	cnt	v0.8b, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i8>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<i8>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i8", function_type=llvm<"i8 (i8)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// count_i8:
+// 	.cfi_startproc
+// 	ldrb	w0, [x0]
+// 	fmov	d0, x0
+// 	cnt	v0.8b, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i13 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %word:llvm<i32>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %x:llvm<i13> = g.trunc %word
+    %c:llvm<i13>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i13", function_type=llvm<"i13 (i13)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i13>):
+}
+// ```output
+// count_i13:
+// 	.cfi_startproc
+// 	ldrh	w0, [x0]
+// 	and	x0, x0, #0x1fff
+// 	fmov	d0, x0
+// 	cnt	v0.8b, v0.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i16>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<i16>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i16", function_type=llvm<"i16 (i16)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// count_i16:
+// 	.cfi_startproc
+// 	ldrh	w0, [x0]
+// 	fmov	d0, x0
+// 	cnt	v0.8b, v0.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i20 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %word:llvm<i32>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %x:llvm<i20> = g.trunc %word
+    %c:llvm<i20>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i20", function_type=llvm<"i20 (i20)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i20>):
+}
+// ```output
+// count_i20:
+// 	.cfi_startproc
+// 	ldr	w0, [x0]
+// 	and	x0, x0, #0xfffff
+// 	fmov	d0, x0
+// 	cnt	v0.8b, v0.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i32>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// count_i32:
+// 	.cfi_startproc
+// 	ldr	w0, [x0]
+// 	fmov	s0, w0
+// 	cnt	v0.8b, v0.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i33 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %word:llvm<i64>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %x:llvm<i33> = g.trunc %word
+    %c:llvm<i33>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i33", function_type=llvm<"i33 (i33)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i33>):
+}
+// ```output
+// count_i33:
+// 	.cfi_startproc
+// 	ldr	x0, [x0]
+// 	and	x0, x0, #0x1ffffffff
+// 	fmov	d0, x0
+// 	cnt	v0.8b, v0.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i64>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// count_i64:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	cnt	v0.8b, v0.8b
+// 	addv	b0, v0.8b
+// 	umov	w0, v0.b[0]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_i128 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i128>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<i128>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i128", function_type=llvm<"i128 (i128)">] %x, %2
+    g.return
+    > ^exit %1, %c
+  ^exit(%4:state, %5:llvm<i128>):
+}
+// ```output
+// count_i128:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	cnt	v0.16b, v0.16b
+// 	addv	b0, v0.16b
+// 	umov	w0, v0.b[0]
+// 	mov	x1, xzr
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v8i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<8 x i8>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<8 x i8>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v8i8", function_type=llvm<"<8 x i8> (<8 x i8>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v8i8:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	cnt	v0.8b, v0.8b
+// 	str	d0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v16i8 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<16 x i8>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v16i8:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	cnt	v0.16b, v0.16b
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v4i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<4 x i16>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<4 x i16>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v4i16", function_type=llvm<"<4 x i16> (<4 x i16>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v4i16:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	cnt	v0.8b, v0.8b
+// 	uaddlp	v0.4h, v0.8b
+// 	str	d0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v8i16 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<8 x i16>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v8i16:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	cnt	v0.16b, v0.16b
+// 	uaddlp	v0.8h, v0.16b
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v2i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<2 x i32>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<2 x i32>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v2i32", function_type=llvm<"<2 x i32> (<2 x i32>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v2i32:
+// 	.cfi_startproc
+// 	ldr	d0, [x0]
+// 	cnt	v0.8b, v0.8b
+// 	uaddlp	v0.4h, v0.8b
+// 	uaddlp	v0.2s, v0.4h
+// 	str	d0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v4i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v4i32:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	cnt	v0.16b, v0.16b
+// 	uaddlp	v0.8h, v0.16b
+// 	uaddlp	v0.4s, v0.8h
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v2i64 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<2 x i64>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<2 x i64>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v2i64:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	cnt	v0.16b, v0.16b
+// 	uaddlp	v0.8h, v0.16b
+// 	uaddlp	v0.4s, v0.8h
+// 	uaddlp	v0.2d, v0.4s
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @count_v8i32 {
+  ^entry(%0:state, %p:llvm<ptr>, %r:llvm<ptr>):
+    %x:llvm<<8 x i32>>, %1:state = g.load %p, %0
+    %2:state = g.arbitrary_state
+    %c:llvm<<8 x i32>>, %3:state = g.builtin_call [callee_name="llvm.ctpop.v8i32", function_type=llvm<"<8 x i32> (<8 x i32>)">] %x, %2
+    %4:state = g.store %c, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// count_v8i32:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	cnt	v0.16b, v0.16b
+// 	uaddlp	v0.8h, v0.16b
+// 	uaddlp	v0.4s, v0.8h
+// 	cnt	v1.16b, v1.16b
+// 	uaddlp	v1.8h, v1.16b
+// 	uaddlp	v1.4s, v1.8h
+// 	stp	q0, q1, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```

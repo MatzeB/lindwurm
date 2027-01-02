@@ -31,9 +31,10 @@ from mir.mioperation import MIOperationProperties
 from passes.refusal import RefusedInputError
 
 
-def _call(
+def pure_builtin_call(
     block: Block, name: str, typ: IntegerType | VectorType, *args: Value
 ) -> Value:
+    """A call of the builtin `name` without side effects, returning `typ`."""
     return build_value(
         block,
         I_BuiltinCall,
@@ -74,7 +75,9 @@ def _test(value: Value) -> str | None:
 
 
 def _reduce(block: Block, kind: str, lanes: Value, lane: IntegerType, n: int) -> Value:
-    return _call(block, f"llvm.vector.reduce.{kind}.v{n}i{lane.bits}", lane, lanes)
+    return pure_builtin_call(
+        block, f"llvm.vector.reduce.{kind}.v{n}i{lane.bits}", lane, lanes
+    )
 
 
 def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> Value:
@@ -95,7 +98,9 @@ def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> V
     if n <= 8:
         return _reduce(block, "add", masked, lane, n)
     for _ in range(3):
-        masked = _call(block, "llvm.aarch64.neon.addp.v16i8", typ, masked, masked)
+        masked = pure_builtin_call(
+            block, "llvm.aarch64.neon.addp.v16i8", typ, masked, masked
+        )
     half = IntegerType(16)
     pairs = build_value(
         block, I_BitCast, VectorType(half, 8), [masked], CastProperties()

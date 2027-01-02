@@ -558,6 +558,13 @@ def test_bit_fields(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_population_counts(tmp_path: Path) -> None:
+    """ctpop of i4 to i128 and of every vector shape through CNT, ADDV and
+    UADDLP give llc's values."""
+    _against_llc(tmp_path, "population_counts")
+
+
+@needs_tools
 def test_wide_masks(tmp_path: Path) -> None:
     """Masks of 20, 32 and 64 lanes: any, all and parity of their lanes,
     their bits packed and counted, give llc's values."""
