@@ -7,13 +7,13 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 
 All 1,077 x86 and generic `.mi` tests with a RUN line pass `target/debug/cg_test --check`.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,167 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,169 test inputs. It skipped 17 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With default debug verification, seeds 11101, 11102 and 11103 each match on all 100 files
-(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 11104
+With default debug verification, seeds 11201, 11202 and 11203 each match on all 100 files
+(297 distinct files from the local corpus of 14,476), as do all 50 files of seed 11204
 with `--extra-args="--relocation-model=static"`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -136,7 +136,8 @@ moves are still open in Rust. Paths under `src/` give the Rust counterparts.
 - `c646e1eaf` adds `CSEPolicy.keep_apart()` to `ir_transform/cse.py` and `placement.py`; only AArch64's policy answers yes. In Rust it belongs in `CsePolicy` and `PlacementCse` of `src/x86/placement.rs`.
 - `640858f39` adds `light_join_constants` (`_light_constant_arrivals()` in `regalloc/entry.py`, experiment `join-constants-light`).
   It stays off on x86 and goes into `argument_register()` of `src/regalloc/entry.rs`.
-- `23ffe7fe5` adds `side_exit_homes` (experiment `homes-side-exits`): joins get shared homes also where paths leave the region.
+- `23ffe7fe5` adds `side_exit_homes` (experiment `homes-side-exits`): joins get shared homes also where paths leave the region,
+  of up to 256 blocks there (`c5e6b36a3`).
   It stays off on x86 and goes into `hammock_joins()` and `record_join_preferences()` of `src/regalloc/driver.rs`.
 - `caa0eabff` asks `aarch64_tail_obstacle()` before it copies a return for a tail call; x86 asks `shared_tail_obstacle()` in `src/isel/tail_calls.rs`.
 - `980ede1a7` shares dynamic stack lowering. For AArch64 add the size_error override and explicit_state option in `src/isel/dynamic_stack.rs`.

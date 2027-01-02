@@ -5,6 +5,17 @@ measured and left out. They describe the code of that day; the revisions named a
 measured. Open work is in [TODO.md](../TODO.md), the method of the comparison with llc in
 [pass_costs.md](pass_costs.md).
 
+## Wrong magic numbers for dividends known below the divisor
+
+Until Python 7dc6450fb and 9e344d825, an unsigned division or remainder by a
+constant could get a wrong magic number where selection knows that the dividend
+stays below the divisor, or fail an assertion where it knows the dividend is 0.
+Python has had this since 6c25c8663. 300 generated programs of narrow integers
+(half of them for haswell tuned for znver4, the rest for znver4 and x86-64)
+give the results of llc 23.1.5 with the fix; before it, 35 computed wrong
+results and 36 failed the assertion. None of the 14,476 corpus files changes
+with the fix, for haswell tuned for znver4, by default, static or for znver4.
+
 ## Tested bits that AND, OR or XOR read
 
 Compared the port of Python 7730cf3e2 with 27ac2b4b2. A tested bit whose only
