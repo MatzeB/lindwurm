@@ -2157,7 +2157,9 @@ extension of a comparison reads full-width lanes directly. The legalizer
 splits the comparison with this reader and pads short any/all reductions
 with zero for UMAXV or all ones for UMINV. Packed bit readers weigh up
 to sixteen lanes in one Q register; a mask of up to 64 lanes packs
-sixteen at a time and shifts each group to its place, and its any, all
+sixteen at a time and shifts each group to its place (a width padded to
+64 lanes has no group beyond its bits, whose shift would be poison), and
+its any, all
 or parity narrows the lanes to bytes, which the legalizer reduces from
 several Q registers into one (`aarch64/isel/mask_bits.py`). NEON
 has no MOVMSK. A blend of complementary masks takes BSL, or BIT/BIF
@@ -2221,7 +2223,9 @@ two cycles, ADDV of 16 bytes six and UMAXV of eight bytes five.
 Without SVE, reduce logical operations by combining halves with EXT
 and the corresponding bitwise operation. Minima and maxima of 64-bit
 lanes, which no NEON reduction takes, combine halves too, with compares
-and selects, the last pair as scalars (`_long_minmax_reduction()`).
+and selects, the last pair as scalars (`_long_minmax_reduction()`). A
+reduction of one lane, which splitting three or five 64-bit lanes leaves,
+is that lane for every kind (`_lone_lane_reduction()`).
 
 The mask reader takes a single lane by UMOV and truncation. For any,
 all and equality tests of the packed bits against zero or minus one,

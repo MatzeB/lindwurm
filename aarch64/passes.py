@@ -852,6 +852,41 @@ def _population_count(_ctx: GenericRewriteContext, op: Operation) -> bool:
     return True
 
 
+def _lone_lane_reduction(_ctx: GenericRewriteContext, op: Operation) -> bool:
+    """An integer reduction of one lane is that lane, whatever its kind. Such
+    a call comes from the input or from splitting three or five 64-bit
+    lanes; ADDV and its kin take none."""
+    arguments = g.call_arguments(op)
+    if g.call_properties(op).bundles or len(arguments) != 1:
+        return False
+    typ = g.value_type(arguments[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or typ.num_elements != 1
+        or not isinstance(typ.element_type, IntegerType)
+    ):
+        return False
+    lane = build_value(
+        op.block,
+        ops.I_ExtractElement,
+        typ.element_type,
+        (arguments[0], build_iconst(function_of(op.block), IntegerType(64), 0)),
+        MIOperationProperties(),
+    )
+    replace_pure(op, lane)
+    return True
+
+
+_LONE_LANE_REDUCTION = RewriteRule(
+    _lone_lane_reduction,
+    callee_prefixes=tuple(
+        f"llvm.vector.reduce.{kind}."
+        for kind in ("add", "mul", "and", "or", "xor", "smin", "smax", "umin", "umax")
+    ),
+)
+
+
 def _long_minmax_reduction(_ctx: GenericRewriteContext, op: Operation) -> bool:
     """A minimum or maximum of 64-bit lanes, which SMINV and its kin do not
     take: halves until one lane is left, as llc without SVE. The vector
@@ -900,6 +935,7 @@ _AFTER_SPLIT = rewrites_of(
     *FLOAT_REWRITES,
     *OVERFLOW_REWRITES,
     _POPULATION_COUNT,
+    _LONE_LANE_REDUCTION,
     _INTEGER_LANES,
     # A store of odd lanes packs them into an integer no access has.
     RewriteRule(_split_memory, operations=(ops.I_Load, ops.I_Store)),
@@ -914,6 +950,7 @@ _INTRINSICS = rewrites_of(
     ),
     # The number of the first set lane: llvm.cttz of the mask's bits.
     R_FIRST_SET_LANE,
+    _LONE_LANE_REDUCTION,
     # No NEON product across lanes or partial sum: halves and pieces.
     *R_INTEGER_REDUCTIONS,
     RewriteRule(

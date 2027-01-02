@@ -558,6 +558,13 @@ def test_bit_fields(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_lone_lanes(tmp_path: Path) -> None:
+    """Every integer reduction of one, three and five 64-bit lanes gives
+    llc's values."""
+    _against_llc(tmp_path, "lone_lanes")
+
+
+@needs_tools
 def test_long_minmax(tmp_path: Path) -> None:
     """Minimum and maximum reductions of two to four 64-bit lanes give
     llc's values."""
@@ -579,8 +586,9 @@ def test_population_counts(tmp_path: Path) -> None:
 
 @needs_tools
 def test_wide_masks(tmp_path: Path) -> None:
-    """Masks of 20, 32 and 64 lanes: any, all and parity of their lanes,
-    their bits packed and counted, give llc's values."""
+    """Masks of 20 to 64 lanes: any, all and parity of their lanes, their
+    bits packed (also 33, 40, 48 and 63, padded to 64) and counted, give
+    llc's values."""
     _against_llc(tmp_path, "wide_masks")
 
 

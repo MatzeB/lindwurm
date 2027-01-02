@@ -112,12 +112,14 @@ def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> V
 
 def _packed_groups(block: Block, lanes: Value, n: int, dest: IntegerType) -> Value:
     """The bits of more than sixteen byte lanes, sixteen at a time, each
-    group shifted to its place in `dest`."""
+    group shifted to its place in `dest`. `n` counts the padded lanes: no
+    group starts at or beyond the width of `dest`, where the shift would be
+    poison, and the padding of the last group leaves through the shift."""
     function = function_of(block)
     byte = IntegerType(8)
     group = VectorType(byte, 16)
     whole: Value | None = None
-    for start in range(0, n, 16):
+    for start in range(0, min(n, dest.bits), 16):
         indices = ConstantVector(
             VectorType(IntegerType(32), 16),
             [ConstantInt(IntegerType(32), start + i) for i in range(16)],

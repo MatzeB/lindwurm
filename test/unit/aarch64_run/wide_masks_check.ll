@@ -21,6 +21,14 @@ declare i32 @bits32(ptr, ptr)
 declare i32 @ref_bits32(ptr, ptr)
 declare i64 @bits64(ptr, ptr)
 declare i64 @ref_bits64(ptr, ptr)
+declare i64 @bits33(ptr, ptr)
+declare i64 @ref_bits33(ptr, ptr)
+declare i64 @bits40(ptr, ptr)
+declare i64 @ref_bits40(ptr, ptr)
+declare i64 @bits48(ptr, ptr)
+declare i64 @ref_bits48(ptr, ptr)
+declare i64 @bits63(ptr, ptr)
+declare i64 @ref_bits63(ptr, ptr)
 declare i32 @count20(ptr, ptr)
 declare i32 @ref_count20(ptr, ptr)
 @n_any32 = private constant [6 x i8] c"any32\00"
@@ -30,6 +38,10 @@ declare i32 @ref_count20(ptr, ptr)
 @n_parity32 = private constant [9 x i8] c"parity32\00"
 @n_bits32 = private constant [7 x i8] c"bits32\00"
 @n_bits64 = private constant [7 x i8] c"bits64\00"
+@n_bits33 = private constant [7 x i8] c"bits33\00"
+@n_bits40 = private constant [7 x i8] c"bits40\00"
+@n_bits48 = private constant [7 x i8] c"bits48\00"
+@n_bits63 = private constant [7 x i8] c"bits63\00"
 @n_count20 = private constant [8 x i8] c"count20\00"
 
 define internal i32 @check(i1 %same, ptr %name) {
@@ -121,7 +133,27 @@ loop:
   %e7 = icmp eq i32 %o7, %r7
   %c7 = call i32 @check(i1 %e7, ptr @n_count20)
   %f7 = add i32 %f6, %c7
-  %f.last = add i32 %f7, 0
+  %o8 = call i64 @bits33(ptr %a, ptr %b)
+  %r8 = call i64 @ref_bits33(ptr %a, ptr %b)
+  %e8 = icmp eq i64 %o8, %r8
+  %c8 = call i32 @check(i1 %e8, ptr @n_bits33)
+  %f8 = add i32 %f7, %c8
+  %o9 = call i64 @bits40(ptr %a, ptr %b)
+  %r9 = call i64 @ref_bits40(ptr %a, ptr %b)
+  %e9 = icmp eq i64 %o9, %r9
+  %c9 = call i32 @check(i1 %e9, ptr @n_bits40)
+  %f9 = add i32 %f8, %c9
+  %o10 = call i64 @bits48(ptr %a, ptr %b)
+  %r10 = call i64 @ref_bits48(ptr %a, ptr %b)
+  %e10 = icmp eq i64 %o10, %r10
+  %c10 = call i32 @check(i1 %e10, ptr @n_bits48)
+  %f10 = add i32 %f9, %c10
+  %o11 = call i64 @bits63(ptr %a, ptr %b)
+  %r11 = call i64 @ref_bits63(ptr %a, ptr %b)
+  %e11 = icmp eq i64 %o11, %r11
+  %c11 = call i32 @check(i1 %e11, ptr @n_bits63)
+  %f11 = add i32 %f10, %c11
+  %f.last = add i32 %f11, 0
   %round.next = add i32 %round, 1
   %done = icmp eq i32 %round.next, 2000
   br i1 %done, label %exit, label %loop
