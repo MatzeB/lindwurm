@@ -21,7 +21,14 @@ from ..gen.instructions import I_FMOVXDr
 from ..instruction_lists import LANE_FORMS, SMOV_FORMS, VECTOR_ALU
 from .context import Context, _instruction
 from .vector_legalize import float_lane, pointer_pair
-from .vectors import float_splat, literal, low_lane, native_cast, vector_width
+from .vectors import (
+    float_splat,
+    literal,
+    low_lane,
+    native_cast,
+    uniform_constant,
+    vector_width,
+)
 
 
 def shuffle_mask(value: Value) -> bool:
@@ -136,31 +143,40 @@ def _insert_lanes(
     defined: list[tuple[int, int]],
 ) -> Value:
     """Keep the input with the most lanes in place, or duplicate a
-    repeated lane. Read the original inputs even for a permutation
-    that overwrites a lane before its last use."""
+    repeated lane, and insert the others; or look the lanes up in tables
+    (`_table_lanes()`) where that takes fewer instructions. Read the
+    original inputs even for a permutation that overwrites a lane before
+    its last use."""
     count = size // bits
+    if inputs[0] is not inputs[1]:
+        for s in (0, 1):
+            if uniform_constant(ctx.source, inputs[s], bits):
+                # Every lane of a splat is in place.
+                defined = [
+                    (i, s * count + i if k // count == s else k) for i, k in defined
+                ]
     side = max((0, 1), key=lambda s: sum(k == s * count + i for i, k in defined))
     pending = [(i, k) for i, k in defined if k != side * count + i]
     result = inputs[side]
     ((common, uses),) = Counter(k for _, k in defined).most_common(1)
-    if len(defined) - uses + 1 < len(pending):
+    duplicate = len(defined) - uses + 1 < len(pending)
+    if duplicate:
+        pending = [(i, k) for i, k in defined if k != common]
+    # Inserting into the input kept in place, or TBX into it, overwrites
+    # it: a copy where it has other readers.
+    copy = int(len(inputs[side].uses) > 1)
+    cost, steps = _table_lanes(ctx, inputs, size, bits, defined, side)
+    if steps[0][0] == "tbx":
+        cost += copy
+    if cost < len(pending) + (1 if duplicate else copy):
+        return _build_tables(ctx, inputs, size, side, steps)
+    if duplicate:
         result = _instruction(
             ctx,
             LANE_FORMS["dup", size, bits, size],
             inputs[common // count],
             idx=common % count,
         )
-        pending = [(i, k) for i, k in defined if k != common]
-    # A single table suffices when all indices name the same Q.
-    # Prefer up to three inserts to ADRP, LDR and TBL.
-    if size == 128 and len(pending) > 3 and inputs[0] is inputs[1]:
-        width = bits // 8
-        indices = bytearray(16)
-        for i, k in defined:
-            start = (k % count) * width
-            indices[i * width : (i + 1) * width] = range(start, start + width)
-        mask = literal(ctx, int.from_bytes(indices, "little"), 128)
-        return _instruction(ctx, VECTOR_ALU["tbl", 128, 8], inputs[0], mask)
     for i, k in pending:
         result = _instruction(
             ctx,
@@ -170,6 +186,83 @@ def _insert_lanes(
             idx=i,
             idx2=k % count,
         )
+    return result
+
+
+# A table lookup: TBL or TBX, the input it looks up, and its mask with
+# the register size.
+_TableStep = tuple[str, int, tuple[int, int]]
+
+
+def _table_lanes(
+    ctx: Context,
+    inputs: tuple[Value, Value],
+    size: int,
+    bits: int,
+    defined: list[tuple[int, int]],
+    side: int,
+) -> tuple[int, list[_TableStep]]:
+    """The lanes of a permutation by one-register tables, no register
+    groups: TBL of one input, where the lanes of `side` stay in place TBX
+    of the other into it, else TBL of one and TBX of the other. An index
+    past the table makes TBL zero a lane and TBX keep it. The cost in
+    instructions, each mask new to the function counting as the two of
+    its load, and the steps for `_build_tables()`."""
+    count = size // bits
+    if inputs[0] is inputs[1]:
+        defined = [(i, k % count) for i, k in defined]
+    sources = {k // count for _, k in defined}
+    moved = any(k // count == side and k % count != i for i, k in defined)
+    if len(sources) == 1:
+        plan = [("tbl", next(iter(sources)))]
+    elif not moved:
+        plan = [("tbx", 1 - side)]
+    else:
+        plan = [("tbl", side), ("tbx", 1 - side)]
+    steps = [
+        (form, source, (_table_indices(defined, size, bits, source), size))
+        for form, source in plan
+    ]
+    masks = {mask for _, _, mask in steps}
+    return len(steps) + 2 * len(masks - ctx.table_masks), steps
+
+
+def _table_indices(
+    defined: list[tuple[int, int]], size: int, bits: int, source: int
+) -> int:
+    """The byte indices that look up the lanes input `source` gives, past
+    the table for the others."""
+    count = size // bits
+    width = bits // 8
+    table = bytearray(b"\xff" * (size // 8))
+    for i, k in defined:
+        if k // count == source:
+            start = (k % count) * width
+            table[i * width : (i + 1) * width] = range(start, start + width)
+    return int.from_bytes(table, "little")
+
+
+def _build_tables(
+    ctx: Context,
+    inputs: tuple[Value, Value],
+    size: int,
+    side: int,
+    steps: list[_TableStep],
+) -> Value:
+    result = inputs[side]
+    for form, source, mask in steps:
+        ctx.table_masks.add(mask)
+        table = inputs[source]
+        if size == 64:
+            # The table is a Q register; the indices stay in its low half.
+            table = low_lane(ctx, table, 128, 64, extract=False)
+        lookup = literal(ctx, mask[0], size)
+        if form == "tbl":
+            result = _instruction(ctx, VECTOR_ALU["tbl", size, 8], table, lookup)
+        else:
+            result = _instruction(
+                ctx, VECTOR_ALU["tbx", size, 8], result, table, lookup
+            )
     return result
 
 

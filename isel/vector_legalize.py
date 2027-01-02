@@ -339,6 +339,15 @@ class VectorLegalizationPolicy:
         (`_transpose()`)."""
         return typ.num_elements
 
+    def stride_trees(self) -> bool:
+        """Whether a piece of a stride-4 shuffle, the fields of four pieces
+        interleaved or one field taken out of them, becomes a tree of
+        shuffles of two pieces that take their even or odd lanes or
+        interleave their halves (`_stride_tree()`), which the target
+        selects as single instructions, rather than lanes folded in one
+        source at a time."""
+        return False
+
     def memory_piece(self, size: int) -> Type | None:
         """The scalar type of `size` bytes (8, 4 or 2) as which lanes of a
         widened piece that no legal vector covers are loaded and stored,
@@ -2168,6 +2177,10 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
     transposed = _transpose(ctx, anchor, selected, typ)
     if transposed is not None:
         return transposed
+    if ctx.policy.stride_trees() and narrow is None:
+        tree = _stride_tree(ctx, anchor, mask, lanes.start, typ)
+        if tree is not None:
+            return tree
     if sources and all(g.value_type(v) == typ for v in sources):
         # More sources of the result's own type: fold them in one at a time,
         # each shuffle keeping what the previous ones placed.
@@ -2354,6 +2367,134 @@ def _transpose(
         ops.I_ShuffleVector,
         typ,
         [values[0], _constant(anchor, PoisonValue(source)), _constant(anchor, mask)],
+        MIOperationProperties(),
+    )
+
+
+_STRIDE = 4
+
+
+def _stride_tree(
+    ctx: Context,
+    anchor: Operation,
+    mask: tuple[int | None, ...],
+    start: int,
+    typ: VectorType,
+) -> Value | None:
+    """A piece of a stride-4 shuffle from pieces of the result's type as a
+    tree of shuffles of two: of one field of four pieces, the even or odd
+    lanes of pairs and then of their results (UZP), as LLVM's
+    `InterleavedAccess` takes a field apart; of four fields interleaved,
+    the low or high halves of pairs interleaved and then of their results
+    (ZIP). `mask` holds the piece's lanes of the shuffle's inputs, poison
+    lanes matching any, the piece starting at lane `start` of the result;
+    each level's shuffles are the same for all the pieces that need them.
+    Three shuffles instead of one insert per lane: only for pieces of more
+    than three lanes. None for other shuffles."""
+    lanes = typ.num_elements
+    defined = [(t, k) for t, k in enumerate(mask) if k is not None]
+    if lanes <= _STRIDE - 1 or len(defined) < _STRIDE:
+        return None
+    t0, k0 = defined[0]
+    base = k0 - _STRIDE * t0
+    if all(k == base + _STRIDE * t for t, k in defined) and base >= 0:
+        # One field: the window of four pieces that holds its lanes.
+        first = base // lanes
+        offset = base - first * lanes
+        pieces = _stride_pieces(ctx, anchor, range(first, first + _STRIDE), typ)
+        if offset >= _STRIDE or pieces is None:
+            return None
+        values = pieces
+        level = 0
+        while len(values) > 1:
+            part = offset >> level & 1
+            values = [
+                _pair(
+                    anchor,
+                    typ,
+                    values[i],
+                    values[i + 1],
+                    [2 * t + part for t in range(lanes)],
+                )
+                for i in range(0, len(values), 2)
+            ]
+            level += 1
+        return values[0]
+    # Four fields: lane t is element (start + t) // 4 of field (start + t) % 4,
+    # each field beginning at a piece.
+    if start % _STRIDE:
+        return None
+    fields: dict[int, int] = {}
+    for t, k in defined:
+        field, element = (start + t) % _STRIDE, (start + t) // _STRIDE
+        if fields.setdefault(field, k - element) != k - element:
+            return None
+    if any(begin % lanes for begin in fields.values()):
+        return None
+    element = start // _STRIDE
+    present = {
+        field: _stride_pieces(ctx, anchor, range(n, n + 1), typ)
+        for field, begin in fields.items()
+        for n in ((begin + element) // lanes,)
+    }
+    if any(piece is None for piece in present.values()):
+        return None
+    any_piece = next(iter(present.values()))
+    assert any_piece is not None
+    sources = [(present.get(field) or any_piece)[0] for field in range(_STRIDE)]
+    local = element % lanes
+    # The outer level interleaves the even and the odd fields, each of
+    # those the halves of its two fields that hold the piece's elements.
+    inner = local - local % (lanes // 2)
+    low, high = inner // (lanes // 2), (local - inner) // (lanes // _STRIDE)
+    zip_low = _zip_indices(lanes, low)
+    even = _pair(anchor, typ, sources[0], sources[2], zip_low)
+    odd = _pair(anchor, typ, sources[1], sources[3], zip_low)
+    return _pair(anchor, typ, even, odd, _zip_indices(lanes, high))
+
+
+def _zip_indices(lanes: int, half: int) -> list[int]:
+    """The mask of two pieces of `lanes` lanes that interleaves their low
+    (`half` 0) or high halves."""
+    return [(i % 2) * lanes + i // 2 + half * lanes // 2 for i in range(lanes)]
+
+
+def _stride_pieces(
+    ctx: Context, anchor: Operation, numbers: range, typ: VectorType
+) -> list[Value] | None:
+    """Pieces `numbers` of the concatenated inputs of shuffle `anchor`, or
+    None where one is not a whole piece of type `typ`."""
+    inputs = g.data_inputs(anchor)
+    source_type = g.value_type(inputs[0])
+    assert isinstance(source_type, VectorType)
+    count = source_type.num_elements
+    lanes = typ.num_elements
+    pieces: list[Value] = []
+    for number in numbers:
+        first = number * lanes
+        if first + lanes > 2 * count or first % count + lanes > count:
+            return None
+        piece, index = _lane(ctx, anchor, inputs[first // count], first % count)
+        if index or g.value_type(piece) != typ:
+            return None
+        pieces.append(piece)
+    return pieces
+
+
+def _pair(
+    anchor: Operation, typ: VectorType, a: Value, b: Value, indices: list[int]
+) -> Value:
+    """A shuffle of two pieces of type `typ`."""
+    index_type = IntegerType(32)
+    mask = ConstantVector(
+        VectorType(index_type, len(indices)),
+        [ConstantInt(index_type, i) for i in indices],
+    )
+    return build_value(
+        anchor.block,
+        ops.I_ShuffleVector,
+        typ,
+        [a, b, _constant(anchor, mask)],
         MIOperationProperties(),
     )
 

@@ -528,8 +528,12 @@ def instruction_text(op: Operation, format: AssemblyFormat = ELF) -> str:
             del regs[1]
         if mnemonic == "orr" and regs[1] == regs[2]:
             return f"mov\t{regs[0]}, {regs[1]}"
-        if mnemonic == "tbl":
-            regs[1] = "{" + regs[1] + "}"
+        if mnemonic in ("tbl", "tbx"):
+            if mnemonic == "tbx":
+                # The destination keeps its lanes past the table: tied.
+                del regs[1]
+            # One table register, always all of a Q.
+            regs[1] = "{" + regs[1].rsplit(".", 1)[0] + ".16b}"
         if mnemonic == "ext":
             regs.append(f"#{cast(_VectorShift, op.properties).imm}")
         if mnemonic.endswith("0"):

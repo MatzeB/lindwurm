@@ -318,11 +318,9 @@ func @count20 {
 // 	ldr	s1, [x0, #16]
 // 	cmhi	v0.8b, v0.8b, v1.8b
 // 	movi	v1.16b, #0
-// 	dup	v1.16b, v1.b[0]
-// 	ins	v1.b[0], v0.b[0]
-// 	ins	v1.b[1], v0.b[1]
-// 	ins	v1.b[2], v0.b[2]
-// 	ins	v1.b[3], v0.b[3]
+// 	adrp	x2, .Lconst.count20.v128.ffffffffffffffffffffffff03020100
+// 	ldr	q2, [x2, :lo12:.Lconst.count20.v128.ffffffffffffffffffffffff03020100]
+// 	tbx	v1.16b, {v0.16b}, v2.16b
 // 	adrp	x2, .Lconst.count20.v128.80402010080402018040201008040201
 // 	ldr	q0, [x2, :lo12:.Lconst.count20.v128.80402010080402018040201008040201]
 // 	and	v1.16b, v1.16b, v0.16b
@@ -350,4 +348,8 @@ func @count20 {
 // .Lconst.count20.v128.80402010080402018040201008040201:
 // 	.quad	9241421688590303745
 // 	.quad	9241421688590303745
+// .section	.rodata
+// .Lconst.count20.v128.ffffffffffffffffffffffff03020100:
+// 	.quad	18446744069465047296
+// 	.quad	18446744073709551615
 // ```

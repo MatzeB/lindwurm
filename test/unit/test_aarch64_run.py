@@ -219,6 +219,15 @@ def test_narrow_products(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_stride_shuffles(tmp_path: Path) -> None:
+    """Fields of strides 2 to 4 taken out of loads and interleaved for
+    stores, by UZP and ZIP trees and one-register tables, at every lane
+    width, D and Q, with partial groups and poison lanes, give llc's
+    values."""
+    _against_llc(tmp_path, "stride_shuffles")
+
+
+@needs_tools
 def test_call_tails(tmp_path: Path) -> None:
     """Blocks in loops that end in the same call share that end, the
     arguments that differ set in front, with llc's results."""

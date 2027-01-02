@@ -894,7 +894,8 @@ def test_odd_mask_padded_with_false_lane() -> None:
   %r = bitcast <3 x i1> %c to i3
   ret i3 %r
 }""")
-    assert re.search(r"ins\tv\d+\.s\[3\], v\d+\.s\[0\]", asm), asm
+    # From a register of zeros: any of its lanes.
+    assert re.search(r"ins\tv\d+\.s\[3\], v\d+\.s\[\d\]", asm), asm
     assert "addv\ts" in asm, asm
 
 

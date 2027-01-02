@@ -2182,9 +2182,23 @@ For a shuffle between D and Q, use Q with unspecified upper lanes on
 the D side. Neighbouring lanes can move as one larger lane only if they
 agree on both the source group and the position within it. Keep the
 input with most lanes in place or start with a DUP, then insert from
-the original inputs. A permutation of one Q needing more than three
-inserts can use a byte index constant and TBL instead. This requires
-no register group. The V2 model gives one-register TBL two cycles.
+the original inputs. A table lookup takes fewer instructions for many
+lanes, with one table register each and no register group: TBL of one
+input, TBX of the other into an input whose lanes stay in place, or TBL
+of one and TBX of the other. A byte index past the table zeroes the lane
+in TBL and keeps it in TBX. Each index constant costs the two
+instructions of its load the first time a function uses it, nothing
+after (`Context.table_masks`), since the pieces of one shuffle and the
+iterations of a loop share the pool entry and the register placement
+hoists out of the loop; selection takes the lookups only when they cost
+strictly less than the inserts. A constant whose lanes are all equal
+has each of them in place, so a splat field of an interleave is one TBX
+into it. For stride 3, where a fold chain takes the lanes of three
+registers, each step is a TBX into what is placed, where llc builds TBL
+of two registers (a group) or LD3/ST3. Stride 4 comes from the splitter
+as trees of UZP and ZIP (doc/vector_legalization.md), stride 2 as one of
+them. The V2 model gives one-register TBL and TBX two cycles, ST3 and
+ST4 of bytes several.
 A shuffle folded after legalization can also need a new pool entry if
 its result no longer fits an immediate.
 

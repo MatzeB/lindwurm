@@ -18,11 +18,13 @@ from isel.generic_ops import (
     I_Load,
     I_LShr,
     I_Mul,
+    I_PoisonValue,
     I_SExt,
     I_Shl,
     I_ShuffleVector,
     I_Store,
     I_Trunc,
+    I_UndefValue,
     I_ZExt,
     IConstProperties,
     LLVMValueType,
@@ -226,6 +228,14 @@ def _splat(raw: int, size: int, bits: int) -> int | None:
     mask = (1 << bits) - 1
     lane = raw & mask
     return lane if raw == lane * (((1 << size) - 1) // mask) else None
+
+
+def uniform_constant(function: MIFunction, value: Value, bits: int) -> bool:
+    """Whether `value` is a vector constant whose lanes of `bits` bits are
+    all equal, undef and poison included: any of its lanes is every other."""
+    if value.owner.name not in (I_Constant, I_UndefValue, I_PoisonValue):
+        return False
+    return _splat(_bits(function, value), vector_width(value), bits) is not None
 
 
 def pool_vector(function: MIFunction, op: Operation, size: int) -> None:

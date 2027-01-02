@@ -1,0 +1,1612 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --reparse-after=all
+// Stride shuffles, captured from test/unit/aarch64_run/stride_shuffles.ll:
+// stride 2 as one UZP or ZIP (@de2_i8_q, @in2_i16_q); stride 4 as trees of
+// UZP (@de4_*) and ZIP (@in4_*), three per piece, the first level shared;
+// stride 3 and other lanes of several registers by one-register TBL and
+// TBX where they take fewer instructions than INS, masks counted
+// (@de3_i8_q, @in3_i8_q, @d_lanes_i8 for D), else INS (@de3_i16_q,
+// @in3_i32_q). One field (@de4_i16_q_field2), partial groups
+// (@step3_*, @step5_*), missing fields and poison lanes; a splat field
+// keeps its lanes in place for one TBX (@in4_i16_q_splat_field).
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare void @de2_i8_q(ptr, ptr)
+declare void @de3_i8_d(ptr, ptr)
+declare void @in3_i8_d(ptr, ptr)
+declare void @de3_i8_q(ptr, ptr)
+declare void @in3_i8_q(ptr, ptr)
+declare void @de4_i8_q(ptr, ptr)
+declare void @in4_i8_q(ptr, ptr)
+declare void @in2_i16_q(ptr, ptr)
+declare void @de3_i16_q(ptr, ptr)
+declare void @de4_i16_d(ptr, ptr)
+declare void @de4_i16_q(ptr, ptr)
+declare void @in4_i16_q(ptr, ptr)
+declare void @in3_i32_q(ptr, ptr)
+declare void @de4_i32_q(ptr, ptr)
+declare void @de4_i64_q(ptr, ptr)
+declare void @de3_float_q(ptr, ptr)
+declare void @in4_float_q(ptr, ptr)
+declare void @in4_double_q(ptr, ptr)
+declare void @de4_i16_q_field2(ptr, ptr)
+declare void @de3_i8_q_fields02(ptr, ptr)
+declare void @step3_i16_q_two_fields(ptr, ptr)
+declare void @step5_i8_q_fields03(ptr, ptr)
+declare void @in3_i8_q_missing1(ptr, ptr)
+declare void @in4_i16_q_missing3(ptr, ptr)
+declare void @de4_i8_q_poison(ptr, ptr)
+declare void @in4_i8_q_poison(ptr, ptr)
+declare void @de3_i32_q_poison(ptr, ptr)
+declare void @in4_i16_q_splat_field(ptr, ptr)
+declare void @d_lanes_i8(ptr, ptr)
+}
+g = import generic
+func @de2_i8_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<32 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<32 x i8>> = g.poison
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14, i32 16, i32 18, i32 20, i32 22, i32 24, i32 26, i32 28, i32 30>"]
+    %f0:llvm<<16 x i8>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<32 x i8>> = g.poison
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15, i32 17, i32 19, i32 21, i32 23, i32 25, i32 27, i32 29, i32 31>"]
+    %f1:llvm<<16 x i8>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// de2_i8_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	uzp1	v2.16b, v0.16b, v1.16b
+// 	uzp2	v0.16b, v0.16b, v1.16b
+// 	stp	q2, q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de3_i8_d {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<24 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<24 x i8>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21>"]
+    %f0:llvm<<8 x i8>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<24 x i8>> = g.poison
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 4, i32 7, i32 10, i32 13, i32 16, i32 19, i32 22>"]
+    %f1:llvm<<8 x i8>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [8]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<24 x i8>> = g.poison
+    %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 5, i32 8, i32 11, i32 14, i32 17, i32 20, i32 23>"]
+    %f2:llvm<<8 x i8>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [16]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// de3_i8_d:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	adrp	x2, .Lconst.de3_i8_d.v128.ffffffffffffffffffff0f0c09060300
+// 	ldr	q1, [x2, :lo12:.Lconst.de3_i8_d.v128.ffffffffffffffffffff0f0c09060300]
+// 	tbl	v1.16b, {v0.16b}, v1.16b
+// 	ldr	d2, [x0, #16]
+// 	fmov	d3, d2
+// 	adrp	x0, .Lconst.de3_i8_d.v128.ffffffffffffffff0502ffffffffffff
+// 	ldr	q4, [x0, :lo12:.Lconst.de3_i8_d.v128.ffffffffffffffff0502ffffffffffff]
+// 	tbx	v1.16b, {v3.16b}, v4.16b
+// 	adrp	x0, .Lconst.de3_i8_d.v128.ffffffffffffffffffffff0d0a070401
+// 	ldr	q3, [x0, :lo12:.Lconst.de3_i8_d.v128.ffffffffffffffffffffff0d0a070401]
+// 	tbl	v3.16b, {v0.16b}, v3.16b
+// 	fmov	d4, d2
+// 	adrp	x0, .Lconst.de3_i8_d.v128.ffffffffffffffff060300ffffffffff
+// 	ldr	q5, [x0, :lo12:.Lconst.de3_i8_d.v128.ffffffffffffffff060300ffffffffff]
+// 	tbx	v3.16b, {v4.16b}, v5.16b
+// 	stp	d1, d3, [x1]
+// 	fmov	d1, d2
+// 	adrp	x0, .Lconst.de3_i8_d.v128.ffffffffffffffff070401ffffffffff
+// 	ldr	q2, [x0, :lo12:.Lconst.de3_i8_d.v128.ffffffffffffffff070401ffffffffff]
+// 	tbl	v1.16b, {v1.16b}, v2.16b
+// 	adrp	x0, .Lconst.de3_i8_d.v128.ffffffffffffffffffffff0e0b080502
+// 	ldr	q2, [x0, :lo12:.Lconst.de3_i8_d.v128.ffffffffffffffffffffff0e0b080502]
+// 	tbx	v1.16b, {v0.16b}, v2.16b
+// 	fmov	d0, d1
+// 	str	d0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.de3_i8_d.v128.ffffffffffffffff070401ffffffffff:
+// 	.quad	505531257195593727
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_d.v128.ffffffffffffffffffffff0e0b080502:
+// 	.quad	18446743034512540930
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_d.v128.ffffffffffffffffffffff0d0a070401:
+// 	.quad	18446743030200730625
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_d.v128.ffffffffffffffff060300ffffffffff:
+// 	.quad	433191088669327359
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_d.v128.ffffffffffffffffffff0f0c09060300:
+// 	.quad	18446479143098254080
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_d.v128.ffffffffffffffff0502ffffffffffff:
+// 	.quad	361132395119771647
+// 	.quad	18446744073709551615
+// ```
+func @in3_i8_d {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<8 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<8 x i8>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [16]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<8 x i8>>, %5:state = g.load [align=1] %p2, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
+    %7:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %ab:llvm<<16 x i8>> = g.shuffle_vector %s0, %s1, %7
+    %8:llvm<<8 x i8>> = g.poison
+    %9:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison>"]
+    %cd:llvm<<16 x i8>> = g.shuffle_vector %s2, %8, %9
+    %10:llvm<<24 x i32>> = g.constant [constant="<24 x i32> <i32 0, i32 8, i32 16, i32 1, i32 9, i32 17, i32 2, i32 10, i32 18, i32 3, i32 11, i32 19, i32 4, i32 12, i32 20, i32 5, i32 13, i32 21, i32 6, i32 14, i32 22, i32 7, i32 15, i32 23>"]
+    %r:llvm<<24 x i8>> = g.shuffle_vector %ab, %cd, %10
+    %11:state = g.store [align=1] %r, %out, %6
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// in3_i8_d:
+// 	.cfi_startproc
+// 	ldp	d0, d1, [x0]
+// 	zip1	v0.2d, v0.2d, v1.2d
+// 	adrp	x2, .Lconst.in3_i8_d.v128.05ff0c04ff0b03ff0a02ff0901ff0800
+// 	ldr	q1, [x2, :lo12:.Lconst.in3_i8_d.v128.05ff0c04ff0b03ff0a02ff0901ff0800]
+// 	tbl	v1.16b, {v0.16b}, v1.16b
+// 	ldr	d2, [x0, #16]
+// 	adrp	x0, .Lconst.in3_i8_d.v128.ff04ffff03ffff02ffff01ffff00ffff
+// 	ldr	q3, [x0, :lo12:.Lconst.in3_i8_d.v128.ff04ffff03ffff02ffff01ffff00ffff]
+// 	tbx	v1.16b, {v2.16b}, v3.16b
+// 	str	q1, [x1]
+// 	adrp	x0, .Lconst.in3_i8_d.v128.ffffffffffffffff07ffff06ffff05ff
+// 	ldr	q1, [x0, :lo12:.Lconst.in3_i8_d.v128.ffffffffffffffff07ffff06ffff05ff]
+// 	tbl	v2.16b, {v2.16b}, v1.16b
+// 	adrp	x0, .Lconst.in3_i8_d.v128.ffffffffffffffffff0f07ff0e06ff0d
+// 	ldr	q1, [x0, :lo12:.Lconst.in3_i8_d.v128.ffffffffffffffffff0f07ff0e06ff0d]
+// 	tbx	v2.16b, {v0.16b}, v1.16b
+// 	fmov	d0, d2
+// 	str	d0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.in3_i8_d.v128.ffffffffffffffff07ffff06ffff05ff:
+// 	.quad	576459682856502783
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.in3_i8_d.v128.ffffffffffffffffff0f07ff0e06ff0d:
+// 	.quad	18378917396355677965
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.in3_i8_d.v128.05ff0c04ff0b03ff0a02ff0901ff0800:
+// 	.quad	721419304485980160
+// 	.quad	432077304849171455
+// .section	.rodata
+// .Lconst.in3_i8_d.v128.ff04ffff03ffff02ffff01ffff00ffff:
+// 	.quad	18446464797739384831
+// 	.quad	18376093850327318274
+// ```
+func @de3_i8_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<48 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<48 x i8>> = g.poison
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21, i32 24, i32 27, i32 30, i32 33, i32 36, i32 39, i32 42, i32 45>"]
+    %f0:llvm<<16 x i8>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<48 x i8>> = g.poison
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 4, i32 7, i32 10, i32 13, i32 16, i32 19, i32 22, i32 25, i32 28, i32 31, i32 34, i32 37, i32 40, i32 43, i32 46>"]
+    %f1:llvm<<16 x i8>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<48 x i8>> = g.poison
+    %10:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 2, i32 5, i32 8, i32 11, i32 14, i32 17, i32 20, i32 23, i32 26, i32 29, i32 32, i32 35, i32 38, i32 41, i32 44, i32 47>"]
+    %f2:llvm<<16 x i8>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// de3_i8_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	adrp	x2, .Lconst.de3_i8_q.v128.ffffffffffffffffffff0f0c09060300
+// 	ldr	q2, [x2, :lo12:.Lconst.de3_i8_q.v128.ffffffffffffffffffff0f0c09060300]
+// 	tbl	v2.16b, {v0.16b}, v2.16b
+// 	adrp	x2, .Lconst.de3_i8_q.v128.ffffffffff0e0b080502ffffffffffff
+// 	ldr	q3, [x2, :lo12:.Lconst.de3_i8_q.v128.ffffffffff0e0b080502ffffffffffff]
+// 	tbx	v2.16b, {v1.16b}, v3.16b
+// 	ldr	q3, [x0, #32]
+// 	adrp	x0, .Lconst.de3_i8_q.v128.0d0a070401ffffffffffffffffffffff
+// 	ldr	q4, [x0, :lo12:.Lconst.de3_i8_q.v128.0d0a070401ffffffffffffffffffffff]
+// 	tbx	v2.16b, {v3.16b}, v4.16b
+// 	adrp	x0, .Lconst.de3_i8_q.v128.ffffffffffffffffffffff0d0a070401
+// 	ldr	q4, [x0, :lo12:.Lconst.de3_i8_q.v128.ffffffffffffffffffffff0d0a070401]
+// 	tbl	v4.16b, {v0.16b}, v4.16b
+// 	adrp	x0, .Lconst.de3_i8_q.v128.ffffffffff0f0c09060300ffffffffff
+// 	ldr	q5, [x0, :lo12:.Lconst.de3_i8_q.v128.ffffffffff0f0c09060300ffffffffff]
+// 	tbx	v4.16b, {v1.16b}, v5.16b
+// 	adrp	x0, .Lconst.de3_i8_q.v128.0e0b080502ffffffffffffffffffffff
+// 	ldr	q5, [x0, :lo12:.Lconst.de3_i8_q.v128.0e0b080502ffffffffffffffffffffff]
+// 	tbx	v4.16b, {v3.16b}, v5.16b
+// 	stp	q2, q4, [x1]
+// 	adrp	x0, .Lconst.de3_i8_q.v128.ffffffffffff0d0a070401ffffffffff
+// 	ldr	q2, [x0, :lo12:.Lconst.de3_i8_q.v128.ffffffffffff0d0a070401ffffffffff]
+// 	tbl	v1.16b, {v1.16b}, v2.16b
+// 	adrp	x0, .Lconst.de3_i8_q.v128.ffffffffffffffffffffff0e0b080502
+// 	ldr	q2, [x0, :lo12:.Lconst.de3_i8_q.v128.ffffffffffffffffffffff0e0b080502]
+// 	tbx	v1.16b, {v0.16b}, v2.16b
+// 	adrp	x0, .Lconst.de3_i8_q.v128.0f0c09060300ffffffffffffffffffff
+// 	ldr	q0, [x0, :lo12:.Lconst.de3_i8_q.v128.0f0c09060300ffffffffffffffffffff]
+// 	tbx	v1.16b, {v3.16b}, v0.16b
+// 	str	q1, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.0f0c09060300ffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	1084251531714297855
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.ffffffffffff0d0a070401ffffffffff:
+// 	.quad	505531257195593727
+// 	.quad	18446744073709489418
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.ffffffffffffffffffffff0e0b080502:
+// 	.quad	18446743034512540930
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.0e0b080502ffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	1011911358892998655
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.ffffffffffffffffffffff0d0a070401:
+// 	.quad	18446743030200730625
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.ffffffffff0f0c09060300ffffffffff:
+// 	.quad	433191088669327359
+// 	.quad	18446744073693760521
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.0d0a070401ffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	939571186054987775
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.ffffffffffffffffffff0f0c09060300:
+// 	.quad	18446479143098254080
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_q.v128.ffffffffff0e0b080502ffffffffffff:
+// 	.quad	361132395119771647
+// 	.quad	18446744073693694728
+// ```
+func @in3_i8_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<16 x i8>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<16 x i8>>, %5:state = g.load [align=1] %p2, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
+    %7:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 16, i32 17, i32 18, i32 19, i32 20, i32 21, i32 22, i32 23, i32 24, i32 25, i32 26, i32 27, i32 28, i32 29, i32 30, i32 31>"]
+    %ab:llvm<<32 x i8>> = g.shuffle_vector %s0, %s1, %7
+    %8:llvm<<16 x i8>> = g.poison
+    %9:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison>"]
+    %cd:llvm<<32 x i8>> = g.shuffle_vector %s2, %8, %9
+    %10:llvm<<48 x i32>> = g.constant [constant="<48 x i32> <i32 0, i32 16, i32 32, i32 1, i32 17, i32 33, i32 2, i32 18, i32 34, i32 3, i32 19, i32 35, i32 4, i32 20, i32 36, i32 5, i32 21, i32 37, i32 6, i32 22, i32 38, i32 7, i32 23, i32 39, i32 8, i32 24, i32 40, i32 9, i32 25, i32 41, i32 10, i32 26, i32 42, i32 11, i32 27, i32 43, i32 12, i32 28, i32 44, i32 13, i32 29, i32 45, i32 14, i32 30, i32 46, i32 15, i32 31, i32 47>"]
+    %r:llvm<<48 x i8>> = g.shuffle_vector %ab, %cd, %10
+    %11:state = g.store [align=1] %r, %out, %6
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// in3_i8_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	adrp	x2, .Lconst.in3_i8_q.v128.05ffff04ffff03ffff02ffff01ffff00
+// 	ldr	q2, [x2, :lo12:.Lconst.in3_i8_q.v128.05ffff04ffff03ffff02ffff01ffff00]
+// 	tbl	v2.16b, {v0.16b}, v2.16b
+// 	adrp	x2, .Lconst.in3_i8_q.v128.ffff04ffff03ffff02ffff01ffff00ff
+// 	ldr	q3, [x2, :lo12:.Lconst.in3_i8_q.v128.ffff04ffff03ffff02ffff01ffff00ff]
+// 	tbx	v2.16b, {v1.16b}, v3.16b
+// 	ldr	q3, [x0, #32]
+// 	adrp	x0, .Lconst.in3_i8_q.v128.ff04ffff03ffff02ffff01ffff00ffff
+// 	ldr	q4, [x0, :lo12:.Lconst.in3_i8_q.v128.ff04ffff03ffff02ffff01ffff00ffff]
+// 	tbx	v2.16b, {v3.16b}, v4.16b
+// 	adrp	x0, .Lconst.in3_i8_q.v128.ffff09ffff08ffff07ffff06ffff05ff
+// 	ldr	q4, [x0, :lo12:.Lconst.in3_i8_q.v128.ffff09ffff08ffff07ffff06ffff05ff]
+// 	tbl	v4.16b, {v3.16b}, v4.16b
+// 	adrp	x0, .Lconst.in3_i8_q.v128.0affff09ffff08ffff07ffff06ffff05
+// 	ldr	q5, [x0, :lo12:.Lconst.in3_i8_q.v128.0affff09ffff08ffff07ffff06ffff05]
+// 	tbx	v4.16b, {v1.16b}, v5.16b
+// 	adrp	x0, .Lconst.in3_i8_q.v128.ff0affff09ffff08ffff07ffff06ffff
+// 	ldr	q5, [x0, :lo12:.Lconst.in3_i8_q.v128.ff0affff09ffff08ffff07ffff06ffff]
+// 	tbx	v4.16b, {v0.16b}, v5.16b
+// 	stp	q2, q4, [x1]
+// 	adrp	x0, .Lconst.in3_i8_q.v128.0fffff0effff0dffff0cffff0bffff0a
+// 	ldr	q2, [x0, :lo12:.Lconst.in3_i8_q.v128.0fffff0effff0dffff0cffff0bffff0a]
+// 	tbl	v3.16b, {v3.16b}, v2.16b
+// 	adrp	x0, .Lconst.in3_i8_q.v128.ffff0fffff0effff0dffff0cffff0bff
+// 	ldr	q2, [x0, :lo12:.Lconst.in3_i8_q.v128.ffff0fffff0effff0dffff0cffff0bff]
+// 	tbx	v3.16b, {v0.16b}, v2.16b
+// 	adrp	x0, .Lconst.in3_i8_q.v128.ff0fffff0effff0dffff0cffff0bffff
+// 	ldr	q0, [x0, :lo12:.Lconst.in3_i8_q.v128.ff0fffff0effff0dffff0cffff0bffff]
+// 	tbx	v3.16b, {v1.16b}, v0.16b
+// 	str	q3, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.ff0fffff0effff0dffff0cffff0bffff:
+// 	.quad	18446476892368011263
+// 	.quad	18379190075255684877
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.0fffff0effff0dffff0cffff0bffff0a:
+// 	.quad	18378345650275221258
+// 	.quad	1152920469519666687
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.ffff0fffff0effff0dffff0cffff0bff:
+// 	.quad	1008805272853875711
+// 	.quad	18446480190903091199
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.ff0affff09ffff08ffff07ffff06ffff:
+// 	.quad	18446471394809544703
+// 	.quad	18377782700288245512
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.ffff09ffff08ffff07ffff06ffff05ff:
+// 	.quad	576459682856502783
+// 	.quad	18446473593832931327
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.0affff09ffff08ffff07ffff06ffff05:
+// 	.quad	18376938275307781893
+// 	.quad	792632477855189247
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.ff04ffff03ffff02ffff01ffff00ffff:
+// 	.quad	18446464797739384831
+// 	.quad	18376093850327318274
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.05ffff04ffff03ffff02ffff01ffff00:
+// 	.quad	18375530900340342528
+// 	.quad	432344486190711807
+// .section	.rodata
+// .Lconst.in3_i8_q.v128.ffff04ffff03ffff02ffff01ffff00ff:
+// 	.quad	216171691192025343
+// 	.quad	18446468096274464767
+// ```
+func @de4_i8_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<64 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<64 x i8>> = g.poison
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 4, i32 8, i32 12, i32 16, i32 20, i32 24, i32 28, i32 32, i32 36, i32 40, i32 44, i32 48, i32 52, i32 56, i32 60>"]
+    %f0:llvm<<16 x i8>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<64 x i8>> = g.poison
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 5, i32 9, i32 13, i32 17, i32 21, i32 25, i32 29, i32 33, i32 37, i32 41, i32 45, i32 49, i32 53, i32 57, i32 61>"]
+    %f1:llvm<<16 x i8>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<64 x i8>> = g.poison
+    %10:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 2, i32 6, i32 10, i32 14, i32 18, i32 22, i32 26, i32 30, i32 34, i32 38, i32 42, i32 46, i32 50, i32 54, i32 58, i32 62>"]
+    %f2:llvm<<16 x i8>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    %13:llvm<<64 x i8>> = g.poison
+    %14:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 3, i32 7, i32 11, i32 15, i32 19, i32 23, i32 27, i32 31, i32 35, i32 39, i32 43, i32 47, i32 51, i32 55, i32 59, i32 63>"]
+    %f3:llvm<<16 x i8>> = g.shuffle_vector %w, %13, %14
+    %15:llvm<i64> = g.iconst [48]
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %15
+    %16:state = g.store [align=1] %f3, %o3, %12
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// de4_i8_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	uzp1	v2.16b, v0.16b, v1.16b
+// 	ldp	q3, q4, [x0, #32]
+// 	uzp1	v5.16b, v3.16b, v4.16b
+// 	uzp1	v6.16b, v2.16b, v5.16b
+// 	uzp2	v0.16b, v0.16b, v1.16b
+// 	uzp2	v3.16b, v3.16b, v4.16b
+// 	uzp1	v1.16b, v0.16b, v3.16b
+// 	stp	q6, q1, [x1]
+// 	uzp2	v2.16b, v2.16b, v5.16b
+// 	uzp2	v0.16b, v0.16b, v3.16b
+// 	stp	q2, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @in4_i8_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<16 x i8>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<16 x i8>>, %5:state = g.load [align=1] %p2, %0
+    %6:llvm<i64> = g.iconst [48]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %6
+    %s3:llvm<<16 x i8>>, %7:state = g.load [align=1] %p3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %9:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 16, i32 17, i32 18, i32 19, i32 20, i32 21, i32 22, i32 23, i32 24, i32 25, i32 26, i32 27, i32 28, i32 29, i32 30, i32 31>"]
+    %ab:llvm<<32 x i8>> = g.shuffle_vector %s0, %s1, %9
+    %10:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 16, i32 17, i32 18, i32 19, i32 20, i32 21, i32 22, i32 23, i32 24, i32 25, i32 26, i32 27, i32 28, i32 29, i32 30, i32 31>"]
+    %cd:llvm<<32 x i8>> = g.shuffle_vector %s2, %s3, %10
+    %11:llvm<<64 x i32>> = g.constant [constant="<64 x i32> <i32 0, i32 16, i32 32, i32 48, i32 1, i32 17, i32 33, i32 49, i32 2, i32 18, i32 34, i32 50, i32 3, i32 19, i32 35, i32 51, i32 4, i32 20, i32 36, i32 52, i32 5, i32 21, i32 37, i32 53, i32 6, i32 22, i32 38, i32 54, i32 7, i32 23, i32 39, i32 55, i32 8, i32 24, i32 40, i32 56, i32 9, i32 25, i32 41, i32 57, i32 10, i32 26, i32 42, i32 58, i32 11, i32 27, i32 43, i32 59, i32 12, i32 28, i32 44, i32 60, i32 13, i32 29, i32 45, i32 61, i32 14, i32 30, i32 46, i32 62, i32 15, i32 31, i32 47, i32 63>"]
+    %r:llvm<<64 x i8>> = g.shuffle_vector %ab, %cd, %11
+    %12:state = g.store [align=1] %r, %out, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// in4_i8_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x0, #32]
+// 	zip1	v4.16b, v0.16b, v2.16b
+// 	zip1	v5.16b, v1.16b, v3.16b
+// 	zip1	v6.16b, v4.16b, v5.16b
+// 	zip2	v4.16b, v4.16b, v5.16b
+// 	stp	q6, q4, [x1]
+// 	zip2	v0.16b, v0.16b, v2.16b
+// 	zip2	v1.16b, v1.16b, v3.16b
+// 	zip1	v2.16b, v0.16b, v1.16b
+// 	zip2	v0.16b, v0.16b, v1.16b
+// 	stp	q2, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @in2_i16_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<8 x i16>>, %3:state = g.load [align=1] %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 8, i32 1, i32 9, i32 2, i32 10, i32 3, i32 11, i32 4, i32 12, i32 5, i32 13, i32 6, i32 14, i32 7, i32 15>"]
+    %r:llvm<<16 x i16>> = g.shuffle_vector %s0, %s1, %5
+    %6:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// in2_i16_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	zip1	v2.8h, v0.8h, v1.8h
+// 	zip2	v0.8h, v0.8h, v1.8h
+// 	stp	q2, q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de3_i16_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<24 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<24 x i16>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21>"]
+    %f0:llvm<<8 x i16>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<24 x i16>> = g.poison
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 4, i32 7, i32 10, i32 13, i32 16, i32 19, i32 22>"]
+    %f1:llvm<<8 x i16>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<24 x i16>> = g.poison
+    %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 5, i32 8, i32 11, i32 14, i32 17, i32 20, i32 23>"]
+    %f2:llvm<<8 x i16>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// de3_i16_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	mov	v2.16b, v0.16b
+// 	ins	v2.h[1], v0.h[3]
+// 	ins	v2.h[2], v0.h[6]
+// 	ins	v2.h[3], v1.h[1]
+// 	ins	v2.h[4], v1.h[4]
+// 	ins	v2.h[5], v1.h[7]
+// 	ldr	q3, [x0, #32]
+// 	ins	v2.h[6], v3.h[2]
+// 	ins	v2.h[7], v3.h[5]
+// 	mov	v4.16b, v0.16b
+// 	ins	v4.h[0], v0.h[1]
+// 	ins	v4.h[1], v0.h[4]
+// 	ins	v4.h[2], v0.h[7]
+// 	ins	v4.h[3], v1.h[2]
+// 	ins	v4.h[4], v1.h[5]
+// 	ins	v4.h[5], v3.h[0]
+// 	ins	v4.h[6], v3.h[3]
+// 	ins	v4.h[7], v3.h[6]
+// 	stp	q2, q4, [x1]
+// 	mov	v2.16b, v1.16b
+// 	ins	v2.h[0], v0.h[2]
+// 	ins	v2.h[1], v0.h[5]
+// 	ins	v2.h[2], v1.h[0]
+// 	ins	v2.h[4], v1.h[6]
+// 	ins	v2.h[5], v3.h[1]
+// 	ins	v2.h[6], v3.h[4]
+// 	ins	v2.h[7], v3.h[7]
+// 	str	q2, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de4_i16_d {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<16 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i16>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 8, i32 12>"]
+    %f0:llvm<<4 x i16>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<16 x i16>> = g.poison
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %f1:llvm<<4 x i16>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [8]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<16 x i16>> = g.poison
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 6, i32 10, i32 14>"]
+    %f2:llvm<<4 x i16>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [16]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    %13:llvm<<16 x i16>> = g.poison
+    %14:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 7, i32 11, i32 15>"]
+    %f3:llvm<<4 x i16>> = g.shuffle_vector %w, %13, %14
+    %15:llvm<i64> = g.iconst [24]
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %15
+    %16:state = g.store [align=1] %f3, %o3, %12
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// de4_i16_d:
+// 	.cfi_startproc
+// 	ldp	q1, q0, [x0]
+// 	mov	v2.16b, v1.16b
+// 	ins	v2.h[1], v1.h[4]
+// 	ins	v2.h[2], v0.h[0]
+// 	ins	v2.h[3], v0.h[4]
+// 	mov	v3.16b, v1.16b
+// 	ins	v3.h[0], v1.h[1]
+// 	ins	v3.h[1], v1.h[5]
+// 	ins	v3.h[2], v0.h[1]
+// 	ins	v3.h[3], v0.h[5]
+// 	stp	d2, d3, [x1]
+// 	mov	v2.16b, v0.16b
+// 	ins	v2.h[0], v1.h[2]
+// 	ins	v2.h[1], v1.h[6]
+// 	ins	v2.h[3], v0.h[6]
+// 	mov	v3.16b, v1.16b
+// 	ins	v3.h[0], v1.h[3]
+// 	ins	v3.h[1], v1.h[7]
+// 	ins	v3.h[2], v0.h[3]
+// 	ins	v3.h[3], v0.h[7]
+// 	fmov	d0, d3
+// 	stp	d2, d0, [x1, #16]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de4_i16_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<32 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<32 x i16>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 4, i32 8, i32 12, i32 16, i32 20, i32 24, i32 28>"]
+    %f0:llvm<<8 x i16>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<32 x i16>> = g.poison
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 5, i32 9, i32 13, i32 17, i32 21, i32 25, i32 29>"]
+    %f1:llvm<<8 x i16>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<32 x i16>> = g.poison
+    %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 6, i32 10, i32 14, i32 18, i32 22, i32 26, i32 30>"]
+    %f2:llvm<<8 x i16>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    %13:llvm<<32 x i16>> = g.poison
+    %14:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 7, i32 11, i32 15, i32 19, i32 23, i32 27, i32 31>"]
+    %f3:llvm<<8 x i16>> = g.shuffle_vector %w, %13, %14
+    %15:llvm<i64> = g.iconst [48]
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %15
+    %16:state = g.store [align=1] %f3, %o3, %12
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// de4_i16_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	uzp1	v2.8h, v0.8h, v1.8h
+// 	ldp	q3, q4, [x0, #32]
+// 	uzp1	v5.8h, v3.8h, v4.8h
+// 	uzp1	v6.8h, v2.8h, v5.8h
+// 	uzp2	v0.8h, v0.8h, v1.8h
+// 	uzp2	v3.8h, v3.8h, v4.8h
+// 	uzp1	v1.8h, v0.8h, v3.8h
+// 	stp	q6, q1, [x1]
+// 	uzp2	v2.8h, v2.8h, v5.8h
+// 	uzp2	v0.8h, v0.8h, v3.8h
+// 	stp	q2, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @in4_i16_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<8 x i16>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<8 x i16>>, %5:state = g.load [align=1] %p2, %0
+    %6:llvm<i64> = g.iconst [48]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %6
+    %s3:llvm<<8 x i16>>, %7:state = g.load [align=1] %p3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %9:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %ab:llvm<<16 x i16>> = g.shuffle_vector %s0, %s1, %9
+    %10:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %cd:llvm<<16 x i16>> = g.shuffle_vector %s2, %s3, %10
+    %11:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 8, i32 16, i32 24, i32 1, i32 9, i32 17, i32 25, i32 2, i32 10, i32 18, i32 26, i32 3, i32 11, i32 19, i32 27, i32 4, i32 12, i32 20, i32 28, i32 5, i32 13, i32 21, i32 29, i32 6, i32 14, i32 22, i32 30, i32 7, i32 15, i32 23, i32 31>"]
+    %r:llvm<<32 x i16>> = g.shuffle_vector %ab, %cd, %11
+    %12:state = g.store [align=1] %r, %out, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// in4_i16_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x0, #32]
+// 	zip1	v4.8h, v0.8h, v2.8h
+// 	zip1	v5.8h, v1.8h, v3.8h
+// 	zip1	v6.8h, v4.8h, v5.8h
+// 	zip2	v4.8h, v4.8h, v5.8h
+// 	stp	q6, q4, [x1]
+// 	zip2	v0.8h, v0.8h, v2.8h
+// 	zip2	v1.8h, v1.8h, v3.8h
+// 	zip1	v2.8h, v0.8h, v1.8h
+// 	zip2	v0.8h, v0.8h, v1.8h
+// 	stp	q2, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @in3_i32_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<4 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<4 x i32>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<4 x i32>>, %5:state = g.load [align=1] %p2, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %ab:llvm<<8 x i32>> = g.shuffle_vector %s0, %s1, %7
+    %8:llvm<<4 x i32>> = g.poison
+    %9:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 poison, i32 poison, i32 poison, i32 poison>"]
+    %cd:llvm<<8 x i32>> = g.shuffle_vector %s2, %8, %9
+    %10:llvm<<12 x i32>> = g.constant [constant="<12 x i32> <i32 0, i32 4, i32 8, i32 1, i32 5, i32 9, i32 2, i32 6, i32 10, i32 3, i32 7, i32 11>"]
+    %r:llvm<<12 x i32>> = g.shuffle_vector %ab, %cd, %10
+    %11:state = g.store [align=1] %r, %out, %6
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// in3_i32_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	mov	v2.16b, v0.16b
+// 	ins	v2.s[1], v1.s[0]
+// 	ins	v2.s[3], v0.s[1]
+// 	ldr	q3, [x0, #32]
+// 	ins	v2.s[2], v3.s[0]
+// 	mov	v4.16b, v3.16b
+// 	ins	v4.s[0], v1.s[1]
+// 	ins	v4.s[3], v1.s[2]
+// 	ins	v4.s[2], v0.s[2]
+// 	stp	q2, q4, [x1]
+// 	ins	v3.s[0], v3.s[2]
+// 	ins	v3.s[1], v0.s[3]
+// 	ins	v3.s[2], v1.s[3]
+// 	str	q3, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de4_i32_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<16 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i32>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 8, i32 12>"]
+    %f0:llvm<<4 x i32>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<16 x i32>> = g.poison
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 5, i32 9, i32 13>"]
+    %f1:llvm<<4 x i32>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<16 x i32>> = g.poison
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 6, i32 10, i32 14>"]
+    %f2:llvm<<4 x i32>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    %13:llvm<<16 x i32>> = g.poison
+    %14:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 7, i32 11, i32 15>"]
+    %f3:llvm<<4 x i32>> = g.shuffle_vector %w, %13, %14
+    %15:llvm<i64> = g.iconst [48]
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %15
+    %16:state = g.store [align=1] %f3, %o3, %12
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// de4_i32_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	zip1	v2.4s, v0.4s, v1.4s
+// 	ldp	q3, q4, [x0, #32]
+// 	zip1	v5.4s, v3.4s, v4.4s
+// 	zip1	v6.2d, v2.2d, v5.2d
+// 	zip2	v2.2d, v2.2d, v5.2d
+// 	stp	q6, q2, [x1]
+// 	zip2	v0.4s, v0.4s, v1.4s
+// 	zip2	v3.4s, v3.4s, v4.4s
+// 	zip1	v1.2d, v0.2d, v3.2d
+// 	zip2	v0.2d, v0.2d, v3.2d
+// 	stp	q1, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de4_i64_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<8 x i64>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<8 x i64>> = g.poison
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 4>"]
+    %f0:llvm<<2 x i64>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<8 x i64>> = g.poison
+    %6:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 5>"]
+    %f1:llvm<<2 x i64>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<8 x i64>> = g.poison
+    %10:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 6>"]
+    %f2:llvm<<2 x i64>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    %13:llvm<<8 x i64>> = g.poison
+    %14:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 7>"]
+    %f3:llvm<<2 x i64>> = g.shuffle_vector %w, %13, %14
+    %15:llvm<i64> = g.iconst [48]
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %15
+    %16:state = g.store [align=1] %f3, %o3, %12
+    g.return
+    > ^exit %16
+  ^exit(%17:state):
+}
+// ```output
+// de4_i64_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x0, #32]
+// 	zip1	v4.2d, v0.2d, v2.2d
+// 	zip2	v0.2d, v0.2d, v2.2d
+// 	stp	q4, q0, [x1]
+// 	zip1	v0.2d, v1.2d, v3.2d
+// 	zip2	v1.2d, v1.2d, v3.2d
+// 	stp	q0, q1, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de3_float_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<12 x float>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<12 x float>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 3, i32 6, i32 9>"]
+    %f0:llvm<<4 x float>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<12 x float>> = g.poison
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 4, i32 7, i32 10>"]
+    %f1:llvm<<4 x float>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    %9:llvm<<12 x float>> = g.poison
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 5, i32 8, i32 11>"]
+    %f2:llvm<<4 x float>> = g.shuffle_vector %w, %9, %10
+    %11:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %f2, %o2, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// de3_float_q:
+// 	.cfi_startproc
+// 	ldp	q1, q0, [x0]
+// 	mov	v2.16b, v1.16b
+// 	ins	v2.s[1], v1.s[3]
+// 	ins	v2.s[2], v0.s[2]
+// 	ldr	q3, [x0, #32]
+// 	ins	v2.s[3], v3.s[1]
+// 	mov	v4.16b, v1.16b
+// 	ins	v4.s[0], v1.s[1]
+// 	ins	v4.s[1], v0.s[0]
+// 	ins	v4.s[2], v0.s[3]
+// 	ins	v4.s[3], v3.s[2]
+// 	stp	q2, q4, [x1]
+// 	ins	v0.s[0], v1.s[2]
+// 	ins	v0.s[2], v3.s[0]
+// 	ins	v0.s[3], v3.s[3]
+// 	str	q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @in4_float_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<4 x float>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<4 x float>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<4 x float>>, %5:state = g.load [align=1] %p2, %0
+    %6:llvm<i64> = g.iconst [48]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %6
+    %s3:llvm<<4 x float>>, %7:state = g.load [align=1] %p3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %9:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %ab:llvm<<8 x float>> = g.shuffle_vector %s0, %s1, %9
+    %10:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+    %cd:llvm<<8 x float>> = g.shuffle_vector %s2, %s3, %10
+    %11:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 4, i32 8, i32 12, i32 1, i32 5, i32 9, i32 13, i32 2, i32 6, i32 10, i32 14, i32 3, i32 7, i32 11, i32 15>"]
+    %r:llvm<<16 x float>> = g.shuffle_vector %ab, %cd, %11
+    %12:state = g.store [align=1] %r, %out, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// in4_float_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	zip1	v2.4s, v0.4s, v1.4s
+// 	ldp	q3, q4, [x0, #32]
+// 	zip1	v5.4s, v3.4s, v4.4s
+// 	zip1	v6.2d, v2.2d, v5.2d
+// 	zip2	v2.2d, v2.2d, v5.2d
+// 	stp	q6, q2, [x1]
+// 	zip2	v0.4s, v0.4s, v1.4s
+// 	zip2	v3.4s, v3.4s, v4.4s
+// 	zip1	v1.2d, v0.2d, v3.2d
+// 	zip2	v0.2d, v0.2d, v3.2d
+// 	stp	q1, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @in4_double_q {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<2 x double>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<2 x double>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<2 x double>>, %5:state = g.load [align=1] %p2, %0
+    %6:llvm<i64> = g.iconst [48]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %6
+    %s3:llvm<<2 x double>>, %7:state = g.load [align=1] %p3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %ab:llvm<<4 x double>> = g.shuffle_vector %s0, %s1, %9
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %cd:llvm<<4 x double>> = g.shuffle_vector %s2, %s3, %10
+    %11:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 1, i32 3, i32 5, i32 7>"]
+    %r:llvm<<8 x double>> = g.shuffle_vector %ab, %cd, %11
+    %12:state = g.store [align=1] %r, %out, %8
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// in4_double_q:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	zip1	v2.2d, v0.2d, v1.2d
+// 	ldp	q3, q4, [x0, #32]
+// 	zip1	v5.2d, v3.2d, v4.2d
+// 	stp	q2, q5, [x1]
+// 	zip2	v0.2d, v0.2d, v1.2d
+// 	zip2	v3.2d, v3.2d, v4.2d
+// 	stp	q0, q3, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de4_i16_q_field2 {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<32 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<32 x i16>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 6, i32 10, i32 14, i32 18, i32 22, i32 26, i32 30>"]
+    %f2:llvm<<8 x i16>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f2, %out, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// de4_i16_q_field2:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	uzp1	v0.8h, v0.8h, v1.8h
+// 	ldp	q1, q2, [x0, #32]
+// 	uzp1	v1.8h, v1.8h, v2.8h
+// 	uzp2	v0.8h, v0.8h, v1.8h
+// 	str	q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de3_i8_q_fields02 {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<48 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<48 x i8>> = g.poison
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21, i32 24, i32 27, i32 30, i32 33, i32 36, i32 39, i32 42, i32 45>"]
+    %f0:llvm<<16 x i8>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<48 x i8>> = g.poison
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 2, i32 5, i32 8, i32 11, i32 14, i32 17, i32 20, i32 23, i32 26, i32 29, i32 32, i32 35, i32 38, i32 41, i32 44, i32 47>"]
+    %f2:llvm<<16 x i8>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f2, %o2, %4
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// de3_i8_q_fields02:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	adrp	x2, .Lconst.de3_i8_q_fields02.v128.ffffffffffffffffffff0f0c09060300
+// 	ldr	q2, [x2, :lo12:.Lconst.de3_i8_q_fields02.v128.ffffffffffffffffffff0f0c09060300]
+// 	tbl	v2.16b, {v0.16b}, v2.16b
+// 	adrp	x2, .Lconst.de3_i8_q_fields02.v128.ffffffffff0e0b080502ffffffffffff
+// 	ldr	q3, [x2, :lo12:.Lconst.de3_i8_q_fields02.v128.ffffffffff0e0b080502ffffffffffff]
+// 	tbx	v2.16b, {v1.16b}, v3.16b
+// 	ldr	q3, [x0, #32]
+// 	adrp	x0, .Lconst.de3_i8_q_fields02.v128.0d0a070401ffffffffffffffffffffff
+// 	ldr	q4, [x0, :lo12:.Lconst.de3_i8_q_fields02.v128.0d0a070401ffffffffffffffffffffff]
+// 	tbx	v2.16b, {v3.16b}, v4.16b
+// 	adrp	x0, .Lconst.de3_i8_q_fields02.v128.ffffffffffff0d0a070401ffffffffff
+// 	ldr	q4, [x0, :lo12:.Lconst.de3_i8_q_fields02.v128.ffffffffffff0d0a070401ffffffffff]
+// 	tbl	v1.16b, {v1.16b}, v4.16b
+// 	adrp	x0, .Lconst.de3_i8_q_fields02.v128.ffffffffffffffffffffff0e0b080502
+// 	ldr	q4, [x0, :lo12:.Lconst.de3_i8_q_fields02.v128.ffffffffffffffffffffff0e0b080502]
+// 	tbx	v1.16b, {v0.16b}, v4.16b
+// 	adrp	x0, .Lconst.de3_i8_q_fields02.v128.0f0c09060300ffffffffffffffffffff
+// 	ldr	q0, [x0, :lo12:.Lconst.de3_i8_q_fields02.v128.0f0c09060300ffffffffffffffffffff]
+// 	tbx	v1.16b, {v3.16b}, v0.16b
+// 	stp	q2, q1, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.de3_i8_q_fields02.v128.0f0c09060300ffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	1084251531714297855
+// .section	.rodata
+// .Lconst.de3_i8_q_fields02.v128.ffffffffffff0d0a070401ffffffffff:
+// 	.quad	505531257195593727
+// 	.quad	18446744073709489418
+// .section	.rodata
+// .Lconst.de3_i8_q_fields02.v128.ffffffffffffffffffffff0e0b080502:
+// 	.quad	18446743034512540930
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_q_fields02.v128.0d0a070401ffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	939571186054987775
+// .section	.rodata
+// .Lconst.de3_i8_q_fields02.v128.ffffffffffffffffffff0f0c09060300:
+// 	.quad	18446479143098254080
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.de3_i8_q_fields02.v128.ffffffffff0e0b080502ffffffffffff:
+// 	.quad	361132395119771647
+// 	.quad	18446744073693694728
+// ```
+func @step3_i16_q_two_fields {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<24 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<24 x i16>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 3, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21>"]
+    %f0:llvm<<8 x i16>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<24 x i16>> = g.poison
+    %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 4, i32 7, i32 10, i32 13, i32 16, i32 19, i32 22>"]
+    %f1:llvm<<8 x i16>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f1, %o1, %4
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// step3_i16_q_two_fields:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	mov	v2.16b, v0.16b
+// 	ins	v2.h[1], v0.h[3]
+// 	ins	v2.h[2], v0.h[6]
+// 	ins	v2.h[3], v1.h[1]
+// 	ins	v2.h[4], v1.h[4]
+// 	ins	v2.h[5], v1.h[7]
+// 	ldr	q3, [x0, #32]
+// 	ins	v2.h[6], v3.h[2]
+// 	ins	v2.h[7], v3.h[5]
+// 	mov	v4.16b, v0.16b
+// 	ins	v4.h[0], v0.h[1]
+// 	ins	v4.h[1], v0.h[4]
+// 	ins	v4.h[2], v0.h[7]
+// 	ins	v4.h[3], v1.h[2]
+// 	ins	v4.h[4], v1.h[5]
+// 	ins	v4.h[5], v3.h[0]
+// 	ins	v4.h[6], v3.h[3]
+// 	ins	v4.h[7], v3.h[6]
+// 	stp	q2, q4, [x1]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @step5_i8_q_fields03 {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<80 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<80 x i8>> = g.poison
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 5, i32 10, i32 15, i32 20, i32 25, i32 30, i32 35, i32 40, i32 45, i32 50, i32 55, i32 60, i32 65, i32 70, i32 75>"]
+    %f0:llvm<<16 x i8>> = g.shuffle_vector %w, %2, %3
+    %4:state = g.store [align=1] %f0, %out, %1
+    %5:llvm<<80 x i8>> = g.poison
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 3, i32 8, i32 13, i32 18, i32 23, i32 28, i32 33, i32 38, i32 43, i32 48, i32 53, i32 58, i32 63, i32 68, i32 73, i32 78>"]
+    %f3:llvm<<16 x i8>> = g.shuffle_vector %w, %5, %6
+    %7:llvm<i64> = g.iconst [16]
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %f3, %o3, %4
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// step5_i8_q_fields03:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	adrp	x2, .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffffffff0f0a0500
+// 	ldr	q2, [x2, :lo12:.Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffffffff0f0a0500]
+// 	tbl	v2.16b, {v0.16b}, v2.16b
+// 	adrp	x2, .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffff0e0904ffffffff
+// 	ldr	q3, [x2, :lo12:.Lconst.step5_i8_q_fields03.v128.ffffffffffffffffff0e0904ffffffff]
+// 	tbx	v2.16b, {v1.16b}, v3.16b
+// 	ldp	q3, q4, [x0, #32]
+// 	ins	v2.b[7], v3.b[3]
+// 	ins	v2.b[8], v3.b[8]
+// 	ins	v2.b[9], v3.b[13]
+// 	ins	v2.b[10], v4.b[2]
+// 	ins	v2.b[11], v4.b[7]
+// 	ins	v2.b[12], v4.b[12]
+// 	ldr	q5, [x0, #64]
+// 	ins	v2.b[13], v5.b[1]
+// 	ins	v2.b[14], v5.b[6]
+// 	ins	v2.b[15], v5.b[11]
+// 	adrp	x0, .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffffffffff0d0803
+// 	ldr	q6, [x0, :lo12:.Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffffffffff0d0803]
+// 	tbl	v0.16b, {v0.16b}, v6.16b
+// 	adrp	x0, .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffff0c0702ffffff
+// 	ldr	q6, [x0, :lo12:.Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffff0c0702ffffff]
+// 	tbx	v0.16b, {v1.16b}, v6.16b
+// 	ins	v0.b[6], v3.b[1]
+// 	ins	v0.b[7], v3.b[6]
+// 	ins	v0.b[8], v3.b[11]
+// 	adrp	x0, .Lconst.step5_i8_q_fields03.v128.ffffff0f0a0500ffffffffffffffffff
+// 	ldr	q1, [x0, :lo12:.Lconst.step5_i8_q_fields03.v128.ffffff0f0a0500ffffffffffffffffff]
+// 	tbx	v0.16b, {v4.16b}, v1.16b
+// 	ins	v0.b[13], v5.b[4]
+// 	ins	v0.b[14], v5.b[9]
+// 	ins	v0.b[15], v5.b[14]
+// 	stp	q2, q0, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.step5_i8_q_fields03.v128.ffffff0f0a0500ffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446743038790533375
+// .section	.rodata
+// .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffffffffff0d0803:
+// 	.quad	18446744073693628419
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffff0c0702ffffff:
+// 	.quad	18446475822987476991
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffffffffff0f0a0500:
+// 	.quad	18446744069666899200
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.step5_i8_q_fields03.v128.ffffffffffffffffff0e0904ffffffff:
+// 	.quad	18378637046425059327
+// 	.quad	18446744073709551615
+// ```
+func @in3_i8_q_missing1 {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s2:llvm<<16 x i8>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<<48 x i1>> = g.constant [constant="<48 x i1> <i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true, i1 true, i1 false, i1 true>"]
+    %6:llvm<<16 x i8>> = g.poison
+    %7:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 16, i32 17, i32 18, i32 19, i32 20, i32 21, i32 22, i32 23, i32 24, i32 25, i32 26, i32 27, i32 28, i32 29, i32 30, i32 31>"]
+    %ab:llvm<<32 x i8>> = g.shuffle_vector %s0, %6, %7
+    %8:llvm<<16 x i8>> = g.poison
+    %9:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison, i32 poison>"]
+    %cd:llvm<<32 x i8>> = g.shuffle_vector %s2, %8, %9
+    %10:llvm<<48 x i32>> = g.constant [constant="<48 x i32> <i32 0, i32 poison, i32 32, i32 1, i32 poison, i32 33, i32 2, i32 poison, i32 34, i32 3, i32 poison, i32 35, i32 4, i32 poison, i32 36, i32 5, i32 poison, i32 37, i32 6, i32 poison, i32 38, i32 7, i32 poison, i32 39, i32 8, i32 poison, i32 40, i32 9, i32 poison, i32 41, i32 10, i32 poison, i32 42, i32 11, i32 poison, i32 43, i32 12, i32 poison, i32 44, i32 13, i32 poison, i32 45, i32 14, i32 poison, i32 46, i32 15, i32 poison, i32 47>"]
+    %r:llvm<<48 x i8>> = g.shuffle_vector %ab, %cd, %10
+    %11:llvm<<48 x i8>> = g.constant [constant="<48 x i8> zeroinitializer"]
+    %z:llvm<<48 x i8>> = g.select %5, %r, %11
+    %12:state = g.store [align=1] %z, %out, %4
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// in3_i8_q_missing1:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	adrp	x2, .Lconst.in3_i8_q_missing1.v128.05ffff04ffff03ffff02ffff01ffff00
+// 	ldr	q1, [x2, :lo12:.Lconst.in3_i8_q_missing1.v128.05ffff04ffff03ffff02ffff01ffff00]
+// 	tbl	v1.16b, {v0.16b}, v1.16b
+// 	ldr	q2, [x0, #32]
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.ff04ffff03ffff02ffff01ffff00ffff
+// 	ldr	q3, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.ff04ffff03ffff02ffff01ffff00ffff]
+// 	tbx	v1.16b, {v2.16b}, v3.16b
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.ffff00ffff00ffff00ffff00ffff00ff
+// 	ldr	q3, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.ffff00ffff00ffff00ffff00ffff00ff]
+// 	and	v3.16b, v3.16b, v1.16b
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.ffff09ffff08ffff07ffff06ffff05ff
+// 	ldr	q1, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.ffff09ffff08ffff07ffff06ffff05ff]
+// 	tbl	v1.16b, {v2.16b}, v1.16b
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.ff0affff09ffff08ffff07ffff06ffff
+// 	ldr	q4, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.ff0affff09ffff08ffff07ffff06ffff]
+// 	tbx	v1.16b, {v0.16b}, v4.16b
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.00ffff00ffff00ffff00ffff00ffff00
+// 	ldr	q4, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.00ffff00ffff00ffff00ffff00ffff00]
+// 	and	v4.16b, v4.16b, v1.16b
+// 	stp	q3, q4, [x1]
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.0fffff0effff0dffff0cffff0bffff0a
+// 	ldr	q1, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.0fffff0effff0dffff0cffff0bffff0a]
+// 	tbl	v2.16b, {v2.16b}, v1.16b
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.ffff0fffff0effff0dffff0cffff0bff
+// 	ldr	q1, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.ffff0fffff0effff0dffff0cffff0bff]
+// 	tbx	v2.16b, {v0.16b}, v1.16b
+// 	adrp	x0, .Lconst.in3_i8_q_missing1.v128.ff00ffff00ffff00ffff00ffff00ffff
+// 	ldr	q0, [x0, :lo12:.Lconst.in3_i8_q_missing1.v128.ff00ffff00ffff00ffff00ffff00ffff]
+// 	and	v0.16b, v0.16b, v2.16b
+// 	str	q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.ffff00ffff00ffff00ffff00ffff00ff:
+// 	.quad	72056498821202175
+// 	.quad	18446463698227757055
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.00ffff00ffff00ffff00ffff00ffff00:
+// 	.quad	18374967950370144000
+// 	.quad	72056498821202175
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.ff00ffff00ffff00ffff00ffff00ffff:
+// 	.quad	18446463698227757055
+// 	.quad	18374967950370144000
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.0fffff0effff0dffff0cffff0bffff0a:
+// 	.quad	18378345650275221258
+// 	.quad	1152920469519666687
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.ffff0fffff0effff0dffff0cffff0bff:
+// 	.quad	1008805272853875711
+// 	.quad	18446480190903091199
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.ffff09ffff08ffff07ffff06ffff05ff:
+// 	.quad	576459682856502783
+// 	.quad	18446473593832931327
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.ff0affff09ffff08ffff07ffff06ffff:
+// 	.quad	18446471394809544703
+// 	.quad	18377782700288245512
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.05ffff04ffff03ffff02ffff01ffff00:
+// 	.quad	18375530900340342528
+// 	.quad	432344486190711807
+// .section	.rodata
+// .Lconst.in3_i8_q_missing1.v128.ff04ffff03ffff02ffff01ffff00ffff:
+// 	.quad	18446464797739384831
+// 	.quad	18376093850327318274
+// ```
+func @in4_i16_q_missing3 {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<8 x i16>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<8 x i16>>, %5:state = g.load [align=1] %p2, %0
+    %6:state = g.state_join %1:state, %3:state, %5:state
+    %7:llvm<<32 x i1>> = g.constant [constant="<32 x i1> <i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 false>"]
+    %8:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %ab:llvm<<16 x i16>> = g.shuffle_vector %s0, %s1, %8
+    %9:llvm<<8 x i16>> = g.poison
+    %10:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %cd:llvm<<16 x i16>> = g.shuffle_vector %s2, %9, %10
+    %11:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 8, i32 16, i32 poison, i32 1, i32 9, i32 17, i32 poison, i32 2, i32 10, i32 18, i32 poison, i32 3, i32 11, i32 19, i32 poison, i32 4, i32 12, i32 20, i32 poison, i32 5, i32 13, i32 21, i32 poison, i32 6, i32 14, i32 22, i32 poison, i32 7, i32 15, i32 23, i32 poison>"]
+    %r:llvm<<32 x i16>> = g.shuffle_vector %ab, %cd, %11
+    %12:llvm<<32 x i16>> = g.constant [constant="<32 x i16> zeroinitializer"]
+    %z:llvm<<32 x i16>> = g.select %7, %r, %12
+    %13:state = g.store [align=1] %z, %out, %6
+    g.return
+    > ^exit %13
+  ^exit(%14:state):
+}
+// ```output
+// in4_i16_q_missing3:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldr	q2, [x0, #32]
+// 	zip1	v3.8h, v0.8h, v2.8h
+// 	zip1	v4.8h, v1.8h, v0.8h
+// 	zip1	v5.8h, v3.8h, v4.8h
+// 	movi	v6.2d, #0xffffffffffff
+// 	and	v5.16b, v6.16b, v5.16b
+// 	zip2	v3.8h, v3.8h, v4.8h
+// 	and	v3.16b, v6.16b, v3.16b
+// 	stp	q5, q3, [x1]
+// 	zip2	v2.8h, v0.8h, v2.8h
+// 	zip2	v1.8h, v1.8h, v0.8h
+// 	zip1	v0.8h, v2.8h, v1.8h
+// 	and	v0.16b, v6.16b, v0.16b
+// 	zip2	v2.8h, v2.8h, v1.8h
+// 	and	v6.16b, v6.16b, v2.16b
+// 	stp	q0, q6, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @de4_i8_q_poison {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<64 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i1>> = g.constant [constant="<16 x i1> <i1 true, i1 false, i1 true, i1 true, i1 true, i1 true, i1 false, i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<<64 x i8>> = g.poison
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 poison, i32 8, i32 12, i32 16, i32 20, i32 poison, i32 poison, i32 32, i32 36, i32 40, i32 44, i32 48, i32 52, i32 56, i32 60>"]
+    %f0:llvm<<16 x i8>> = g.shuffle_vector %w, %3, %4
+    %5:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %z0:llvm<<16 x i8>> = g.select %2, %f0, %5
+    %6:state = g.store [align=1] %z0, %out, %1
+    %7:llvm<<16 x i1>> = g.constant [constant="<16 x i1> <i1 true, i1 false, i1 true, i1 true, i1 true, i1 true, i1 false, i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %8:llvm<<64 x i8>> = g.poison
+    %9:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 poison, i32 9, i32 13, i32 17, i32 21, i32 poison, i32 poison, i32 33, i32 37, i32 41, i32 45, i32 49, i32 53, i32 57, i32 61>"]
+    %f1:llvm<<16 x i8>> = g.shuffle_vector %w, %8, %9
+    %10:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %z1:llvm<<16 x i8>> = g.select %7, %f1, %10
+    %11:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %z1, %o1, %6
+    %13:llvm<<16 x i1>> = g.constant [constant="<16 x i1> <i1 true, i1 false, i1 true, i1 true, i1 true, i1 true, i1 false, i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %14:llvm<<64 x i8>> = g.poison
+    %15:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 2, i32 poison, i32 10, i32 14, i32 18, i32 22, i32 poison, i32 poison, i32 34, i32 38, i32 42, i32 46, i32 50, i32 54, i32 58, i32 62>"]
+    %f2:llvm<<16 x i8>> = g.shuffle_vector %w, %14, %15
+    %16:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %z2:llvm<<16 x i8>> = g.select %13, %f2, %16
+    %17:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %17
+    %18:state = g.store [align=1] %z2, %o2, %12
+    %19:llvm<<16 x i1>> = g.constant [constant="<16 x i1> <i1 true, i1 false, i1 true, i1 true, i1 true, i1 true, i1 false, i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %20:llvm<<64 x i8>> = g.poison
+    %21:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 3, i32 poison, i32 11, i32 15, i32 19, i32 23, i32 poison, i32 poison, i32 35, i32 39, i32 43, i32 47, i32 51, i32 55, i32 59, i32 63>"]
+    %f3:llvm<<16 x i8>> = g.shuffle_vector %w, %20, %21
+    %22:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %z3:llvm<<16 x i8>> = g.select %19, %f3, %22
+    %23:llvm<i64> = g.iconst [48]
+    %o3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %23
+    %24:state = g.store [align=1] %z3, %o3, %18
+    g.return
+    > ^exit %24
+  ^exit(%25:state):
+}
+// ```output
+// de4_i8_q_poison:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	uzp1	v2.16b, v0.16b, v1.16b
+// 	ldp	q3, q4, [x0, #32]
+// 	uzp1	v5.16b, v3.16b, v4.16b
+// 	uzp1	v6.16b, v2.16b, v5.16b
+// 	adrp	x0, .Lconst.de4_i8_q_poison.v128.ffffffffffffffff0000ffffffff00ff
+// 	ldr	q7, [x0, :lo12:.Lconst.de4_i8_q_poison.v128.ffffffffffffffff0000ffffffff00ff]
+// 	and	v6.16b, v7.16b, v6.16b
+// 	uzp2	v0.16b, v0.16b, v1.16b
+// 	uzp2	v3.16b, v3.16b, v4.16b
+// 	uzp1	v1.16b, v0.16b, v3.16b
+// 	and	v1.16b, v7.16b, v1.16b
+// 	stp	q6, q1, [x1]
+// 	uzp2	v2.16b, v2.16b, v5.16b
+// 	and	v2.16b, v7.16b, v2.16b
+// 	uzp2	v0.16b, v0.16b, v3.16b
+// 	and	v7.16b, v7.16b, v0.16b
+// 	stp	q2, q7, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.de4_i8_q_poison.v128.ffffffffffffffff0000ffffffff00ff:
+// 	.quad	281474976645375
+// 	.quad	18446744073709551615
+// ```
+func @in4_i8_q_poison {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %s0:llvm<<16 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [16]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %s1:llvm<<16 x i8>>, %3:state = g.load [align=1] %p1, %0
+    %4:llvm<i64> = g.iconst [32]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %4
+    %s2:llvm<<16 x i8>>, %5:state = g.load [align=1] %p2, %0
+    %6:llvm<i64> = g.iconst [48]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %6
+    %s3:llvm<<16 x i8>>, %7:state = g.load [align=1] %p3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %9:llvm<<64 x i1>> = g.constant [constant="<64 x i1> <i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 false, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %10:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 16, i32 17, i32 18, i32 19, i32 20, i32 21, i32 22, i32 23, i32 24, i32 25, i32 26, i32 27, i32 28, i32 29, i32 30, i32 31>"]
+    %ab:llvm<<32 x i8>> = g.shuffle_vector %s0, %s1, %10
+    %11:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15, i32 16, i32 17, i32 18, i32 19, i32 20, i32 21, i32 22, i32 23, i32 24, i32 25, i32 26, i32 27, i32 28, i32 29, i32 30, i32 31>"]
+    %cd:llvm<<32 x i8>> = g.shuffle_vector %s2, %s3, %11
+    %12:llvm<<64 x i32>> = g.constant [constant="<64 x i32> <i32 0, i32 16, i32 poison, i32 48, i32 1, i32 17, i32 33, i32 49, i32 2, i32 poison, i32 34, i32 50, i32 3, i32 19, i32 35, i32 51, i32 4, i32 20, i32 36, i32 52, i32 5, i32 21, i32 37, i32 53, i32 6, i32 22, i32 38, i32 54, i32 7, i32 23, i32 39, i32 55, i32 8, i32 poison, i32 40, i32 56, i32 9, i32 25, i32 41, i32 57, i32 10, i32 26, i32 42, i32 58, i32 11, i32 27, i32 43, i32 59, i32 12, i32 28, i32 44, i32 60, i32 13, i32 29, i32 45, i32 61, i32 14, i32 30, i32 46, i32 62, i32 15, i32 31, i32 47, i32 63>"]
+    %r:llvm<<64 x i8>> = g.shuffle_vector %ab, %cd, %12
+    %13:llvm<<64 x i8>> = g.constant [constant="<64 x i8> zeroinitializer"]
+    %z:llvm<<64 x i8>> = g.select %9, %r, %13
+    %14:state = g.store [align=1] %z, %out, %8
+    g.return
+    > ^exit %14
+  ^exit(%15:state):
+}
+// ```output
+// in4_i8_q_poison:
+// 	.cfi_startproc
+// 	ldp	q0, q1, [x0]
+// 	ldp	q2, q3, [x0, #32]
+// 	zip1	v4.16b, v0.16b, v2.16b
+// 	zip1	v5.16b, v1.16b, v3.16b
+// 	zip1	v6.16b, v4.16b, v5.16b
+// 	adrp	x0, .Lconst.in4_i8_q_poison.v128.ffffffffffff00ffffffffffff00ffff
+// 	ldr	q7, [x0, :lo12:.Lconst.in4_i8_q_poison.v128.ffffffffffff00ffffffffffff00ffff]
+// 	and	v7.16b, v7.16b, v6.16b
+// 	zip2	v4.16b, v4.16b, v5.16b
+// 	stp	q7, q4, [x1]
+// 	zip2	v0.16b, v0.16b, v2.16b
+// 	zip2	v1.16b, v1.16b, v3.16b
+// 	zip1	v2.16b, v0.16b, v1.16b
+// 	adrp	x0, .Lconst.in4_i8_q_poison.v128.ffffffffffffffffffffffffffff00ff
+// 	ldr	q3, [x0, :lo12:.Lconst.in4_i8_q_poison.v128.ffffffffffffffffffffffffffff00ff]
+// 	and	v3.16b, v3.16b, v2.16b
+// 	zip2	v0.16b, v0.16b, v1.16b
+// 	stp	q3, q0, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.in4_i8_q_poison.v128.ffffffffffff00ffffffffffff00ffff:
+// 	.quad	18446744073692839935
+// 	.quad	18446744073709486335
+// .section	.rodata
+// .Lconst.in4_i8_q_poison.v128.ffffffffffffffffffffffffffff00ff:
+// 	.quad	18446744073709486335
+// 	.quad	18446744073709551615
+// ```
+func @de3_i32_q_poison {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %w:llvm<<12 x i32>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 false, i1 true>"]
+    %3:llvm<<12 x i32>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 3, i32 poison, i32 9>"]
+    %f0:llvm<<4 x i32>> = g.shuffle_vector %w, %3, %4
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %z0:llvm<<4 x i32>> = g.select %2, %f0, %5
+    %6:state = g.store [align=1] %z0, %out, %1
+    %7:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 false, i1 true>"]
+    %8:llvm<<12 x i32>> = g.poison
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 4, i32 poison, i32 10>"]
+    %f1:llvm<<4 x i32>> = g.shuffle_vector %w, %8, %9
+    %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %z1:llvm<<4 x i32>> = g.select %7, %f1, %10
+    %11:llvm<i64> = g.iconst [16]
+    %o1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %11
+    %12:state = g.store [align=1] %z1, %o1, %6
+    %13:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 false, i1 true>"]
+    %14:llvm<<12 x i32>> = g.poison
+    %15:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 5, i32 poison, i32 11>"]
+    %f2:llvm<<4 x i32>> = g.shuffle_vector %w, %14, %15
+    %16:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %z2:llvm<<4 x i32>> = g.select %13, %f2, %16
+    %17:llvm<i64> = g.iconst [32]
+    %o2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %17
+    %18:state = g.store [align=1] %z2, %o2, %12
+    g.return
+    > ^exit %18
+  ^exit(%19:state):
+}
+// ```output
+// de3_i32_q_poison:
+// 	.cfi_startproc
+// 	ldp	q1, q0, [x0, #16]
+// 	ldr	q2, [x0]
+// 	mov	v3.16b, v2.16b
+// 	ins	v3.s[1], v2.s[3]
+// 	ins	v3.s[3], v0.s[1]
+// 	adrp	x0, .Lconst.de3_i32_q_poison.v128.ffffffff00000000ffffffffffffffff
+// 	ldr	q4, [x0, :lo12:.Lconst.de3_i32_q_poison.v128.ffffffff00000000ffffffffffffffff]
+// 	and	v3.16b, v4.16b, v3.16b
+// 	mov	v5.16b, v2.16b
+// 	ins	v5.s[0], v2.s[1]
+// 	ins	v5.s[1], v1.s[0]
+// 	ins	v5.s[3], v0.s[2]
+// 	and	v5.16b, v4.16b, v5.16b
+// 	stp	q3, q5, [x1]
+// 	ins	v1.s[0], v2.s[2]
+// 	ins	v1.d[1], v0.d[1]
+// 	and	v4.16b, v4.16b, v1.16b
+// 	str	q4, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.de3_i32_q_poison.v128.ffffffff00000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744069414584320
+// ```
+func @in4_i16_q_splat_field {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %x:llvm<<16 x i16>> = g.shuffle_vector %a, %a, %2
+    %3:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 4095, i16 4095, i16 4095, i16 4095, i16 4095, i16 4095, i16 4095, i16 4095>"]
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %y:llvm<<16 x i16>> = g.shuffle_vector %a, %3, %4
+    %5:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 0, i32 8, i32 16, i32 24, i32 1, i32 9, i32 17, i32 25, i32 2, i32 10, i32 18, i32 26, i32 3, i32 11, i32 19, i32 27, i32 4, i32 12, i32 20, i32 28, i32 5, i32 13, i32 21, i32 29, i32 6, i32 14, i32 22, i32 30, i32 7, i32 15, i32 23, i32 31>"]
+    %r:llvm<<32 x i16>> = g.shuffle_vector %x, %y, %5
+    %6:state = g.store [align=1] %r, %out, %1
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// in4_i16_q_splat_field:
+// 	.cfi_startproc
+// 	ldr	q0, [x0]
+// 	mvni	v1.8h, #240, lsl #8
+// 	adrp	x0, .Lconst.in4_i16_q_splat_field.v128.ffff030203020302ffff010001000100
+// 	ldr	q2, [x0, :lo12:.Lconst.in4_i16_q_splat_field.v128.ffff030203020302ffff010001000100]
+// 	mov	v3.16b, v1.16b
+// 	tbx	v3.16b, {v0.16b}, v2.16b
+// 	adrp	x0, .Lconst.in4_i16_q_splat_field.v128.ffff070607060706ffff050405040504
+// 	ldr	q2, [x0, :lo12:.Lconst.in4_i16_q_splat_field.v128.ffff070607060706ffff050405040504]
+// 	mov	v4.16b, v1.16b
+// 	tbx	v4.16b, {v0.16b}, v2.16b
+// 	stp	q3, q4, [x1]
+// 	adrp	x0, .Lconst.in4_i16_q_splat_field.v128.ffff0b0a0b0a0b0affff090809080908
+// 	ldr	q2, [x0, :lo12:.Lconst.in4_i16_q_splat_field.v128.ffff0b0a0b0a0b0affff090809080908]
+// 	mov	v3.16b, v1.16b
+// 	tbx	v3.16b, {v0.16b}, v2.16b
+// 	adrp	x0, .Lconst.in4_i16_q_splat_field.v128.ffff0f0e0f0e0f0effff0d0c0d0c0d0c
+// 	ldr	q2, [x0, :lo12:.Lconst.in4_i16_q_splat_field.v128.ffff0f0e0f0e0f0effff0d0c0d0c0d0c]
+// 	tbx	v1.16b, {v0.16b}, v2.16b
+// 	stp	q3, q1, [x1, #32]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.in4_i16_q_splat_field.v128.ffff0f0e0f0e0f0effff0d0c0d0c0d0c:
+// 	.quad	18446476944142503180
+// 	.quad	18446479151789379342
+// .section	.rodata
+// .Lconst.in4_i16_q_splat_field.v128.ffff0b0a0b0a0b0affff090809080908:
+// 	.quad	18446472528848750856
+// 	.quad	18446474736495627018
+// .section	.rodata
+// .Lconst.in4_i16_q_splat_field.v128.ffff070607060706ffff050405040504:
+// 	.quad	18446468113554998532
+// 	.quad	18446470321201874694
+// .section	.rodata
+// .Lconst.in4_i16_q_splat_field.v128.ffff030203020302ffff010001000100:
+// 	.quad	18446463698261246208
+// 	.quad	18446465905908122370
+// ```
+func @d_lanes_i8 {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i8>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %in, %2
+    %b:llvm<<8 x i8>>, %3:state = g.load [align=1] %p1, %0
+    %4:state = g.state_join %1:state, %3:state
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 9, i32 14, i32 0, i32 7, i32 12, i32 5, i32 10>"]
+    %r:llvm<<8 x i8>> = g.shuffle_vector %a, %b, %5
+    %6:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// d_lanes_i8:
+// 	.cfi_startproc
+// 	ldp	d1, d0, [x0]
+// 	adrp	x0, .Lconst.d_lanes_i8.v64.02ff04ffff0601ff
+// 	ldr	d2, [x0, :lo12:.Lconst.d_lanes_i8.v64.02ff04ffff0601ff]
+// 	tbl	v2.8b, {v0.16b}, v2.8b
+// 	fmov	d0, d1
+// 	adrp	x0, .Lconst.d_lanes_i8.v64.ff05ff0700ffff03
+// 	ldr	d1, [x0, :lo12:.Lconst.d_lanes_i8.v64.ff05ff0700ffff03]
+// 	tbx	v2.8b, {v0.16b}, v1.8b
+// 	str	d2, [x1]
+// 	ret
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.d_lanes_i8.v64.02ff04ffff0601ff:
+// 	.quad	215896804678828543
+// .section	.rodata
+// .Lconst.d_lanes_i8.v64.ff05ff0700ffff03:
+// 	.quad	18376374260101807875
+// ```

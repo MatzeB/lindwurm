@@ -626,6 +626,21 @@ That covers the transposes of JM lencod's `HadamardSAD8x8`, in YMM
 registers with AVX2, and of mpeg2's `Reference_IDCT`. Not yet covered:
 sources contributing more than one lane each.
 
+The loop vectorizer's interleaved accesses of stride 4, one field of four
+pieces for a load or four fields interleaved for a store, have a tree of
+their own where the policy asks for it (`stride_trees()`,
+`_stride_tree()`): a field is the even or odd lanes of pairs of pieces,
+and then of those results, whichever holds the field's offset at each
+level, as LLVM's `InterleavedAccess` lowering takes it apart without a
+structure load; four fields interleave by the low or high halves of the
+even and of the odd fields and then of those two. The fields of one
+access share the four shuffles of the first level, so CSE leaves eight
+for the four fields of a load piece or the four pieces of a store,
+rather than twelve. A piece of three lanes or fewer takes them inserted,
+which is no longer; stride 2 is already a single shuffle, and stride 3
+has no such tree: the target's selection takes what folding leaves
+(doc/aarch64_isel.md).
+
 ### Unread pieces
 
 A split load becomes a load per piece, or per lane where its readers

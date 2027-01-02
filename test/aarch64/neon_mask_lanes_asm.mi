@@ -31,7 +31,7 @@ func @three_lane_bits {
 // 	.cfi_startproc
 // 	cmlt	v0.4s, v0.4s, #0
 // 	movi	v1.16b, #0
-// 	ins	v0.s[3], v1.s[0]
+// 	ins	v0.s[3], v1.s[3]
 // 	adrp	x0, .Lconst.three_lane_bits.v128.00000008000000040000000200000001
 // 	ldr	q1, [x0, :lo12:.Lconst.three_lane_bits.v128.00000008000000040000000200000001]
 // 	and	v0.16b, v0.16b, v1.16b
@@ -62,7 +62,7 @@ func @three_lanes_all {
 // 	.cfi_startproc
 // 	cmlt	v0.4s, v0.4s, #0
 // 	movi	v1.16b, #255
-// 	ins	v0.s[3], v1.s[0]
+// 	ins	v0.s[3], v1.s[3]
 // 	uminv	s0, v0.4s
 // 	umov	w0, v0.s[0]
 // 	and	w0, w0, #0x7

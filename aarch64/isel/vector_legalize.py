@@ -1159,6 +1159,10 @@ class NeonPolicy(VectorLegalizationPolicy):
 
     __slots__ = ("short",)
 
+    def stride_trees(self) -> bool:
+        # UZP1/UZP2 and ZIP1/ZIP2 (aarch64/isel/lanes.py).
+        return True
+
     def memory_piece(self, size: int) -> Type | None:
         # LDR or STR of a D, S or H register, as llc loads a short vector;
         # a lane 0 of a float is the register itself.

@@ -132,6 +132,9 @@ class Context(ISelContext):
     )
     wide_flags: dict[Operation, Value] = field(default_factory=dict, repr=False)
     source_states: set[Value] | None = field(default=None, repr=False)
+    # The byte indices of the TBL and TBX masks loaded so far, with their
+    # register size: a mask used again costs no load (lanes.py).
+    table_masks: set[tuple[int, int]] = field(default_factory=set, repr=False)
     # What narrow carriers of the source hold above their source bits
     # (isel/carrier_extensions.py), solved at the first question.
     carriers: dict[Value, Extension] | None = field(default=None, repr=False)
