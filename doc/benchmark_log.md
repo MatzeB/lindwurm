@@ -49,6 +49,24 @@ The cleanup entries below collect earlier measurements. For the
 original rankings, snippets and effort estimates of these surveys use
 `git show 893b77e60:TODO.md`.
 
+## 2027-01-02 — AArch64: long products of doubleword halves beside lanes taken apart, parked
+
+Branch claude_3_comba, b33acf207 on 47941ff63, not landed. Products of
+doublewords whose factors fit 32 bits were staged for UMULL only in vector
+graphs where nothing else goes lane by lane; the change staged them beside
+such operations too. On the survey (l2, l2v, apps, llc `-mattr=-sve` as
+reference) it took 272 instructions off one file: bn_mul_comba8 1,679 to
+1,428 (llc 1,215) and bn_mul_comba4 368 to 347 (llc 294), OpenSSL's generic
+C without `__int128`, whose products of word halves sit beside the product
+of the whole doublewords. No function got longer, but only with three
+conditions: no factor computed from lanes taken apart; no result going
+into them and no reader adding it to them (the scalar product takes that
+sum in as MADD; AllocPlan7Body was one longer without it); each factor
+giving its words without an instruction of its own (h2v2_smooth_downsample,
+whose factor is a sum of widened bytes, was 14 longer without it). Parked:
+about 60 lines of profitability rules with two graph walks for one file
+of a shape Clang rarely gives on AArch64.
+
 ## 2027-01-02 — x86 stack accesses, code size and executed work
 
 Recount of the 2026-12-27 round, `e520888ce` against llc 23.1 -O3,
