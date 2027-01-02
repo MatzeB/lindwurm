@@ -435,3 +435,23 @@ fn intrinsics_of_scalable_vectors_are_refused() {
         );
     }
 }
+
+/// A bitcast of a vector that the target takes apart to a floating-point type goes through the
+/// integer of its width.
+#[test]
+fn split_vectors_bitcast_to_floating_point_types() {
+    for (vector, scalar) in [
+        ("<2 x i8>", "half"),
+        ("<2 x i8>", "bfloat"),
+        ("<16 x i1>", "half"),
+        ("<5 x i16>", "x86_fp80"),
+    ] {
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\n\
+             define {scalar} @f({vector} %a) {{\n  %r = bitcast {vector} %a to {scalar}\n  \
+             ret {scalar} %r\n}}\n"
+        );
+        driver::compile_llvm(&input, &Options::default())
+            .unwrap_or_else(|error| panic!("{vector} to {scalar}: {error}"));
+    }
+}

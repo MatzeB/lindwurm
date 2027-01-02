@@ -8,6 +8,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::BlockId;
 use crate::ir::{OperationId, ValueId, ValueProducer};
 use crate::isel::generic_build::{ResultType, build};
+use crate::isel::generic_type_verify::float_bits;
 use crate::mir::generic::piece_properties;
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::{GenericOp, LlvmType, Type};
@@ -3039,12 +3040,16 @@ impl Legalizer<'_> {
             // Lane by lane: each lane, a floating-point one through an integer of its width,
             // zero-extended, shifted to its place (lane 0 lowest, little-endian) and or-ed in.
             // Full LTO leaves `bitcast <12 x double> to i768` that a shift and a truncation then
-            // take two lanes from (n-body).
+            // take two lanes from (n-body). A floating-point result is that integer of its width,
+            // bitcast (`bitcast <2 x i16> to float` where the target splits `<2 x i16>`).
             let vector = inputs[0];
             let vt = cx.value_type(vector);
-            let LlvmType::Integer(bits) = ty else {
-                panic!("Cannot scalarize this vector-to-scalar bitcast")
+            let bits = match ty {
+                LlvmType::Integer(bits) => bits,
+                _ => float_bits(&ty).expect("Cannot scalarize this vector-to-scalar bitcast"),
             };
+            let result_type = ty;
+            let ty = LlvmType::Integer(bits);
             assert!(
                 cx.layout.little_endian() && matches!(&vt, LlvmType::Vector { .. }),
                 "Cannot scalarize this vector-to-scalar bitcast"
@@ -3052,12 +3057,7 @@ impl Legalizer<'_> {
             let element = element_type_of(&vt);
             let width: u32 = match element {
                 LlvmType::Integer(width) => width,
-                LlvmType::Half | LlvmType::BFloat => 16,
-                LlvmType::Float => 32,
-                LlvmType::Double => 64,
-                LlvmType::X86Fp80 => 80,
-                LlvmType::Fp128 | LlvmType::PpcFp128 => 128,
-                _ => panic!("Cannot scalarize this vector-to-scalar bitcast"),
+                _ => float_bits(&element).expect("Cannot scalarize this vector-to-scalar bitcast"),
             };
             let floating = !matches!(element, LlvmType::Integer(_));
             let lane_type = LlvmType::Integer(width);
@@ -3104,7 +3104,18 @@ impl Legalizer<'_> {
                         .expect("a piece record"),
                 );
             }
-            result = accumulated;
+            result = if result_type == ty {
+                accumulated
+            } else {
+                cx.build_value(
+                    cx.block_of(operation),
+                    GenericOp::Bitcast,
+                    &result_type,
+                    &[accumulated],
+                    piece_properties(cx.context, GenericOp::Bitcast, operation, Fields::new())
+                        .expect("a piece record"),
+                )
+            };
         } else {
             panic!("Cannot legalize vector user {name:?}");
         }

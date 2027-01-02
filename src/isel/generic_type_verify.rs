@@ -64,7 +64,7 @@ fn lanes(ty: &LlvmType) -> Option<(u64, bool)> {
     }
 }
 
-fn float_bits(ty: &LlvmType) -> Option<u32> {
+pub(super) fn float_bits(ty: &LlvmType) -> Option<u32> {
     Some(match ty {
         LlvmType::Half | LlvmType::BFloat => 16,
         LlvmType::Float => 32,
