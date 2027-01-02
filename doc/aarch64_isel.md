@@ -477,7 +477,13 @@ differences set the flags with ADDS or SUBS, V for signed and C for
 unsigned, and the ADDS or SUBS also computes the `add` or `sub` of the
 same operands in that block: the generic operation and the bit share
 one instruction, whichever is selected first, so that placement cannot
-sink the arithmetic away from its flags. A 64-bit product overflows if
+sink the arithmetic away from its flags. An unsigned compare of a sum
+with one of its addends in the sum's block, `a + b < a` and the swapped
+and inverted forms, is the same bit, `uadd` or `uaddnc` for no carry
+(`_carry_compare()`), so ADDS sets the carry as llc's does. Constant
+addends keep the compare (CMP with an immediate), and so do compares
+joined by `and` or `or`, which head a CCMP chain. A difference and the
+compare of its operands share SUBS already (reuse_aarch64_flags()). A 64-bit product overflows if
 UMULH is not zero, which a branch tests with CBNZ, or if SMULH differs
 from the low half shifted right arithmetically by 63. A 32-bit product
 is the low half of the SMULL or UMULL of its factors, which overflowed

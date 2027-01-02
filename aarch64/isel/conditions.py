@@ -148,6 +148,8 @@ _OVERFLOW_ARITHMETIC = {
     "uadd": (I_ADDSWrs, I_ADDSXrs, 2),
     "ssub": (I_SUBSWrs, I_SUBSXrs, 6),
     "usub": (I_SUBSWrs, I_SUBSXrs, 3),
+    # A sum compared with an addend: no carry (aarch64/isel/overflow.py).
+    "uaddnc": (I_ADDSWrs, I_ADDSXrs, 3),
 }
 # ASR #63 in a shifted-register operand: type 2 in bits 7:6.
 _SIGN_SHIFT = 128 + 63

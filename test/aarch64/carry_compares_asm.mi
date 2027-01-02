@@ -1,0 +1,218 @@
+// RUN: --start-before=isel.tail_returns.duplicate_returns_for_tail_calls --asm=body --check-regalloc --verify-each
+// An unsigned compare of a sum with one of its addends in its block is the
+// carry of ADDS, for every predicate and both widths, as llc. A compare
+// joined with another heads a CCMP chain and stays, as does one in
+// another block; a flag writer between the ADDS and its reader moves.
+target triple = "aarch64-unknown-linux-gnu"
+target datalayout = "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"
+data {
+declare i64 @carry(i64, i64, ptr)
+declare i64 @carry_add(i64, i64, i64, ptr)
+declare i64 @carry_select(i64, i64, i64, ptr)
+declare i32 @no_carry_word(i32, i32, ptr)
+declare void @carry_branch(i64, i64, ptr)
+declare void @chain(i64, i64, i64, ptr)
+declare i64 @other_block(i64, i64, i1, ptr)
+declare i64 @flags_between(i64, i64, i64, i64, ptr)
+}
+g = import generic
+func @carry {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %z:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// carry:
+// 	.cfi_startproc
+// 	adds	x0, x0, x1
+// 	str	x0, [x2]
+// 	cset	w0, hs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @carry_add {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %h:llvm<i64>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %b
+    %z:llvm<i64> = g.zext %c
+    %r:llvm<i64> = g.add %h, %z
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// carry_add:
+// 	.cfi_startproc
+// 	adds	x0, x0, x1
+// 	str	x0, [x3]
+// 	csinc	x0, x2, x2, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @carry_select {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %h:llvm<i64>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %a, %s
+    %2:llvm<i64> = g.iconst [4294967296]
+    %k:llvm<i64> = g.add %h, %2
+    %r:llvm<i64> = g.select %c, %k, %h
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// carry_select:
+// 	.cfi_startproc
+// 	adds	x0, x0, x1
+// 	str	x0, [x3]
+// 	movz	x0, #1, lsl #32
+// 	add	x0, x2, x0
+// 	csel	x0, x0, x2, hs
+// 	ret
+// 	.cfi_endproc
+// ```
+func @no_carry_word {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %p:llvm<ptr>):
+    %s:llvm<i32> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %s, %b
+    %z:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %1, %z
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// no_carry_word:
+// 	.cfi_startproc
+// 	adds	w0, w0, w1
+// 	str	w0, [x2]
+// 	cset	w0, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @carry_branch {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %s
+    %2:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^done %1
+    > ^carried %1
+  ^carried(%3:state):
+    %4:state = g.store %2, %p, %3
+    g.return
+    > ^exit %4
+  ^done(%5:state):
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// carry_branch:
+// 	.cfi_startproc
+// 	adds	x0, x0, x1
+// 	str	x0, [x2]
+// 	b.lo	.LBB4_2
+// 	str	xzr, [x2]
+// 	ret
+// .LBB4_2:
+// 	ret
+// 	.cfi_endproc
+// ```
+func @chain {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i64>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %b
+    %d:llvm<i1> = g.icmp [pred=$g.ugt] %s, %n
+    %e:llvm<i1> = g.or %c, %d
+    %2:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %e
+    > ^out %1
+    > ^done %1
+  ^out(%3:state):
+    %4:state = g.store %2, %p, %3
+    g.return
+    > ^exit %4
+  ^done(%5:state):
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// chain:
+// 	.cfi_startproc
+// 	add	x0, x0, x1
+// 	str	x0, [x3]
+// 	cmp	x0, x1
+// 	ccmp	x0, x2, #2, hs
+// 	b.hi	.LBB5_2
+// 	ret
+// .LBB5_2:
+// 	str	xzr, [x3]
+// 	ret
+// 	.cfi_endproc
+// ```
+func @other_block {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %t:llvm<i1>, %p:llvm<ptr>):
+    %s:llvm<i64> = g.add %a, %b
+    %1:state = g.store %s, %p, %0
+    %2:llvm<i64> = g.iconst [0]
+    g.br [probabilities=(0x40000000, 0x40000000)] %t
+    > ^next %1
+    > ^done %1
+  ^next(%3:state):
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %z:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %3, %z
+  ^done(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// other_block:
+// 	.cfi_startproc
+// 	add	x1, x0, x1
+// 	str	x1, [x3]
+// 	tbnz	w2, #0, .LBB6_2
+// 	mov	x0, xzr
+// 	ret
+// .LBB6_2:
+// 	cmp	x1, x0
+// 	cset	w0, lo
+// 	ret
+// 	.cfi_endproc
+// ```
+func @flags_between {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>, %p:llvm<ptr>):
+    %l:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
+    %m:llvm<i64> = g.select %l, %x, %y
+    %1:state = g.store %m, %p, %0
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %r:llvm<i64> = g.select %c, %s, %m
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// flags_between:
+// 	.cfi_startproc
+// 	cmp	x2, x3
+// 	csel	x2, x2, x3, lt
+// 	adds	x0, x0, x1
+// 	csel	x0, x0, x2, hs
+// 	str	x2, [x4]
+// 	ret
+// 	.cfi_endproc
+// ```

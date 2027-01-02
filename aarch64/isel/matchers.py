@@ -278,7 +278,7 @@ def _sibling_overflow_bit(op: Operation) -> Operation | None:
     """The overflow bit (aarch64/isel/overflow.py) of `add` or `sub` `op`: of the
     same operands in its block, which its ADDS or SUBS also computes."""
     lhs, rhs = g.data_inputs(op)
-    kinds = ("sadd", "uadd") if op.name is I_Add else ("ssub", "usub")
+    kinds = ("sadd", "uadd", "uaddnc") if op.name is I_Add else ("ssub", "usub")
     for use in lhs.uses:
         if not isinstance(use, OpOperand):
             continue

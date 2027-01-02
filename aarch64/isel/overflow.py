@@ -11,7 +11,7 @@ integer, and those of 65 to 128 bits in i128 limbs (isel/overflow.py).
 
 from __future__ import annotations
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import callee_name
@@ -21,10 +21,12 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
+    I_Add,
     I_And,
     I_BuiltinCall,
     I_ICmp,
     I_Mul,
+    I_Or,
     I_SExt,
     I_Trunc,
     I_ZExt,
@@ -117,6 +119,23 @@ def _long_product(
     return low, overflow
 
 
+def _flag_bit(block: Block, kind: str, first: Value, second: Value) -> Value:
+    flag = IntegerType(1)
+    typ = g.value_type(first)
+    return build_value(
+        block,
+        I_BuiltinCall,
+        flag,
+        (first, second),
+        BuiltinCallProperties(
+            callee_name=OVERFLOW_BIT + kind,
+            function_type=FunctionType(flag, (typ, typ), False),
+            num_arguments=2,
+            attributes=UNORDERED_ATTRIBUTES,
+        ),
+    )
+
+
 def _native_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
     """The result as plain arithmetic, the overflow bit as `OVERFLOW_BIT`;
     only where `extractvalue` reads the pair."""
@@ -143,23 +162,54 @@ def _native_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
                 BinOpProperties(),
             )
         else:
-            flag = IntegerType(1)
-            value = build_value(
-                block,
-                I_BuiltinCall,
-                flag,
-                (first, second),
-                BuiltinCallProperties(
-                    callee_name=OVERFLOW_BIT + kind,
-                    function_type=FunctionType(flag, (typ, typ), False),
-                    num_arguments=2,
-                    attributes=UNORDERED_ATTRIBUTES,
-                ),
-            )
+            value = _flag_bit(block, kind, first, second)
         replace_pure(extract, value)
     # Nothing reads the pair any more.
     replace_pure(operation, first)
     return True
+
+
+# Which side of an unsigned compare of a sum with one of its addends is
+# the sum, and whether the compare holds where the sum carried.
+_CARRY_PREDICATES = {
+    Predicate.ULT: (0, True),
+    Predicate.UGE: (0, False),
+    Predicate.UGT: (1, True),
+    Predicate.ULE: (1, False),
+}
+
+
+def _carry_compare(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`s = a + b` compared unsigned with `a` or `b` in its block as the
+    carry of the sum, `uadd` or its inverse `uaddnc`: the ADDS that
+    computes `s` sets it, as llc. A difference and the compare of its
+    operands share SUBS already (reuse_aarch64_flags())."""
+    pred = operation.props(CompareProperties).pred
+    lhs, rhs = g.data_inputs(operation)
+    typ = g.value_type(lhs)
+    if not isinstance(typ, IntegerType) or typ.bits not in (32, 64):
+        return False
+    block = operation.block
+    # A compare joined with others is the first of a CCMP chain, which an
+    # overflow bit cannot head without CSET and TST.
+    if any(
+        isinstance(use, OpOperand) and use.owner.name in (I_And, I_Or)
+        for use in operation.results[0].uses
+    ):
+        return False
+    if pred in _CARRY_PREDICATES:
+        side, carry = _CARRY_PREDICATES[pred]
+        total, addend = (lhs, rhs) if side == 0 else (rhs, lhs)
+        if g.matches(total, I_Add) and g.operation(total).block is block:
+            first, second = g.data_inputs(g.operation(total))
+            constant = g.int_constant(first) is not None
+            if (addend is first or addend is second) and not (
+                constant or g.int_constant(second) is not None
+            ):
+                kind = "uadd" if carry else "uaddnc"
+                replace_pure(operation, _flag_bit(block, kind, first, second))
+                return True
+    return False
 
 
 # In this order: the first that applies rewrites the intrinsic, and what the
@@ -168,4 +218,5 @@ OVERFLOW_REWRITES = (
     RewriteRule(_wide_overflow, callee_prefixes=OVERFLOW_PREFIXES),
     RewriteRule(_widen_overflow, callee_prefixes=OVERFLOW_PREFIXES),
     RewriteRule(_native_overflow, callee_prefixes=OVERFLOW_PREFIXES),
+    RewriteRule(_carry_compare, operations=(I_ICmp,)),
 )
