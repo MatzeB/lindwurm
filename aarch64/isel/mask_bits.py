@@ -16,9 +16,12 @@ from isel.generic_ops import (
     I_BuiltinCall,
     I_ExtractElement,
     I_ICmp,
+    I_Or,
     I_SExt,
+    I_Shl,
     I_ShuffleVector,
     I_Trunc,
+    I_ZExt,
 )
 from llvm_ir.constant_pool import signed_integer
 from llvm_ir.constants import ConstantInt, ConstantVector
@@ -102,6 +105,38 @@ def _packed(block: Block, lanes: Value, typ: VectorType, lane: IntegerType) -> V
     )
 
 
+def _packed_groups(block: Block, lanes: Value, n: int, dest: IntegerType) -> Value:
+    """The bits of more than sixteen byte lanes, sixteen at a time, each
+    group shifted to its place in `dest`."""
+    function = function_of(block)
+    byte = IntegerType(8)
+    group = VectorType(byte, 16)
+    whole: Value | None = None
+    for start in range(0, n, 16):
+        indices = ConstantVector(
+            VectorType(IntegerType(32), 16),
+            [ConstantInt(IntegerType(32), start + i) for i in range(16)],
+        )
+        part = build_value(
+            block,
+            I_ShuffleVector,
+            group,
+            [lanes, lanes, build_constant(function, indices)],
+            MIOperationProperties(),
+        )
+        bits = build_value(
+            block, I_ZExt, dest, [_packed(block, part, group, byte)], CastProperties()
+        )
+        if start:
+            shift = build_iconst(function, dest, start)
+            bits = build_value(block, I_Shl, dest, [bits, shift], BinOpProperties())
+            assert whole is not None
+            bits = build_value(block, I_Or, dest, [whole, bits], BinOpProperties())
+        whole = bits
+    assert whole is not None
+    return whole
+
+
 def _kind(user: Operation) -> str | None:
     """The reduction a bitcast or reduction of a mask stands for."""
     if user.name is I_BitCast:
@@ -133,7 +168,7 @@ def read_bits(user: Operation, lanes: Value) -> Value:
     assert isinstance(typ, VectorType)
     n = typ.num_elements
     lane = typ.element_type
-    if n > 16 or not isinstance(lane, IntegerType):
+    if n > 64 or not isinstance(lane, IntegerType):
         raise RefusedInputError(
             f"@{function_of(user).name}: unsupported AArch64 mask of {n} lanes"
         )
@@ -143,11 +178,13 @@ def read_bits(user: Operation, lanes: Value) -> Value:
         # or true where only whether all lanes are set is observed.
         lanes, n = _padded(user, lanes, typ, lane), 1 << n.bit_length()
         typ = VectorType(lane, n)
-    # Every bit in a lane agrees. Narrow wide masks to Q for a reduction;
-    # an extract reads one lane of the split vector. The vector
-    # legalizer pads shorter reductions with the operation's identity.
+    # Every bit in a lane agrees. Narrow wide masks to Q for a reduction,
+    # or to bytes where more than sixteen lanes take several Q registers
+    # that the vector legalizer reduces one into the other; an extract
+    # reads one lane of the split vector. The vector legalizer pads
+    # shorter reductions with the operation's identity.
     if user.name is not I_ExtractElement and n * lane.bits > 128:
-        lane = IntegerType(128 // n)
+        lane = IntegerType(max(8, 128 // n))
         typ = VectorType(lane, n)
         lanes = build_value(block, I_Trunc, typ, [lanes], CastProperties())
     dest = g.value_type(user.results[0])
@@ -168,6 +205,8 @@ def read_bits(user: Operation, lanes: Value) -> Value:
         elif kind == "xor":
             # Lanes are 0 or -1: the low bit of their sum is the parity.
             value = _reduce(block, "add", lanes, lane, n)
+        elif kind is None and n > 16:
+            value = _packed_groups(block, lanes, n, dest)
         elif kind is None:
             value = _packed(block, lanes, typ, lane)
         else:

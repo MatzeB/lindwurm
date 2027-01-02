@@ -2148,8 +2148,11 @@ its result no longer fits an immediate.
 Lower integer masks before splitting or padding the lanes. A sign
 extension of a comparison reads full-width lanes directly. The legalizer
 splits the comparison with this reader and pads short any/all reductions
-with zero for UMAXV or all ones for UMINV. Packed bit readers require
-two, four, eight or sixteen lanes. NEON
+with zero for UMAXV or all ones for UMINV. Packed bit readers weigh up
+to sixteen lanes in one Q register; a mask of up to 64 lanes packs
+sixteen at a time and shifts each group to its place, and its any, all
+or parity narrows the lanes to bytes, which the legalizer reduces from
+several Q registers into one (`aarch64/isel/mask_bits.py`). NEON
 has no MOVMSK. A blend of complementary masks takes BSL, or BIT/BIF
 when an arm dies and the mask has more readers. The tied destination
 keeps the destructive use visible to allocation. Neoverse V2 models both

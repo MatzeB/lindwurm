@@ -558,6 +558,13 @@ def test_bit_fields(tmp_path: Path) -> None:
 
 
 @needs_tools
+def test_wide_masks(tmp_path: Path) -> None:
+    """Masks of 20, 32 and 64 lanes: any, all and parity of their lanes,
+    their bits packed and counted, give llc's values."""
+    _against_llc(tmp_path, "wide_masks")
+
+
+@needs_tools
 def test_short_vector_bitcasts(tmp_path: Path) -> None:
     """Bitcasts between float and vectors split into lanes, `<2 x i16>` and
     `<4 x i8>`, built from integers, taken apart and loaded, give llc's
