@@ -184,6 +184,22 @@ fn defining_block(cx: &mut Context, function: &MIFunction, value: ValueId) -> Bl
         return dest;
     }
     let normal = crate::x86::passes::split_edge(cx, function, edge);
+    // The state goes through the new block's argument, as in every block.
+    let state = cx.add_argument(normal, Type::State);
+    let operand = cx
+        .edge(edge)
+        .operands()
+        .iter()
+        .copied()
+        .find(|&operand| {
+            let value = cx.operand(operand).value;
+            value.is_some_and(|value| cx.value(value).ty == Type::State)
+        })
+        .expect("a state on the normal edge");
+    let value = cx.operand(operand).value;
+    let first = cx.block(block).outgoing()[0];
+    cx.add_operand(crate::ir::OperandOwner::Edge(first), value);
+    cx.set_operand(operand, Some(state));
     cx.add_operation(normal, GenericOp::Br.id(), plain(GenericOp::Br));
     normal
 }
